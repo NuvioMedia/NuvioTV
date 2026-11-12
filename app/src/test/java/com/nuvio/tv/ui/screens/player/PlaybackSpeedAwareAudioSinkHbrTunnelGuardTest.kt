@@ -24,6 +24,14 @@ class PlaybackSpeedAwareAudioSinkHbrTunnelGuardTest {
     }
 
     @Test
+    fun losslessTunnelOptIn_keepsTheTunnelForEveryHbrFormat() {
+        val sink = PlaybackSpeedAwareAudioSink(sink = PlainSink(), losslessTunnel = true)
+        for (mime in HBR_MIMES) {
+            assertFalse(mime, sink.hbrDemandsNonTunnelledVideo(format(mime)))
+        }
+    }
+
+    @Test
     fun otherFormats_keepTheirTunnel() {
         val sink = PlaybackSpeedAwareAudioSink(sink = PlainSink())
         for (mime in NON_HBR_MIMES) {
