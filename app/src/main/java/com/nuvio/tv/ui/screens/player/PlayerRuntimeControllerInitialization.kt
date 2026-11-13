@@ -3018,7 +3018,7 @@ private val cappedPassthroughBufferSizeProvider =
         maxOf(minBuffer, minOf(size, capBytes))
     }
 
-private fun passthroughBufferCapBytes(encoding: Int): Int {
+internal fun passthroughBufferCapBytes(encoding: Int): Int {
     return when (encoding) {
         C.ENCODING_DOLBY_TRUEHD -> 2 * 61_440
         C.ENCODING_DTS_HD, C.ENCODING_DTS_UHD_P2 -> 4 * 30_720
