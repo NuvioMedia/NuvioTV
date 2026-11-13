@@ -705,6 +705,60 @@ class IecPassthroughAudioSinkTest {
     }
 
     @Test
+    fun dtsHd_fallbackReplay_isDeliveredWhenWrappedSinkBackpressures() {
+        val inner = RecordingSink()
+        val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -1))
+        val sink = IecPassthroughAudioSink(sink = inner, trackFactory = factory)
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+
+        inner.failNextBuffers = 1
+        val first = ByteArray(64) { 0x31 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(first), 4_000L, 1))
+        assertFalse(sink.isIecActive)
+        assertTrue(inner.payloads.isEmpty())
+
+        val second = ByteArray(64) { 0x32 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(second), 8_000L, 1))
+        assertEquals(2, inner.payloads.size)
+        assertTrue(inner.payloads[0].contentEquals(first))
+        assertEquals(4_000L, inner.payloadPts[0])
+        assertTrue(inner.payloads[1].contentEquals(second))
+        assertEquals(8_000L, inner.payloadPts[1])
+    }
+
+    @Test
+    fun dtsHd_fallbackReplay_keepsOrderAcrossSeveralBackpressuredBuffers() {
+        val inner = RecordingSink()
+        val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -1))
+        val sink = IecPassthroughAudioSink(sink = inner, trackFactory = factory)
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+
+        inner.failNextBuffers = 2
+        val au1 = ByteArray(64) { 0x41 }
+        val au2 = ByteArray(64) { 0x42 }
+        val au3 = ByteArray(64) { 0x43 }
+        val next = ByteArray(64) { 0x44 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(au1), 1_000L, 1))
+        assertTrue(inner.payloads.isEmpty())
+
+        val au2Buffer = ByteBuffer.wrap(au2)
+        assertFalse(sink.handleBuffer(au2Buffer, 2_000L, 1))
+        assertTrue(inner.payloads.isEmpty())
+        assertTrue(sink.handleBuffer(au2Buffer, 2_000L, 1))
+
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(au3), 3_000L, 1))
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(next), 4_000L, 1))
+        assertEquals(4, inner.payloads.size)
+        assertTrue(inner.payloads[0].contentEquals(au1))
+        assertTrue(inner.payloads[1].contentEquals(au2))
+        assertTrue(inner.payloads[2].contentEquals(au3))
+        assertTrue(inner.payloads[3].contentEquals(next))
+        assertEquals(listOf(1_000L, 2_000L, 3_000L, 4_000L), inner.payloadPts)
+    }
+
+    @Test
     fun trueHd_majorSync_isForwardedWhenIecWriteFails() {
         val inner = RecordingSink()
         val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -2))
@@ -1453,6 +1507,7 @@ class IecPassthroughAudioSinkTest {
             private set
         var lastConfigured: Format? = null
             private set
+        var failNextBuffers: Int = 0
         override fun setListener(listener: AudioSink.Listener) = Unit
         override fun supportsFormat(format: Format): Boolean = innerSupport != AudioSink.SINK_FORMAT_UNSUPPORTED
         override fun getFormatSupport(format: Format): Int = innerSupport
@@ -1472,6 +1527,10 @@ class IecPassthroughAudioSinkTest {
             presentationTimeUs: Long,
             encodedAccessUnitCount: Int
         ): Boolean {
+            if (failNextBuffers > 0) {
+                failNextBuffers--
+                return false
+            }
             val bytes = ByteArray(buffer.remaining())
             buffer.get(bytes)
             payloads.add(bytes)

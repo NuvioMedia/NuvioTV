@@ -31,6 +31,7 @@ internal class IecPassthroughAudioSink(
     private var mode: Mode = Mode.FORWARD
     private val pendingFrames = ArrayDeque<ByteArray>()
     private val uncommitted = ArrayDeque<UncommittedAu>()
+    private val forwardReplay = ArrayDeque<UncommittedAu>()
     private val sourcesOnFrame = ArrayDeque<Int>()
     private var sourcesSinceFrame: Int = 0
     private val dtsBurstPool = ArrayDeque<ByteArray>()
@@ -140,6 +141,7 @@ internal class IecPassthroughAudioSink(
         configuredBufferSize = specifiedBufferSize
         configuredOutputChannels = outputChannels
         releaseIec()
+        forwardReplay.clear()
         dtsCarrierOverride = null
         dtsCarrierKnown = false
         dtsCarrierLossless = false
@@ -192,12 +194,16 @@ internal class IecPassthroughAudioSink(
         encodedAccessUnitCount: Int
     ): Boolean {
         if (mode == Mode.FORWARD) {
+            dropForwardReplayTailIfMatches(buffer, presentationTimeUs)
+            if (!drainForwardReplay()) return false
             return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
         maybeReportHealth()
         notePts(presentationTimeUs)
         if (!drainPending()) return false
         if (mode == Mode.FORWARD) {
+            dropForwardReplayTailIfMatches(buffer, presentationTimeUs)
+            if (!drainForwardReplay()) return false
             return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
         val accepted = queueForIec(buffer, presentationTimeUs, encodedAccessUnitCount)
@@ -311,6 +317,7 @@ internal class IecPassthroughAudioSink(
                 iecTrack?.flush()
             }
         } else {
+            forwardReplay.clear()
             super.flush()
         }
     }
@@ -333,6 +340,7 @@ internal class IecPassthroughAudioSink(
             writeStallStartedNanos = WRITE_STALL_NOT_STARTED
             timestampClock.reset()
         } else {
+            forwardReplay.clear()
             super.handleDiscontinuity()
         }
     }
@@ -342,6 +350,7 @@ internal class IecPassthroughAudioSink(
         mode = Mode.FORWARD
         tunnelingRequested = false
         trackFactory.setReadyListener(null)
+        forwardReplay.clear()
         super.reset()
         LiveDirectAudioPlayback.setPassthroughLive(false)
     }
@@ -350,12 +359,14 @@ internal class IecPassthroughAudioSink(
         releaseIec()
         mode = Mode.FORWARD
         trackFactory.setReadyListener(null)
+        forwardReplay.clear()
         super.release()
         LiveDirectAudioPlayback.setPassthroughLive(false)
     }
 
     override fun playToEndOfStream() {
         if (!isIecActive) {
+            drainForwardReplay()
             super.playToEndOfStream()
             return
         }
@@ -1073,9 +1084,11 @@ internal class IecPassthroughAudioSink(
             }
             if (playing) super.play()
             var handedOff = true
-            for (replay in replays) {
+            for (i in replays.indices) {
+                val replay = replays[i]
                 val bytes = ByteBuffer.wrap(replay.bytes)
                 if (!super.handleBuffer(bytes, replay.ptsUs, replay.count)) {
+                    for (j in i until replays.size) forwardReplay.add(replays[j])
                     handedOff = false
                     break
                 }
@@ -1086,6 +1099,26 @@ internal class IecPassthroughAudioSink(
         }
         refreshPassthroughLive()
         return true
+    }
+
+    private fun drainForwardReplay(): Boolean {
+        while (forwardReplay.isNotEmpty()) {
+            val replay = forwardReplay.first()
+            val bytes = ByteBuffer.wrap(replay.bytes)
+            if (!super.handleBuffer(bytes, replay.ptsUs, replay.count)) return false
+            forwardReplay.removeFirst()
+        }
+        return true
+    }
+
+    private fun dropForwardReplayTailIfMatches(buffer: ByteBuffer, ptsUs: Long) {
+        val last = forwardReplay.lastOrNull() ?: return
+        if (last.ptsUs != ptsUs || last.bytes.size != buffer.remaining()) return
+        val view = buffer.duplicate()
+        for (expected in last.bytes) {
+            if (view.get() != expected) return
+        }
+        forwardReplay.removeLast()
     }
 
     private fun rememberSource(buffer: ByteBuffer, ptsUs: Long, count: Int) {
