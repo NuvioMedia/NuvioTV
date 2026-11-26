@@ -148,6 +148,13 @@ ${UsenetRankingWebPage.style}
       <label for="iPriority">${s(R.string.usenet_priority)}</label>
       <select id="iPriority">$priorities</select>
       <div class="hint">${s(R.string.usenet_indexer_priority_hint)}</div>
+      <label for="iSearchMode">${s(R.string.usenet_search_mode)}</label>
+      <select id="iSearchMode">
+        <option value="AUTO">${s(R.string.usenet_search_auto)}</option>
+        <option value="FORCED_QUERY">${s(R.string.usenet_search_forced_query)}</option>
+        <option value="BOTH">${s(R.string.usenet_search_both)}</option>
+      </select>
+      <div class="hint">${s(R.string.usenet_search_mode_hint)}</div>
       <div class="actions">
         <button class="btn" type="button" data-cancel>${s(R.string.action_cancel)}</button>
         <button class="btn" type="button" id="testIndexer">${s(R.string.usenet_test_indexer)}</button>

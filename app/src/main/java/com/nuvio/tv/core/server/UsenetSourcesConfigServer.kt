@@ -7,6 +7,7 @@ import com.nuvio.tv.core.streams.StreamRankingSettings
 import com.nuvio.tv.core.usenet.ProviderTestResult
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
+import com.nuvio.tv.core.usenet.UsenetSearchMode
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.messageRes
 import com.nuvio.tv.core.usenet.replaceOrAdd

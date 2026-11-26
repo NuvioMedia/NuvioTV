@@ -630,7 +630,29 @@ class BuiltInUsenetService @Inject constructor(
             catch (_: Exception) { continue }
             if (found.isNotEmpty()) return found
         }
-        return null
+        if (idRequest == null) {
+            return searchByTitle(indexer, title.await() ?: error("Metadata unavailable"), caps)
+        }
+
+        val byId = try {
+            client.search(indexer, idRequest, caps)
+        } catch (e: CancellationException) { throw e }
+        catch (e: IndexerCooldownException) { throw e }
+        catch (e: NewznabAuthException) { throw e }
+        catch (e: Exception) {
+            if (mode != UsenetSearchMode.BOTH) throw e
+            return searchByTitle(indexer, title.await() ?: throw e, caps).ifEmpty { throw e }
+        }
+        if (mode == UsenetSearchMode.AUTO && byId.isNotEmpty()) return byId
+        val details = title.await() ?: return byId
+        val byTitle = try {
+            searchByTitle(indexer, details, caps)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (byId.isEmpty() && (mode == UsenetSearchMode.BOTH || e is IndexerCooldownException)) throw e
+            return byId
+        }
+        return byId + byTitle
     }
 
     /**

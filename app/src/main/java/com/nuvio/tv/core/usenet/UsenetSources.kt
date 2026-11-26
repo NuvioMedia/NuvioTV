@@ -97,6 +97,9 @@ data class UsenetIndexer(
 }
 
 @Serializable
+enum class UsenetSearchMode { AUTO, FORCED_QUERY, BOTH }
+
+@Serializable
 enum class UsenetSort { QUALITY, LARGEST, SMALLEST, NEWEST, INDEXER }
 
 @Serializable

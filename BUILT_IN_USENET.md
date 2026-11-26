@@ -162,9 +162,7 @@ test articles cannot be measured, and the run says so.
 
 Searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
 only, looked up through TMDB) and TMDB IDs.
-Title searches are used when the indexer does not support an available ID, and
-when an ID search finds nothing (some indexers have thin ID coverage); this
-costs one more API hit only in that case. They require TMDB metadata. Titles
+Title searches require TMDB metadata. Titles
 are queried and compared the way release names spell them: without accents
 (umlauts match both `Koenig` and `Konig`), without apostrophes, and with `&`
 equal to `and`. A movie's release year may differ from TMDB's by one year,
