@@ -60,8 +60,8 @@ priority.
 - **Indexers are all searched by default**, and their results merged. Their
   priority only matters through two options, both off by default:
   - **Hide repeated releases** shows a release found by several indexers once:
-    the copy from the highest priority (then list order) that passes the
-    filters. Names are compared ignoring case and punctuation.
+    among copies that pass the filters, preferred languages come first, then
+    indexer priority and list order. Names are compared ignoring case and punctuation.
   - **Search lower priorities only as fallback** searches equal priorities
     together and queries lower ones only when the higher ones produced no
     result that passes the filters (including when they failed). This saves
