@@ -5,6 +5,9 @@ import com.nuvio.tv.core.streams.StreamRankingPreset
 import com.nuvio.tv.core.streams.StreamRankingPresets
 import com.nuvio.tv.core.streams.StreamRankingSettings
 import com.nuvio.tv.core.usenet.ProviderTestResult
+import com.nuvio.tv.core.usenet.UsenetCriterion
+import com.nuvio.tv.core.usenet.options
+import com.nuvio.tv.core.usenet.titleRes
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSearchMode
@@ -100,14 +103,22 @@ class UsenetSourcesConfigServer(
                 else -> java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault())
             }) }
         return ok(json.encodeToString(PhoneRanking(configuration.ranking,
-            configuration.ranking.profile() ?: UsenetRankingPhone.original(configuration.sort), presets, languages)))
+            configuration.ranking.profile() ?: UsenetRankingPhone.original(configuration.sort), presets, languages,
+            PhoneFilterSettings.from(configuration), UsenetCriterion.entries.map {
+                PhoneFilterCategory(it, text(it.titleRes), it.options(configuration, text))
+            })))
     }
 
     private fun saveRanking(body: String): Response {
         if (setup.configuration() == null) return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         val input = parse<StreamRankingSettings>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
-        try { input.validate() } catch (e: IllegalArgumentException) { return invalidRanking(e) }
-        val saved = setup.save(text(R.string.usenet_ranking_title)) { it.copy(ranking = input) }
+        val edit = parse<PhoneFilterEdit>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
+        val saved = try {
+            input.validate()
+            setup.save(text(R.string.usenet_ranking_title)) { current ->
+                (edit.filters?.applyTo(current) ?: current).copy(ranking = input)
+            }
+        } catch (e: IllegalArgumentException) { return invalidRanking(e) }
         return if (saved) ok(json.encodeToString(Saved("ranking", text(R.string.usenet_phone_saved))))
         else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
     }
@@ -116,9 +127,7 @@ class UsenetSourcesConfigServer(
         val input = parse<RankingPreviewRequest>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         return try {
-            ok(json.encodeToString(UsenetRankingPhone.preview(input, UsenetRankingPhone.original(configuration.sort),
-                configuration.indexers.withIndex().groupBy { it.value.name.lowercase(java.util.Locale.ROOT) }
-                    .mapValues { (_, entries) -> entries.minOf { it.index } })))
+            ok(json.encodeToString(UsenetRankingPhone.preview(input, configuration)))
         } catch (e: IllegalArgumentException) { invalidRanking(e) }
     }
 

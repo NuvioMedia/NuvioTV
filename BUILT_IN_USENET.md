@@ -220,18 +220,25 @@ after 5 seconds and fills in from there. **Show results as each indexer answers*
 instead. Each result is named after its resolution and indexer, such as
 `Usenet • 4K • geek`. Sort by resolution, size, age or indexer priority. Native Balanced, Best Quality, Smaller Files and 1080p / SDR profiles add quality tiers, release-group scores and conditional rules. Choose a preset and an optional preferred language on the TV, or edit and preview a custom profile from the phone setup page. Sorting applies only to this built-in Usenet group; addon-supplied NZBs and other sources keep their existing order. See [Native sorting profiles](docs/USENET_SORTING.md).
 
-**Audio languages** and **Subtitle languages** each have four lists. All start empty.
-A previous single language preference becomes the first preferred language.
+Open **Search results → Filters** to set rules for resolution, quality, encode, visual tags,
+audio tags, audio channels, audio language, subtitle language or indexer. Each category has four lists.
 
-- **Required** keeps releases matching any choice on that list.
-- **Excluded** hides releases when every reported language for that track type is excluded.
-  An English and Dutch release stays eligible when you exclude only English.
-- **Included** keeps a matching release through both language lists and the quality, size
-  and age filters. Password checks, duplicate handling and the result limit still apply.
-- **Preferred** ranks releases by the first matching choice in **Preference order**.
-  Select a language and its new position with the TV remote. Turn off **Sort by
-  preferred languages** to pause ranking for that list. Audio order applies first,
-  then subtitle order, then your usual result sort.
+- **Required** keeps releases matching any selected value.
+- **Excluded** hides a release with any selected tag. For audio and subtitle languages, every
+  reported language for that track type must be excluded. An English and Dutch release stays
+  eligible when you exclude only English.
+- **Included** keeps a match through the other category rules and the size, age and quality
+  limits. Password checks, custom profile rules, duplicate handling and the result limit still apply.
+- **Preferred** sets the order of values within one category. For example, put Dutch above English.
+
+Open **Sort priority** to choose which category wins first. If audio language is first and
+resolution second, a Dutch 720p release can beat an English 2160p release. Put resolution
+first to reverse that choice. Size, age and indexer priority can also break ties. Within each
+playback availability group, your chosen sort or profile resolves the remaining ties.
+
+The TV remote can move an item directly to a position. **Edit sorting from phone** offers the
+same lists, reorder buttons and a preview for sample release titles. Phone changes take effect
+when you save. Existing language choices and the previous sort carry over.
 
 Audio and subtitle languages are read separately from Newznab metadata. Release
 names can also supply audio language hints and tags such as **Dual Audio**, **Multi**

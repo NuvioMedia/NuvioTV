@@ -3,6 +3,8 @@ package com.nuvio.tv.core.server
 import com.nuvio.tv.core.streams.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.nuvio.tv.core.usenet.UsenetCriterion
+import com.nuvio.tv.core.usenet.UsenetFilterRules
 import com.nuvio.tv.core.usenet.ProviderTestResult
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
@@ -201,6 +203,24 @@ class UsenetSourcesConfigServerTest {
         assertEquals(settings, setup.configuration.ranking)
         assertEquals(original.providers, setup.configuration.providers)
         assertEquals(original.indexers, setup.configuration.indexers)
+    }
+
+    @Test fun `phone preview and save apply the same category filters and priority order`() {
+        val before = setup.configuration
+        val edit = PhoneFilterSettings(mapOf(UsenetCriterion.RESOLUTION to UsenetFilterRules(
+            required = listOf("720p", "1080p"), preferred = listOf("720p"))),
+            listOf(UsenetCriterion.RESOLUTION, UsenetCriterion.SIZE), smallestFirst = false, oldestFirst = false)
+        val preview = RankingPreviewRequest(StreamRankingSettings(), listOf(RankingPreviewSample("Film.2160p"),
+            RankingPreviewSample("Film.1080p", 2.0), RankingPreviewSample("Film.720p", 1.0)), filters = edit)
+        val (status, body) = call("/api/ranking/preview", Json.encodeToString(preview))
+        assertEquals(200, status)
+        assertEquals(listOf("Film.720p", "Film.1080p"), Json.decodeFromString<RankingPreview>(body).results.map { it.title })
+        assertEquals(before, setup.configuration)
+        assertEquals(200, call("/api/ranking", Json.encodeToString(PhoneFilterEdit(edit))).first)
+        assertEquals(edit.applyTo(before), setup.configuration)
+        val reloaded = Json.decodeFromString<PhoneRanking>(call("/api/ranking").second)
+        assertEquals(edit.priority, reloaded.filters?.priority)
+        assertEquals(edit.categories[UsenetCriterion.RESOLUTION], reloaded.filters?.categories?.get(UsenetCriterion.RESOLUTION))
     }
 
     @Test fun `bad profile regex version and oversized preview are rejected without saving`() {
