@@ -394,6 +394,8 @@ class BuiltInUsenetService @Inject constructor(
             heldRuntime(type, listOfNotNull(contentId, baseImdb, baseTmdb?.let { "tmdb:$it" }), videoId,
                 season ?: idSeason, episode ?: idEpisode)
         }
+        val needsOriginal = config.audioRules.needsOriginal(UsenetCriterion.AUDIO_LANGUAGE in config.effectivePriority) ||
+            config.subtitleRules.needsOriginal(UsenetCriterion.SUBTITLE_LANGUAGE in config.effectivePriority)
         val profile = config.ranking.profile()
         val sizeBadges = try { badgeSettings?.settings?.first()?.showFileSizeBadges == true }
             catch (e: CancellationException) { throw e }
@@ -486,7 +488,7 @@ class BuiltInUsenetService @Inject constructor(
                             val found = searchIndexer(indexer, request, caps, config.indexerResults(indexer),
                                 metadata) { releases -> seriesChecked(indexer, releases,
                                     seriesFacts.get() ?: metadata.takeIf { it.isCompleted }?.await()) }
-                            val original = if (config.audioRules.needsOriginal || config.subtitleRules.needsOriginal)
+                            val original = if (needsOriginal)
                                 metadata.await()?.originalLanguage else null
                             Result.success(if (original == null) found else found.map { it.copy(originalLanguage = original) })
                         } catch (e: CancellationException) { throw e }

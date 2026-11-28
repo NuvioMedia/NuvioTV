@@ -31,8 +31,8 @@ class UsenetRankingIntegrationTest {
         val profile = StreamRankingProfile(rules = listOf(StreamRankingRule("Skip samples", action = StreamRankingAction.EXCLUDE,
             conditions = listOf(StreamRankingCondition(StreamRankingField.TITLE, StreamRankingOperator.MATCHES, "sample")))))
         val config = UsenetSourceConfiguration(ranking = StreamRankingSettings(StreamRankingPreset.CUSTOM, custom = profile),
-            audioLanguageFilters = UsenetLanguageRules(preferred = listOf("nl", "en")),
-            subtitleLanguageFilters = UsenetLanguageRules(included = listOf("en")), maxResults = 1)
+            audioLanguageFilters = UsenetFilterRules(preferred = listOf("nl", "en")),
+            subtitleLanguageFilters = UsenetFilterRules(included = listOf("en")), maxResults = 1)
         val english = UsenetRelease("Movie.2160p", "en", audioLanguages = setOf("en"))
         val dutch = UsenetRelease("Movie.720p", "nl", audioLanguages = setOf("nl"), subtitleLanguages = setOf("en"))
         val sample = dutch.copy(title = "Movie.2160p.Sample", nzbUrl = "sample")

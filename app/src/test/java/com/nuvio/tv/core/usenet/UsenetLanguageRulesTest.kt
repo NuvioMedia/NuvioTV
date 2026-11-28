@@ -13,11 +13,11 @@ class UsenetLanguageRulesTest {
 
     @Test fun `required matches any selected language and excluded tests every reported language`() {
         val releases = listOf(english, dutch, both, unknown)
-        val rules = UsenetLanguageRules(required = listOf("nl", "unknown"), excluded = listOf("en"))
+        val rules = UsenetFilterRules(required = listOf("nl", "unknown"), excluded = listOf("en"))
         assertEquals(setOf(dutch, both, unknown), NewznabProtocol.arrange(releases,
             UsenetSourceConfiguration(audioLanguageFilters = rules)).toSet())
         val config = UsenetSourceConfiguration(audioLanguageFilters = rules,
-            subtitleLanguageFilters = UsenetLanguageRules(required = listOf("en")))
+            subtitleLanguageFilters = UsenetFilterRules(required = listOf("en")))
         assertEquals(listOf(dutch), NewznabProtocol.arrange(releases, config))
         assertEquals(emptyList<UsenetRelease>(), NewznabProtocol.arrange(listOf(both), config.copy(
             audioLanguageFilters = rules.copy(excluded = listOf("en", "nl")), subtitleLanguageFilters = null)))
@@ -26,16 +26,16 @@ class UsenetLanguageRulesTest {
     @Test fun `included subtitles bypass advisory filters but password and limit still apply`() {
         val included = dutch.copy(title = "Film.2024.CAM", size = Long.MAX_VALUE)
         val config = UsenetSourceConfiguration(minResolution = 2160, maxSizeGb = 1, maxAgeDays = 1, maxResults = 1,
-            audioLanguageFilters = UsenetLanguageRules(required = listOf("ja")),
-            subtitleLanguageFilters = UsenetLanguageRules(included = listOf("en"), excluded = listOf("en")))
+            audioLanguageFilters = UsenetFilterRules(required = listOf("ja")),
+            subtitleLanguageFilters = UsenetFilterRules(included = listOf("en"), excluded = listOf("en")))
         assertEquals(listOf(included), NewznabProtocol.arrange(listOf(english, included,
             included.copy(nzbUrl = "zzz"), included.copy(nzbUrl = "aaa", passworded = true)), config))
     }
 
     @Test fun `earliest preferred match wins with independent sort switches`() {
         val releases = listOf(english.copy(size = 3), dutch.copy(size = 2), both.copy(size = 1))
-        val audio = UsenetLanguageRules(preferred = listOf("nl", "en"))
-        val subs = UsenetLanguageRules(preferred = listOf("en", "unknown"))
+        val audio = UsenetFilterRules(preferred = listOf("nl", "en"))
+        val subs = UsenetFilterRules(preferred = listOf("en", "unknown"))
         val config = UsenetSourceConfiguration(sort = UsenetSort.LARGEST, audioLanguageFilters = audio, subtitleLanguageFilters = subs)
         fun urls(c: UsenetSourceConfiguration) = NewznabProtocol.arrange(releases, c).map { it.nzbUrl }
         assertEquals(listOf("nl", "both", "en"), urls(config))
@@ -61,7 +61,7 @@ class UsenetLanguageRulesTest {
         val old = Json.decodeFromString<UsenetSourceConfiguration>("""{"preferredAudioLanguage":"ja","preferredSubtitleLanguage":"nl"}""")
         assertEquals(listOf("ja"), old.audioRules.preferred)
         assertEquals(listOf("nl"), old.subtitleRules.preferred)
-        val edited = old.copy(audioLanguageFilters = UsenetLanguageRules(), subtitleLanguageFilters = UsenetLanguageRules(
+        val edited = old.copy(audioLanguageFilters = UsenetFilterRules(), subtitleLanguageFilters = UsenetFilterRules(
             preferred = listOf("en", "nl"), required = listOf("original", "unknown"), sortEnabled = false))
         val decoded = Json.decodeFromString<UsenetSourceConfiguration>(Json.encodeToString(edited))
         assertEquals(emptyList<String>(), decoded.audioRules.preferred)

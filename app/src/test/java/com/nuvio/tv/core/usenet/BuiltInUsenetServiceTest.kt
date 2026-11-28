@@ -144,7 +144,7 @@ class BuiltInUsenetServiceTest {
     @Test fun `original language filters use one shared lookup even for an ID search`() = runTest {
         val indexer = UsenetIndexer(id = "one", name = "One", apiUrl = "https://one.test/api")
         val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer),
-            audioLanguageFilters = UsenetLanguageRules(required = listOf("original")))
+            audioLanguageFilters = UsenetFilterRules(required = listOf("original")))
         val client = mockk<NewznabClient>()
         coEvery { client.capabilities(indexer) } returns NewznabCapabilities()
         coEvery { client.search(indexer, any(), any()) } returns listOf(

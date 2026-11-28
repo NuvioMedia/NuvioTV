@@ -141,11 +141,42 @@ data class UsenetSourceConfiguration(
     // Single selections saved by older versions.
     val preferredAudioLanguage: String? = null,
     val preferredSubtitleLanguage: String? = null,
-    val audioLanguageFilters: UsenetLanguageRules? = null,
-    val subtitleLanguageFilters: UsenetLanguageRules? = null
+    val audioLanguageFilters: UsenetFilterRules? = null,
+    val subtitleLanguageFilters: UsenetFilterRules? = null,
+    val categoryFilters: Map<UsenetCriterion, UsenetFilterRules> = emptyMap(),
+    val sortPriority: List<UsenetCriterion>? = null,
+    val smallestFirst: Boolean = false,
+    val oldestFirst: Boolean = false
 ) {
-    val audioRules get() = audioLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredAudioLanguage))
-    val subtitleRules get() = subtitleLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredSubtitleLanguage))
+    val audioRules get() = audioLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredAudioLanguage))
+    val subtitleRules get() = subtitleLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredSubtitleLanguage))
+
+    fun rules(key: UsenetCriterion): UsenetFilterRules = when (key) {
+        UsenetCriterion.AUDIO_LANGUAGE -> audioRules
+        UsenetCriterion.SUBTITLE_LANGUAGE -> subtitleRules
+        UsenetCriterion.INDEXER -> categoryFilters[key]?.let { saved ->
+            val ids = indexers.map { it.id }.toSet()
+            saved.copy(required = saved.required.filter(ids::contains), excluded = saved.excluded.filter(ids::contains),
+                included = saved.included.filter(ids::contains), preferred = saved.preferred.filter(ids::contains))
+        } ?: UsenetFilterRules()
+        else -> categoryFilters[key] ?: UsenetFilterRules()
+    }
+
+    val effectivePriority: List<UsenetCriterion> get() = sortPriority?.distinct() ?: (
+        listOf(UsenetCriterion.AUDIO_LANGUAGE, UsenetCriterion.SUBTITLE_LANGUAGE) +
+            UsenetCriterion.entries.filter { it.categorical && !it.language }
+        ).filter { rules(it).let { rule -> rule.sortEnabled && rule.preferred.isNotEmpty() } }
+
+    fun withRules(key: UsenetCriterion, value: UsenetFilterRules): UsenetSourceConfiguration {
+        val updated = when (key) {
+            UsenetCriterion.AUDIO_LANGUAGE -> copy(audioLanguageFilters = value, preferredAudioLanguage = null)
+            UsenetCriterion.SUBTITLE_LANGUAGE -> copy(subtitleLanguageFilters = value, preferredSubtitleLanguage = null)
+            else -> copy(categoryFilters = categoryFilters + (key to value))
+        }
+        // A newly chosen preference joins the end of an explicitly ordered list.
+        return if (sortPriority != null && key !in sortPriority && rules(key).preferred.isEmpty() && value.preferred.isNotEmpty())
+            updated.copy(sortPriority = sortPriority + key) else updated
+    }
 
     val ready: Boolean get() = enabled && providers.any { it.enabled } && indexers.any { it.enabled }
 

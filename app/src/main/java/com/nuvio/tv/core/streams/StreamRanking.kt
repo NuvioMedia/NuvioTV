@@ -146,7 +146,7 @@ data class StreamRankingFacts(
 private object StreamReleaseParser {
     private fun pattern(value: String) = NativePattern.compile(value, NativePattern.CASE_INSENSITIVE)
     private fun token(value: String) = pattern("(?:^|[^a-z0-9])(?:$value)(?:\\z|[^a-z0-9])")
-    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360)p?(?:\\z|[^0-9])")
+    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360|240|144)p?(?:\\z|[^0-9])")
     private val uhd = token("4k|uhd")
     private val remux = token("remux")
     private val bluray = token("blu[ ._-]?ray|b[dr]rip|bdremux|b[dr]mv")

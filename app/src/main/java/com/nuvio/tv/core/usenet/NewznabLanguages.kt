@@ -4,7 +4,6 @@ import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.ui.util.LANGUAGE_NAME_ALIASES
 import com.nuvio.tv.ui.util.LANGUAGE_OVERRIDES
 import java.util.Locale
-import kotlinx.serialization.Serializable
 
 /** Map indexer track labels to the same language codes offered by the settings picker. */
 internal object NewznabLanguages {
@@ -79,28 +78,5 @@ internal object NewznabLanguages {
     }
 }
 
-private fun languageMatches(actual: String, selected: String): Boolean =
+internal fun languageMatches(actual: String, selected: String): Boolean =
     actual.equals(selected, ignoreCase = true) || actual.startsWith("$selected-", ignoreCase = true)
-
-@Serializable
-data class UsenetLanguageRules(
-    val required: List<String> = emptyList(),
-    val excluded: List<String> = emptyList(),
-    val included: List<String> = emptyList(),
-    val preferred: List<String> = emptyList(),
-    val sortEnabled: Boolean = true
-) {
-    val filters get() = required.isNotEmpty() || excluded.isNotEmpty()
-    val sorts get() = sortEnabled && preferred.isNotEmpty()
-    val needsOriginal get() = "original" in required || "original" in excluded ||
-        "original" in included || (sorts && "original" in preferred)
-
-    fun includes(tags: Set<String>) = included.any { choice -> tags.any { languageMatches(it, choice) } }
-
-    fun allows(tags: Set<String>) =
-        (required.isEmpty() || required.any { choice -> tags.any { languageMatches(it, choice) } }) &&
-            (excluded.isEmpty() || tags.any { tag -> excluded.none { languageMatches(tag, it) } })
-
-    fun rank(tags: Set<String>): Int = preferred.indexOfFirst { choice -> tags.any { languageMatches(it, choice) } }
-        .let { if (it < 0) preferred.size else it }
-}

@@ -3,6 +3,7 @@ package com.nuvio.tv.core.usenet
 import com.nuvio.tv.core.streams.StreamRankingCandidate
 import com.nuvio.tv.core.streams.StreamRankingEngines
 import com.nuvio.tv.core.streams.StreamRankingFacts
+import com.nuvio.tv.core.streams.StreamRankingResult
 import com.nuvio.tv.core.streams.StreamRankingField
 import java.io.StringReader
 import java.text.Normalizer
@@ -70,6 +71,7 @@ data class UsenetRelease(
     // Read from the title once: filtering and sorting read these thousands of times per search.
     val resolution: Int = RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
         ?: if (FOUR_K.containsMatchIn(title)) 2160 else 0
+    internal val filterTags by lazy(LazyThreadSafetyMode.PUBLICATION) { UsenetReleaseLabels.filterTags(this) }
     val rankingFacts: StreamRankingFacts by lazy(LazyThreadSafetyMode.PUBLICATION) { StreamRankingFacts.parse(title) }
     /** Its result's text, read once: the list is rebuilt as each indexer answers. */
     internal val labels: UsenetReleaseLabels by lazy(LazyThreadSafetyMode.PUBLICATION) { UsenetReleaseLabels.parse(title) }
@@ -96,7 +98,7 @@ data class UsenetRelease(
     }
 
     private companion object {
-        val RESOLUTION = Regex("(?i)(?<!\\d)(2160|1080|720|480|360)p?(?!\\d)")
+        val RESOLUTION = Regex("(?i)(?<!\\d)(2160|1440|1080|720|576|480|360|240|144)p?(?!\\d)")
         val FOUR_K = Regex("(?i)\\b4k\\b")
         val LOW_QUALITY = Regex("(?i)(?:^|[ ._-])(?:cam|hdcam|telesync|telecine|hdts|ts|tc|scr|dvdscr)(?:$|[ ._-])")
         val FULL_DISC = Regex("(?i)(?:^|[ ._(\\[-])(?:complete[ ._-]+(?:uhd[ ._-]+)?(?:blu-?ray|bd|dvd|mpeg)|bd(?:25|50|66|100)|bdmv|dvd[59]|iso)(?:$|[ ._)\\]-])")
@@ -604,7 +606,8 @@ object NewznabProtocol {
         now: Long = System.currentTimeMillis(), seasonEpisodes: Map<Int, Int>? = null,
         series: Boolean = false): List<UsenetRelease> {
         val order = config.indexers.mapIndexed { i, indexer -> indexer.id to i }.toMap()
-        val copyOrder = preferLanguages(config, compareBy { order[it.indexerId] ?: Int.MAX_VALUE })
+        val byIndexer = compareBy<UsenetRelease> { order[it.indexerId] ?: Int.MAX_VALUE }
+        val copyOrder = UsenetResultOrder(config, seasonEpisodes).comparator?.then(byIndexer) ?: byIndexer
         fun name(release: UsenetRelease) =
             release.title.lowercase(Locale.ROOT).replace(NON_WORD, " ").trim()
         return releases.groupBy(::name).values.map { copies ->
@@ -622,16 +625,14 @@ object NewznabProtocol {
      */
     fun arrange(releases: List<UsenetRelease>, config: UsenetSourceConfiguration,
         now: Long = System.currentTimeMillis(), seasonEpisodes: Map<Int, Int>? = null, series: Boolean = false,
+        onScored: ((StreamRankingResult<UsenetRelease>) -> Unit)? = null,
         rank: (UsenetRelease) -> Int = { 0 }): List<UsenetRelease> {
         val priority = config.indexers.mapIndexed { i, indexer -> indexer.id to i }.toMap()
-        val audio = config.audioRules
-        val subtitles = config.subtitleRules
+        val preferences = UsenetResultOrder(config, seasonEpisodes)
         val filtered = releases.filter {
             if (it.passworded) return@filter false
-            if ((audio.included.isNotEmpty() && audio.includes(it.audioTags)) ||
-                (subtitles.included.isNotEmpty() && subtitles.includes(it.subtitleTags))) return@filter true
-            if (audio.filters && !audio.allows(it.audioTags)) return@filter false
-            if (subtitles.filters && !subtitles.allows(it.subtitleTags)) return@filter false
+            if (preferences.includes(it)) return@filter true
+            if (!preferences.allows(it)) return@filter false
             (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
                 (config.minResolution == 0 || it.resolution >= config.minResolution) &&
                 (config.maxSizeGb == 0 || it.episodeSize(seasonEpisodes) in 1..config.maxSizeGb.toLong() * 1024 * 1024 * 1024) &&
@@ -651,8 +652,10 @@ object NewznabProtocol {
                     mediaType = if (series) "series" else "movie"), release.nzbUrl,
                     reliability = rank(release), indexerOrder = priority[release.indexerId] ?: Int.MAX_VALUE)
             }
-            val languageOrder = if (audio.sorts || subtitles.sorts) preferLanguages(config, Comparator { _, _ -> 0 }) else null
-            return StreamRankingEngines.get(profile).rank(candidates, now, languageOrder).take(config.resultLimit).map { it.candidate.value }
+            return StreamRankingEngines.get(profile).rank(candidates, now, preferences.comparator).take(config.resultLimit).map {
+                onScored?.invoke(it)
+                it.candidate.value
+            }
         }
         val primary = when (config.sort) {
             UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }
@@ -663,19 +666,9 @@ object NewznabProtocol {
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
             UsenetSort.INDEXER -> compareBy<UsenetRelease> { priority[it.indexerId] ?: Int.MAX_VALUE }
         }
-        return filtered.sortedWith(compareBy(rank).then(preferLanguages(config, primary)).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
+        return filtered.sortedWith(compareBy(rank).then(preferences.comparator?.then(primary) ?: primary).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
             .distinctBy { it.nzbUrl }.take(config.resultLimit)
-    }
-
-    /** Each enabled language list ranks by its earliest match. The chosen sort breaks ties. */
-    private fun preferLanguages(config: UsenetSourceConfiguration, sort: Comparator<UsenetRelease>): Comparator<UsenetRelease> {
-        val audio = config.audioRules
-        val subtitles = config.subtitleRules
-        var ordered = sort
-        if (subtitles.sorts) ordered = compareBy<UsenetRelease> { subtitles.rank(it.subtitleTags) }.then(ordered)
-        if (audio.sorts) ordered = compareBy<UsenetRelease> { audio.rank(it.audioTags) }.then(ordered)
-        return ordered
     }
 
     private fun document(xml: String): Element {
