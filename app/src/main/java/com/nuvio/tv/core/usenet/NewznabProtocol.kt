@@ -38,7 +38,8 @@ data class UsenetSearchRequest(
     val votes: Int? = null,
     val season: Int? = null,
     val episode: Int? = null,
-    val series: Boolean = false
+    val series: Boolean = false,
+    val originalLanguage: String? = null
 )
 
 /** Another series of a series' name: its first air year, origin countries and vote count. */
@@ -61,7 +62,8 @@ data class UsenetRelease(
     val indexerName: String = "",
     val passworded: Boolean = false,
     val audioLanguages: Set<String> = emptySet(),
-    val subtitleLanguages: Set<String> = emptySet()
+    val subtitleLanguages: Set<String> = emptySet(),
+    val originalLanguage: String? = null
 ) {
     // Read from the title once: filtering and sorting read these thousands of times per search.
     val resolution: Int = RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
@@ -620,6 +622,8 @@ object NewznabProtocol {
         now: Long = System.currentTimeMillis(), seasonEpisodes: Map<Int, Int>? = null, series: Boolean = false,
         rank: (UsenetRelease) -> Int = { 0 }): List<UsenetRelease> {
         val priority = config.indexers.mapIndexed { i, indexer -> indexer.id to i }.toMap()
+        val audio = config.audioRules
+        val subtitles = config.subtitleRules
         val filtered = releases.filter {
             !it.passworded && (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
                 (config.minResolution == 0 || it.resolution >= config.minResolution) &&
@@ -656,17 +660,14 @@ object NewznabProtocol {
             .distinctBy { it.nzbUrl }.take(config.resultLimit)
     }
 
-    /** Audio is the first preference, subtitles the second. The chosen sort breaks ties. */
+    /** Each enabled language list ranks by its earliest match. The chosen sort breaks ties. */
     private fun preferLanguages(config: UsenetSourceConfiguration, sort: Comparator<UsenetRelease>): Comparator<UsenetRelease> {
-        val audio = config.preferredAudioLanguage?.lowercase(Locale.ROOT)
-        val subtitles = config.preferredSubtitleLanguage?.lowercase(Locale.ROOT)
-        if (audio == null && subtitles == null) return sort
-
-        fun Set<String>.matches(code: String?) =
-            code != null && (code in this || any { it.startsWith("$code-") })
-
-        return compareByDescending<UsenetRelease> { it.audioLanguages.matches(audio) }
-            .thenByDescending { it.subtitleLanguages.matches(subtitles) }.then(sort)
+        val audio = config.audioRules
+        val subtitles = config.subtitleRules
+        var ordered = sort
+        if (subtitles.sorts) ordered = compareBy<UsenetRelease> { subtitles.rank(it.subtitleTags) }.then(ordered)
+        if (audio.sorts) ordered = compareBy<UsenetRelease> { audio.rank(it.audioTags) }.then(ordered)
+        return ordered
     }
 
     private fun document(xml: String): Element {

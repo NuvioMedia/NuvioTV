@@ -424,6 +424,8 @@ class BuiltInUsenetService @Inject constructor(
             val factsLookup = if (!series) null else launch {
                 withTimeoutOrNull(ID_CHECK_WAIT_MS) { metadata.await() }?.let { seriesFacts.set(it) }
             }
+            val needsOriginal = config.audioRules.needsOriginal || config.subtitleRules.needsOriginal
+            if (needsOriginal) title.start()
             val releases = mutableListOf<UsenetRelease>()
             val servers = config.providers.filter { it.enabled }.map { it.serverUrl() }
             // Each season's episode count lets season packs, of one season or several, be filtered and

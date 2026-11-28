@@ -138,6 +138,9 @@ data class UsenetSourceConfiguration(
     /** Null: after every addon. Otherwise the URLs of the addons placed above it; see [BuiltInUsenetOrder]. */
     val addonsAbove: List<String>? = null
 ) {
+    val audioRules get() = audioLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredAudioLanguage))
+    val subtitleRules get() = subtitleLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredSubtitleLanguage))
+
     val ready: Boolean get() = enabled && providers.any { it.enabled } && indexers.any { it.enabled }
 
     /** Has a provider and an indexer, so it can be listed among the addons even while switched off. */
