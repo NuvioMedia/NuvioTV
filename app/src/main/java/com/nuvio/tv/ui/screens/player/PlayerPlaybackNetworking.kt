@@ -38,6 +38,9 @@ internal object PlayerPlaybackNetworking {
 
     private val playbackHostnameVerifier = HostnameVerifier { _, _ -> true }
 
+    private const val FALLBACK_USER_AGENT = "NuvioPlayer/1.0"
+    private val UA_REJECTION_CODES = setOf(428, 403)
+
     private val sslContext: SSLContext by lazy {
         SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<TrustManager>(trustAllManager), SecureRandom())
@@ -92,6 +95,7 @@ internal object PlayerPlaybackNetworking {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            .addInterceptor(::retryWithFallbackUserAgentOnRejection)
             .addInterceptor { chain ->
                 val request = chain.request()
                 try {
@@ -102,6 +106,22 @@ internal object PlayerPlaybackNetworking {
                 }
             }
             .build()
+    }
+
+    internal fun retryWithFallbackUserAgentOnRejection(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        val userAgent = request.header("User-Agent")
+        val looksLikeBrowser = userAgent?.startsWith("Mozilla/", ignoreCase = true) == true
+        if (response.code !in UA_REJECTION_CODES || !looksLikeBrowser) {
+            return response
+        }
+        response.close()
+        return chain.proceed(
+            request.newBuilder()
+                .header("User-Agent", FALLBACK_USER_AGENT)
+                .build()
+        )
     }
 
     /**
