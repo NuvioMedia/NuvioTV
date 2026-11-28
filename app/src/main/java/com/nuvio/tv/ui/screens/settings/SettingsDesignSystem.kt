@@ -1057,7 +1057,8 @@ internal fun <T> SettingsMultiChoiceDialog(
     subtitle: String? = null,
     width: Dp = 520.dp,
     maxHeight: Dp = 420.dp,
-    maxSelections: Int? = null
+    maxSelections: Int? = null,
+    preserveSelectionOrder: Boolean = false
 ) {
     val focusRequester = remember { FocusRequester() }
     val selected = remember(selectedValues) { mutableStateListOf<T>().also { it.addAll(selectedValues) } }

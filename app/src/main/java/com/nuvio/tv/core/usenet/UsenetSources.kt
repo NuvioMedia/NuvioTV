@@ -60,7 +60,8 @@ data class UsenetIndexer(
      */
     val apiPath: String = "",
     /** Null uses the global fetch setting; zero reads all pages. Independent of the display limit. */
-    val fetchResultsLimit: Int? = null
+    val fetchResultsLimit: Int? = null,
+    val searchMode: UsenetSearchMode = UsenetSearchMode.AUTO
 ) {
     /**
      * The Newznab endpoint: [apiUrl] with [apiPath] appended, keeping the URL's query parameters.
@@ -136,7 +137,12 @@ data class UsenetSourceConfiguration(
     /** On: results show as each indexer answers. Off: the list shows once all answered, or after a short wait. */
     val progressiveResults: Boolean = false,
     /** Null: after every addon. Otherwise the URLs of the addons placed above it; see [BuiltInUsenetOrder]. */
-    val addonsAbove: List<String>? = null
+    val addonsAbove: List<String>? = null,
+    // Single selections saved by older versions.
+    val preferredAudioLanguage: String? = null,
+    val preferredSubtitleLanguage: String? = null,
+    val audioLanguageFilters: UsenetLanguageRules? = null,
+    val subtitleLanguageFilters: UsenetLanguageRules? = null
 ) {
     val audioRules get() = audioLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredAudioLanguage))
     val subtitleRules get() = subtitleLanguageFilters ?: UsenetLanguageRules(preferred = listOfNotNull(preferredSubtitleLanguage))

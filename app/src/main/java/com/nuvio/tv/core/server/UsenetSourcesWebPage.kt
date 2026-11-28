@@ -246,6 +246,7 @@ function openIndexer(x) {
   secretHint($('iKey'), x && x.hasKey);
   $('iPriority').value = x ? x.priority : 1;
   $('iFetchLimit').value = x ? (x.fetchResultsLimit ?? -1) : -1;
+  $('iSearchMode').value = x?.searchMode || 'AUTO';
   $('indexerForm').classList.add('open');
   setStatus('');
   $('iName').focus();
@@ -257,7 +258,7 @@ function providerValue() {
 }
 function indexerValue() {
   return { id: editing.indexer, name: $('iName').value, apiUrl: $('iUrl').value, apiPath: $('iPath').value, apiKey: $('iKey').value,
-    priority: parseInt($('iPriority').value, 10), fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
+    priority: parseInt($('iPriority').value, 10), searchMode: $('iSearchMode').value, fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
 }
 async function run(button, pending, action) {
   button.disabled = true;

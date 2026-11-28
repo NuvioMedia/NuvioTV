@@ -181,6 +181,10 @@ internal fun UsenetSourcesCard(
                     value = languageOptions.firstOrNull { it.value == configuration.ranking.preferredLanguage }?.title,
                     onClick = { picker = "rankingLanguage" })
             }
+            SettingsActionRow(title = stringResource(R.string.usenet_audio_languages), subtitle = null,
+                onClick = { picker = "audioLanguage" })
+            SettingsActionRow(title = stringResource(R.string.usenet_subtitle_languages), subtitle = null,
+                onClick = { picker = "subtitleLanguage" })
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_ranking_phone),
                 subtitle = stringResource(R.string.usenet_ranking_phone_desc),
                 onClick = { phoneEntry = rankingPhoneRow; setUpFromPhone(UsenetSourcesConfigServer.OPEN_RANKING) }, modifier = Modifier.focusRequester(rankingPhoneRow))
@@ -242,6 +246,18 @@ internal fun UsenetSourcesCard(
                 selectedValue = configuration.indexerResultsLimit,
                 onOptionSelected = { update(configuration.copy(indexerResultsLimit = it)); picker = null },
                 onDismiss = { picker = null })
+        }
+        "audioLanguage", "subtitleLanguage" -> {
+            val audio = picker == "audioLanguage"
+            UsenetLanguageDialog(
+                audio = audio,
+                rules = if (audio) configuration.audioRules else configuration.subtitleRules,
+                onUpdate = { rules ->
+                    update(if (audio) configuration.copy(audioLanguageFilters = rules, preferredAudioLanguage = null)
+                        else configuration.copy(subtitleLanguageFilters = rules, preferredSubtitleLanguage = null))
+                },
+                onDismiss = { picker = null }
+            )
         }
         "resolution", "size", "age", "limit" -> {
             val key = picker
@@ -483,13 +499,20 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
     var key by remember { mutableStateOf(item.apiKey) }
     var fetchLimit by remember { mutableStateOf(item.fetchResultsLimit) }
     var choosingFetchLimit by remember { mutableStateOf(false) }
+    var searchMode by remember { mutableStateOf(item.searchMode) }
+    var choosingMode by remember { mutableStateOf(false) }
+    val modes = listOf(
+        SettingsPickerOption(UsenetSearchMode.AUTO, stringResource(R.string.usenet_search_auto)),
+        SettingsPickerOption(UsenetSearchMode.FORCED_QUERY, stringResource(R.string.usenet_search_forced_query)),
+        SettingsPickerOption(UsenetSearchMode.BOTH, stringResource(R.string.usenet_search_both))
+    )
     var error by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     // Keyed by the tested values, so a result that arrives after an edit is not shown for the new values.
     var tested by remember { mutableStateOf<Pair<UsenetIndexer, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
     fun value() = item.copy(name = name.trim(), apiUrl = url.trim(), apiPath = path.trim(), apiKey = key.trim(),
-        fetchResultsLimit = fetchLimit)
+        fetchResultsLimit = fetchLimit, searchMode = searchMode)
     val fetchOptions = listOf(
         SettingsPickerOption(-1, stringResource(R.string.usenet_fetch_default)),
         SettingsPickerOption(0, stringResource(R.string.usenet_fetch_unlimited))
@@ -500,6 +523,12 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
             selectedValue = fetchLimit ?: -1,
             onOptionSelected = { fetchLimit = it.takeUnless { value -> value == -1 }; choosingFetchLimit = false },
             onDismiss = { choosingFetchLimit = false })
+        return
+    }
+    if (choosingMode) {
+        SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_search_mode),
+            subtitle = stringResource(R.string.usenet_search_mode_hint), options = modes, selectedValue = searchMode,
+            onOptionSelected = { searchMode = it; choosingMode = false }, onDismiss = { choosingMode = false })
         return
     }
     NuvioDialog(title = stringResource(if (isNew) R.string.usenet_add_indexer else R.string.usenet_edit_indexer), subtitle = stringResource(R.string.usenet_indexer_hint), onDismiss = onDismiss) {
@@ -514,6 +543,8 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
                 subtitle = stringResource(R.string.usenet_fetch_limit_description),
                 value = fetchOptions.firstOrNull { it.value == (fetchLimit ?: -1) }?.title ?: fetchLimit.toString(),
                 onClick = { choosingFetchLimit = true })
+            SettingsActionRow(title = stringResource(R.string.usenet_search_mode), subtitle = null,
+                value = modes.first { it.value == searchMode }.title, onClick = { choosingMode = true })
         }
         if (error) Text(stringResource(R.string.usenet_indexer_invalid), color = NuvioTheme.colors.TextSecondary)
         val result = tested?.takeIf { it.first == value() }?.second

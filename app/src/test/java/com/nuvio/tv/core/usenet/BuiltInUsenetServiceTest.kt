@@ -152,13 +152,11 @@ class BuiltInUsenetServiceTest {
         val tmdb = mockk<TmdbService>()
         val api = mockk<TmdbApi>()
         coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
-        coEvery { api.getMovieDetails(10, any(), any()) } returns Response.success(mockk<TmdbDetailsResponse>(relaxed = true) {
-            every { originalLanguage } returns "fr"
-        })
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie", originalLanguage = "fr"))
         val found = BuiltInUsenetService(client, tmdb, api).search(config, "movie", "tt1", null, null)
             .toList().mapNotNull { it.group }.last().streams
         assertEquals(listOf("Movie.2020.French"), found.map { it.title })
-        coVerify(exactly = 1) { api.getMovieDetails(10, any(), any()) }
+        coVerify(exactly = 1) { api.getMovieNames(10, any()) }
     }
 
     @Test fun `every indexer is searched by default and repeated releases are kept unless hidden`() = runTest {
@@ -556,7 +554,7 @@ class BuiltInUsenetServiceTest {
         val tmdb = mockk<TmdbService>()
         val api = mockk<TmdbApi>()
         coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
-        coEvery { api.getMovieDetails(10, any(), any()) } returns Response.success(TmdbDetailsResponse(id = 10, title = "Movie"))
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie"))
         val service = BuiltInUsenetService(client, tmdb, api)
         val indexer = UsenetIndexer(name = "Index", apiUrl = "https://index.test/api")
         val idHit = release(indexer, "Movie.2020.2160p")
@@ -601,15 +599,15 @@ class BuiltInUsenetServiceTest {
         val api = mockk<TmdbApi>()
         coEvery { client.capabilities(indexer) } returns NewznabCapabilities()
         coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
-        coEvery { api.getMovieDetails(10, any(), any()) } returns Response.success(TmdbDetailsResponse(id = 10, title = "Movie"))
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie"))
         val service = BuiltInUsenetService(client, tmdb, api)
         suspend fun result() = service.search(config, "movie", "tt1", null, null).toList().single().group!!.streams.single().title
-        coEvery { client.search(indexer, match { it.imdbId != null }, any()) } returns listOf(release(indexer, "ID match"))
+        coEvery { client.search(indexer, match { it.imdbId != null }, any()) } returns listOf(release(indexer, "Movie.2020.ID.Match"))
         coEvery { client.search(indexer, match { it.imdbId == null }, any()) } throws IndexerCooldownException(100)
-        assertEquals("ID match", result())
+        assertEquals("Movie.2020.ID.Match", result())
         coEvery { client.search(indexer, match { it.imdbId != null }, any()) } throws IllegalStateException("ID search unavailable")
-        coEvery { client.search(indexer, match { it.imdbId == null }, any()) } returns listOf(release(indexer, "Title match"))
-        assertEquals("Title match", result())
+        coEvery { client.search(indexer, match { it.imdbId == null }, any()) } returns listOf(release(indexer, "Movie.2020.Title.Match"))
+        assertEquals("Movie.2020.Title.Match", result())
     }
 
     @Test fun `the original title is searched when the id and the title find nothing`() = runTest {

@@ -65,6 +65,8 @@ data class UsenetRelease(
     val subtitleLanguages: Set<String> = emptySet(),
     val originalLanguage: String? = null
 ) {
+    internal val audioTags by lazy { NewznabLanguages.releaseTags(this, subtitles = false) }
+    internal val subtitleTags by lazy { NewznabLanguages.releaseTags(this, subtitles = true) }
     // Read from the title once: filtering and sorting read these thousands of times per search.
     val resolution: Int = RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
         ?: if (FOUR_K.containsMatchIn(title)) 2160 else 0
@@ -609,7 +611,7 @@ object NewznabProtocol {
             if (copies.size == 1) return@map copies.first()
             // A preferred copy hidden by a filter (no size, passworded) must not hide the others.
             copies.filter { arrange(listOf(it), config, now, seasonEpisodes, series).isNotEmpty() }.ifEmpty { copies }
-                .minBy { order[it.indexerId] ?: Int.MAX_VALUE }
+                .minWith(copyOrder)
         }
     }
 
@@ -625,7 +627,12 @@ object NewznabProtocol {
         val audio = config.audioRules
         val subtitles = config.subtitleRules
         val filtered = releases.filter {
-            !it.passworded && (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
+            if (it.passworded) return@filter false
+            if ((audio.included.isNotEmpty() && audio.includes(it.audioTags)) ||
+                (subtitles.included.isNotEmpty() && subtitles.includes(it.subtitleTags))) return@filter true
+            if (audio.filters && !audio.allows(it.audioTags)) return@filter false
+            if (subtitles.filters && !subtitles.allows(it.subtitleTags)) return@filter false
+            (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
                 (config.minResolution == 0 || it.resolution >= config.minResolution) &&
                 (config.maxSizeGb == 0 || it.episodeSize(seasonEpisodes) in 1..config.maxSizeGb.toLong() * 1024 * 1024 * 1024) &&
                 (config.maxAgeDays == 0 || it.publishedAt > 0 && now - it.publishedAt <= config.maxAgeDays.toLong() * 86400000)
@@ -638,13 +645,14 @@ object NewznabProtocol {
                 val perEpisodeKnown = release.packSeasons.isEmpty() ||
                     release.packSeasons.all { (seasonEpisodes?.get(it) ?: 0) > 0 }
                 StreamRankingCandidate(release, release.rankingFacts.copy(
-                    knownLanguages = if (useLanguages) release.rankingFacts.languages else null,
+                    knownLanguages = if (useLanguages) release.audioLanguages.ifEmpty { release.rankingFacts.languages } else null,
                     sizeBytes = release.episodeSize(seasonEpisodes).takeIf { it > 0 && perEpisodeKnown },
                     publishedAt = release.publishedAt.takeIf { it > 0 }, indexer = release.indexerName,
                     mediaType = if (series) "series" else "movie"), release.nzbUrl,
                     reliability = rank(release), indexerOrder = priority[release.indexerId] ?: Int.MAX_VALUE)
             }
-            return StreamRankingEngines.get(profile).rank(candidates, now).take(config.resultLimit).map { it.candidate.value }
+            val languageOrder = if (audio.sorts || subtitles.sorts) preferLanguages(config, Comparator { _, _ -> 0 }) else null
+            return StreamRankingEngines.get(profile).rank(candidates, now, languageOrder).take(config.resultLimit).map { it.candidate.value }
         }
         val primary = when (config.sort) {
             UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }
@@ -655,7 +663,7 @@ object NewznabProtocol {
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
             UsenetSort.INDEXER -> compareBy<UsenetRelease> { priority[it.indexerId] ?: Int.MAX_VALUE }
         }
-        return filtered.sortedWith(compareBy(rank).then(primary).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
+        return filtered.sortedWith(compareBy(rank).then(preferLanguages(config, primary)).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
             .distinctBy { it.nzbUrl }.take(config.resultLimit)
     }

@@ -160,7 +160,16 @@ because each step reaches the 250 MB mark and the ladder climbs further. This
 counts against a block account; the result shows how much. A provider that lacks the
 test articles cannot be measured, and the run says so.
 
-Searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
+Each indexer has a **Search mode** in the TV editor and phone setup.
+**Automatic** (the default) uses an ID when possible and tries the title if
+the ID returns no matches. **Forced Query** always searches by title.
+**Both** combines ID and title matches in the same Built-in Usenet group,
+even when the ID search succeeds. If the indexer has no supported ID, Both
+uses the same title search as Forced Query. Repeated releases from that indexer
+are shown once, before the result limit. **Hide repeated releases** also merges
+copies across indexers.
+
+ID searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
 only, looked up through TMDB) and TMDB IDs.
 Title searches require TMDB metadata. Titles
 are queried and compared the way release names spell them: without accents
@@ -210,6 +219,26 @@ after 5 seconds and fills in from there. **Show results as each indexer answers*
 (off by default, under Search results) updates the list as each indexer finishes
 instead. Each result is named after its resolution and indexer, such as
 `Usenet • 4K • geek`. Sort by resolution, size, age or indexer priority. Native Balanced, Best Quality, Smaller Files and 1080p / SDR profiles add quality tiers, release-group scores and conditional rules. Choose a preset and an optional preferred language on the TV, or edit and preview a custom profile from the phone setup page. Sorting applies only to this built-in Usenet group; addon-supplied NZBs and other sources keep their existing order. See [Native sorting profiles](docs/USENET_SORTING.md).
+
+**Audio languages** and **Subtitle languages** each have four lists. All start empty.
+A previous single language preference becomes the first preferred language.
+
+- **Required** keeps releases matching any choice on that list.
+- **Excluded** hides releases when every reported language for that track type is excluded.
+  An English and Dutch release stays eligible when you exclude only English.
+- **Included** keeps a matching release through both language lists and the quality, size
+  and age filters. Password checks, duplicate handling and the result limit still apply.
+- **Preferred** ranks releases by the first matching choice in **Preference order**.
+  Select a language and its new position with the TV remote. Turn off **Sort by
+  preferred languages** to pause ranking for that list. Audio order applies first,
+  then subtitle order, then your usual result sort.
+
+Audio and subtitle languages are read separately from Newznab metadata. Release
+names can also supply audio language hints and tags such as **Dual Audio**, **Multi**
+and **Dubbed**. A multi-subtitle label applies to subtitles. **Original** matches a
+language that agrees with the title’s original language from TMDB. **Unknown** matches
+when Nuvio has no language or tag for that track type.
+
 Filters cover minimum resolution, maximum size, maximum age, CAM/screener
 releases, full Blu-ray/DVD discs (off by default: a Blu-ray disc plays from its feature clip; remuxes always show) and result count. Passworded NZBs are always excluded. Unknown sizes
 or dates are excluded when their corresponding maximum filter is enabled.
