@@ -46,7 +46,6 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import com.nuvio.tv.ui.components.NuvioDialog
-import com.nuvio.tv.ui.util.languageCodeToName
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

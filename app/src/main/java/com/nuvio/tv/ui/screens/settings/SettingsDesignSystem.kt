@@ -1162,7 +1162,10 @@ internal fun <T> SettingsMultiChoiceDialog(
                 )
                 SettingsDialogActionButton(
                     text = stringResource(R.string.action_save),
-                    onClick = { onValuesSelected(options.map { it.value }.filter { selected.contains(it) }) },
+                    onClick = {
+                        onValuesSelected(if (preserveSelectionOrder) selected.toList()
+                            else options.map { it.value }.filter { it in selected })
+                    },
                     primary = true
                 )
             }
