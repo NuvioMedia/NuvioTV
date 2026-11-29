@@ -13,6 +13,10 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import com.nuvio.tv.core.tracking.TrackingSeekScrobblePolicy
+import com.nuvio.tv.domain.model.WatchProgress
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,8 +25,13 @@ import org.junit.Test
 
 class FloppyScrobbleBodyTest {
     @Test
-    fun `a stop at or above eighty percent is completed`() {
-        val body = body(TrackingScrobbleAction.STOP, movie(), 80.0)!!
+    fun `completion agrees with the app's own watched mark`() {
+        assertEquals(WatchProgress.COMPLETED_THRESHOLD * 100.0, FLOPPY_COMPLETED_PERCENT, 0.001)
+    }
+
+    @Test
+    fun `a stop at or above ninety percent is completed`() {
+        val body = body(TrackingScrobbleAction.STOP, movie(), 90.0)!!
 
         assertEquals("stop", body.text("action"))
         assertEquals("movie", body.text("media_type"))
@@ -30,18 +39,128 @@ class FloppyScrobbleBodyTest {
     }
 
     @Test
-    fun `a stop below eighty percent is not completed and carries no position`() {
-        val body = body(TrackingScrobbleAction.STOP, movie(), 79.9)!!
+    fun `a stop between eighty and ninety percent stays in progress`() {
+        val body = body(TrackingScrobbleAction.STOP, movie(), 85.0)!!
 
         assertFalse(body["completed"]!!.jsonPrimitive.boolean)
-        assertNull(body["position_seconds"])
-        assertNull(body["duration_seconds"])
+        assertEquals(85.0, body["progress_percent"]!!.jsonPrimitive.double, 0.001)
     }
 
     @Test
-    fun `a stop under one percent is a skim and is not sent`() {
-        assertNull(body(TrackingScrobbleAction.STOP, movie(), 0.99))
+    fun `every action carries the percent and a known position and duration`() {
+        for (action in TrackingScrobbleAction.entries) {
+            val event = TrackingScrobbleEvent(movie(), 42.5, positionSeconds = 2550L, durationSeconds = 6000L)
+            val body = floppyScrobbleBody(action, event)!!
+
+            assertEquals(42.5, body["progress_percent"]!!.jsonPrimitive.double, 0.001)
+            assertEquals(2550L, body["position_seconds"]!!.jsonPrimitive.long)
+            assertEquals(6000L, body["duration_seconds"]!!.jsonPrimitive.long)
+        }
+    }
+
+    @Test
+    fun `a percent alone sends no invented position`() {
+        val body = body(TrackingScrobbleAction.PAUSE, movie(), 42.5)!!
+
+        assertNull(body["position_seconds"])
+        assertNull(body["duration_seconds"])
+        assertNull(floppyScrobbleBody(TrackingScrobbleAction.PAUSE, TrackingScrobbleEvent(movie(), 10.0, 5L, null))!!["position_seconds"])
+    }
+
+    @Test
+    fun `a stop under one percent is sent as a pause so it makes no entry or watch`() {
+        for (percent in listOf(0.0, 0.99)) {
+            val body = body(TrackingScrobbleAction.STOP, movie(), percent)!!
+            assertEquals("pause", body.text("action"))
+            assertNull(body["completed"])
+            assertNull(body["client_event_id"])
+        }
         assertEquals("stop", body(TrackingScrobbleAction.STOP, movie(), 1.0)!!.text("action"))
+    }
+
+    @Test
+    fun `only a stop carries a client event id`() {
+        val ids = { completed: Boolean -> "id-$completed" }
+        val stop = floppyScrobbleBody(TrackingScrobbleAction.STOP, TrackingScrobbleEvent(movie(), 95.0), ids)!!
+        val start = floppyScrobbleBody(TrackingScrobbleAction.START, TrackingScrobbleEvent(movie(), 1.0), ids)!!
+
+        assertEquals("id-true", stop.text("client_event_id"))
+        assertNull(start["client_event_id"])
+    }
+
+    @Test
+    fun `stop ids repeat for a retry within a session and differ between sessions and seeks`() {
+        var next = 0
+        val ids = FloppyEventIds { "s${++next}" }
+        val media = movie()
+
+        ids.opened(media)
+        val seekStop = ids.forStop(media, completed = false)
+        ids.opened(media) // the restart after a seek
+        val finalStop = ids.forStop(media, completed = true)
+        val rewatchStop = ids.forStop(media, completed = true) // no start: still a new session
+
+        assertEquals(3, setOf(seekStop, finalStop, rewatchStop).size)
+    }
+
+    @Test
+    fun `stops in one session are numbered and a completed stop closes it`() {
+        val ids = FloppyEventIds { "fixed" }
+        val media = movie()
+
+        ids.opened(media)
+        assertEquals("nuvio-stop-fixed-1", ids.forStop(media, completed = false))
+        assertEquals("nuvio-stop-fixed-2", ids.forStop(media, completed = true))
+        assertEquals("nuvio-stop-fixed-1", ids.forStop(media, completed = false))
+    }
+
+    @Test
+    fun `sessions are kept apart per episode`() {
+        var next = 0
+        val ids = FloppyEventIds { "s${++next}" }
+        val one = show(TrackingEpisode(season = 1, number = 1))
+        val two = show(TrackingEpisode(season = 1, number = 2))
+
+        ids.opened(one)
+        ids.opened(two)
+
+        assertTrue(ids.forStop(one, false) != ids.forStop(two, false))
+    }
+
+    @Test
+    fun `episodes marked in one batch get distinct event ids`() {
+        val at = 1_762_150_000_000L
+        val ids = (1..3).map {
+            floppyManualMarkBody(TrackingHistoryItem(show(TrackingEpisode(season = 1, number = it)), at))!!
+                .text("client_event_id")
+        }
+
+        assertEquals(3, ids.toSet().size)
+    }
+
+    @Test
+    fun `an unwatch carries an id that differs per episode and per request`() {
+        val e1 = show(TrackingEpisode(season = 1, number = 1))
+        val e2 = show(TrackingEpisode(season = 1, number = 2))
+        val ids = setOf(
+            floppyUnwatchBody(e1, 1000L)!!.text("client_event_id"),
+            floppyUnwatchBody(e2, 1000L)!!.text("client_event_id"),
+            floppyUnwatchBody(e1, 2000L)!!.text("client_event_id")
+        )
+
+        assertEquals(3, ids.size)
+        assertEquals(floppyUnwatchBody(e1, 1000L), floppyUnwatchBody(e1, 1000L))
+    }
+
+    @Test
+    fun `floppy alone asks for a stop and restart at a seek`() {
+        assertEquals(
+            TrackingSeekScrobblePolicy.STOP_AND_RESTART,
+            FloppyTrackingScrobbler(
+                auth = io.mockk.mockk(relaxed = true),
+                api = io.mockk.mockk(relaxed = true)
+            ).seekScrobblePolicy
+        )
     }
 
     @Test
