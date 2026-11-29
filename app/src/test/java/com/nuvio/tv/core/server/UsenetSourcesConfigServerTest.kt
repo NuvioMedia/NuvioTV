@@ -178,6 +178,17 @@ class UsenetSourcesConfigServerTest {
         assertTrue(ranking.languages.any { it.code == "nl" })
     }
 
+    @Test fun `the current sorting preview mixes equal priorities by size, as results do`() {
+        val request = RankingPreviewRequest(StreamRankingSettings(), listOf(
+            RankingPreviewSample("Film.2160p.WEB-DL-A1", 30.0, indexer = "First"),
+            RankingPreviewSample("Film.2160p.WEB-DL-A2", 10.0, indexer = "First"),
+            RankingPreviewSample("Film.2160p.WEB-DL-B1", 20.0, indexer = "Second")))
+        fun titles(priorities: Map<String, Int>) = UsenetRankingPhone.preview(request,
+            UsenetRankingPhone.original(com.nuvio.tv.core.usenet.UsenetSort.QUALITY), priorities).results.map { it.title.takeLast(2) }
+        assertEquals(listOf("A1", "B1", "A2"), titles(mapOf("first" to 1, "second" to 1)))
+        assertEquals(listOf("A1", "B1", "A2"), titles(mapOf("first" to 2, "second" to 1)))
+    }
+
     @Test fun `saving and previewing a profile preserve all sources and preview does not save`() {
         val original = setup.configuration
         val profile = StreamRankingPresets.profile(StreamRankingPreset.BEST_QUALITY)
