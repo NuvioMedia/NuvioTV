@@ -179,11 +179,16 @@ class NewznabProtocolTest {
             <newznab:response offset="0" total="8"/>
             <item><title>Movie.2020.2160p</title><pubDate>Fri, 09 Oct 2026 12:00:00 +0000</pubDate>
             <enclosure type="application/x-nzb" url="/get?id=1&amp;apikey=secret" length="1000"/>
+            <newznab:attr name="imdb" value="tt0012345"/><newznab:attr name="imdbid" value="12345"/>
+            <newznab:attr name="tvdb" value="0"/><newznab:attr name="tmdbid" value="55"/><newznab:attr name="tmdb" value="56"/>
             <newznab:attr name="size" value="2000"/><newznab:attr name="password" value="1"/></item>
             </channel></rss>
         """.trimIndent(), indexer)
         val release = page.releases.single()
         assertEquals(8, page.total)
+        assertEquals(12345L, release.imdbId)
+        assertNull(release.tvdbId)
+        assertNull(release.tmdbId)
         assertEquals(2000L, release.size)
         assertEquals(2160, release.resolution)
         assertTrue(release.passworded)
@@ -499,6 +504,27 @@ class NewznabProtocolTest {
         assertFalse(holds("House Season 1 Episodes 2 & 4 1080p"))
         assertFalse(holds("House.Season.1.Episode.2.Episode.4.1080p"))
         assertTrue(holds("House.Season.1.Complete.1080p"))
+    }
+
+    @Test fun `ambiguous query titles need a known name or corroborating id only in strict mode`() {
+        val house = UsenetSearchRequest(title = "House", series = true, season = 1, episode = 3)
+        val scream = UsenetSearchRequest(imdbId = "tt11245972", tmdbId = "646385", title = "Scream", year = 2022)
+        fun check(request: UsenetSearchRequest, release: UsenetRelease, strictMatch: Boolean) {
+            assertTrue(release.title, NewznabProtocol.matches(release, request, idSearch = false))
+            assertEquals(release.title, strictMatch, NewznabProtocol.confirmedQueryTitles(request, listOf(release)).isNotEmpty())
+        }
+        check(house, UsenetRelease("Full.House.S01E03.1080p", "url"), false)
+        check(house, UsenetRelease("House.S01E03.1080p", "url"), true)
+        val sequel = UsenetRelease("Scream.VI.2023.1080p", "url")
+        check(scream, sequel, false)
+        check(scream, UsenetRelease("Scream.2023.1080p", "url"), true)
+        val subtitle = UsenetRelease("Star.Wars.Episode.IV.A.New.Hope.1977.1080p", "url")
+        check(UsenetSearchRequest(title = "Star Wars", year = 1977,
+            otherTitles = listOf("Star Wars: Episode IV - A New Hope")), subtitle, true)
+        val prefixed = UsenetRelease("Marvels.Daredevil.S01E03.1080p", "url", tmdbId = 61889)
+        val daredevil = house.copy(title = "Daredevil", tmdbId = "61889", tvdbId = "281662")
+        check(daredevil, prefixed, true)
+        check(daredevil, prefixed.copy(tvdbId = 123), false)
     }
 
     @Test fun `text fallback rejects wrong title year and episode but allows season packs`() {

@@ -68,7 +68,10 @@ data class UsenetRelease(
     val audioLanguages: Set<String> = emptySet(),
     val subtitleLanguages: Set<String> = emptySet(),
     val originalLanguage: String? = null,
-    val indexerMetadata: UsenetIndexerMetadata = UsenetIndexerMetadata()
+    val indexerMetadata: UsenetIndexerMetadata = UsenetIndexerMetadata(),
+    val imdbId: Long? = null,
+    val tmdbId: Long? = null,
+    val tvdbId: Long? = null
 ) {
     internal val audioTags by lazy { NewznabLanguages.releaseTags(this, subtitles = false) }
     internal val subtitleTags by lazy { NewznabLanguages.releaseTags(this, subtitles = true) }
@@ -128,6 +131,7 @@ object NewznabProtocol {
         caps: NewznabCapabilities, offset: Int = 0, wholeSeason: Boolean = false): HttpUrl? {
         val params = if (request.series) caps.tvParams else caps.movieParams
         val builder = apiUrl(indexer, if (request.series) "tvsearch" else "movie")
+        ID_PARAMS.forEach { builder.removeAllQueryParameters(it) }
         val idParam = when {
             request.series && !("season" in params && "ep" in params) -> null
             request.imdbId != null && "imdbid" in params -> "imdbid" to request.imdbId.removePrefix("tt")
@@ -221,6 +225,11 @@ object NewznabProtocol {
             val attributes = (0 until attrs.length).map { attrs.item(it) as Element }.groupBy(
                 { it.getAttribute("name").lowercase(Locale.ROOT) }, { it.getAttribute("value") }
             )
+            fun catalogId(key: String): Long? =
+                (attributes[key].orEmpty() + attributes["${key}id"].orEmpty()).mapNotNull {
+                    val value = it.trim()
+                    (if (key == "imdb") value.removePrefix("tt") else value).toLongOrNull()?.takeIf { id -> id > 0 }
+                }.distinct().singleOrNull()
             val enclosures = item.getElementsByTagName("enclosure")
             val enclosure = (0 until enclosures.length).map { enclosures.item(it) as Element }
                 .firstOrNull { it.getAttribute("type").contains("nzb", ignoreCase = true) }
@@ -248,7 +257,7 @@ object NewznabProtocol {
                 passworded = attributes["password"]?.lastOrNull()?.lowercase() in setOf("1", "2", "true", "yes"),
                 audioLanguages = NewznabLanguages.parse(attributes["language"].orEmpty()),
                 subtitleLanguages = NewznabLanguages.parse(attributes["subs"].orEmpty()),
-                indexerMetadata = metadata)
+                indexerMetadata = metadata, imdbId = catalogId("imdb"), tmdbId = catalogId("tmdb"), tvdbId = catalogId("tvdb"))
         }
         val response = root.getElementsByTagNameNS("*", "response").item(0) as? Element
         return NewznabPage(results, response?.getAttribute("total")?.toIntOrNull(), items.length)
@@ -280,9 +289,7 @@ object NewznabProtocol {
     fun matches(release: UsenetRelease, request: UsenetSearchRequest, idSearch: Boolean,
         requireNumbering: Boolean = false): Boolean {
         // Umlauts are posted both ways: König as Koenig or Konig.
-        val titles = listOfNotNull(request.title, request.originalTitle)
-            .flatMap { listOf(words(it), words(it, umlauts = false)) }
-            .filter { it.isNotEmpty() }.distinct().map { it.split(' ') }
+        val titles = titleVariants(listOfNotNull(request.title, request.originalTitle))
         if (!idSearch) {
             val name = words(release.title).split(' ')
             val title = titles.firstOrNull { isNamedAs(name, it, request.series) } ?: return false
@@ -370,6 +377,27 @@ object NewznabProtocol {
     fun sameName(name: String?, title: String): Boolean =
         name != null && words(name).let { it.isNotEmpty() && it == words(title) }
 
+    /** Additional evidence for results that already passed the title, year and episode checks. */
+    fun confirmedQueryTitles(request: UsenetSearchRequest, releases: List<UsenetRelease>): List<UsenetRelease> {
+        if (releases.isEmpty()) return releases
+        val titles = titleVariants(listOfNotNull(request.title, request.originalTitle) + request.otherTitles.orEmpty())
+        val imdb = request.imdbId?.removePrefix("tt")?.toLongOrNull()
+        val tmdb = request.tmdbId?.toLongOrNull()
+        val tvdb = request.tvdbId?.toLongOrNull()
+        fun agrees(expected: Long?, reported: Long?): Boolean? =
+            if (expected != null && reported != null) expected == reported else null
+        return releases.filter { release ->
+            val name = words(release.title).split(' ')
+            titles.any { isNamedAs(name, it, request.series, strict = true) } || run {
+                // An indexer can mis-tag a release. Conflicting IDs cannot confirm an ambiguous name.
+                val agreements = listOfNotNull(
+                    agrees(imdb, release.imdbId), agrees(tmdb, release.tmdbId), agrees(tvdb, release.tvdbId)
+                )
+                agreements.isNotEmpty() && agreements.all { it }
+            }
+        }
+    }
+
     /** What a release name says of the series it is of. */
     private enum class SeriesName {
         /** Named after the series with its year or country next to its title. */
@@ -386,8 +414,10 @@ object NewznabProtocol {
 
     /** A series' title and original title, as release names spell them. */
     private fun seriesTitles(show: UsenetSearchRequest): List<List<String>> =
-        listOfNotNull(show.title, show.originalTitle)
-            .flatMap { listOf(words(it), words(it, umlauts = false)) }
+        titleVariants(listOfNotNull(show.title, show.originalTitle))
+
+    private fun titleVariants(names: List<String>): List<List<String>> =
+        names.flatMap { listOf(words(it), words(it, umlauts = false)) }
             .filter { it.isNotEmpty() }.distinct().map { it.split(' ') }
 
     /**
@@ -471,16 +501,16 @@ object NewznabProtocol {
      * A movie may carry a subtitle before its year (Star Wars Episode IV A New Hope 1977), which the
      * year check then judges, so a sequel only passes if it came out within a year.
      */
-    private fun isNamedAs(name: List<String>, title: List<String>, series: Boolean): Boolean =
+    private fun isNamedAs(name: List<String>, title: List<String>, series: Boolean, strict: Boolean = false): Boolean =
         (0..name.size - title.size).any { i ->
             if (name.subList(i, i + title.size) != title) return@any false
             val before = name.subList(0, i)
-            val leading = if (series) before.none { EPISODE_NUMBER.matches(it) } &&
+            val leading = if (series && !strict) before.none { EPISODE_NUMBER.matches(it) } &&
                 (title.size > 1 || before.isEmpty() || before.any { it !in ARTICLES })
                 else before.all { it in ARTICLES }
             val after = name.subList(i + title.size, name.size)
             val marker = after.indexOfFirst { it in RELEASE_TAGS || RELEASE_MARKER.matches(it) }
-            val trailing = marker == 0 || after.isEmpty() || (!series && marker > 0 && YEAR.matches(after[marker]))
+            val trailing = marker == 0 || after.isEmpty() || (!strict && !series && marker > 0 && YEAR.matches(after[marker]))
             leading && trailing
         }
 

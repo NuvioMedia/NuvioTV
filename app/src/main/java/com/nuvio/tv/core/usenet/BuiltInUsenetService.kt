@@ -610,17 +610,17 @@ class BuiltInUsenetService @Inject constructor(
         seriesCheck: suspend (List<UsenetRelease>) -> List<UsenetRelease>): List<UsenetRelease> {
         val mode = indexer.searchMode
         val search = when {
-            mode == UsenetSearchMode.FORCED_QUERY -> metadata.await()?.copy(imdbId = null, tmdbId = null, tvdbId = null)
+            mode == UsenetSearchMode.FORCED_QUERY -> metadata.await()
             NewznabProtocol.searchUrl(indexer, request, caps) != null -> request
             else -> metadata.await()
         } ?: error("Metadata unavailable")
-        val url = NewznabProtocol.searchUrl(indexer, search, caps) ?: return emptyList()
-        val byId = NewznabProtocol.isIdSearch(url)
+        val byId = mode != UsenetSearchMode.FORCED_QUERY &&
+            NewznabProtocol.searchUrl(indexer, search, caps)?.let(NewznabProtocol::isIdSearch) == true
         val check = seriesCheck.takeIf { request.series }
-        suspend fun retry() = askAgain(indexer, search, caps, limit, check) { metadata.await() }.orEmpty()
+        suspend fun retry() = askAgain(indexer, byId, caps, limit, check) { metadata.await() }.orEmpty()
         val found = try {
-            val query = if (byId) search else search.copy(imdbId = null, tmdbId = null, tvdbId = null)
-            val releases = client.search(indexer, query, caps, limit)
+            val releases = if (byId) client.search(indexer, search, caps, limit)
+                else searchByTitle(indexer, search, caps, limit)
             when {
                 check != null -> check(releases)
                 byId -> confirmed(indexer, releases) { metadata.await() }
@@ -640,25 +640,31 @@ class BuiltInUsenetService @Inject constructor(
         catch (_: Exception) { found }
     }
 
+    private suspend fun searchByTitle(indexer: UsenetIndexer, metadata: UsenetSearchRequest,
+        caps: NewznabCapabilities, limit: Int): List<UsenetRelease> {
+        val query = metadata.copy(imdbId = null, tmdbId = null, tvdbId = null)
+        if (NewznabProtocol.searchUrl(indexer, query, caps) == null) return emptyList()
+        val found = client.search(indexer, query, caps, limit)
+        return if (indexer.strictTitleMatching) NewznabProtocol.confirmedQueryTitles(metadata, found) else found
+    }
+
     /**
      * Asks again when a search found nothing: by title after an ID search (some indexers have thin
      * ID coverage), then by the original title, under which foreign releases are often posted.
      * Each attempt is made only when the ones before it found nothing, after [check]. Null when none found anything.
      */
-    private suspend fun askAgain(indexer: UsenetIndexer, searched: UsenetSearchRequest, caps: NewznabCapabilities,
+    private suspend fun askAgain(indexer: UsenetIndexer, searchedById: Boolean, caps: NewznabCapabilities,
         results: Int, check: (suspend (List<UsenetRelease>) -> List<UsenetRelease>)? = null,
         metadata: suspend () -> UsenetSearchRequest?): List<UsenetRelease>? {
-        val url = NewznabProtocol.searchUrl(indexer, searched, caps) ?: return null
-        val byTitle = (metadata() ?: return null).copy(imdbId = null, tmdbId = null, tvdbId = null)
+        val byTitle = metadata() ?: return null
         val attempts = listOfNotNull(
-            byTitle.takeIf { NewznabProtocol.isIdSearch(url) },
+            byTitle.takeIf { searchedById },
             // Indexers search Latin text; an original title in another script would find nothing.
             byTitle.originalTitle?.takeIf { NewznabProtocol.hasLatinLetter(it) }
                 ?.let { byTitle.copy(title = it, originalTitle = byTitle.title) }
         )
         for (attempt in attempts) {
-            if (NewznabProtocol.searchUrl(indexer, attempt, caps) == null) continue
-            val found = try { client.search(indexer, attempt, caps, results).let { check?.invoke(it) ?: it } }
+            val found = try { searchByTitle(indexer, attempt, caps, results).let { check?.invoke(it) ?: it } }
             catch (e: CancellationException) { throw e }
             catch (e: IndexerCooldownException) { throw e }
             // The first search succeeded; a failed later attempt only means nothing more was found.

@@ -70,6 +70,38 @@ class NewznabClientTest {
         }
     }
 
+    @Test fun `strict forced query uses ids from RSS only to confirm ambiguous titles`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                if (url.queryParameter("t") == "caps") MockResponse().setBody(
+                    """<caps><searching><tv-search available="yes" supportedParams="tmdbid,season,ep,q"/></searching></caps>""")
+                else MockResponse().setBody("""<rss xmlns:n="urn:newznab"><channel>
+                    <item><title>Marvels.Daredevil.S01E03.1080p</title><link>/a</link><n:attr name="tmdb" value="61889"/></item>
+                    <item><title>Another.Daredevil.S01E03.1080p</title><link>/b</link><n:attr name="tmdbid" value="99"/></item>
+                    <item><title>Marvels.Daredevil.Season.1.Episode.4</title><link>/c</link><n:attr name="tmdbid" value="61889"/></item>
+                    </channel></rss>""")
+            }
+            val api = mockk<TmdbApi>()
+            coEvery { api.getTvDetails(61889, any(), any()) } returns retrofit2.Response.success(
+                TmdbDetailsResponse(id = 61889, name = "Daredevil"))
+            val service = BuiltInUsenetService(NewznabClient(MemoryStorage()), mockk(), api)
+            val indexer = server.indexer().copy(apiUrl = server.url("/api?custom=1&tmdbid=99").toString(),
+                searchMode = UsenetSearchMode.FORCED_QUERY)
+            suspend fun search(strict: Boolean): Set<String?> {
+                val config = UsenetSourceConfiguration(enabled = true, providers = listOf(UsenetProvider()),
+                    indexers = listOf(indexer.copy(strictTitleMatching = strict)))
+                return service.search(config, "series", "tmdb:61889:1:3", null, null).toList()
+                    .last { it.groups != null }.groups!!.flatMap { it.streams }.map { it.title }.toSet()
+            }
+            assertEquals(setOf("Marvels.Daredevil.S01E03.1080p", "Another.Daredevil.S01E03.1080p"), search(false))
+            assertEquals(setOf("Marvels.Daredevil.S01E03.1080p"), search(true))
+            val queries = asked.filter { it.queryParameter("t") != "caps" }
+            assertEquals(2, queries.size)
+            assertTrue(queries.all { it.queryParameter("q") == "Daredevil S01E03" &&
+                it.queryParameter("custom") == "1" && !NewznabProtocol.isIdSearch(it) })
+        }
+    }
+
     @Test fun `caps are cached and bounded pagination retains complete endpoint parameters`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(capsXml))
