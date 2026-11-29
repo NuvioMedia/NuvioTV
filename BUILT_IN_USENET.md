@@ -12,6 +12,27 @@ enabled indexer. **Turn on** accepts it and enables the source; **Cancel**
 leaves it off. It is not shown again in that profile, and switching off never
 asks.
 
+**Usenet addon name** sets the title in the addon list and one shared source tab
+for all Usenet results. Enter plain text such as `Nuvio Usenet`. Leave it blank
+to group results by their formatted labels.
+
+**Result label format** sets the label on each release. Use **Insert variable**
+to build a format, or enter plain text to give every release the same label.
+
+| Variable | Direct indexer | Through NZBHydra2 |
+| --- | --- | --- |
+| `{indexer.customName}` | Name entered in Nuvio | Name entered for Hydra in Nuvio |
+| `{indexer.name}` | Advertised indexer name | Original indexer name reported by Hydra |
+| `{indexer.aggregator}` | Empty | `NZBHydra2` |
+| `{indexer.host}` | Advertised website host or API host | Hydra API host |
+| `{indexer.url}` | Advertised website URL | Website URL reported by Hydra |
+| `{indexer.tagline}` | Advertised tagline | Tagline reported by Hydra, if available |
+
+The default is `{indexer.name}`, with the configured name as its fallback.
+For example, `usenet {indexer.name}` can yield `usenet altHUB`.
+An older `{indexer}` template still uses the name entered in Nuvio.
+If a format resolves to an empty label, Nuvio uses the indexer name.
+
 Providers accept a host, port, TLS setting, username, password and connection
 allowance. Add multiple providers for missing-article failover. The existing
 global maximum-connections setting can further limit their combined allowance.
@@ -26,7 +47,8 @@ performance settings.
 **Set up from phone** shows a QR code. Scanning it with a phone on the same
 network opens a page served by the TV, where providers and indexers can be added
 or edited, and tested, with the phone's keyboard. Each save is applied on the TV
-immediately; the QR screen names the last source saved.
+immediately. The **Formatter** tab edits the Usenet addon name and the result
+label format, with a variable picker and an example preview for result labels.
 
 - The link carries a random token created for that QR code. Requests without
   it are refused, and the server stops when the QR screen is closed or Usenet
@@ -163,7 +185,7 @@ test articles cannot be measured, and the run says so.
 Each indexer has a **Search mode** in the TV editor and phone setup.
 **Automatic** (the default) uses an ID when possible and tries the title if
 the ID returns no matches. **Forced Query** always searches by title.
-**Both** combines ID and title matches in the same Built-in Usenet group,
+**Both** combines an indexer's ID and title matches,
 even when the ID search succeeds. If the indexer has no supported ID, Both
 uses the same title search as Forced Query. Repeated releases from that indexer
 are shown once, before the result limit. **Hide repeated releases** also merges
