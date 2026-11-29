@@ -71,6 +71,16 @@ class FloppyApiClient(
         if (response.status !in 200..299) throw FloppyApiException(response.status)
     }
 
+    /**
+     * `GET` [pathAndQuery] with the saved token and return the body of a 2xx answer.
+     * Throws [FloppyApiException] for any other status. Read-only calls build on this.
+     */
+    internal suspend fun getJson(credentials: FloppyCredentials, pathAndQuery: String): String {
+        val response = execute(request(credentials, pathAndQuery).get().build())
+        if (response.status !in 200..299) throw FloppyApiException(response.status)
+        return response.body
+    }
+
     private fun request(credentials: FloppyCredentials, path: String): Request.Builder =
         Request.Builder()
             .url(credentials.baseUrl.trimEnd('/') + path)
