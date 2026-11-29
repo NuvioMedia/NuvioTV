@@ -170,6 +170,8 @@ ${UsenetRankingWebPage.style}
         <option value="BOTH">${s(R.string.usenet_search_both)}</option>
       </select>
       <div class="hint">${s(R.string.usenet_search_mode_hint)}</div>
+      <label class="check"><input type="checkbox" id="iStrictTitle"> ${s(R.string.usenet_strict_title_matching)}</label>
+      <div class="hint">${s(R.string.usenet_strict_title_matching_hint)}</div>
       <div class="actions">
         <button class="btn" type="button" data-cancel>${s(R.string.action_cancel)}</button>
         <button class="btn" type="button" id="testIndexer">${s(R.string.usenet_test_indexer)}</button>
@@ -306,6 +308,7 @@ function openIndexer(x) {
   $('iPriority').value = x ? x.priority : 1;
   $('iFetchLimit').value = x ? (x.fetchResultsLimit ?? -1) : -1;
   $('iSearchMode').value = x?.searchMode || 'AUTO';
+  $('iStrictTitle').checked = x?.strictTitleMatching ?? false;
   $('indexerForm').classList.add('open');
   setStatus('');
   $('iName').focus();
@@ -317,7 +320,8 @@ function providerValue() {
 }
 function indexerValue() {
   return { id: editing.indexer, name: $('iName').value, apiUrl: $('iUrl').value, apiPath: $('iPath').value, apiKey: $('iKey').value,
-    priority: parseInt($('iPriority').value, 10), searchMode: $('iSearchMode').value, fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
+    priority: parseInt($('iPriority').value, 10), searchMode: $('iSearchMode').value, strictTitleMatching: $('iStrictTitle').checked,
+    fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
 }
 async function run(button, pending, action) {
   button.disabled = true;

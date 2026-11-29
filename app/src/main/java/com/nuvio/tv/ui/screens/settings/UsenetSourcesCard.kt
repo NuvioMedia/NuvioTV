@@ -532,6 +532,7 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
     var fetchLimit by remember { mutableStateOf(item.fetchResultsLimit) }
     var choosingFetchLimit by remember { mutableStateOf(false) }
     var searchMode by remember { mutableStateOf(item.searchMode) }
+    var strictTitleMatching by remember { mutableStateOf(item.strictTitleMatching) }
     var choosingMode by remember { mutableStateOf(false) }
     val modes = listOf(
         SettingsPickerOption(UsenetSearchMode.AUTO, stringResource(R.string.usenet_search_auto)),
@@ -544,7 +545,7 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
     var tested by remember { mutableStateOf<Pair<UsenetIndexer, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
     fun value() = item.copy(name = name.trim(), apiUrl = url.trim(), apiPath = path.trim(), apiKey = key.trim(),
-        fetchResultsLimit = fetchLimit, searchMode = searchMode)
+        fetchResultsLimit = fetchLimit, searchMode = searchMode, strictTitleMatching = strictTitleMatching)
     val fetchOptions = listOf(
         SettingsPickerOption(-1, stringResource(R.string.usenet_fetch_default)),
         SettingsPickerOption(0, stringResource(R.string.usenet_fetch_unlimited))
@@ -577,6 +578,9 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
                 onClick = { choosingFetchLimit = true })
             SettingsActionRow(title = stringResource(R.string.usenet_search_mode), subtitle = null,
                 value = modes.first { it.value == searchMode }.title, onClick = { choosingMode = true })
+            SettingsToggleRow(title = stringResource(R.string.usenet_strict_title_matching),
+                subtitle = stringResource(R.string.usenet_strict_title_matching_hint), checked = strictTitleMatching,
+                onToggle = { strictTitleMatching = !strictTitleMatching })
         }
         if (error) Text(stringResource(R.string.usenet_indexer_invalid), color = NuvioTheme.colors.TextSecondary)
         val result = tested?.takeIf { it.first == value() }?.second

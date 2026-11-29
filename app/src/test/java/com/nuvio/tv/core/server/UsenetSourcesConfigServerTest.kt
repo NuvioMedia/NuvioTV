@@ -95,6 +95,18 @@ class UsenetSourcesConfigServerTest {
         assertEquals(listOf("Renamed", "Indexer", "Indexer"), setup.saved)
     }
 
+    @Test fun `phone edits round trip strict matching and older clients preserve it`() {
+        fun save(extra: String) = call("/api/indexers",
+            """{"id":"i1","name":"Indexer","apiUrl":"https://indexer.example/api"$extra}""").first
+        assertFalse(setup.configuration.indexers.single().strictTitleMatching)
+        assertEquals(200, save(""","strictTitleMatching":true"""))
+        assertTrue(call("/api/sources").second.contains(""""strictTitleMatching":true"""))
+        assertEquals(200, save(""))
+        assertTrue(setup.configuration.indexers.single().strictTitleMatching)
+        assertEquals(200, save(""","strictTitleMatching":false"""))
+        assertFalse(setup.configuration.indexers.single().strictTitleMatching)
+    }
+
     @Test fun `phone fetch limits round trip without exposing or replacing credentials`() {
         fun save(extra: String) = call("/api/indexers",
             """{"id":"i1","name":"Indexer","apiUrl":"https://indexer.example/api"$extra}""").first

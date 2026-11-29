@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usenet_strict_title_matching">Hide ambiguous title matches</string>
+    <string name="usenet_strict_title_matching_hint">For title searches, hide results with extra title words unless a known title or an IMDb, TMDB or TVDB ID confirms the match. This can hide valid releases.</string>
     <string name="usenet_search_mode">Search mode</string>
     <string name="usenet_search_auto">Automatic</string>
     <string name="usenet_search_forced_query">Forced Query</string>

@@ -207,6 +207,15 @@ may follow a series title before its episode or tags (country tags such as
 (`Marvels.Daredevil`), except an article before a one-word title. A movie may
 carry a subtitle before its year, which the year check then judges.
 
+**Hide ambiguous title matches** is off by default for each indexer. Enable it
+in the TV or phone indexer editor to check extra title words on any title
+search, including Automatic's fallback and the title search in Both. For
+example, a search for *House* can otherwise return *Full House*, and a search
+for *Scream* (2022) can return *Scream VI* (2023). A known title or a matching
+IMDb, TMDB or TVDB ID in the indexer's result can confirm the extra words.
+Indexers sometimes omit these IDs, so enabling this can hide valid releases.
+Episode and year checks still apply. The Usenet posting date measures upload age.
+
 TMDB's original title is accepted as well, since foreign releases are often
 posted under it. When the title search finds nothing either, the original title
 is searched too (one more API hit, only in that case), unless it is written in

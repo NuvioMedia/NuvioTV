@@ -309,7 +309,8 @@ internal data class PhoneIndexer(
     val endpoint: String = "",
     /** Missing preserves an existing choice; -1 selects the global default, zero means unlimited. */
     val fetchResultsLimit: Int? = null,
-    val searchMode: UsenetSearchMode? = null
+    val searchMode: UsenetSearchMode? = null,
+    val strictTitleMatching: Boolean? = null
 ) {
     /**
      * Edits [existing] like [PhoneProvider.merge]. The phone gets the URL without its query, which can
@@ -320,6 +321,7 @@ internal data class PhoneIndexer(
         val url = apiUrl.trim().let { if (existing != null && it == withoutQuery(existing.apiUrl)) existing.apiUrl else it }
         val edited = (existing ?: UsenetIndexer()).copy(name = name.trim(), apiUrl = url, apiPath = apiPath.trim(),
             apiKey = apiKey.trim(), priority = priority, searchMode = searchMode ?: existing?.searchMode ?: UsenetSearchMode.AUTO,
+            strictTitleMatching = strictTitleMatching ?: existing?.strictTitleMatching ?: false,
             fetchResultsLimit = when (fetchResultsLimit) {
                 null -> existing?.fetchResultsLimit
                 -1 -> null
@@ -332,7 +334,8 @@ internal data class PhoneIndexer(
     companion object {
         fun of(indexer: UsenetIndexer) = PhoneIndexer(indexer.id, indexer.name, withoutQuery(indexer.apiUrl),
             indexer.apiPath, hasKey = indexer.apiKey.isNotEmpty(), priority = indexer.priority,
-            enabled = indexer.enabled, searchMode = indexer.searchMode, endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1)
+            enabled = indexer.enabled, searchMode = indexer.searchMode, strictTitleMatching = indexer.strictTitleMatching,
+            endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1)
 
         private fun withoutQuery(url: String) = url.substringBefore('?')
     }
