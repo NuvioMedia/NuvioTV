@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamRankingSettings
 import java.net.URI
 import java.net.URLEncoder
@@ -146,7 +147,9 @@ data class UsenetSourceConfiguration(
     val categoryFilters: Map<UsenetCriterion, UsenetFilterRules> = emptyMap(),
     val sortPriority: List<UsenetCriterion>? = null,
     val smallestFirst: Boolean = false,
-    val oldestFirst: Boolean = false
+    val oldestFirst: Boolean = false,
+    val addonNameFormat: String = DEFAULT_USENET_ADDON_NAME_FORMAT,
+    val customAddonName: String = ""
 ) {
     val audioRules get() = audioLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredAudioLanguage))
     val subtitleRules get() = subtitleLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredSubtitleLanguage))
@@ -241,5 +244,55 @@ internal fun <T> List<T>.replaceOrAdd(value: T, id: (T) -> String): List<T> =
 
 /** 1 is the highest priority. */
 val USENET_PRIORITIES = 1..5
+
+internal const val DEFAULT_USENET_ADDON_NAME_FORMAT = "{indexer.name}"
+internal const val LEGACY_USENET_INDEXER_NAME_TOKEN = "{indexer}"
+
+@Serializable
+data class UsenetIndexerMetadata(
+    val name: String? = null,
+    val aggregator: String? = null,
+    val host: String? = null,
+    val url: String? = null,
+    val tagline: String? = null
+)
+
+internal enum class UsenetIndexerVariable(val token: String, val descriptionRes: Int) {
+    CUSTOM_NAME("{indexer.customName}", R.string.usenet_indexer_variable_custom_name),
+    NAME(DEFAULT_USENET_ADDON_NAME_FORMAT, R.string.usenet_indexer_variable_name),
+    AGGREGATOR("{indexer.aggregator}", R.string.usenet_indexer_variable_aggregator),
+    HOST("{indexer.host}", R.string.usenet_indexer_variable_host),
+    URL("{indexer.url}", R.string.usenet_indexer_variable_url),
+    TAGLINE("{indexer.tagline}", R.string.usenet_indexer_variable_tagline)
+}
+
+internal fun usenetIndexerPreviewMetadata(tagline: String) = UsenetIndexerMetadata(
+    name = "altHUB",
+    aggregator = "NZBHydra2",
+    host = "hydra.example.com",
+    url = "https://hydra.example.com",
+    tagline = tagline
+)
+
+private val indexerVariablePattern = Regex("\\{indexer(?:\\.[a-zA-Z]+)?\\}")
+
+internal fun normalizeUsenetAddonNameFormat(format: String): String =
+    format.trim().ifEmpty { DEFAULT_USENET_ADDON_NAME_FORMAT }
+
+internal fun formatUsenetAddonName(format: String, customName: String, indexer: UsenetIndexerMetadata): String {
+    val name = indexer.name ?: customName
+    val template = normalizeUsenetAddonNameFormat(format)
+    return indexerVariablePattern.replace(template) { match ->
+        when (match.value) {
+            LEGACY_USENET_INDEXER_NAME_TOKEN, UsenetIndexerVariable.CUSTOM_NAME.token -> customName
+            UsenetIndexerVariable.NAME.token -> name
+            UsenetIndexerVariable.AGGREGATOR.token -> indexer.aggregator.orEmpty()
+            UsenetIndexerVariable.HOST.token -> indexer.host.orEmpty()
+            UsenetIndexerVariable.URL.token -> indexer.url.orEmpty()
+            UsenetIndexerVariable.TAGLINE.token -> indexer.tagline.orEmpty()
+            else -> match.value
+        }
+    }.trim().ifEmpty { name }
+}
 
 private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

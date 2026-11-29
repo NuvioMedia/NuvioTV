@@ -14,6 +14,7 @@ import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.domain.model.flattenInSearchOrder
 import com.nuvio.tv.domain.model.StreamBadge
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.domain.repository.MetaRepository
@@ -95,7 +96,7 @@ class NewznabClient internal constructor(
     /** Caps cost an API hit on most indexers and rarely change; [live] skips the cache and any cooldown. */
     suspend fun capabilities(indexer: UsenetIndexer, live: Boolean = false): NewznabCapabilities {
         val cached = states.get(indexer)?.takeIf { it.caps != null }
-        if (!live && cached != null && now() - cached.capsFetchedAt < CAPS_TTL_MS) return cached.caps!!
+        if (!live && cached?.caps?.server != null && now() - cached.capsFetchedAt < CAPS_TTL_MS) return cached.caps
         val caps = try {
             request(indexer, NewznabProtocol.apiUrl(indexer, "caps").build(), live, parse = NewznabProtocol::capabilities)
         } catch (e: CancellationException) { throw e }
@@ -193,7 +194,7 @@ class NewznabClient internal constructor(
                 .newBuilder().setQueryParameter("limit", pageSize.toString()).build()
             val answer = try {
                 request(indexer, next, kind = kind) { xml ->
-                    NewznabProtocol.releases(xml, indexer) to
+                    NewznabProtocol.releases(xml, indexer, caps) to
                         MessageDigest.getInstance("SHA-256").digest(xml.toByteArray()).toList()
                 }
             } catch (e: CancellationException) { throw e }
@@ -340,7 +341,8 @@ class NewznabClient internal constructor(
     }
 }
 
-data class BuiltInUsenetResult(val group: AddonStreams? = null, val failure: String? = null)
+/** Each non-null [groups] value is a complete snapshot of the search results so far. */
+data class BuiltInUsenetResult(val groups: List<AddonStreams>? = null, val failure: String? = null)
 
 /** How a listed release, and its upload's other episodes, last went. */
 private class ListedOutcome(val failed: Boolean, val played: Boolean, val sibling: SiblingOutcome?)
@@ -506,13 +508,15 @@ class BuiltInUsenetService @Inject constructor(
                     val outcomes = outcomes()
                     val arranged = arranged(outcomes)
                     log("show ${arranged.size} results")
-                    if (arranged.isNotEmpty()) emit(BuiltInUsenetResult(group = AddonStreams(GROUP_NAME, null,
-                        arranged.map {
-                            val outcome = outcomes.getValue(it.nzbUrl)
-                            it.toStream(config, series, outcome.failed, outcome.played, pack = series && it.packSeasons.isNotEmpty(),
+                    if (arranged.isNotEmpty()) {
+                        val groups = arranged.mapIndexed { rank, release ->
+                            val outcome = outcomes.getValue(release.nzbUrl)
+                            release.toStream(config, series, outcome.failed, outcome.played, pack = series && release.packSeasons.isNotEmpty(),
                                 seasonEpisodes = seasonCounts(), sibling = outcome.sibling, searched = searched,
-                                runtimeMinutes = { runtime }, profile = profile, sizeBadge = sizeBadges)
-                        })))
+                                runtimeMinutes = { runtime }, profile = profile, sizeBadge = sizeBadges, rank = rank)
+                        }.groupBy { it.addonGroupName }.map { (name, streams) -> AddonStreams(name, null, streams) }
+                        emit(BuiltInUsenetResult(groups = groups))
+                    }
                 }
                 // Like other sources, the list appears whole once every indexer answered, unless one is
                 // slow: after a short wait it shows what came and fills in from there. Progressive
@@ -561,7 +565,7 @@ class BuiltInUsenetService @Inject constructor(
                         } else text(R.string.usenet_indexer_search_failed,
                             "%1\$s: indexer search failed. Check the API URL, key and limits.", indexer.name)))
                     } else {
-                        releases += result.getOrThrow()
+                        releases += result.getOrThrow().map { it.copy(indexerId = indexer.id, indexerName = indexer.name) }
                         if (releases.any { it.packSeasons.isNotEmpty() }) seasonLookup?.start()
                         if (!waiting) show()
                     }
@@ -751,7 +755,7 @@ class BuiltInUsenetService @Inject constructor(
     private fun UsenetRelease.toStream(config: UsenetSourceConfiguration, series: Boolean, failed: Boolean = false,
         played: Boolean = false, pack: Boolean = false, seasonEpisodes: Map<Int, Int>? = null, sibling: SiblingOutcome? = null,
         searched: Pair<Int, Int>? = null, runtimeMinutes: () -> Int? = { null }, profile: StreamRankingProfile? = null,
-        sizeBadge: Boolean = false): Stream {
+        sizeBadge: Boolean = false, rank: Int): Stream {
         fun gb(bytes: Long) = "%.2f GB".format(Locale.ROOT, bytes / (1024.0 * 1024 * 1024))
         // A pack's size is its seasons', not the episode's that plays: with their episode counts, the
         // size badge shows an episode's share and the details keep the whole size.
@@ -797,7 +801,7 @@ class BuiltInUsenetService @Inject constructor(
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
             // The size badge, as other sources show it, and the upload's binge group.
             behaviorHints = usenetHints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
-            addonName = GROUP_NAME, addonLogo = null,
+            addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, indexerMetadata), addonLogo = null,
             badges = listOfNotNull(
                 UNAVAILABLE_BADGE.takeIf { failed },
                 AVAILABLE_BADGE.takeIf { played && !failed },
@@ -809,7 +813,9 @@ class BuiltInUsenetService @Inject constructor(
             nzbUrl = nzbUrl, servers = config.servers(),
             publishedAt = publishedAt.takeIf { it > 0 },
             usenetSeason = searched?.first, usenetEpisode = searched?.second,
-            quality = resolution.takeIf { it > 0 }?.let { "${it}p" }, qualityValue = resolution)
+            quality = resolution.takeIf { it > 0 }?.let { "${it}p" }, qualityValue = resolution,
+            builtInUsenetRank = rank,
+            addonGroupNameOverride = config.customAddonName.takeIf { it.isNotBlank() })
     }
 
     /**
@@ -981,10 +987,13 @@ class BuiltInUsenetService @Inject constructor(
             config: UsenetSourceConfiguration, series: Boolean = true): Stream? {
             val servers = config.servers().ifEmpty { return null }
             val download = withApiKeys(nzbUrl, config) ?: return null
+            val indexerName = keptLinkIndexer(nzbUrl, config)?.name ?: GROUP_NAME
             return Stream(name = name, title = title, description = null, url = null, ytId = null, infoHash = null,
                 fileIdx = null, externalUrl = null,
                 behaviorHints = usenetHints(bingeGroup(title, series), size),
-                addonName = GROUP_NAME, addonLogo = null, nzbUrl = download, servers = servers, publishedAt = publishedAt)
+                addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, UsenetIndexerMetadata()),
+                addonLogo = null, nzbUrl = download, servers = servers, publishedAt = publishedAt,
+                builtInUsenetRank = 0, addonGroupNameOverride = config.customAddonName.takeIf { it.isNotBlank() })
         }
 
         /**
@@ -1026,33 +1035,37 @@ class BuiltInUsenetService @Inject constructor(
 
         /**
          * Labels results already listed, cached or shown, by how their releases last went, and orders
-         * the built-in group as a fresh search would: unplayable releases last, available ones first
+         * built-in results as a fresh search would: unplayable releases last, available ones first
          * when [availableFirst]. An untried release says how its upload's other episode went; one
          * whose other episode was blank goes last too. Other groups are unchanged.
          */
         fun arrangeOutcomes(groups: List<AddonStreams>, unplayable: (Stream) -> Boolean,
             available: (Stream) -> Boolean = { false }, availableFirst: Boolean = false,
-            sibling: (Stream) -> SiblingOutcome? = { null }): List<AddonStreams> =
-            groups.map { group ->
-                if (group.addonName != GROUP_NAME) return@map group
-                val marked = group.streams.map { stream ->
-                    val failed = unplayable(stream)
-                    val good = !failed && available(stream)
-                    val other = if (failed || good) null else sibling(stream)
-                    val others = stream.badges.filterNot {
-                        it.name == UNAVAILABLE_LABEL || it.name == AVAILABLE_LABEL || SIBLING_LABEL.matches(it.name)
-                    }
-                    val badges = when {
-                        failed -> listOf(UNAVAILABLE_BADGE) + others
-                        good -> listOf(AVAILABLE_BADGE) + others
-                        other != null -> listOf(siblingBadge(other)) + others
-                        else -> others
-                    }
-                    (if (badges == stream.badges) stream else stream.copy(badges = badges)) to
-                        outcomeRank(failed || other?.blank == true, good, availableFirst)
+            sibling: (Stream) -> SiblingOutcome? = { null }): List<AddonStreams> {
+            val usenet = groups.flattenInSearchOrder().filter { it.builtInUsenetRank != null }
+            if (usenet.isEmpty()) return groups
+            val ranked = usenet.map { stream ->
+                val failed = unplayable(stream)
+                val good = !failed && available(stream)
+                val other = if (failed || good) null else sibling(stream)
+                val others = stream.badges.filterNot {
+                    it.name == UNAVAILABLE_LABEL || it.name == AVAILABLE_LABEL || SIBLING_LABEL.matches(it.name)
                 }
-                val streams = marked.sortedBy { it.second }.map { it.first }
+                val badges = when {
+                    failed -> listOf(UNAVAILABLE_BADGE) + others
+                    good -> listOf(AVAILABLE_BADGE) + others
+                    other != null -> listOf(siblingBadge(other)) + others
+                    else -> others
+                }
+                (if (badges == stream.badges) stream else stream.copy(badges = badges)) to
+                    outcomeRank(failed || other?.blank == true, good, availableFirst)
+            }.sortedBy { it.second }.mapIndexed { rank, (stream, _) -> stream.copy(builtInUsenetRank = rank) }
+                .groupBy { it.addonGroupName }
+            return groups.map { group ->
+                val replacements = ranked[group.addonName]?.iterator() ?: return@map group
+                val streams = group.streams.map { if (it.builtInUsenetRank != null) replacements.next() else it }
                 if (streams == group.streams) group else group.copy(streams = streams)
             }
+        }
     }
 }

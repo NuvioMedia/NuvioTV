@@ -13,11 +13,7 @@ import kotlinx.coroutines.launch
 
 internal fun PlayerRuntimeController.filterEpisodeStreamsByAddon(addonName: String?) {
     val allStreams = _uiState.value.episodeAllStreams
-    val filteredStreams = if (addonName == null) {
-        allStreams
-    } else {
-        allStreams.filter { it.addonName == addonName }
-    }
+    val filteredStreams = allStreams.filterByAddon(addonName)
 
     _uiState.update {
         it.copy(

@@ -15,6 +15,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 
@@ -51,7 +52,9 @@ data class NewznabCapabilities(
     val movieParams: Set<String> = setOf("imdbid"),
     val tvParams: Set<String> = setOf("imdbid", "season", "ep"),
     val searchAvailable: Boolean = true,
-    val limit: Int = 100
+    val limit: Int = 100,
+    // Null identifies capabilities saved before server metadata was parsed.
+    val server: UsenetIndexerMetadata? = null
 )
 
 data class UsenetRelease(
@@ -64,7 +67,8 @@ data class UsenetRelease(
     val passworded: Boolean = false,
     val audioLanguages: Set<String> = emptySet(),
     val subtitleLanguages: Set<String> = emptySet(),
-    val originalLanguage: String? = null
+    val originalLanguage: String? = null,
+    val indexerMetadata: UsenetIndexerMetadata = UsenetIndexerMetadata()
 ) {
     internal val audioTags by lazy { NewznabLanguages.releaseTags(this, subtitles = false) }
     internal val subtitleTags by lazy { NewznabLanguages.releaseTags(this, subtitles = true) }
@@ -182,14 +186,33 @@ object NewznabProtocol {
         }
         val limits = root.getElementsByTagName("limits").item(0) as? Element
         val search = root.getElementsByTagName("search").item(0) as? Element
+        val server = root.getElementsByTagName("server").item(0) as? Element
         return NewznabCapabilities(params("movie-search"), params("tv-search"),
             search?.getAttribute("available") == "yes",
-            limits?.getAttribute("max")?.toIntOrNull()?.coerceIn(1, 100) ?: 100)
+            limits?.getAttribute("max")?.toIntOrNull()?.coerceIn(1, 100) ?: 100,
+            server = UsenetIndexerMetadata(
+                name = metadataText(server?.getAttribute("title")),
+                url = websiteUrl(server?.getAttribute("url")),
+                tagline = metadataText(server?.getAttribute("strapline"))
+            ))
     }
 
-    fun releases(xml: String, indexer: UsenetIndexer): NewznabPage {
+    fun releases(xml: String, indexer: UsenetIndexer, caps: NewznabCapabilities = NewznabCapabilities()): NewznabPage {
         val root = document(xml)
         require(root.localName == "rss") { "Invalid indexer search response" }
+        val endpoint = indexer.endpoint.toHttpUrl()
+        val channel = root.getElementsByTagName("channel").item(0) as? Element
+        val channelTitle = metadataText(channel?.childText("title"))
+        val server = caps.server ?: UsenetIndexerMetadata()
+        val website = server.url ?: websiteUrl(channel?.childText("link"))
+        val directMetadata = server.copy(
+            name = server.name ?: channelTitle,
+            host = website?.toHttpUrlOrNull()?.host ?: endpoint.host,
+            url = website
+        )
+        val hydraFeed = listOf(server.name, channelTitle, channel?.childText("generator")).any {
+            it?.filter(Char::isLetterOrDigit).equals("NZBHydra2", ignoreCase = true)
+        }
         val items = root.getElementsByTagName("item")
         val results = (0 until items.length).mapNotNull { i ->
             val item = items.item(i) as Element
@@ -203,7 +226,7 @@ object NewznabProtocol {
                 .firstOrNull { it.getAttribute("type").contains("nzb", ignoreCase = true) }
             val download = enclosure?.getAttribute("url")?.takeIf { it.isNotBlank() }
                 ?: text("link").takeIf { it.isNotBlank() && enclosures.length == 0 } ?: return@mapNotNull null
-            val url = indexer.endpoint.toHttpUrl().resolve(download) ?: return@mapNotNull null
+            val url = endpoint.resolve(download) ?: return@mapNotNull null
             val title = text("title").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val published = listOfNotNull(attributes["usenetdate"]?.lastOrNull(), text("pubDate")).firstNotNullOfOrNull { date ->
                 runCatching { ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
@@ -212,12 +235,20 @@ object NewznabProtocol {
                         if (it < 100000000000L) it * 1000 else it
                     }
             } ?: 0
+            val metadata = if (hydraFeed || "hydraindexername" in attributes || "hydraindexerhost" in attributes) {
+                directMetadata.copy(
+                    name = metadataText(attributes["hydraindexername"]?.lastOrNull()),
+                    aggregator = "NZBHydra2",
+                    host = endpoint.host
+                )
+            } else directMetadata
             UsenetRelease(title, url.toString(),
                 (attributes["size"]?.lastOrNull()?.toLongOrNull() ?: enclosure?.getAttribute("length")?.toLongOrNull() ?: 0).coerceAtLeast(0),
                 published, indexer.id, indexer.name,
                 passworded = attributes["password"]?.lastOrNull()?.lowercase() in setOf("1", "2", "true", "yes"),
                 audioLanguages = NewznabLanguages.parse(attributes["language"].orEmpty()),
-                subtitleLanguages = NewznabLanguages.parse(attributes["subs"].orEmpty()))
+                subtitleLanguages = NewznabLanguages.parse(attributes["subs"].orEmpty()),
+                indexerMetadata = metadata)
         }
         val response = root.getElementsByTagNameNS("*", "response").item(0) as? Element
         return NewznabPage(results, response?.getAttribute("total")?.toIntOrNull(), items.length)
@@ -232,6 +263,15 @@ object NewznabProtocol {
         val years = RELEASE_YEAR.findAll(release).map { it.groupValues[1] }.toList()
         return years.none { it.toInt() in year - 1..year + 1 } && years.any { it !in titleWords }
     }
+
+    private fun Element.childText(tag: String): String? = (0 until childNodes.length).asSequence()
+        .map { childNodes.item(it) }.firstOrNull { it.nodeName == tag }?.textContent
+
+    private fun metadataText(value: String?): String? = value?.trim()?.take(256)?.takeIf { it.isNotEmpty() }
+
+    // Advertised website links may contain feed credentials. Only retain the public URL.
+    private fun websiteUrl(value: String?): String? = value?.trim()?.takeIf { it.length <= 2048 }?.toHttpUrlOrNull()
+        ?.newBuilder()?.username("")?.password("")?.query(null)?.fragment(null)?.build()?.toString()
 
     /**
      * Aggregators may fall back to text search. Reject contradictory filename metadata.
