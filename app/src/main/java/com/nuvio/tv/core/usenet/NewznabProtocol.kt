@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.usenet
 
 import com.nuvio.tv.core.streams.StreamRankingCandidate
+import com.nuvio.tv.core.streams.StreamRankingEngine
 import com.nuvio.tv.core.streams.StreamRankingEngines
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamRankingField
@@ -612,7 +613,8 @@ object NewznabProtocol {
     fun arrange(releases: List<UsenetRelease>, config: UsenetSourceConfiguration,
         now: Long = System.currentTimeMillis(), seasonEpisodes: Map<Int, Int>? = null, series: Boolean = false,
         rank: (UsenetRelease) -> Int = { 0 }): List<UsenetRelease> {
-        val priority = config.indexers.mapIndexed { i, indexer -> indexer.id to i }.toMap()
+        // Indexers of equal priority tie, so their results mix; list order only picks the copy kept by [withoutDuplicates].
+        val priority = config.indexers.associate { it.id to it.priority }
         val filtered = releases.filter {
             !it.passworded && (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
                 (config.minResolution == 0 || it.resolution >= config.minResolution) &&
@@ -635,11 +637,13 @@ object NewznabProtocol {
             }
             return StreamRankingEngines.get(profile).rank(candidates, now).take(config.resultLimit).map { it.candidate.value }
         }
+        fun shownSize(release: UsenetRelease) = StreamRankingEngine.sizeAsShown(release.episodeSize(seasonEpisodes))
         val primary = when (config.sort) {
-            UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }
-            UsenetSort.LARGEST -> compareByDescending<UsenetRelease> { it.episodeSize(seasonEpisodes) }
+            // Within a resolution the larger release first, as with Largest first; indexer priority only breaks ties.
+            UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }.thenByDescending(::shownSize)
+            UsenetSort.LARGEST -> compareByDescending(::shownSize)
             UsenetSort.SMALLEST -> compareBy<UsenetRelease> {
-                it.episodeSize(seasonEpisodes).takeIf { size -> size > 0 } ?: Long.MAX_VALUE
+                if (it.episodeSize(seasonEpisodes) > 0) shownSize(it) else Long.MAX_VALUE
             }
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
             UsenetSort.INDEXER -> compareBy<UsenetRelease> { priority[it.indexerId] ?: Int.MAX_VALUE }
