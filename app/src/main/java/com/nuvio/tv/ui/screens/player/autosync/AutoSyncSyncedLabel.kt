@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -26,7 +27,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -110,7 +113,13 @@ internal fun AutoSyncedChip(subtitleUrl: String, selected: Boolean) {
 internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = Modifier) {
     val status by AutoSyncSyncedSubtitle.status.collectAsState()
     val state = status?.takeIf { subtitleUrl != null && it.url == subtitleUrl }?.state ?: return
+    AutoSyncStatusContent(state, modifier)
+}
 
+internal data class AutoSyncStateVisual(val icon: ImageVector, val color: Color, @StringRes val label: Int)
+
+@Composable
+internal fun autoSyncStateVisual(state: AutoSyncState): AutoSyncStateVisual {
     val colors = NuvioTheme.colors
     val (icon, color, label) = when (state) {
         AutoSyncState.SYNCED -> Triple(Icons.Default.Check, colors.Success, R.string.autosync_status_synced)
@@ -132,6 +141,21 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
         )
         AutoSyncState.FAILED -> Triple(Icons.Default.Close, colors.Error, R.string.autosync_status_failed)
     }
+    return AutoSyncStateVisual(icon, color, label)
+}
+
+/** Text shadow that keeps the status readable straight on the video, without a backdrop. */
+private val OnVideoTextShadow = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1.5f), blurRadius = 4f)
+
+/**
+ * Status icon with the "Auto Sync Status" title and the state below it.
+ * [onVideo] draws it over the playing video: brighter title and a text shadow instead of a panel.
+ */
+@Composable
+internal fun AutoSyncStatusContent(state: AutoSyncState, modifier: Modifier = Modifier, onVideo: Boolean = false) {
+    val colors = NuvioTheme.colors
+    val (icon, color, label) = autoSyncStateVisual(state)
+    val shadow = if (onVideo) OnVideoTextShadow else null
 
     Row(
         modifier = modifier,
@@ -158,8 +182,8 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
         Column {
             Text(
                 text = stringResource(R.string.autosync_status_title),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                color = colors.TextTertiary,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp, shadow = shadow),
+                color = if (onVideo) Color.White.copy(alpha = 0.8f) else colors.TextTertiary,
             )
             Text(
                 text = stringResource(label),
@@ -167,6 +191,7 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.SemiBold,
+                    shadow = shadow,
                 ),
                 color = color,
             )

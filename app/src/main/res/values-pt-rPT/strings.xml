@@ -3536,6 +3536,12 @@
     <string name="autosync_status_no_fit">Pode não corresponder</string>
     <string name="autosync_status_no_reference">Sem legendas incorporadas</string>
     <string name="autosync_status_failed">Falhou</string>
+    <string name="autosync_osd_title">Mostrar estado da sincronização automática no ecrã</string>
+    <string name="autosync_osd_description">Mostrar o estado da sincronização automática sobre o vídeo enquanto sincroniza. O resultado fica visível durante 3 segundos e depois desaparece.</string>
+    <string name="autosync_osd_transparency_title">Transparência do estado</string>
+    <string name="autosync_osd_transparency_value">%1$d%%</string>
+    <string name="autosync_osd_dot_only_title">Apenas ponto</string>
+    <string name="autosync_osd_dot_only_description">Mostrar apenas um ponto com a cor do estado em vez do ícone e do texto.</string>
     <string name="stream_resume_from_time">Retomar a partir de %1$s</string>
     <string name="stream_resume_from_percent">Retomar a partir de %1$d%%</string>
 </resources>
