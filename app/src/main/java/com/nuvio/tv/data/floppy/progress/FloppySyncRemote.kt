@@ -1,6 +1,9 @@
 package com.nuvio.tv.data.floppy.progress
 
+import com.nuvio.tv.data.floppy.FloppyApiClient
+import com.nuvio.tv.data.floppy.FloppyApiException
 import com.nuvio.tv.data.floppy.FloppyCredentials
+import com.nuvio.tv.data.floppy.FloppyHttpMethod
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -82,82 +85,55 @@ internal interface FloppySyncRemote {
     suspend fun clearProgress(credentials: FloppyCredentials, body: JsonObject)
 }
 
-/** `POST /api/v1/sync/bootstrap/`, snapshot and feed reads, and `DELETE /api/v1/playback/progress/`. */
+/**
+ * `POST /api/v1/sync/bootstrap/`, snapshot and feed reads, and `DELETE /api/v1/playback/progress/`,
+ * sent through [FloppyApiClient] so the signed-in profile's token is refreshed and a revoked
+ * credential is handled in one place. The [FloppyCredentials] argument only names the server
+ * the paths resolve against; the token always comes from the client.
+ */
 internal class HttpFloppySyncRemote(
-    client: OkHttpClient,
-    private val appVersion: String
+    private val api: FloppyApiClient
 ) : FloppySyncRemote {
-    // A redirect would replay the bearer token somewhere the user did not enter.
-    private val client = client.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .build()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-    override suspend fun bootstrap(credentials: FloppyCredentials): FloppyBootstrap {
-        val request = builder(credentials, resolveFloppyUrl(credentials.baseUrl, "/api/v1/sync/bootstrap/"))
-            .post("".toRequestBody(JSON)).build()
-        return json.decodeFromString(FloppyBootstrap.serializer(), execute(request))
-    }
+    override suspend fun bootstrap(credentials: FloppyCredentials): FloppyBootstrap =
+        json.decodeFromString(
+            FloppyBootstrap.serializer(),
+            execute(FloppyHttpMethod.POST, resolveFloppyUrl(credentials.serverUrl, "/api/v1/sync/bootstrap/"), credentials)
+        )
 
     override suspend fun page(credentials: FloppyCredentials, url: String, cursor: Long?, after: String?): FloppyPage {
-        val resolved = resolveFloppyUrl(credentials.baseUrl, url).newBuilder().apply {
+        val resolved = resolveFloppyUrl(credentials.serverUrl, url).newBuilder().apply {
             if (cursor != null) setQueryParameter("cursor", cursor.toString())
             if (after != null) setQueryParameter("after", after)
             if (url.contains("/sync/") && !url.contains("limit=")) setQueryParameter("limit", PAGE_LIMIT.toString())
         }.build()
-        return json.decodeFromString(FloppyPage.serializer(), execute(builder(credentials, resolved).get().build()))
+        return json.decodeFromString(FloppyPage.serializer(), execute(FloppyHttpMethod.GET, resolved, credentials))
     }
 
     override suspend fun clearProgress(credentials: FloppyCredentials, body: JsonObject) {
-        val request = builder(credentials, resolveFloppyUrl(credentials.baseUrl, "/api/v1/playback/progress/"))
-            .delete(body.toString().toRequestBody(JSON)).build()
-        execute(request)
+        execute(
+            FloppyHttpMethod.DELETE,
+            resolveFloppyUrl(credentials.serverUrl, "/api/v1/playback/progress/"),
+            credentials,
+            body.toString()
+        )
     }
 
-    private fun builder(credentials: FloppyCredentials, url: HttpUrl) = Request.Builder()
-        .url(url)
-        .header("Accept", "application/json")
-        .header("User-Agent", "NuvioTV/$appVersion")
-        .header("Authorization", "Bearer ${credentials.token}")
-
-    private suspend fun execute(request: Request): String = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(request)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (continuation.isActive) continuation.resumeWithException(e)
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    try {
-                        val text = response.body?.source()?.let { source ->
-                            source.request(MAX_BODY_BYTES + 1)
-                            if (source.buffer.size > MAX_BODY_BYTES) throw IOException("Floppy response too large")
-                            source.buffer.readUtf8()
-                        }.orEmpty()
-                        if (response.code in 200..299) {
-                            if (continuation.isActive) continuation.resume(text)
-                        } else if (continuation.isActive) {
-                            continuation.resumeWithException(FloppySyncException(response.code, errorCode(text)))
-                        }
-                    } catch (error: IOException) {
-                        if (continuation.isActive) continuation.resumeWithException(error)
-                    }
-                }
-            }
-        })
+    private suspend fun execute(method: FloppyHttpMethod, url: HttpUrl, credentials: FloppyCredentials, body: String? = null): String {
+        // The client adds a reverse-proxy prefix itself, so send the path without the one in the saved address.
+        val prefix = credentials.serverUrl.toHttpUrl().encodedPath.trimEnd('/')
+        val full = url.encodedPath + (url.encodedQuery?.let { "?$it" }.orEmpty())
+        val path = if (prefix.isNotEmpty() && full.startsWith("$prefix/")) full.removePrefix(prefix) else full
+        try {
+            return api.send(method = method, path = path, json = body).body
+        } catch (error: FloppyApiException) {
+            // Not an auth failure: pass the status and the server's machine-readable code on.
+            throw FloppySyncException(error.status, error.code)
+        }
     }
-
-    private fun errorCode(body: String): String? = runCatching {
-        json.parseToJsonElement(body).jsonObject["code"]?.jsonPrimitive?.content
-    }.getOrNull()
 
     private companion object {
-        val JSON = "application/json".toMediaType()
-        const val MAX_BODY_BYTES = 4L * 1024L * 1024L
         const val PAGE_LIMIT = 500
     }
 }

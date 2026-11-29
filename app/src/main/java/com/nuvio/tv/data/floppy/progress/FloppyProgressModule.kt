@@ -2,7 +2,7 @@ package com.nuvio.tv.data.floppy.progress
 
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.data.floppy.FloppyApiClient
 import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import dagger.Binds
@@ -10,32 +10,24 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import okhttp3.OkHttpClient
 
 /** Wraps the repository so Hilt can build it; the provider itself is constructed from [repository]. */
 @Singleton
 class FloppyProgressSyncRepositoryHolder @Inject constructor(
     session: FloppyProgressSession,
-    storage: DataStoreFloppyProgressStorage
+    storage: DataStoreFloppyProgressStorage,
+    api: FloppyApiClient
 ) {
     internal val repository = FloppyProgressSyncRepository(
         storage = storage,
         session = session,
-        remote = HttpFloppySyncRemote(
-            OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .callTimeout(60, TimeUnit.SECONDS)
-                .build(),
-            BuildConfig.VERSION_NAME
-        ),
+        remote = HttpFloppySyncRemote(api),
         coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     )
 }

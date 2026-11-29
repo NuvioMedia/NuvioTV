@@ -18,7 +18,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.Buffer
 
-enum class FloppyHttpMethod { GET, POST }
+enum class FloppyHttpMethod { GET, POST, DELETE }
 
 class FloppyHttpRequest(
     val serverUrl: String,
@@ -138,6 +138,7 @@ class OkHttpFloppyEngine(
                             FormBody.Builder().apply { fields.forEach { (key, value) -> add(key, value) } }.build()
                         } ?: request.json.orEmpty().toRequestBody(JSON)
                     )
+                    FloppyHttpMethod.DELETE -> delete(request.json.orEmpty().toRequestBody(JSON))
                 }
             }
             .build()

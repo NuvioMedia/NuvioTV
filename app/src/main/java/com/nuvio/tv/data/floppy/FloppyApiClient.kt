@@ -53,7 +53,7 @@ class FloppyApiClient(
             val response = execute(FloppyHttpRequest(credentials.serverUrl, method, path, credentials.accessToken, json = json))
             store.checkScope(scope)
             if (response.status in 200..299) return response
-            if (response.status != 401 && response.status != 403) throw FloppyApiException(response.status)
+            if (response.status != 401 && response.status != 403) throw FloppyApiException(response.status, serverErrorCode(response.body))
             if (!credentialIsDead(credentials)) throw FloppyApiException(response.status, "insufficient_scope")
             if (attempt == 1) {
                 auth.markRejected(scope, credentials.accessToken)
@@ -83,4 +83,11 @@ class FloppyApiClient(
     } catch (_: IOException) {
         throw FloppyApiException(0, "transport_failure")
     }
+
+    /** The machine-readable `code` Floppy puts in an error body, if there is one (e.g. `cursor_expired`). */
+    private fun serverErrorCode(body: String): String? = runCatching {
+        kotlinx.serialization.json.Json.parseToJsonElement(body)
+            .let { it as? kotlinx.serialization.json.JsonObject }
+            ?.get("code")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.takeIf { it.isString }?.content
+    }.getOrNull()
 }

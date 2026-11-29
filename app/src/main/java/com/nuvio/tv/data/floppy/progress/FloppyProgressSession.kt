@@ -35,8 +35,10 @@ class FloppyAuthStoreProgressSession @Inject constructor(
 
     override fun currentConnection(): FloppyConnection = toConnection(auth.state.value)
 
-    override fun credentials(): FloppyCredentials? = auth.credentials()
+    /** Carries only the server address; the token is supplied by [FloppyApiClient] on every request. */
+    override fun credentials(): FloppyCredentials? =
+        currentConnection().baseUrl?.let { FloppyCredentials(serverUrl = it, accessToken = "") }
 
     private fun toConnection(state: FloppyAuthState) =
-        FloppyConnection(state.profileId, state.baseUrl?.takeIf { state.isConnected })
+        FloppyConnection(state.scope.profileId, state.serverUrl?.takeIf { state.isAuthenticated })
 }

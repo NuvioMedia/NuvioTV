@@ -43,6 +43,19 @@ class TrackingSourcesTest {
     }
 
     @Test
+    fun `Floppy is a library source only while connected and falls back to local`() {
+        assertEquals(TrackingProviderId.FLOPPY, LibrarySourceMode.FLOPPY.providerId)
+        assertEquals(LibrarySourceMode.FLOPPY, LibrarySourceMode.valueOf("FLOPPY"))
+        assertEquals(
+            listOf(LibrarySourceMode.LOCAL, LibrarySourceMode.TRAKT, LibrarySourceMode.FLOPPY),
+            availableLibrarySourceModes(setOf(TrackingProviderId.TRAKT, TrackingProviderId.FLOPPY))
+        )
+        assertEquals(listOf(LibrarySourceMode.LOCAL), availableLibrarySourceModes(emptySet()))
+        assertEquals(LibrarySourceMode.FLOPPY, effectiveLibrarySourceMode(LibrarySourceMode.FLOPPY) { it == TrackingProviderId.FLOPPY })
+        assertEquals(LibrarySourceMode.LOCAL, effectiveLibrarySourceMode(LibrarySourceMode.FLOPPY) { false })
+    }
+
+    @Test
     fun `legacy source names retain their stored meaning`() {
         assertEquals(WatchProgressSource.TRAKT, WatchProgressSource.fromStorage("TRAKT"))
         assertEquals(WatchProgressSource.NUVIO_SYNC, WatchProgressSource.fromStorage("NUVIO_SYNC"))
