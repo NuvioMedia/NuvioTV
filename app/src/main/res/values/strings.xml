@@ -2149,7 +2149,9 @@
     <string name="library_empty_trakt_subtitle">Use + in details to add items to watchlist or lists</string>
     <string name="library_empty_trakt_not_auth_title">Trakt not connected</string>
     <string name="library_empty_trakt_not_auth_subtitle">Connect your Trakt account in Settings to view your Trakt library</string>
-    <string name="library_empty_simkl_title">No %1$s in this status</string>
+    <string name="library_empty_floppy_title">No %1$s saved in Floppy</string>
+<string name="library_empty_floppy_subtitle">Titles you mark as Planning in Floppy show up here.</string>
+<string name="library_empty_simkl_title">No %1$s in this status</string>
     <string name="library_empty_simkl_subtitle">Use + in details to add items to a Simkl status</string>
     <string name="library_empty_simkl_not_auth_title">Simkl not connected</string>
     <string name="library_empty_simkl_not_auth_subtitle">Connect your Simkl account in Settings to view your Simkl library</string>
