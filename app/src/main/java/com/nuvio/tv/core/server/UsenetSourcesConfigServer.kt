@@ -13,6 +13,7 @@ import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSearchMode
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.messageRes
+import com.nuvio.tv.core.usenet.normalizeUsenetAddonNameFormat
 import com.nuvio.tv.core.usenet.replaceOrAdd
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
@@ -67,6 +68,7 @@ class UsenetSourcesConfigServer(
             session.method == Method.POST && session.uri == "/api/ranking/preview" -> previewRanking(body)
             session.method == Method.POST && session.uri == "/api/providers" -> saveProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers" -> saveIndexer(body)
+            session.method == Method.POST && session.uri == "/api/addon-name-format" -> saveAddonNameFormat(body)
             session.method == Method.POST && session.uri == "/api/providers/test" -> testProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers/test" -> testIndexer(body)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
@@ -82,7 +84,9 @@ class UsenetSourcesConfigServer(
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         return ok(json.encodeToString(PhoneSources(
             providers = configuration.providers.map { PhoneProvider.of(it) },
-            indexers = configuration.indexers.map { PhoneIndexer.of(it) }
+            indexers = configuration.indexers.map { PhoneIndexer.of(it) },
+            addonNameFormat = configuration.addonNameFormat,
+            customAddonName = configuration.customAddonName
         )))
     }
 
@@ -166,6 +170,19 @@ class UsenetSourcesConfigServer(
         return ok(json.encodeToString(Tested(result == ProviderTestResult.SUCCESS, text(result.messageRes(anonymous)))))
     }
 
+    private fun saveAddonNameFormat(body: String): Response {
+        val input = parse<AddonNameFormatUpdate>(body)
+            ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_phone_format_invalid)
+        val format = normalizeUsenetAddonNameFormat(input.addonNameFormat)
+        val name = input.customAddonName?.trim()
+        val label = text(if (name == null) R.string.usenet_addon_name_format else R.string.usenet_phone_formatter)
+        val saved = setup.save(label) {
+            it.copy(addonNameFormat = format, customAddonName = name ?: it.customAddonName)
+        }
+        return if (saved) ok(json.encodeToString(SavedAddonNameFormat(format, name, text(R.string.usenet_phone_saved))))
+        else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+    }
+
     private fun testIndexer(body: String): Response {
         val input = parse<PhoneIndexer>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_invalid)
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
@@ -198,6 +215,8 @@ class UsenetSourcesConfigServer(
         newFixedLengthResponse(status, JSON, json.encodeToString(Failure(text(message))))
 
     @Serializable private data class Saved(val id: String, val message: String)
+    @Serializable private data class AddonNameFormatUpdate(val addonNameFormat: String, val customAddonName: String? = null)
+    @Serializable private data class SavedAddonNameFormat(val addonNameFormat: String, val customAddonName: String?, val message: String)
     @Serializable private data class Tested(val ok: Boolean, val message: String)
     @Serializable private data class Failure(val error: String)
 
@@ -232,7 +251,12 @@ class UsenetSourcesConfigServer(
 }
 
 @Serializable
-internal data class PhoneSources(val providers: List<PhoneProvider>, val indexers: List<PhoneIndexer>)
+internal data class PhoneSources(
+    val providers: List<PhoneProvider>,
+    val indexers: List<PhoneIndexer>,
+    val addonNameFormat: String,
+    val customAddonName: String
+)
 
 /** A provider as the phone sees it: the password is only ever sent from the phone, never to it. */
 @Serializable

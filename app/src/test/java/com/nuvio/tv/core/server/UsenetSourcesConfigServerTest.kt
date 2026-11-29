@@ -1,8 +1,8 @@
 package com.nuvio.tv.core.server
 
+import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.*
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import com.nuvio.tv.core.usenet.DEFAULT_USENET_ADDON_NAME_FORMAT
 import com.nuvio.tv.core.usenet.UsenetCriterion
 import com.nuvio.tv.core.usenet.UsenetFilterRules
 import com.nuvio.tv.core.usenet.ProviderTestResult
@@ -10,6 +10,8 @@ import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSearchMode
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,6 +33,7 @@ class UsenetSourcesConfigServerTest {
         var tested: UsenetProvider? = null
         override fun configuration() = configuration.takeIf { available }
         override fun save(name: String, change: (UsenetSourceConfiguration) -> UsenetSourceConfiguration): Boolean {
+            if (!available) return false
             configuration = change(configuration).also { it.validate() }
             saved += name
             return true
@@ -111,6 +114,42 @@ class UsenetSourcesConfigServerTest {
         assertEquals(200, save(",\"fetchResultsLimit\":-1"))
         assertEquals(indexer, setup.configuration.indexers.single())
         assertEquals(50, setup.configuration.maxResults)
+    }
+
+    @Test fun `the phone can read and save the addon name and result format for the QR profile`() {
+        val path = "/api/addon-name-format"
+        val initial = setup.configuration.copy(addonNameFormat = "usenet {indexer.name}")
+        setup.configuration = initial
+        fun loadedSources() = Json.decodeFromString<PhoneSources>(call("/api/sources").second)
+
+        assertEquals(initial.addonNameFormat, loadedSources().addonNameFormat)
+        assertEquals("", loadedSources().customAddonName)
+        assertEquals(403, call(path, """{"addonNameFormat":"Unauthorized"}""", token = null).first)
+        assertEquals(400, call(path, """{"addonNameFormat":42}""").first)
+        assertEquals(initial, setup.configuration)
+        assertTrue(setup.saved.isEmpty())
+
+        val (code, body) = call(path, """{"addonNameFormat":"  {indexer.customName} via {indexer.aggregator}  ","customAddonName":" Nuvio Usenet "}""")
+        val format = "{indexer.customName} via {indexer.aggregator}"
+        assertEquals(200, code)
+        assertTrue(body.contains(format))
+        assertEquals(format, loadedSources().addonNameFormat)
+        assertEquals("Nuvio Usenet", loadedSources().customAddonName)
+        assertEquals(initial.copy(addonNameFormat = format, customAddonName = "Nuvio Usenet"), setup.configuration)
+        assertEquals(listOf("text-${R.string.usenet_phone_formatter}"), setup.saved)
+
+        assertEquals(200, call(path, """{"addonNameFormat":"nuvio usenet"}""").first)
+        assertEquals("nuvio usenet", loadedSources().addonNameFormat)
+        assertEquals("Nuvio Usenet", loadedSources().customAddonName)
+        assertEquals(200, call(path, """{"addonNameFormat":"  ","customAddonName":"  "}""").first)
+        assertEquals(DEFAULT_USENET_ADDON_NAME_FORMAT, loadedSources().addonNameFormat)
+        assertEquals("", loadedSources().customAddonName)
+
+        setup.available = false
+        assertEquals(409, call("/api/sources").first)
+        assertEquals(409, call(path, """{"addonNameFormat":"Another profile","customAddonName":"Another name"}""").first)
+        assertEquals(DEFAULT_USENET_ADDON_NAME_FORMAT, setup.configuration.addonNameFormat)
+        assertEquals("", setup.configuration.customAddonName)
     }
 
     @Test fun `new sources are added and invalid ones are rejected without saving`() {

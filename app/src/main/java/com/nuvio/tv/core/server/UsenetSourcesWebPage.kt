@@ -4,7 +4,12 @@ import android.content.Context
 import android.content.res.Configuration
 import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.DEFAULT_API_PATH
+import com.nuvio.tv.core.usenet.DEFAULT_USENET_ADDON_NAME_FORMAT
+import com.nuvio.tv.core.usenet.LEGACY_USENET_INDEXER_NAME_TOKEN
+import com.nuvio.tv.core.usenet.UsenetIndexerVariable
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
+import com.nuvio.tv.core.usenet.formatUsenetAddonName
+import com.nuvio.tv.core.usenet.usenetIndexerPreviewMetadata
 import java.util.Locale
 
 object UsenetSourcesWebPage {
@@ -36,6 +41,12 @@ object UsenetSourcesWebPage {
             }
             """<option value="$limit">$label</option>"""
         }
+        val exampleCustomName = context.getString(R.string.usenet_indexer_example_custom_name)
+        val exampleMetadata = usenetIndexerPreviewMetadata(context.getString(R.string.usenet_indexer_example_tagline))
+        val formatVariables = UsenetIndexerVariable.entries.joinToString("") { variable ->
+            val example = formatUsenetAddonName(variable.token, exampleCustomName, exampleMetadata).html()
+            """<option value="${variable.token}" data-example="$example">${variable.token} · ${s(variable.descriptionRes)}</option>"""
+        }
         return """
 <!DOCTYPE html>
 <html>
@@ -52,9 +63,9 @@ object UsenetSourcesWebPage {
   .header img { height: 36px; margin-bottom: 0.5rem; filter: brightness(0) invert(1); opacity: 0.9; }
   .header p { font-size: 0.875rem; font-weight: 300; color: rgba(255,255,255,0.4); }
   .intro { color: rgba(255,255,255,0.5); font-size: 0.875rem; font-weight: 300; margin-bottom: 2rem; }
-  .tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; margin-bottom: 1.5rem; }
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 1.5rem; }
   .tab { border: 1px solid rgba(255,255,255,0.12); border-radius: 999px; background: transparent; color: rgba(255,255,255,0.58);
-    font: inherit; font-size: 0.875rem; font-weight: 600; padding: 0.8rem 1rem; }
+    font: inherit; font-size: 0.875rem; font-weight: 600; padding: 0.8rem 0.4rem; }
   .tab.active { background: #fff; border-color: #fff; color: #000; }
   .item { display: block; width: 100%; text-align: left; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
     border-radius: 16px; padding: 0.9rem 1rem; margin-bottom: 0.6rem; color: #fff; font: inherit; }
@@ -63,6 +74,7 @@ object UsenetSourcesWebPage {
   .empty { color: rgba(255,255,255,0.35); font-size: 0.875rem; margin-bottom: 1rem; }
   form { display: none; margin-top: 1rem; }
   form.open { display: block; }
+  fieldset { border: 0; min-width: 0; }
   .form-title { font-weight: 700; margin-bottom: 1rem; }
   .hint { color: rgba(255,255,255,0.42); font-size: 0.8rem; font-weight: 300; margin: -0.5rem 0 1rem; }
   label { display: block; font-size: 0.72rem; font-weight: 500; color: rgba(255,255,255,0.4); letter-spacing: 0.08em;
@@ -80,6 +92,8 @@ object UsenetSourcesWebPage {
     color: #fff; font: inherit; font-size: 0.875rem; font-weight: 500; }
   .btn.primary { background: #fff; color: #000; border-color: #fff; }
   .btn:disabled { opacity: 0.4; }
+  .preview { display: block; padding: 0.75rem 0.85rem; border-radius: 12px; background: rgba(255,255,255,0.07);
+    color: rgba(255,255,255,0.75); font-size: 0.875rem; overflow-wrap: anywhere; margin-bottom: 1rem; }
   .add { width: 100%; margin-top: 0.4rem; }
   .status { min-height: 1.5rem; margin-top: 1rem; font-size: 0.875rem; text-align: center; color: rgba(135,239,172,0.95); }
   .status.error { color: rgba(207,102,121,0.95); }
@@ -97,6 +111,7 @@ ${UsenetRankingWebPage.style}
     <button class="tab active" type="button" data-tab="providers">${s(R.string.usenet_phone_providers)}</button>
     <button class="tab" type="button" data-tab="indexers">${s(R.string.usenet_phone_indexers)}</button>
     <button class="tab" type="button" data-tab="ranking">${s(R.string.usenet_ranking_tab)}</button>
+    <button class="tab" type="button" data-tab="formatter">${s(R.string.usenet_phone_formatter)}</button>
   </div>
 
   <div id="panel-providers">
@@ -164,6 +179,28 @@ ${UsenetRankingWebPage.style}
   </div>
 
 ${UsenetRankingWebPage.panel(context)}
+  <div id="panel-formatter" hidden>
+    <form id="formatterForm" class="open" autocomplete="off">
+      <fieldset id="formatterFields" disabled>
+        <label for="customAddonName">${s(R.string.usenet_custom_addon_name)}</label>
+        <input id="customAddonName" aria-describedby="customAddonNameHint">
+        <div class="hint" id="customAddonNameHint">${s(R.string.usenet_custom_addon_name_hint)}</div>
+        <label for="addonNameFormat">${s(R.string.usenet_addon_name_template)}</label>
+        <input id="addonNameFormat" placeholder="$DEFAULT_USENET_ADDON_NAME_FORMAT" autocapitalize="off" spellcheck="false" aria-describedby="formatHint">
+        <div class="hint" id="formatHint">${s(R.string.usenet_addon_name_format_hint)}</div>
+        <label for="formatVariable">${s(R.string.usenet_addon_name_insert_variable)}</label>
+        <select id="formatVariable">
+          <option value="">${s(R.string.usenet_phone_choose_variable)}</option>
+          $formatVariables
+        </select>
+        <output id="formatPreview" class="preview" for="addonNameFormat" aria-live="polite"></output>
+        <div class="actions">
+          <button class="btn primary" id="saveFormatter" type="submit">${s(R.string.action_save)}</button>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+
   <div class="status" id="status"></div>
 </div>
 <script>
@@ -177,7 +214,11 @@ try {
 token = token || '';
 const $ = id => document.getElementById(id);
 const statusBox = $('status');
-let sources = { providers: [], indexers: [] };
+const formatInput = $('addonNameFormat');
+const addonNameInput = $('customAddonName');
+const formatVariable = $('formatVariable');
+const formatExamples = new Map(Array.from(formatVariable.options, option => [option.value, option.dataset.example]));
+let sources = { providers: [], indexers: [], addonNameFormat: null };
 let editing = { provider: null, indexer: null };
 
 function setStatus(text, error) {
@@ -214,9 +255,27 @@ function render() {
   document.querySelectorAll('[data-indexer]').forEach(b => b.onclick = () => openIndexer(sources.indexers[b.dataset.indexer]));
 }
 async function load() {
+  const firstLoad = sources.addonNameFormat === null;
   sources = await api('/api/sources');
+  if (firstLoad) {
+    formatInput.value = sources.addonNameFormat;
+    addonNameInput.value = sources.customAddonName;
+    $('formatterFields').disabled = false;
+  }
   render();
+  previewFormat();
   await loadRanking();
+}
+function previewFormat() {
+  const customName = sources.indexers.find(indexer => indexer.enabled)?.name || '${exampleCustomName.js()}';
+  const preview = (formatInput.value.trim() || formatInput.placeholder).replace(/\{[^{}]+\}/g, token => {
+    if (token === '${UsenetIndexerVariable.CUSTOM_NAME.token}' || token === '$LEGACY_USENET_INDEXER_NAME_TOKEN') {
+      return customName;
+    }
+    return formatExamples.get(token) ?? token;
+  }).trim();
+  $('formatPreview').textContent = '${js(R.string.usenet_addon_name_preview)}'
+    .replace('%1${'$'}s', () => preview || formatExamples.get(formatInput.placeholder));
 }
 function secretHint(input, saved) {
   input.value = '';
@@ -297,14 +356,40 @@ $('indexerForm').onsubmit = e => {
     setStatus(r.message);
   });
 };
+formatInput.oninput = previewFormat;
+formatVariable.onchange = () => {
+  const token = formatVariable.value;
+  if (!token) return;
+  const start = formatInput.selectionStart;
+  const end = formatInput.selectionEnd;
+  const space = start === formatInput.value.length && /\S$/.test(formatInput.value) ? ' ' : '';
+  formatInput.setRangeText(space + token, start, end, 'end');
+  formatVariable.value = '';
+  previewFormat();
+};
+$('formatterForm').onsubmit = e => {
+  e.preventDefault();
+  const button = $('saveFormatter');
+  if (button.disabled || $('formatterFields').disabled) return;
+  const draft = { addonNameFormat: formatInput.value, customAddonName: addonNameInput.value };
+  run(button, '${js(R.string.web_status_saving)}', async () => {
+    const result = await api('/api/addon-name-format', draft);
+    sources.addonNameFormat = result.addonNameFormat;
+    sources.customAddonName = result.customAddonName;
+    if (formatInput.value === draft.addonNameFormat) formatInput.value = result.addonNameFormat;
+    if (addonNameInput.value === draft.customAddonName) addonNameInput.value = result.customAddonName;
+    previewFormat();
+    setStatus(result.message);
+  });
+};
 document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { b.closest('form').classList.remove('open'); setStatus(''); });
 $('addProvider').onclick = () => openProvider(null);
 $('addIndexer').onclick = () => openIndexer(null);
 document.querySelectorAll('.tab').forEach(tab => tab.onclick = () => {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
-  $('panel-providers').hidden = tab.dataset.tab !== 'providers';
-  $('panel-indexers').hidden = tab.dataset.tab !== 'indexers';
-  $('panel-ranking').hidden = tab.dataset.tab !== 'ranking';
+  document.querySelectorAll('.tab').forEach(item => {
+    $('panel-' + item.dataset.tab).hidden = item !== tab;
+  });
   setStatus('');
 });
 ${UsenetRankingWebPage.script(context)}
