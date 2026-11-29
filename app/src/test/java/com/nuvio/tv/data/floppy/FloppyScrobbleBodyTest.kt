@@ -19,6 +19,7 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -247,7 +248,8 @@ class FloppyScrobbleBodyTest {
     @Test
     fun `a manual mark is a completed stop with the time it was marked`() {
         val body = floppyManualMarkBody(
-            TrackingHistoryItem(movie(), watchedAtEpochMs = 1_762_150_000_000L)
+            TrackingHistoryItem(movie(), watchedAtEpochMs = 1_762_150_000_000L),
+            "op-1"
         )!!
 
         assertEquals("stop", body.text("action"))
@@ -259,12 +261,48 @@ class FloppyScrobbleBodyTest {
 
     @Test
     fun `unwatch uses the same identity as a mark`() {
-        val body = floppyUnwatchBody(movie())!!
+        val body = floppyUnwatchBody(movie(), "op-1")!!
 
         assertEquals("unwatch", body.text("action"))
         assertEquals("movie", body.text("media_type"))
         assertEquals(JsonPrimitive("603"), body["ids"]!!.jsonObject["tmdb"])
-        assertNull(floppyUnwatchBody(show(episode = null)))
+        assertNull(floppyUnwatchBody(show(episode = null), "op-1"))
+        assertTrue(body.text("client_event_id").endsWith("op-1"))
+    }
+
+    @Test
+    fun `a movie unwatch names the viewing with the played_at of its mark`() {
+        val at = 1_762_150_000_000L
+        val mark = floppyManualMarkBody(TrackingHistoryItem(movie(), at), "op")!!
+        val unwatch = floppyUnwatchBody(movie(), "op", at)!!
+
+        assertEquals(mark["played_at"], unwatch["played_at"])
+        assertNull(floppyUnwatchBody(movie(), "op")!!["played_at"])
+    }
+
+    @Test
+    fun `every episode of a season batch gets its own event id that repeats on retry`() {
+        val at = 1_762_150_000_000L
+        fun id(number: Int, op: String = "op") = floppyManualMarkBody(
+            TrackingHistoryItem(show(TrackingEpisode(season = 1, number = number)), at), op
+        )!!.text("client_event_id")
+
+        assertEquals(3, (1..3).map { id(it) }.toSet().size)
+        assertEquals(id(2), id(2, "other-op"))
+        val season2 = floppyManualMarkBody(
+            TrackingHistoryItem(show(TrackingEpisode(season = 2, number = 1)), at), "op"
+        )!!.text("client_event_id")
+        assertNotEquals(id(1), season2)
+    }
+
+    @Test
+    fun `an unwatch has a per-episode event id and a fresh one for a new operation`() {
+        fun id(number: Int, op: String) =
+            floppyUnwatchBody(show(TrackingEpisode(season = 1, number = number)), op)!!.text("client_event_id")
+
+        assertNotEquals(id(1, "a"), id(2, "a"))
+        assertEquals(id(1, "a"), id(1, "a"))
+        assertNotEquals(id(1, "a"), id(1, "b"))
     }
 
     private fun body(action: TrackingScrobbleAction, media: TrackingMediaReference, percent: Double): JsonObject? =

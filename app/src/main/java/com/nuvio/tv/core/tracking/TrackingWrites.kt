@@ -1,5 +1,7 @@
 package com.nuvio.tv.core.tracking
 
+import kotlinx.coroutines.flow.Flow
+
 enum class TrackingScrobbleAction(val wireValue: String) {
     START("start"),
     PAUSE("pause"),
@@ -85,6 +87,14 @@ interface TrackingListWriter {
 interface TrackingHistoryWriter {
     val providerId: TrackingProviderId
 
+    /**
+     * Set by a writer whose service is not a watch progress source, so manual marks reach it
+     * whenever it is connected. Writers that leave it null keep the existing rule of following
+     * their progress provider's connection.
+     */
+    val isConnected: Flow<Boolean>?
+        get() = null
+
     suspend fun addToHistory(
         profileId: Int,
         items: Collection<TrackingHistoryItem>
@@ -94,6 +104,15 @@ interface TrackingHistoryWriter {
         profileId: Int,
         items: Collection<TrackingMediaReference>
     ): TrackingMutationResult
+
+    /**
+     * Removal that also carries the time each title was marked ([TrackingHistoryItem.watchedAtEpochMs]),
+     * for services that must name which viewing to retract. Others ignore the time.
+     */
+    suspend fun removeWatchedFromHistory(
+        profileId: Int,
+        items: Collection<TrackingHistoryItem>
+    ): TrackingMutationResult = removeFromHistory(profileId, items.map(TrackingHistoryItem::media))
 }
 
 interface TrackingScrobbler {
