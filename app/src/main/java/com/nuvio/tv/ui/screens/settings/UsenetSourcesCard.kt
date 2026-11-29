@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -123,7 +124,7 @@ internal fun UsenetSourcesCard(
         }
     val unlimited = stringResource(R.string.usenet_no_limit)
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsGroupCard(title = stringResource(R.string.usenet_sources_title)) {
+        SettingsGroupCard(title = configuration.customAddonName.ifBlank { stringResource(R.string.usenet_sources_title) }) {
             SettingsToggleRow(title = stringResource(R.string.usenet_builtin_enabled),
                 subtitle = stringResource(R.string.usenet_builtin_description), checked = configuration.enabled,
                 onToggle = {
@@ -173,6 +174,17 @@ internal fun UsenetSourcesCard(
             }
         }
         UsenetSettingsSection(UsenetSettingsSection.SEARCH, expanded, onToggleSection) {
+            SettingsActionRow(
+                title = stringResource(R.string.usenet_custom_addon_name),
+                subtitle = stringResource(R.string.usenet_custom_addon_name_hint),
+                value = configuration.customAddonName.takeIf { it.isNotBlank() },
+                onClick = { picker = "customAddonName" }
+            )
+            SettingsActionRow(
+                title = stringResource(R.string.usenet_addon_name_format),
+                subtitle = configuration.addonNameFormat,
+                onClick = { picker = "addonNameFormat" }
+            )
             SettingsActionRow(title = stringResource(R.string.usenet_filters),
                 subtitle = stringResource(R.string.usenet_filters_hint), onClick = { picker = "filters" })
             SettingsActionRow(title = stringResource(R.string.usenet_sort_priority),
@@ -209,6 +221,34 @@ internal fun UsenetSourcesCard(
             selectedValue = configuration.ranking.preset,
             onOptionSelected = { update(configuration.copy(ranking = configuration.ranking.copy(preset = it))); picker = "priority" },
             onDismiss = { picker = "priority" })
+        "customAddonName" -> {
+            val title = stringResource(R.string.usenet_custom_addon_name)
+            var name by remember { mutableStateOf(configuration.customAddonName) }
+            NuvioDialog(
+                title = title,
+                subtitle = stringResource(R.string.usenet_custom_addon_name_hint),
+                onDismiss = { picker = null }
+            ) {
+                SourceField(stringResource(R.string.usenet_source_name), name, { name = it })
+                SettingsDialogActionRow {
+                    SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = { picker = null })
+                    SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
+                        update(configuration.copy(customAddonName = name.trim()))
+                        picker = null
+                    })
+                }
+            }
+        }
+        "addonNameFormat" -> AddonNameFormatEditor(
+            format = configuration.addonNameFormat,
+            exampleCustomName = configuration.indexers.firstOrNull { it.enabled }?.name
+                ?: stringResource(R.string.usenet_indexer_example_custom_name),
+            onDismiss = { picker = null },
+            onSave = {
+                update(configuration.copy(addonNameFormat = it))
+                picker = null
+            }
+        )
         "sort" -> SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_sort_results), options = sortOptions,
             selectedValue = configuration.sort, onOptionSelected = { update(configuration.copy(sort = it)); picker = "priority" },
             onDismiss = { picker = "priority" })
@@ -553,6 +593,62 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
             })
             SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
                 if (runCatching { value().validate() }.isSuccess) onSave(value()) else error = true
+            })
+        }
+    }
+}
+
+@Composable
+private fun AddonNameFormatEditor(
+    format: String,
+    exampleCustomName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var draft by remember { mutableStateOf(format) }
+    var choosingVariable by remember { mutableStateOf(false) }
+    if (choosingVariable) {
+        val options = UsenetIndexerVariable.entries.map { variable ->
+            SettingsPickerOption(
+                value = variable.token,
+                title = variable.token,
+                description = stringResource(variable.descriptionRes)
+            )
+        }
+        SettingsSingleChoiceDialog(
+            title = stringResource(R.string.usenet_addon_name_insert_variable),
+            options = options,
+            selectedValue = "",
+            onOptionSelected = { token ->
+                draft = "${draft.trimEnd()} $token".trimStart()
+                choosingVariable = false
+            },
+            onDismiss = { choosingVariable = false }
+        )
+        return
+    }
+    val example = usenetIndexerPreviewMetadata(stringResource(R.string.usenet_indexer_example_tagline))
+    NuvioDialog(
+        title = stringResource(R.string.usenet_addon_name_format),
+        subtitle = stringResource(R.string.usenet_addon_name_format_hint),
+        onDismiss = onDismiss
+    ) {
+        SourceField(stringResource(R.string.usenet_addon_name_template), draft, { draft = it })
+        Text(
+            text = stringResource(R.string.usenet_addon_name_preview, formatUsenetAddonName(draft, exampleCustomName, example)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = NuvioTheme.colors.TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(
+                text = stringResource(R.string.usenet_addon_name_insert_variable),
+                onClick = { choosingVariable = true }
+            )
+            SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
+                onSave(normalizeUsenetAddonNameFormat(draft))
             })
         }
     }
