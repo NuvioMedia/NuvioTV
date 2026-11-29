@@ -488,15 +488,17 @@ object NewznabProtocol {
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val APOSTROPHES = Regex("['’‘`´ʼ]")
     private val RELEASE_YEAR = Regex("(?<![\\p{L}\\p{N}])((?:19|20)\\d{2})(?![\\p{L}\\p{N}])")
+    private const val EPISODE_LABEL = "(?:Episodes?|Eps?|E)[ ._-]*"
+    private const val EPISODE_SEPARATOR = "[ ._]*(?:(?:-|to|,|&|and|[+])[ ._]*(?:$EPISODE_LABEL)?|$EPISODE_LABEL)"
     /** The episodes after the first: E02E03 lists them, -E03 or -03 spans a range. */
-    private const val MORE_EPISODES = "((?:(?:[ ._]*E|[ ._]*-[ ._]*E?)\\d{1,3})+(?=$|[ ._-]))?"
+    private const val MORE_EPISODES = "((?:$EPISODE_SEPARATOR\\d{1,3})+(?=$|[ ._-]))?"
     private val EPISODES = listOf(
-        Regex("(?i)S(\\d{1,3})[ ._-]*E(\\d{1,3})(?!\\d)$MORE_EPISODES"),
+        Regex("(?i)(?:S|(?<![\\p{L}\\p{N}])Season[ ._-]*)(\\d{1,3})[ ._-]*$EPISODE_LABEL(\\d{1,3})(?!\\d)$MORE_EPISODES"),
         Regex("(?i)(?<!\\d)(\\d{1,2})x(\\d{1,3})(?!\\d)$MORE_EPISODES")
     )
     private val RELEASE_TAG = Regex("(?i)(?:^|[ ._-])(?:(?:2160|1080|720|576|480)[pi]|4k|uhd|web-?dl|web-?rip|blu-?ray|bdrip|hdtv|remux|" +
         "[xh][ .]?26[45]|hevc|proper|repack)(?=$|[ ._-])")
-    private val NEXT_EPISODE = Regex("(?i)([ ._]*-[ ._]*E?|[ ._]*E)(\\d{1,3})")
+    private val NEXT_EPISODE = Regex("(?i)($EPISODE_SEPARATOR)(\\d{1,3})")
     /** An episode named by the time it shows, as in S01E04-10-00.A.M. */
     private val CLOCK_NAME = Regex("(?i)^[ ._-]*\\d{1,2}[ ._:-]\\d{2}[ ._-]*[AP]\\.?M(?![A-Z])")
     // The separator after the number is not consumed, so S01-S03 names both seasons.
@@ -559,7 +561,8 @@ object NewznabProtocol {
             val number = next.groupValues[2].toInt()
             val marked = separator.contains('E', ignoreCase = true)
             if (number <= previous || !marked && next.groupValues[2].length < first.length) break
-            episodes += number to ('-' in separator)
+            val delimiter = separator.trimStart(' ', '.', '_')
+            episodes += number to (delimiter.startsWith('-') || delimiter.startsWith("to", ignoreCase = true))
             previous = number
         }
         return episodes

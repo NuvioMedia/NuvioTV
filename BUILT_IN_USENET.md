@@ -213,7 +213,8 @@ is searched too (one more API hit, only in that case), unless it is written in
 a non-Latin script.
 
 Series searches require a season and episode, including season zero for
-specials. Contradictory episode filenames are removed; season packs remain
+specials. Explicit numbering such as `Season.1.Episode.4` or `S01.Ep04` also
+identifies a single episode. Contradictory episode filenames are removed; season packs remain
 playable through the engine's episode selection. Unsupported media identifiers
 without a TMDB mapping cannot be searched.
 

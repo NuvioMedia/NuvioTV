@@ -481,6 +481,26 @@ class NewznabProtocolTest {
         assertFalse(movie("Money Heist", "La.Casa.de.Papel.2017.1080p", 2017))
     }
 
+    @Test fun `explicit episode labels never turn a single episode into a season pack`() {
+        val show = UsenetSearchRequest(title = "House", series = true, season = 1, episode = 3)
+        for (name in listOf("House.Season.1.Episode.4.1080p", "House_S01_Ep04_720p", "House_Season_1_Episode_04", "House-Season-1-Episode-4")) {
+            val release = UsenetRelease(name, "url")
+            assertTrue(name, release.packSeasons.isEmpty())
+            for (byId in listOf(true, false)) {
+                assertFalse(name, NewznabProtocol.matches(release, show, byId))
+                assertTrue(name, NewznabProtocol.matches(release, show.copy(episode = 4), byId))
+            }
+        }
+        fun holds(name: String) = NewznabProtocol.matches(UsenetRelease(name, "url"), show, idSearch = false)
+        assertTrue(holds("House.Season.1.Episode.2-Episode.4.1080p"))
+        assertTrue(holds("House.Season.1.Episodes.2-4.1080p"))
+        assertTrue(holds("House Season 1 Episodes 2 to 4 1080p"))
+        assertTrue(holds("House Season 1 Episodes 2 and 3 1080p"))
+        assertFalse(holds("House Season 1 Episodes 2 & 4 1080p"))
+        assertFalse(holds("House.Season.1.Episode.2.Episode.4.1080p"))
+        assertTrue(holds("House.Season.1.Complete.1080p"))
+    }
+
     @Test fun `text fallback rejects wrong title year and episode but allows season packs`() {
         val movie = UsenetSearchRequest(title = "The Movie", year = 2020)
         assertTrue(NewznabProtocol.matches(UsenetRelease("The.Movie.2020.1080p", "url"), movie, false))
