@@ -40,6 +40,8 @@ class FloppyTrackingProvider @Inject constructor(
         setOf(
             TrackingCapability.AUTHENTICATION,
             TrackingCapability.SCROBBLE,
+            TrackingCapability.WATCHED_READ,
+            TrackingCapability.PROGRESS_READ,
             TrackingCapability.WATCHED_WRITE
         )
     )

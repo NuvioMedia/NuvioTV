@@ -21,7 +21,7 @@ import org.junit.Test
 
 class FloppyTrackingProviderTest {
     @Test
-    fun `the provider advertises playback and watched writes`() {
+    fun `the provider advertises playback, watched and progress reads, and watched writes`() {
         val harness = Harness()
 
         assertEquals(TrackingProviderId.FLOPPY, harness.provider.descriptor.id)
@@ -29,6 +29,8 @@ class FloppyTrackingProviderTest {
             setOf(
                 TrackingCapability.AUTHENTICATION,
                 TrackingCapability.SCROBBLE,
+                TrackingCapability.WATCHED_READ,
+                TrackingCapability.PROGRESS_READ,
                 TrackingCapability.WATCHED_WRITE
             ),
             harness.provider.descriptor.capabilities
