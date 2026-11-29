@@ -156,4 +156,76 @@ class HardwareVideoDecoderSelectorTest {
         assertFalse(isSoftwareVideoDecoderName("amstream_dves_hevc.sideband", softwareOnly))
         assertFalse(isSoftwareVideoDecoderName("OMX.MTK.VIDEO.DECODER.HEVC", softwareOnly))
     }
+
+    @Test
+    fun `startup gate blocks off-display surfaces and premature readiness until first codec init`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false)
+
+        // Cold start before display surface: refuse placeholder/detached surfaces and hold READY.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true))
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false))
+
+        // Real surface arrived and initialized the codec: follow super readiness and allow parking.
+        gate.onCodecInitialized()
+        assertTrue(gate.hasInitializedCodec)
+        assertTrue(gate.shouldAllowOffDisplaySurface(hasCodec = true, superAllowed = true))
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = true, superAllowed = false))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = true))
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = true))
+    }
+
+    @Test
+    fun `startup gate preserves upstream readiness if codec is released after startup`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false)
+        gate.onCodecInitialized()
+
+        // Surface loss on a workaround device or background reclamation releases the codec.
+        // Do not recreate it on a placeholder surface, but keep Media3's readiness behavior so a
+        // paused player does not enter STATE_BUFFERING.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true))
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false))
+    }
+
+    @Test
+    fun `startup gate tracks retained codecs across enable and resets on renderer reset`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false)
+        gate.onCodecInitialized()
+
+        // Retained live codec across onDisabled -> onEnabled keeps hasInitializedCodec true even
+        // if a subsequent surface loss releases it before another onCodecInitialized runs.
+        gate.onEnabled(hasCodec = true)
+        assertTrue(gate.hasInitializedCodec)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false))
+
+        // Enabling without a codec (e.g. after tunneling toggled off in super.onEnabled) or
+        // resetting the renderer re-arms the cold-start gate.
+        gate.onEnabled(hasCodec = false)
+        assertFalse(gate.hasInitializedCodec)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false))
+
+        gate.onCodecInitialized()
+        gate.onReset()
+        assertFalse(gate.hasInitializedCodec)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false))
+    }
+
+    @Test
+    fun `tunneled renderer keeps super readiness regardless of codec state`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false)
+
+        for (superReady in listOf(false, true)) {
+            for (hasCodec in listOf(false, true)) {
+                assertEquals(
+                    superReady,
+                    gate.isReady(superReady = superReady, tunneling = true, hasCodec = hasCodec),
+                )
+            }
+        }
+    }
 }

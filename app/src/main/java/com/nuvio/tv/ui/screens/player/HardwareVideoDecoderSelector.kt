@@ -4,6 +4,7 @@ import android.media.MediaCodecList
 import android.os.Build
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -38,14 +39,112 @@ internal fun hardwareFirstVideoDecoders(format: Format, decoders: List<MediaCode
         runCatching { it.isFormatSupported(format) }.getOrDefault(false)
     }
 
-/** The platform video renderer with [hardwareFirstVideoDecoders] applied to its decoder list. */
+/**
+ * Startup gate for [HardwareFirstVideoRenderer].
+ *
+ * Keeps initial video codec creation off Media3's placeholder and detached surfaces until a real
+ * output surface is attached, and suppresses Media3's `getCodec() == null` readiness shortcut
+ * until a codec has been initialized, or retained across a re-enable, since the last renderer
+ * reset. Once a codec exists, Media3's own `VideoFrameReleaseControl` gates readiness on
+ * first-frame release (and resets across seeks, surface changes, and stream changes), while later
+ * surface loss keeps upstream Media3 behavior (parking a live codec on its placeholder/detached
+ * surface, or staying ready if Media3 releases the codec on workaround devices) so backgrounding
+ * a paused player does not enter `STATE_BUFFERING`. `VIDEO_EFFECT` (`VideoSink`) is unaffected.
+ */
+internal class HardwareVideoStartupGate {
+    var hasInitializedCodec: Boolean = false
+        private set
+
+    fun onEnabled(hasCodec: Boolean) {
+        hasInitializedCodec = hasCodec
+    }
+
+    fun onCodecInitialized() {
+        hasInitializedCodec = true
+    }
+
+    fun onReset() {
+        hasInitializedCodec = false
+    }
+
+    fun shouldAllowOffDisplaySurface(
+        hasCodec: Boolean,
+        superAllowed: Boolean,
+    ): Boolean = hasCodec && superAllowed
+
+    fun isReady(
+        superReady: Boolean,
+        tunneling: Boolean,
+        hasCodec: Boolean,
+    ): Boolean = superReady && (tunneling || hasCodec || hasInitializedCodec)
+}
+
+/**
+ * The platform video renderer with [hardwareFirstVideoDecoders] applied to its decoder list
+ * and [HardwareVideoStartupGate] keeping initial non-tunneled codec creation on the real surface.
+ */
 internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Builder) : MediaCodecVideoRenderer(builder) {
+    private val startupGate = HardwareVideoStartupGate()
+
     override fun getDecoderInfos(
         mediaCodecSelector: MediaCodecSelector,
         format: Format,
         requiresSecureDecoder: Boolean,
     ): List<MediaCodecInfo> =
         hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
+
+    override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
+        super.onEnabled(joining, mayRenderStartOfStream)
+        // Check after super.onEnabled(), which may release a retained codec when tunneling changes
+        // (onPositionReset may also release a retained codec later, leaving hasInitializedCodec true).
+        startupGate.onEnabled(hasCodec = codec != null)
+    }
+
+    override fun onCodecInitialized(
+        name: String,
+        codecConfiguration: MediaCodecAdapter.Configuration,
+        initializedTimestampMs: Long,
+        initializationDurationMs: Long,
+    ) {
+        super.onCodecInitialized(name, codecConfiguration, initializedTimestampMs, initializationDurationMs)
+        startupGate.onCodecInitialized()
+    }
+
+    override fun onReset() {
+        try {
+            super.onReset()
+        } finally {
+            startupGate.onReset()
+        }
+    }
+
+    /**
+     * Create the initial video codec on the real output surface only. Once a codec exists, Media3
+     * may park it on its placeholder surface across a surface loss as it does by default.
+     *
+     * Observed on a MediaTek MT5896 TV: a codec configured on Media3's `PlaceholderSurface` and
+     * moved to the `SurfaceView` later stays off the TV's hardware video pipeline (no HDR picture
+     * mode and ~80 ms A/V offset shift).
+     */
+    override fun shouldUsePlaceholderSurface(codecInfo: MediaCodecInfo): Boolean =
+        startupGate.shouldAllowOffDisplaySurface(
+            hasCodec = codec != null,
+            superAllowed = super.shouldUsePlaceholderSurface(codecInfo),
+        )
+
+    /** Same initial-surface rule for API 35+ detached-surface codecs. */
+    override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
+        startupGate.shouldAllowOffDisplaySurface(
+            hasCodec = codec != null,
+            superAllowed = super.shouldUseDetachedSurface(codecInfo),
+        )
+
+    override fun isReady(): Boolean =
+        startupGate.isReady(
+            superReady = super.isReady(),
+            tunneling = configuration.tunneling,
+            hasCodec = codec != null,
+        )
 }
 
 internal fun isSoftwareDecoder(info: MediaCodecInfo): Boolean =

@@ -864,6 +864,13 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                 // Buffering resolved on its own.
                 return@launch
             }
+            if (isInBackground) {
+                // Don't self-seek while backgrounded (e.g. if the surface was destroyed before the
+                // initial video codec existed); restart the stall timer on return.
+                lastBufferedPosition = livePlayer.bufferedPosition
+                lastAdvanceAtMs = System.currentTimeMillis()
+                continue
+            }
 
             val nowMs = System.currentTimeMillis()
             val bufferedNow = livePlayer.bufferedPosition
