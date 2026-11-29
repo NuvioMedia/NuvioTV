@@ -300,6 +300,8 @@ fun TrackingSettingsContent(
             FloppyAccountDialog(
                 state = floppyState,
                 onConnect = floppyViewModel::onConnect,
+                onConnectWithToken = floppyViewModel::onConnectWithToken,
+                onShowStep = floppyViewModel::onShowStep,
                 onDisconnect = {
                     activeProvider = null
                     dismissOnConnected = null
@@ -812,8 +814,12 @@ private fun floppyConnectionPresentation(state: FloppyTrackerUiState): TrackingC
         stringResource(R.string.tracking_status_connecting), NuvioTheme.colors.Info
     )
     state.isConnected -> TrackingConnectionPresentation(
-        stringResource(R.string.floppy_connected_to, state.baseUrl.orEmpty()),
+        stringResource(R.string.floppy_connected_to, state.serverLabel.orEmpty()),
         stringResource(R.string.tracking_status_connected), NuvioTheme.colors.Success
+    )
+    state.needsReconnect -> TrackingConnectionPresentation(
+        stringResource(R.string.floppy_error_revoked),
+        stringResource(R.string.floppy_status_reconnect), NuvioTheme.colors.Error
     )
     else -> TrackingConnectionPresentation(
         stringResource(R.string.floppy_tracking_description),

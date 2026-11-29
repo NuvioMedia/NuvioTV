@@ -45,11 +45,11 @@ class FloppyTrackingProvider @Inject constructor(
     )
 
     override val isAuthenticated: StateFlow<Boolean> = auth.state
-        .map { it.isConnected }
+        .map { it.isAuthenticated }
         .stateIn(
             CoroutineScope(SupervisorJob() + Dispatchers.IO),
             SharingStarted.Eagerly,
-            auth.state.value.isConnected
+            auth.state.value.isAuthenticated
         )
 }
 
@@ -61,9 +61,10 @@ class FloppyTrackingScrobbler @Inject constructor(
     override val providerId = TrackingProviderId.FLOPPY
 
     override suspend fun scrobble(action: TrackingScrobbleAction, event: TrackingScrobbleEvent) {
-        val credentials = auth.credentials() ?: return
+        val scope = auth.scope()
+        if (!auth.state.value.isAuthenticated) return
         val body = floppyScrobbleBody(action, event) ?: return
-        api.scrobble(credentials, body)
+        api.scrobble(scope, body)
     }
 }
 
@@ -79,31 +80,31 @@ class FloppyTrackingHistoryWriter @Inject constructor(
         profileId: Int,
         items: Collection<TrackingHistoryItem>
     ): TrackingMutationResult {
-        val credentials = auth.credentials() ?: return TrackingMutationResult(0)
-        if (auth.state.value.profileId != profileId) return TrackingMutationResult(0)
+        val scope = auth.scope()
+        if (!auth.state.value.isAuthenticated || scope.profileId != profileId) return TrackingMutationResult(0)
         val bodies = items
             .filterNot(TrackingHistoryItem::isWholeSeriesMark)
             .mapNotNull(::floppyManualMarkBody)
-        return send(credentials, bodies)
+        return send(scope, bodies)
     }
 
     override suspend fun removeFromHistory(
         profileId: Int,
         items: Collection<TrackingMediaReference>
     ): TrackingMutationResult {
-        val credentials = auth.credentials() ?: return TrackingMutationResult(0)
-        if (auth.state.value.profileId != profileId) return TrackingMutationResult(0)
-        return send(credentials, items.mapNotNull(::floppyUnwatchBody))
+        val scope = auth.scope()
+        if (!auth.state.value.isAuthenticated || scope.profileId != profileId) return TrackingMutationResult(0)
+        return send(scope, items.mapNotNull(::floppyUnwatchBody))
     }
 
     private suspend fun send(
-        credentials: FloppyCredentials,
+        scope: FloppyAuthScope,
         bodies: List<JsonObject>
     ): TrackingMutationResult {
         var notFound = 0
         bodies.forEach { body ->
             try {
-                api.scrobble(credentials, body)
+                api.scrobble(scope, body)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: FloppyApiException) {

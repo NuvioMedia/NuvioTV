@@ -1,28 +1,13 @@
+// Adapted from the Floppy tracker by ysosrs123 (Nuvio Arc, ysosrs123/NuvioTV-Fork, GPL-3.0),
+// shared with permission: https://github.com/NuvioMedia/NuvioTV/pull/3811#issuecomment-6727730811
 package com.nuvio.tv.data.floppy
 
 import com.nuvio.tv.core.profile.ProfileScopedCredentialStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-
-/** A user's Floppy server and the API token they created for NuvioTV. The token is never printed. */
-@Serializable
-data class FloppyCredentials(
-    val baseUrl: String,
-    val token: String
-) {
-    override fun toString(): String = "FloppyCredentials(baseUrl=$baseUrl)"
-}
-
-data class FloppyAuthState(
-    val profileId: Int = 1,
-    val isConnected: Boolean = false,
-    val baseUrl: String? = null
-)
 
 interface FloppyAuthPersistence {
     fun read(profileId: Int): String?
@@ -30,91 +15,139 @@ interface FloppyAuthPersistence {
     fun clear()
 }
 
-/**
- * Per-profile Floppy credentials. A failed durable write never publishes a connection,
- * so the UI cannot show "Connected" for a token that was not actually saved.
- */
 class FloppyAuthStore(
     private val persistence: FloppyAuthPersistence,
     initialProfileId: Int = 1
 ) : ProfileScopedCredentialStore {
     private val lock = Any()
-    private val json = Json { ignoreUnknownKeys = true }
-    private var profileId = initialProfileId
-    private var stored: FloppyCredentials? = load(initialProfileId)
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var currentScope = FloppyAuthScope(initialProfileId, 0)
+    private var stored = load(initialProfileId)
     private val mutableState = MutableStateFlow(stateFor())
 
     val state: StateFlow<FloppyAuthState> = mutableState.asStateFlow()
 
-    fun credentials(): FloppyCredentials? = synchronized(lock) { stored }
+    fun scope(): FloppyAuthScope = synchronized(lock) { currentScope }
 
-    fun selectProfile(newProfileId: Int) = synchronized(lock) {
-        if (profileId == newProfileId) return@synchronized
-        profileId = newProfileId
-        stored = load(newProfileId)
-        mutableState.value = stateFor()
+    fun checkScope(scope: FloppyAuthScope) {
+        if (synchronized(lock) { currentScope != scope }) throw FloppyAccountChangedException()
     }
 
-    fun save(credentials: FloppyCredentials) = synchronized(lock) {
-        persistence.write(profileId, json.encodeToString(credentials))
-        stored = credentials
-        mutableState.value = stateFor()
+    fun authorization(): FloppyAuthorization? = synchronized(lock) {
+        stored.credentials?.let { FloppyAuthorization(currentScope, it) }
     }
 
-    fun disconnect() = synchronized(lock) {
-        persistence.write(profileId, null)
-        stored = null
-        mutableState.value = stateFor()
+    fun deviceCode(scope: FloppyAuthScope): String? = synchronized(lock) {
+        stored.deviceCode.takeIf { currentScope == scope }
+    }
+
+    fun selectProfile(profileId: Int) = synchronized(lock) {
+        if (currentScope.profileId == profileId) return@synchronized
+        stored = load(profileId)
+        currentScope = FloppyAuthScope(profileId, currentScope.generation + 1)
+        publish()
+    }
+
+    fun saveSession(session: FloppyDeviceSession, deviceCode: String, scope: FloppyAuthScope): Boolean =
+        mutate(scope, advanceGeneration = true) {
+            it.copy(session = session, deviceCode = deviceCode, lastServerUrl = session.serverUrl)
+        }
+
+    fun updateSession(session: FloppyDeviceSession, scope: FloppyAuthScope): Boolean =
+        mutate(scope) { it.copy(session = session) }
+
+    fun cancelSession(error: FloppyAuthError? = null, scope: FloppyAuthScope = scope()): Boolean =
+        mutate(scope, advanceGeneration = true, error = error) {
+            it.copy(session = null, deviceCode = null)
+        }
+
+    fun authorize(credentials: FloppyCredentials, scope: FloppyAuthScope): Boolean =
+        mutate(scope, advanceGeneration = true) {
+            FloppyStoredAuth(credentials = credentials, lastServerUrl = credentials.serverUrl)
+        }
+
+    /**
+     * Saves a rotated pair before anyone uses it. If the user switched profile while the refresh
+     * was in flight, the pair is still written for the profile it belongs to: the server has
+     * already retired the old refresh token, so dropping the new one would kill that sign-in.
+     * Returns false only when the stored pair is no longer the one that was refreshed.
+     */
+    fun refreshCredentials(credentials: FloppyCredentials, expected: FloppyAuthorization): Boolean =
+        synchronized(lock) {
+            val profileId = expected.scope.profileId
+            if (profileId == currentScope.profileId) {
+                if (stored.credentials?.accessToken != expected.credentials.accessToken) return@synchronized false
+                val value = stored.copy(credentials = credentials)
+                persistence.write(profileId, json.encodeToString(value))
+                stored = value
+                publish()
+                return@synchronized true
+            }
+            val other = load(profileId)
+            if (other.credentials?.accessToken != expected.credentials.accessToken) return@synchronized false
+            persistence.write(profileId, json.encodeToString(other.copy(credentials = credentials)))
+            true
+        }
+
+    fun clearAuth(
+        scope: FloppyAuthScope = scope(),
+        error: FloppyAuthError? = null,
+        expectedAccessToken: String? = null
+    ): Boolean = synchronized(lock) {
+        if (expectedAccessToken != null && stored.credentials?.accessToken != expectedAccessToken) {
+            return@synchronized false
+        }
+        mutate(scope, advanceGeneration = true, error = error) { FloppyStoredAuth(lastServerUrl = it.lastServerUrl) }
     }
 
     override fun removeProfile(profileId: Int) = synchronized(lock) {
         persistence.write(profileId, null)
-        if (this.profileId == profileId) {
-            stored = null
-            mutableState.value = stateFor()
+        if (currentScope.profileId == profileId) {
+            currentScope = currentScope.copy(generation = currentScope.generation + 1)
+            stored = FloppyStoredAuth()
+            publish()
         }
     }
 
     override fun clearAllProfiles() = synchronized(lock) {
         persistence.clear()
-        stored = null
-        mutableState.value = stateFor()
+        currentScope = currentScope.copy(generation = currentScope.generation + 1)
+        stored = FloppyStoredAuth()
+        publish()
     }
 
-    private fun load(profileId: Int): FloppyCredentials? = persistence.read(profileId)
-        ?.let { value -> runCatching { json.decodeFromString<FloppyCredentials>(value) }.getOrNull() }
-        ?.takeIf { it.token.isNotBlank() && normalizeFloppyBaseUrl(it.baseUrl) != null }
+    private fun mutate(
+        scope: FloppyAuthScope,
+        advanceGeneration: Boolean = false,
+        error: FloppyAuthError? = null,
+        transform: (FloppyStoredAuth) -> FloppyStoredAuth
+    ): Boolean = synchronized(lock) {
+        if (currentScope != scope) return@synchronized false
+        val value = transform(stored)
+        persistence.write(scope.profileId, json.encodeToString(value))
+        stored = value
+        if (advanceGeneration) currentScope = currentScope.copy(generation = currentScope.generation + 1)
+        publish(error)
+        true
+    }
 
-    private fun stateFor() = FloppyAuthState(
-        profileId = profileId,
-        isConnected = stored != null,
-        baseUrl = stored?.baseUrl
+    private fun load(profileId: Int): FloppyStoredAuth = persistence.read(profileId)?.let { value ->
+        runCatching { json.decodeFromString<FloppyStoredAuth>(value) }.getOrNull()
+    }?.takeIf { value ->
+        value.credentials == null ||
+            (value.credentials.accessToken.isNotBlank() && value.credentials.serverUrl.isNotBlank())
+    } ?: FloppyStoredAuth()
+
+    private fun publish(error: FloppyAuthError? = null) {
+        mutableState.value = stateFor(error)
+    }
+
+    private fun stateFor(error: FloppyAuthError? = null) = FloppyAuthState(
+        scope = currentScope,
+        isAuthenticated = stored.credentials != null,
+        serverUrl = stored.credentials?.serverUrl,
+        lastServerUrl = stored.lastServerUrl,
+        session = stored.session,
+        error = error
     )
-}
-
-/**
- * Accepts what a person types for their server and returns the origin plus any reverse-proxy
- * path, without a trailing slash or an `/api/v1` suffix. A missing scheme means https.
- * Returns null for anything that is not a plain http(s) address.
- */
-fun normalizeFloppyBaseUrl(raw: String): String? {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return null
-    val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
-    val url = withScheme.toHttpUrlOrNull() ?: return null
-    if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null) return null
-    val path = url.pathSegments.filter(String::isNotEmpty)
-        .let { segments ->
-            when {
-                segments.takeLast(2) == listOf("api", "v1") -> segments.dropLast(2)
-                segments.lastOrNull() == "api" -> segments.dropLast(1)
-                else -> segments
-            }
-        }
-    val origin = buildString {
-        append(url.scheme).append("://")
-        append(if (':' in url.host) "[${url.host}]" else url.host)
-        if (url.port != okhttp3.HttpUrl.defaultPort(url.scheme)) append(':').append(url.port)
-    }
-    return if (path.isEmpty()) origin else origin + path.joinToString(separator = "/", prefix = "/")
 }

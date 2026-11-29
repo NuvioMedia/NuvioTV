@@ -1,118 +1,86 @@
+// The 401/403 handling follows the Floppy tracker by ysosrs123 (Nuvio Arc, ysosrs123/NuvioTV-Fork, GPL-3.0),
+// shared with permission: https://github.com/NuvioMedia/NuvioTV/pull/3811#issuecomment-6727730811
 package com.nuvio.tv.data.floppy
 
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-
-enum class FloppyConnectionResult {
-    CONNECTED,
-
-    /** Floppy answered but refused the token (revoked, expired, or missing a permission). */
-    REJECTED,
-
-    /** Nothing answered at that address, or the answer was not usable. */
-    UNREACHABLE,
-
-    /** Something answered, but it does not look like a Floppy server. */
-    NOT_FLOPPY
-}
-
-class FloppyApiException(val status: Int) : IOException("Floppy responded with HTTP $status")
 
 /**
- * The two Floppy API calls NuvioTV needs: check that a token works, and send playback events.
- * See docs/integrations/nuvio-client-guide.md in the Floppy repository for the contract.
+ * The one way NuvioTV talks to the signed-in Floppy server. Anything that needs the Floppy API
+ * (scrobble, library, progress) goes through [send], so it never handles tokens itself:
+ *
+ * - the access token is refreshed (single-flight, new pair saved first) when it is about to expire;
+ * - a 401/403 is checked against `GET /api/v1/sync/connections/`: if that is also refused the
+ *   credential is dead, so it is refreshed once and retried, and when that is not possible the
+ *   profile is marked disconnected (the settings row stops saying Connected). If the probe
+ *   succeeds the credential is fine and the call simply needed a scope it lacks, which is
+ *   reported as a [FloppyApiException] without disconnecting;
+ * - a profile switch while a request is in flight throws [FloppyAccountChangedException], so
+ *   the answer is never applied to the wrong profile.
+ *
+ * Tokens and the server address never appear in exception messages or `toString` output.
  */
 class FloppyApiClient(
-    client: OkHttpClient,
-    private val appVersion: String
+    private val http: FloppyHttpEngine,
+    private val auth: FloppyAuthRepository,
+    private val store: FloppyAuthStore
 ) {
-    // A redirect would replay the request elsewhere (and a POST would silently become a GET),
-    // so the user is told to enter the final address instead.
-    private val client = client.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .build()
-
-    /** `GET /api/v1/sync/connections/` is in the default token preset and proves the token is valid. */
-    suspend fun checkConnection(credentials: FloppyCredentials): FloppyConnectionResult {
-        val response = try {
-            execute(request(credentials, "/api/v1/sync/connections/").get().build())
-        } catch (_: IOException) {
-            return FloppyConnectionResult.UNREACHABLE
-        }
-        return when {
-            response.status == 401 || response.status == 403 -> FloppyConnectionResult.REJECTED
-            response.status !in 200..299 -> FloppyConnectionResult.NOT_FLOPPY
-            looksLikeJsonCollection(response.body) -> FloppyConnectionResult.CONNECTED
-            else -> FloppyConnectionResult.NOT_FLOPPY
-        }
+    /** `POST /api/v1/scrobble/` for the active profile. Throws [FloppyApiException] when Floppy refuses it. */
+    suspend fun scrobble(body: JsonObject) {
+        scrobble(store.scope(), body)
     }
 
-    /** `POST /api/v1/scrobble/`. Throws [FloppyApiException] when Floppy refuses the event. */
-    suspend fun scrobble(credentials: FloppyCredentials, body: JsonObject) {
-        val response = execute(
-            request(credentials, "/api/v1/scrobble/")
-                .post(body.toString().toRequestBody(JSON))
-                .build()
+    suspend fun scrobble(scope: FloppyAuthScope, body: JsonObject) {
+        send(scope, FloppyHttpMethod.POST, "/api/v1/scrobble/", body.toString())
+    }
+
+    /**
+     * Sends an authenticated request for [scope] (default: the active profile) and returns the 2xx
+     * response. [path] starts with `/` and is relative to the server (any reverse-proxy base path
+     * is added). Throws [FloppyApiException] for any other status or a network failure (status 0),
+     * [FloppyAuthException] when this profile is not connected or its credential was revoked, and
+     * [FloppyAccountChangedException] when the profile changed meanwhile.
+     */
+    suspend fun send(
+        scope: FloppyAuthScope = store.scope(),
+        method: FloppyHttpMethod,
+        path: String,
+        json: String? = null
+    ): FloppyHttpResponse {
+        var authorization = auth.authorization(scope)
+        for (attempt in 0..1) {
+            val credentials = authorization.credentials
+            val response = execute(FloppyHttpRequest(credentials.serverUrl, method, path, credentials.accessToken, json = json))
+            store.checkScope(scope)
+            if (response.status in 200..299) return response
+            if (response.status != 401 && response.status != 403) throw FloppyApiException(response.status)
+            if (!credentialIsDead(credentials)) throw FloppyApiException(response.status, "insufficient_scope")
+            if (attempt == 1) {
+                auth.markRejected(scope, credentials.accessToken)
+                throw FloppyApiException(response.status, "rejected")
+            }
+            // Refreshes a code sign-in; for a pasted token this clears it and throws AUTHORIZATION_REVOKED.
+            authorization = auth.authorization(scope, rejectedAccessToken = credentials.accessToken)
+        }
+        throw FloppyApiException(0)
+    }
+
+    /** Floppy answers 403 both for a dead credential and for a missing permission; a low-permission call tells them apart. */
+    private suspend fun credentialIsDead(credentials: FloppyCredentials): Boolean {
+        val probe = execute(
+            FloppyHttpRequest(
+                credentials.serverUrl,
+                FloppyHttpMethod.GET,
+                FloppyAuthRepository.CONNECTION_CHECK_PATH,
+                credentials.accessToken
+            )
         )
-        if (response.status !in 200..299) throw FloppyApiException(response.status)
+        return probe.status == 401 || probe.status == 403
     }
 
-    private fun request(credentials: FloppyCredentials, path: String): Request.Builder =
-        Request.Builder()
-            .url(credentials.baseUrl.trimEnd('/') + path)
-            .header("Accept", "application/json")
-            .header("User-Agent", "NuvioTV/$appVersion")
-            .header("Authorization", "Bearer ${credentials.token}")
-
-    private suspend fun execute(request: Request): FloppyResponse =
-        suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resumeWithException(e)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    response.use {
-                        try {
-                            val text = response.body?.source()?.let { source ->
-                                source.request(MAX_BODY_BYTES + 1)
-                                if (source.buffer.size > MAX_BODY_BYTES) throw IOException("Floppy response too large")
-                                source.buffer.readUtf8()
-                            }.orEmpty()
-                            if (continuation.isActive) continuation.resume(FloppyResponse(response.code, text))
-                        } catch (error: IOException) {
-                            if (continuation.isActive) continuation.resumeWithException(error)
-                        }
-                    }
-                }
-            })
-        }
-
-    private fun looksLikeJsonCollection(body: String): Boolean = runCatching {
-        val element = Json.parseToJsonElement(body)
-        element is JsonObject || element is JsonArray
-    }.getOrDefault(false)
-
-    private class FloppyResponse(val status: Int, val body: String)
-
-    private companion object {
-        val JSON = "application/json".toMediaType()
-        const val MAX_BODY_BYTES = 1L * 1024L * 1024L
+    private suspend fun execute(request: FloppyHttpRequest): FloppyHttpResponse = try {
+        http.execute(request)
+    } catch (_: IOException) {
+        throw FloppyApiException(0, "transport_failure")
     }
 }
