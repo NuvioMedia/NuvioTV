@@ -13,7 +13,10 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import com.nuvio.tv.core.tracking.TrackingScrobbler
 import com.nuvio.tv.core.tracking.TrackingSeekScrobblePolicy
+import android.util.Log
+import java.io.IOException
 import java.time.Instant
+import java.util.UUID
 import kotlin.math.roundToLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,11 +24,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -87,45 +95,98 @@ class FloppyTrackingHistoryWriter @Inject constructor(
 ) : TrackingHistoryWriter {
     override val providerId = TrackingProviderId.FLOPPY
 
+    /** Floppy has no watch progress provider, so manual marks are let through whenever it is connected. */
+    override val isConnected: Flow<Boolean> = auth.state.map { it.isAuthenticated }
+
     override suspend fun addToHistory(
         profileId: Int,
         items: Collection<TrackingHistoryItem>
     ): TrackingMutationResult {
         val scope = auth.scope()
         if (!auth.state.value.isAuthenticated || scope.profileId != profileId) return TrackingMutationResult(0)
+        val operationId = UUID.randomUUID().toString()
         val bodies = items
             .filterNot(TrackingHistoryItem::isWholeSeriesMark)
-            .mapNotNull(::floppyManualMarkBody)
+            .mapNotNull { floppyManualMarkBody(it, operationId) }
         return send(scope, bodies)
     }
 
     override suspend fun removeFromHistory(
         profileId: Int,
         items: Collection<TrackingMediaReference>
+    ): TrackingMutationResult = removeWatchedFromHistory(profileId, items.map { TrackingHistoryItem(it) })
+
+    /** The mark time becomes `played_at`, so Floppy retracts that viewing and no other. */
+    override suspend fun removeWatchedFromHistory(
+        profileId: Int,
+        items: Collection<TrackingHistoryItem>
     ): TrackingMutationResult {
         val scope = auth.scope()
         if (!auth.state.value.isAuthenticated || scope.profileId != profileId) return TrackingMutationResult(0)
-        return send(scope, items.mapNotNull(::floppyUnwatchBody))
+        val operationId = UUID.randomUUID().toString()
+        return send(scope, items.mapNotNull { floppyUnwatchBody(it.media, operationId, it.watchedAtEpochMs) })
     }
 
+    /**
+     * Sends every body even when one fails: a 404 is counted, a transient failure (network, 429,
+     * 5xx) is retried with the same body and so the same `client_event_id`, and anything else is
+     * kept aside. Failures are reported together once the whole batch was attempted.
+     */
     private suspend fun send(
         scope: FloppyAuthScope,
         bodies: List<JsonObject>
     ): TrackingMutationResult {
         var notFound = 0
+        var notRetracted = 0
+        val failures = mutableListOf<Exception>()
         bodies.forEach { body ->
-            try {
-                api.scrobble(scope, body)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: FloppyApiException) {
-                if (error.status != 404) throw error
-                notFound++
+            var attempt = 0
+            while (true) {
+                try {
+                    val response = api.scrobble(scope, body)
+                    if (body["action"]?.jsonPrimitive?.content == "unwatch" && !retracted(response)) notRetracted++
+                    break
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: FloppyApiException) {
+                    if (error.status == 404) {
+                        notFound++
+                        break
+                    }
+                    if (isTransient(error) && ++attempt < MAX_ATTEMPTS) continue
+                    failures += error
+                    break
+                } catch (error: IOException) {
+                    if (++attempt < MAX_ATTEMPTS) continue
+                    failures += error
+                    break
+                }
             }
         }
+        if (notRetracted > 0) Log.w("FloppyHistoryWriter", "Floppy found no matching viewing for $notRetracted unwatch request(s)")
+        if (failures.isNotEmpty()) throw FloppyBatchException(bodies.size, failures)
         return TrackingMutationResult(attemptedCount = bodies.size, notFoundCount = notFound)
     }
+
+    /** Status 0 is a network failure; 429 and 5xx are the server asking to be tried again. */
+    private fun isTransient(error: FloppyApiException) =
+        error.status == 0 || error.status == 429 || error.status >= 500
+
+    /** Floppy answers 200 either way; `retracted: false` means no viewing matched the request. */
+    private fun retracted(response: FloppyHttpResponse): Boolean = runCatching {
+        Json.parseToJsonElement(response.body).jsonObject["retracted"]?.jsonPrimitive?.booleanOrNull
+    }.getOrNull() != false
+
+    private companion object {
+        const val MAX_ATTEMPTS = 2
+    }
 }
+
+/** Some items of a manual mark or unmark batch could not be delivered; the others were. */
+class FloppyBatchException(
+    val attempted: Int,
+    val failures: List<Exception>
+) : IOException("Floppy rejected ${failures.size} of $attempted manual changes", failures.firstOrNull())
 
 /**
  * NuvioTV's own watched mark (`WatchProgress.COMPLETED_THRESHOLD`, 90%). A stop below it stays In
@@ -179,30 +240,45 @@ internal fun floppyScrobbleBody(
     }
 }
 
-/** A mark is a completed stop by hand, so it adds a play instead of inventing a duration. */
-internal fun floppyManualMarkBody(item: TrackingHistoryItem): JsonObject? = buildJsonObject {
+/** Identity of one movie or episode inside a `client_event_id`, so a season never shares one id. */
+private fun mediaEventKey(media: TrackingMediaReference): String {
+    val episode = media.episode ?: return media.stableKey
+    return "${media.stableKey}-s${episode.season ?: 0}e${episode.number}"
+}
+
+/**
+ * A mark is a completed stop by hand, so it adds a play instead of inventing a duration. The
+ * `client_event_id` names the title, the episode and when it was marked (or [operationId] when no
+ * time is known), so a retry repeats it while every episode of a season batch gets its own.
+ */
+internal fun floppyManualMarkBody(item: TrackingHistoryItem, operationId: String): JsonObject? = buildJsonObject {
     put("action", TrackingScrobbleAction.STOP.wireValue)
     if (!putMedia(item.media)) return null
     put("completed", true)
     put("manual", true)
     item.watchedAtEpochMs?.let { put("played_at", Instant.ofEpochMilli(it).toString()) }
-    val watchedAt = item.watchedAtEpochMs?.let { "-$it" }.orEmpty()
-    // A season is marked in one batch with one timestamp: the episode keeps each id distinct.
-    put("client_event_id", "nuvio-mark-${item.media.stableKey}${episodeSuffix(item.media)}$watchedAt".take(200))
+    val watchedKey = item.watchedAtEpochMs?.toString() ?: operationId
+    put("client_event_id", "nuvio-mark-${mediaEventKey(item.media)}-$watchedKey".take(200))
 }
 
-/** Unwatch retracts the play this client recorded, using the same identity a mark uses. */
+/**
+ * Unwatch retracts the play this client recorded, using the same identity a mark uses. A series
+ * without an episode is refused so an unmark can never land on an unrelated film.
+ */
 internal fun floppyUnwatchBody(
     media: TrackingMediaReference,
-    requestedAtEpochMs: Long = System.currentTimeMillis()
+    operationId: String,
+    playedAtEpochMs: Long? = null
 ): JsonObject? = buildJsonObject {
     put("action", "unwatch")
     if (!putMedia(media)) return null
-    put("client_event_id", "nuvio-unmark-${media.stableKey}${episodeSuffix(media)}-$requestedAtEpochMs".take(200))
+    // A movie with several viewings is only retracted when the viewing is named, by the same
+    // `played_at` the completing mark used. Floppy answers 200 with `retracted` true or false.
+    if (media.kind == TrackingMediaKind.MOVIE) {
+        playedAtEpochMs?.let { put("played_at", Instant.ofEpochMilli(it).toString()) }
+    }
+    put("client_event_id", "nuvio-unmark-${mediaEventKey(media)}-$operationId".take(200))
 }
-
-private fun episodeSuffix(media: TrackingMediaReference): String =
-    media.episode?.takeIf { media.kind != TrackingMediaKind.MOVIE }?.let { "-s${it.season}e${it.number}" }.orEmpty()
 
 private fun JsonObjectBuilder.putMedia(media: TrackingMediaReference): Boolean {
     val ids = media.ids

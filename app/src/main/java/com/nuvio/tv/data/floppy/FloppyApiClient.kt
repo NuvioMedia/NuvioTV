@@ -30,9 +30,8 @@ class FloppyApiClient(
         scrobble(store.scope(), body)
     }
 
-    suspend fun scrobble(scope: FloppyAuthScope, body: JsonObject) {
+    suspend fun scrobble(scope: FloppyAuthScope, body: JsonObject): FloppyHttpResponse =
         send(scope, FloppyHttpMethod.POST, "/api/v1/scrobble/", body.toString())
-    }
 
     /**
      * Sends an authenticated request for [scope] (default: the active profile) and returns the 2xx

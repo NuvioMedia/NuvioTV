@@ -9,6 +9,7 @@ import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingProviderRegistry
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -118,6 +119,74 @@ class FloppyTrackingProviderTest {
         val unmarkRequest = harness.core.engine.requests.last()
         assertEquals("/api/v1/scrobble/", unmarkRequest.path)
         assertTrue(unmarkRequest.json.orEmpty().contains(""""action":"unwatch""""))
+    }
+
+    @Test
+    fun `a season batch continues past a refused episode and reports it after`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("{}"))
+            server.enqueue(MockResponse().setResponseCode(409))
+            server.enqueue(MockResponse().setBody("{}"))
+            val harness = Harness()
+            harness.auth.save(FloppyCredentials(server.url("/").toString().trimEnd('/'), "flp_secret"))
+            val items = (1..3).map { n ->
+                TrackingHistoryItem(
+                    TrackingMediaReference(
+                        TrackingMediaKind.SHOW, title = "Severance",
+                        ids = TrackingExternalIds(imdb = "tt11280740"),
+                        episode = com.nuvio.tv.core.tracking.TrackingEpisode(season = 1, number = n)
+                    ),
+                    watchedAtEpochMs = 1_762_150_000_000L
+                )
+            }
+
+            val error = runCatching { harness.history.addToHistory(1, items) }.exceptionOrNull()
+
+            assertTrue(error is FloppyBatchException)
+            assertEquals(1, (error as FloppyBatchException).failures.size)
+            assertEquals(3, server.requestCount)
+            val ids = (1..3).map { server.takeRequest().body.readUtf8() }
+                .map { Regex(""""client_event_id":"([^"]+)"""").find(it)!!.groupValues[1] }
+            assertEquals(3, ids.toSet().size)
+        }
+    }
+
+    @Test
+    fun `a server error is retried once with the same event id`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody("{}"))
+            val harness = Harness()
+            harness.auth.save(FloppyCredentials(server.url("/").toString().trimEnd('/'), "flp_secret"))
+
+            harness.history.removeFromHistory(1, listOf(event().media))
+
+            val first = server.takeRequest().body.readUtf8()
+            val second = server.takeRequest().body.readUtf8()
+            assertEquals(first, second)
+        }
+    }
+
+    @Test
+    fun `an unwatch of a series without an episode sends nothing`() = runTest {
+        MockWebServer().use { server ->
+            val harness = Harness()
+            harness.auth.save(FloppyCredentials(server.url("/").toString().trimEnd('/'), "flp_secret"))
+            val series = TrackingMediaReference(TrackingMediaKind.SHOW, ids = TrackingExternalIds(tmdb = 603L))
+
+            val result = harness.history.removeFromHistory(1, listOf(series))
+
+            assertEquals(0, result.attemptedCount)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `the writer is connected exactly while the account is`() = runTest {
+        val harness = Harness()
+        assertFalse(harness.history.isConnected.first())
+        harness.auth.save(FloppyCredentials("http://floppy.local", "flp_secret"))
+        assertTrue(harness.history.isConnected.first())
     }
 
     private fun event(percent: Double = 0.0) = TrackingScrobbleEvent(
