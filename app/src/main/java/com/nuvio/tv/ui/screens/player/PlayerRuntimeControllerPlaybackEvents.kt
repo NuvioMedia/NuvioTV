@@ -796,6 +796,22 @@ internal fun PlayerRuntimeController.currentPlaybackProgressPercent(): Float {
     return ((position.toFloat() / duration.toFloat()) * 100f).coerceIn(0f, 100f)
 }
 
+/** Adds the real position and duration when the player has them, so a tracker need not guess from a percent. */
+internal fun PlayerRuntimeController.scrobbleEventFor(
+    item: TrackingMediaReference,
+    progressPercent: Float
+): TrackingScrobbleEvent {
+    val durationMs = currentPlaybackDurationMs().takeIf { it > 0 } ?: lastKnownDuration
+    val positionMs = currentPlaybackPositionMs()
+    val known = hasRenderedFirstFrame && durationMs > 0L && positionMs != null
+    return TrackingScrobbleEvent(
+        media = item,
+        progressPercent = progressPercent.toDouble(),
+        positionSeconds = if (known) positionMs!! / 1000L else null,
+        durationSeconds = if (known) durationMs / 1000L else null
+    )
+}
+
 internal fun PlayerRuntimeController.refreshScrobbleItem() {
     currentScrobbleItem = buildScrobbleItem()
     hasSentScrobbleStartForCurrentItem = false
@@ -869,7 +885,7 @@ internal fun PlayerRuntimeController.emitScrobbleStart() {
         logScrobbleDiagnostic("start_dispatching", "requestGeneration=$requestGeneration progress=$progressPercent")
         val failures = trackingScrobbleCoordinator.scrobble(
             action = TrackingScrobbleAction.START,
-            event = TrackingScrobbleEvent(item, progressPercent.toDouble())
+            event = scrobbleEventFor(item, progressPercent)
         )
         logScrobbleDiagnostic(
             "start_dispatched",
@@ -908,7 +924,7 @@ internal fun PlayerRuntimeController.emitScrobbleStop(progressPercent: Float? = 
         logScrobbleDiagnostic("stop_dispatching", "progress=$percent")
         val failures = trackingScrobbleCoordinator.scrobble(
             action = TrackingScrobbleAction.STOP,
-            event = TrackingScrobbleEvent(item, percent.toDouble())
+            event = scrobbleEventFor(item, percent)
         )
         logScrobbleDiagnostic("stop_dispatched", "progress=$percent failures=${failures.map { it.providerId.storageId }}")
     }
@@ -943,7 +959,7 @@ internal fun PlayerRuntimeController.emitScrobblePause(progressPercent: Float? =
         logScrobbleDiagnostic("pause_dispatching", "progress=$percent")
         val failures = trackingScrobbleCoordinator.scrobble(
             action = TrackingScrobbleAction.PAUSE,
-            event = TrackingScrobbleEvent(item, percent.toDouble())
+            event = scrobbleEventFor(item, percent)
         )
         logScrobbleDiagnostic("pause_dispatched", "progress=$percent failures=${failures.map { it.providerId.storageId }}")
     }
@@ -987,12 +1003,12 @@ internal fun PlayerRuntimeController.emitSeekScrobbleRestart(progressPercent: Fl
     scope.launch {
         trackingScrobbleCoordinator.scrobbleSeek(
             action = TrackingScrobbleAction.STOP,
-            event = TrackingScrobbleEvent(item, progressPercent.toDouble())
+            event = scrobbleEventFor(item, progressPercent)
         )
         if (isPlaybackCurrentlyPlaying()) {
             trackingScrobbleCoordinator.scrobbleSeek(
                 action = TrackingScrobbleAction.START,
-                event = TrackingScrobbleEvent(item, currentPlaybackProgressPercent().toDouble())
+                event = scrobbleEventFor(item, currentPlaybackProgressPercent())
             )
         }
     }

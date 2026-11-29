@@ -12,7 +12,9 @@ import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import com.nuvio.tv.core.tracking.TrackingScrobbler
+import com.nuvio.tv.core.tracking.TrackingSeekScrobblePolicy
 import java.time.Instant
+import kotlin.math.roundToLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -60,9 +62,16 @@ class FloppyTrackingScrobbler @Inject constructor(
 ) : TrackingScrobbler {
     override val providerId = TrackingProviderId.FLOPPY
 
+    /** Floppy only: a seek becomes a stop and a start, so Now Playing and the resume point follow it. */
+    override val seekScrobblePolicy = TrackingSeekScrobblePolicy.STOP_AND_RESTART
+
+    private val eventIds = FloppyEventIds()
+
     override suspend fun scrobble(action: TrackingScrobbleAction, event: TrackingScrobbleEvent) {
         val credentials = auth.credentials() ?: return
-        val body = floppyScrobbleBody(action, event) ?: return
+        if (action == TrackingScrobbleAction.START) eventIds.opened(event.media)
+        val body = floppyScrobbleBody(action, event) { completed -> eventIds.forStop(event.media, completed) }
+            ?: return
         api.scrobble(credentials, body)
     }
 }
@@ -115,12 +124,17 @@ class FloppyTrackingHistoryWriter @Inject constructor(
     }
 }
 
-/** NuvioTV treats 80% as watched everywhere; Floppy is told the same so both agree. */
-internal const val FLOPPY_COMPLETED_PERCENT = 80.0
+/**
+ * NuvioTV's own watched mark (`WatchProgress.COMPLETED_THRESHOLD`, 90%). A stop below it stays In
+ * Progress in Floppy, so the app's Continue Watching and Floppy agree and finishing later is not a
+ * second play. Written as a literal because 0.90f widened to a Double falls just short of 90.
+ */
+internal const val FLOPPY_COMPLETED_PERCENT = 90.0
 
 /**
- * Floppy tracks any stop as In Progress, and without a position it cannot tell a skim from a
- * real viewing. A stop under 1% is not sent; 1% is also NuvioTV's own cut-off for a seek.
+ * Floppy tracks any stop as In Progress, and a skim is not worth an entry. Below 1% (also
+ * NuvioTV's own cut-off for a seek) a stop is sent as a pause: it keeps the Now Playing card
+ * honest and its expiry clears it, without creating an entry or a watch.
  */
 internal const val FLOPPY_MIN_STOP_PERCENT = 1.0
 
@@ -128,20 +142,36 @@ internal const val FLOPPY_MIN_STOP_PERCENT = 1.0
  * Builds the body of `POST /api/v1/scrobble/`, or null when the event cannot be matched to a
  * movie or episode by id (Floppy never guesses by title, so there is nothing useful to send).
  *
- * NuvioTV only knows a percentage, not seconds, so a stop sends an explicit `completed` flag
- * instead of a position. Floppy then records a watch only at or above the completion mark, and
- * tracks anything shorter as In Progress.
+ * Every event carries `progress_percent`, plus the absolute position and duration when the
+ * player knew them, so Floppy places Now Playing and the resume point at the right spot after a
+ * seek. A stop also carries an explicit `completed` flag, and [eventId] when it is a stop.
  */
-internal fun floppyScrobbleBody(action: TrackingScrobbleAction, event: TrackingScrobbleEvent): JsonObject? {
-    val percent = event.progressPercent
-    if (!percent.isFinite()) return null
-    if (action == TrackingScrobbleAction.STOP && percent < FLOPPY_MIN_STOP_PERCENT) return null
+internal fun floppyScrobbleBody(
+    action: TrackingScrobbleAction,
+    event: TrackingScrobbleEvent,
+    eventId: ((completed: Boolean) -> String)? = null
+): JsonObject? {
+    val percent = event.progressPercent.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: return null
+    val effective = if (action == TrackingScrobbleAction.STOP && percent < FLOPPY_MIN_STOP_PERCENT) {
+        TrackingScrobbleAction.PAUSE
+    } else {
+        action
+    }
 
     return buildJsonObject {
-        put("action", action.wireValue)
+        put("action", effective.wireValue)
         if (!putMedia(event.media)) return null
-        if (action == TrackingScrobbleAction.STOP) {
-            put("completed", percent >= FLOPPY_COMPLETED_PERCENT)
+        put("progress_percent", (percent * 100.0).roundToLong() / 100.0)
+        val duration = event.durationSeconds?.takeIf { it > 0L }
+        val position = event.positionSeconds?.takeIf { it >= 0L }
+        if (duration != null && position != null) {
+            put("duration_seconds", duration)
+            put("position_seconds", position.coerceAtMost(duration))
+        }
+        if (effective == TrackingScrobbleAction.STOP) {
+            val completed = percent >= FLOPPY_COMPLETED_PERCENT
+            put("completed", completed)
+            eventId?.let { put("client_event_id", it(completed)) }
         }
     }
 }
@@ -154,14 +184,22 @@ internal fun floppyManualMarkBody(item: TrackingHistoryItem): JsonObject? = buil
     put("manual", true)
     item.watchedAtEpochMs?.let { put("played_at", Instant.ofEpochMilli(it).toString()) }
     val watchedAt = item.watchedAtEpochMs?.let { "-$it" }.orEmpty()
-    put("client_event_id", "nuvio-mark-${item.media.stableKey}$watchedAt".take(200))
+    // A season is marked in one batch with one timestamp: the episode keeps each id distinct.
+    put("client_event_id", "nuvio-mark-${item.media.stableKey}${episodeSuffix(item.media)}$watchedAt".take(200))
 }
 
 /** Unwatch retracts the play this client recorded, using the same identity a mark uses. */
-internal fun floppyUnwatchBody(media: TrackingMediaReference): JsonObject? = buildJsonObject {
+internal fun floppyUnwatchBody(
+    media: TrackingMediaReference,
+    requestedAtEpochMs: Long = System.currentTimeMillis()
+): JsonObject? = buildJsonObject {
     put("action", "unwatch")
     if (!putMedia(media)) return null
+    put("client_event_id", "nuvio-unmark-${media.stableKey}${episodeSuffix(media)}-$requestedAtEpochMs".take(200))
 }
+
+private fun episodeSuffix(media: TrackingMediaReference): String =
+    media.episode?.takeIf { media.kind != TrackingMediaKind.MOVIE }?.let { "-s${it.season}e${it.number}" }.orEmpty()
 
 private fun JsonObjectBuilder.putMedia(media: TrackingMediaReference): Boolean {
     val ids = media.ids

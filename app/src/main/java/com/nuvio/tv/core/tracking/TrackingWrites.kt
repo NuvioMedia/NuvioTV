@@ -43,7 +43,10 @@ data class TrackingHistoryItem(
 
 data class TrackingScrobbleEvent(
     val media: TrackingMediaReference,
-    val progressPercent: Double
+    val progressPercent: Double,
+    /** Absolute playback position, when the player really knows it. Trackers that only take a percent ignore it. */
+    val positionSeconds: Long? = null,
+    val durationSeconds: Long? = null
 )
 
 data class TrackingMutationResult(
