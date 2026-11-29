@@ -132,7 +132,7 @@ class FloppyScrobbleBodyTest {
     fun `episodes marked in one batch get distinct event ids`() {
         val at = 1_762_150_000_000L
         val ids = (1..3).map {
-            floppyManualMarkBody(TrackingHistoryItem(show(TrackingEpisode(season = 1, number = it)), at))!!
+            floppyManualMarkBody(TrackingHistoryItem(show(TrackingEpisode(season = 1, number = it)), at), "op")!!
                 .text("client_event_id")
         }
 
@@ -144,13 +144,13 @@ class FloppyScrobbleBodyTest {
         val e1 = show(TrackingEpisode(season = 1, number = 1))
         val e2 = show(TrackingEpisode(season = 1, number = 2))
         val ids = setOf(
-            floppyUnwatchBody(e1, 1000L)!!.text("client_event_id"),
-            floppyUnwatchBody(e2, 1000L)!!.text("client_event_id"),
-            floppyUnwatchBody(e1, 2000L)!!.text("client_event_id")
+            floppyUnwatchBody(e1, "op1")!!.text("client_event_id"),
+            floppyUnwatchBody(e2, "op1")!!.text("client_event_id"),
+            floppyUnwatchBody(e1, "op2")!!.text("client_event_id")
         )
 
         assertEquals(3, ids.size)
-        assertEquals(floppyUnwatchBody(e1, 1000L), floppyUnwatchBody(e1, 1000L))
+        assertEquals(floppyUnwatchBody(e1, "op1"), floppyUnwatchBody(e1, "op1"))
     }
 
     @Test
