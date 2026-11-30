@@ -2190,6 +2190,19 @@
     <string name="calendar_updating">Updating…</string>
     <string name="calendar_empty_title">No upcoming episodes</string>
     <string name="calendar_empty_subtitle">New episodes of series in your library and the shows you are watching appear here</string>
+    <string name="calendar_view_month">Month</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_day_empty">Nothing airing</string>
+    <string name="calendar_aired">Aired</string>
+    <string name="calendar_upcoming">Upcoming</string>
+    <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_next_airing">Next: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
     <string name="library_filter_list">List</string>
     <string name="library_filter_type">Type</string>
     <string name="library_filter_sort">Sort</string>

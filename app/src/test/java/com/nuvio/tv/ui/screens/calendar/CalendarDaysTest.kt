@@ -7,8 +7,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 
 class CalendarDaysTest {
@@ -27,7 +29,8 @@ class CalendarDaysTest {
             ),
             nowMs = now,
             zone = utc,
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -42,7 +45,8 @@ class CalendarDaysTest {
             series = listOf(series("tt1", "Show", episode(1, "2026-12-01T20:00:00Z"))),
             nowMs = now,
             zone = tokyo,
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -55,7 +59,8 @@ class CalendarDaysTest {
             series = listOf(series("tt1", "Show", episode(1, "2026-12-03"))),
             nowMs = now,
             zone = ZoneId.of("America/Los_Angeles"),
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -76,7 +81,8 @@ class CalendarDaysTest {
             ),
             nowMs = now,
             zone = ZoneId.of("America/New_York"),
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -101,7 +107,8 @@ class CalendarDaysTest {
             ),
             nowMs = now,
             zone = utc,
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -114,7 +121,8 @@ class CalendarDaysTest {
             series = listOf(series("tt1", "Show", episode(1, "2026-11-29T12:00:00Z"), episode(2, "2026-12-10T12:00:00Z"))),
             nowMs = now,
             zone = utc,
-            today = today,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
             formatAirDate = format
         )
 
@@ -126,6 +134,45 @@ class CalendarDaysTest {
         assertEquals("2026-12-10", upcoming.airDateLabel)
         assertEquals("tt1:1:2", upcoming.videoId)
         assertEquals(Instant.parse("2026-12-10T12:00:00Z").toEpochMilli(), upcoming.releaseTimestamp)
+    }
+
+    @Test
+    fun `month grid starts on the locale's first weekday and always has six weeks`() {
+        val mondayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.MONDAY, today, emptyMap())
+        val sundayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.SUNDAY, today, emptyMap())
+
+        assertEquals(CALENDAR_GRID_CELLS, mondayFirst.size)
+        assertEquals(LocalDate.of(2026, 11, 30), mondayFirst.first().date)
+        assertEquals(LocalDate.of(2027, 1, 10), mondayFirst.last().date)
+        assertEquals(LocalDate.of(2026, 11, 29), sundayFirst.first().date)
+        assertFalse(mondayFirst.first().inMonth)
+        assertTrue(mondayFirst.first().isToday)
+        assertEquals(31, mondayFirst.count { it.inMonth })
+    }
+
+    @Test
+    fun `month grid cells show up to three shows and count the rest`() {
+        val date = LocalDate.of(2026, 12, 2)
+        val day = buildCalendarDays(
+            series = listOf(
+                series("tt-a", "A", episode(1, "2026-12-02"), episode(2, "2026-12-02")),
+                series("tt-b", "B", episode(1, "2026-12-02")),
+                series("tt-c", "C", episode(1, "2026-12-02")),
+                series("tt-d", "D", episode(1, "2026-12-02")),
+                series("tt-e", "E", episode(1, "2026-12-02"))
+            ).map { it.copy(poster = "${it.contentId}.jpg") },
+            nowMs = now,
+            zone = utc,
+            from = today,
+            to = today.plusDays(30),
+            formatAirDate = format
+        ).associateBy { it.date }
+
+        val cell = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.MONDAY, today, day).single { it.date == date }
+
+        assertEquals(6, cell.day?.items?.size)
+        assertEquals(listOf("tt-a.jpg", "tt-b.jpg", "tt-c.jpg"), cell.artwork)
+        assertEquals(2, cell.overflow)
     }
 
     @Test

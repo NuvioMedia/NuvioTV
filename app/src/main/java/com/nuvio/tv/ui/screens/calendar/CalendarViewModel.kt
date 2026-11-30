@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.domain.model.CalendarViewMode
 import com.nuvio.tv.ui.util.formatEpisodeAirDateLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +20,10 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -29,6 +33,10 @@ private const val STATE_SHARE_TIMEOUT_MS = 5_000L
 @Immutable
 data class CalendarUiState(
     val days: List<CalendarDay> = emptyList(),
+    val daysByDate: Map<LocalDate, CalendarDay> = emptyMap(),
+    val today: LocalDate = LocalDate.now(),
+    val firstMonth: YearMonth = YearMonth.now(),
+    val lastMonth: YearMonth = YearMonth.now(),
     val focusDayIndex: Int = 0,
     val focusReady: Boolean = false,
     val isLoaded: Boolean = false,
@@ -40,10 +48,13 @@ data class CalendarUiState(
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
-    layoutPreferenceDataStore: LayoutPreferenceDataStore
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
 ) : ViewModel() {
     private val refreshBaseline = calendarRepository.completedRefreshes.value
     private var startedWithCache: Boolean? = null
+
+    val viewMode: StateFlow<CalendarViewMode?> = layoutPreferenceDataStore.calendarViewMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val uiState: StateFlow<CalendarUiState> = combine(
         calendarRepository.series,
@@ -54,14 +65,24 @@ class CalendarViewModel @Inject constructor(
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        val days = buildCalendarDays(series, nowMs, zone, today, ::formatEpisodeAirDateLabel)
+        val firstMonth = YearMonth.from(today).minusMonths(1)
+        val horizon = today.plusDays(CALENDAR_FUTURE_DAYS)
+        val allDays = buildCalendarDays(series, nowMs, zone, firstMonth.atDay(1), horizon, ::formatEpisodeAirDateLabel)
+        val agendaStart = today.minusDays(CALENDAR_PAST_DAYS)
+        val days = allDays.filter { !it.date.isBefore(agendaStart) }
+        val lastDataMonth = allDays.lastOrNull()?.let { YearMonth.from(it.date) }
+        val lastMonth = listOfNotNull(YearMonth.from(today).plusMonths(1), lastDataMonth).max()
         val cached = startedWithCache ?: days.isNotEmpty().also { startedWithCache = it }
         val refreshed = completed > refreshBaseline
         CalendarUiState(
             days = days,
+            daysByDate = allDays.associateBy { it.date },
+            today = today,
+            firstMonth = firstMonth,
+            lastMonth = lastMonth,
             focusDayIndex = calendarFocusDayIndex(days, today),
             focusReady = days.isNotEmpty() && (cached || refreshed),
-            isLoaded = days.isNotEmpty() || refreshed,
+            isLoaded = allDays.isNotEmpty() || refreshed,
             isRefreshing = refreshing,
             blurUnwatchedEpisodes = blur
         )
@@ -77,5 +98,9 @@ class CalendarViewModel @Inject constructor(
             .debounce(REFRESH_DEBOUNCE_MS)
             .onEach { calendarRepository.refresh() }
             .launchIn(viewModelScope)
+    }
+
+    fun setViewMode(mode: CalendarViewMode) {
+        viewModelScope.launch { layoutPreferenceDataStore.setCalendarViewMode(mode) }
     }
 }

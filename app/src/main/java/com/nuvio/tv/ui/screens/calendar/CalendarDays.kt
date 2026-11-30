@@ -7,14 +7,18 @@ import com.nuvio.tv.domain.model.CalendarEpisode
 import com.nuvio.tv.domain.model.CalendarSeries
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.screens.home.NextUpInfo
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.TreeMap
 
 internal const val CALENDAR_PAST_DAYS = 7L
 internal const val CALENDAR_FUTURE_DAYS = 120L
+internal const val CALENDAR_GRID_CELLS = 42
+internal const val CALENDAR_CELL_ARTWORK = 3
 private const val ISO_DATE_LENGTH = 10
 
 @Immutable
@@ -23,20 +27,29 @@ data class CalendarDay(
     val items: List<ContinueWatchingItem.NextUp>
 )
 
+@Immutable
+data class CalendarMonthCell(
+    val date: LocalDate,
+    val inMonth: Boolean,
+    val isToday: Boolean,
+    val day: CalendarDay?,
+    val artwork: List<String?>,
+    val overflow: Int
+)
+
 internal fun buildCalendarDays(
     series: List<CalendarSeries>,
     nowMs: Long,
     zone: ZoneId,
-    today: LocalDate,
+    from: LocalDate,
+    to: LocalDate,
     formatAirDate: (LocalDate) -> String
 ): List<CalendarDay> {
-    val firstDay = today.minusDays(CALENDAR_PAST_DAYS)
-    val lastDay = today.plusDays(CALENDAR_FUTURE_DAYS)
     val buckets = TreeMap<LocalDate, MutableList<ContinueWatchingItem.NextUp>>()
     for (entry in series) {
         for (episode in entry.episodes) {
             val (date, releasedAt) = calendarRelease(episode.released, zone) ?: continue
-            if (date.isBefore(firstDay) || date.isAfter(lastDay)) continue
+            if (date.isBefore(from) || date.isAfter(to)) continue
             buckets.getOrPut(date) { ArrayList() } += entry.toCalendarItem(episode, releasedAt, nowMs, date, formatAirDate)
         }
     }
@@ -53,6 +66,38 @@ internal fun buildCalendarDays(
     }
 }
 
+internal fun buildMonthGrid(
+    month: YearMonth,
+    firstDayOfWeek: DayOfWeek,
+    today: LocalDate,
+    daysByDate: Map<LocalDate, CalendarDay>
+): List<CalendarMonthCell> {
+    val firstDay = month.atDay(1)
+    val leading = (firstDay.dayOfWeek.value - firstDayOfWeek.value + 7) % 7
+    val start = firstDay.minusDays(leading.toLong())
+    return List(CALENDAR_GRID_CELLS) { index ->
+        val date = start.plusDays(index.toLong())
+        val day = daysByDate[date]
+        val shows = day?.items?.distinctBy { it.info.contentId }.orEmpty()
+        CalendarMonthCell(
+            date = date,
+            inMonth = date.year == month.year && date.month == month.month,
+            isToday = date == today,
+            day = day,
+            artwork = shows.take(CALENDAR_CELL_ARTWORK).map { it.info.poster },
+            overflow = (shows.size - CALENDAR_CELL_ARTWORK).coerceAtLeast(0)
+        )
+    }
+}
+
+internal val ContinueWatchingItem.NextUp.calendarKey: String
+    get() = "${info.contentId}|${info.videoId}"
+
+internal fun calendarFocusDayIndex(days: List<CalendarDay>, today: LocalDate): Int {
+    val upcoming = days.indexOfFirst { !it.date.isBefore(today) }
+    return if (upcoming >= 0) upcoming else days.lastIndex.coerceAtLeast(0)
+}
+
 private fun calendarRelease(raw: String, zone: ZoneId): Pair<LocalDate, Long>? {
     if (raw.length == ISO_DATE_LENGTH) {
         val date = runCatching { LocalDate.parse(raw) }.getOrNull()
@@ -63,11 +108,6 @@ private fun calendarRelease(raw: String, zone: ZoneId): Pair<LocalDate, Long>? {
     val date = parseEpisodeReleaseLocalDate(raw, zone) ?: return null
     val releasedAt = parseEpisodeReleaseInstant(raw, zone)?.toEpochMilli() ?: return null
     return date to releasedAt
-}
-
-internal fun calendarFocusDayIndex(days: List<CalendarDay>, today: LocalDate): Int {
-    val upcoming = days.indexOfFirst { !it.date.isBefore(today) }
-    return if (upcoming >= 0) upcoming else days.lastIndex.coerceAtLeast(0)
 }
 
 private fun CalendarSeries.toCalendarItem(

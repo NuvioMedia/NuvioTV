@@ -37,6 +37,11 @@ data class EpisodeSchedule(
     val episodes: List<CalendarEpisode>
 )
 
+enum class CalendarViewMode {
+    MONTH,
+    AGENDA
+}
+
 sealed interface EpisodeScheduleResult {
     data class Found(val schedule: EpisodeSchedule) : EpisodeScheduleResult
     data object Missing : EpisodeScheduleResult

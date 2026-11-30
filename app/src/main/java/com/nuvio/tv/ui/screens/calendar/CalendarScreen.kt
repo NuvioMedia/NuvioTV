@@ -1,59 +1,53 @@
 package com.nuvio.tv.ui.screens.calendar
 
-import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarViewMonth
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
-import com.nuvio.tv.ui.components.ContinueWatchingCard
-import com.nuvio.tv.ui.components.EmptyScreenState
-import com.nuvio.tv.ui.components.LoadingIndicator
-import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
+import com.nuvio.tv.domain.model.CalendarViewMode
 import com.nuvio.tv.ui.screens.home.NextUpInfo
+import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun CalendarScreen(
     viewModel: CalendarViewModel = hiltViewModel(),
@@ -61,79 +55,50 @@ fun CalendarScreen(
     onEpisodeClick: (NextUpInfo) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
-    val focusRequester = remember { FocusRequester() }
-    val restoreRequester = remember { FocusRequester() }
-    var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val restoreKey = remember { focusedKey }
-    var restorePending by remember { mutableStateOf(restoreKey != null) }
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
+    var autoFocusPending by remember { mutableStateOf(true) }
+    val switcherRequester = remember { FocusRequester() }
     var contentHasFocus by remember { mutableStateOf(false) }
-    val today = remember { LocalDate.now() }
 
-    LaunchedEffect(uiState.focusReady, uiState.focusDayIndex) {
-        if (focusedKey != null || contentHasFocus || !uiState.focusReady) return@LaunchedEffect
-        listState.scrollToItem(uiState.focusDayIndex + 1)
-        withFrameNanos { }
-        runCatching { focusRequester.requestFocus() }
-    }
+    BackHandler(enabled = contentHasFocus) { runCatching { switcherRequester.requestFocus() } }
 
-    LaunchedEffect(restorePending, uiState.days) {
-        if (!restorePending || uiState.days.isEmpty()) return@LaunchedEffect
-        val dayIndex = uiState.days.indexOfFirst { day -> day.items.any { it.calendarKey == restoreKey } }
-        if (dayIndex >= 0) {
-            listState.scrollToItem(dayIndex + 1)
-            withFrameNanos { }
-            runCatching { restoreRequester.requestFocus() }
-        }
-        restorePending = false
-    }
-
-    LazyColumn(
-        state = listState,
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .onFocusChanged { if (it.hasFocus) contentHasFocus = true },
-        contentPadding = PaddingValues(top = NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xl)
+            .padding(top = NuvioTheme.spacing.xl)
     ) {
-        item(key = "header", contentType = "header") {
-            CalendarHeader(
-                showBuiltInHeader = showBuiltInHeader,
-                showUpdating = uiState.isRefreshing && uiState.days.isNotEmpty()
-            )
-        }
-        when {
-            uiState.days.isNotEmpty() -> itemsIndexed(
-                items = uiState.days,
-                key = { _, day -> day.date.toEpochDay() },
-                contentType = { _, _ -> "day" }
-            ) { index, day ->
-                CalendarDayRow(
-                    day = day,
-                    today = today,
-                    blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
-                    firstItemFocusRequester = focusRequester.takeIf { index == uiState.focusDayIndex },
-                    restoreKey = restoreKey.takeIf { restorePending },
-                    restoreRequester = restoreRequester,
-                    onItemFocused = { focusedKey = it },
+        CalendarHeader(
+            showBuiltInHeader = showBuiltInHeader,
+            showUpdating = uiState.isRefreshing && uiState.isLoaded,
+            viewMode = viewMode,
+            switcherRequester = switcherRequester,
+            onViewModeSelected = { mode ->
+                autoFocusPending = false
+                viewModel.setViewMode(mode)
+            }
+        )
+        Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+        val mode = viewMode ?: return@Column
+        Crossfade(
+            targetState = mode,
+            animationSpec = NuvioMotion.focusTween(),
+            label = "calendarViewMode",
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { contentHasFocus = it.hasFocus }
+        ) { target ->
+            when (target) {
+                CalendarViewMode.MONTH -> CalendarMonthView(
+                    state = uiState,
+                    autoFocus = autoFocusPending,
+                    onAutoFocused = { autoFocusPending = false },
                     onEpisodeClick = onEpisodeClick
                 )
-            }
-            !uiState.isLoaded || uiState.isRefreshing -> item(key = "loading", contentType = "loading") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(400.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LoadingIndicator()
-                }
-            }
-            else -> item(key = "empty", contentType = "empty") {
-                EmptyScreenState(
-                    title = stringResource(R.string.calendar_empty_title),
-                    subtitle = stringResource(R.string.calendar_empty_subtitle),
-                    icon = Icons.Default.CalendarMonth
+                CalendarViewMode.AGENDA -> CalendarAgendaView(
+                    state = uiState,
+                    autoFocus = autoFocusPending,
+                    onAutoFocused = { autoFocusPending = false },
+                    onEpisodeClick = onEpisodeClick
                 )
             }
         }
@@ -142,12 +107,17 @@ fun CalendarScreen(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun CalendarHeader(showBuiltInHeader: Boolean, showUpdating: Boolean) {
+private fun CalendarHeader(
+    showBuiltInHeader: Boolean,
+    showUpdating: Boolean,
+    viewMode: CalendarViewMode?,
+    switcherRequester: FocusRequester,
+    onViewModeSelected: (CalendarViewMode) -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = NuvioTheme.spacing.xxxl),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -160,87 +130,64 @@ private fun CalendarHeader(showBuiltInHeader: Boolean, showUpdating: Boolean) {
         if (showUpdating) {
             Text(
                 text = stringResource(R.string.calendar_updating),
-                style = MaterialTheme.typography.labelLarge,
-                color = NuvioTheme.colors.TextTertiary
+                style = MaterialTheme.typography.labelMedium,
+                color = NuvioTheme.colors.TextTertiary,
+                modifier = Modifier.padding(start = NuvioTheme.spacing.md)
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        if (viewMode != null) {
+            ViewModeSwitcher(
+                selected = viewMode,
+                selectedRequester = switcherRequester,
+                onSelected = onViewModeSelected
             )
         }
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun CalendarDayRow(
-    day: CalendarDay,
-    today: LocalDate,
-    blurUnwatchedEpisodes: Boolean,
-    firstItemFocusRequester: FocusRequester?,
-    restoreKey: String?,
-    restoreRequester: FocusRequester,
-    onItemFocused: (String) -> Unit,
-    onEpisodeClick: (NextUpInfo) -> Unit
+private fun ViewModeSwitcher(
+    selected: CalendarViewMode,
+    selectedRequester: FocusRequester,
+    onSelected: (CalendarViewMode) -> Unit
 ) {
-    val rowState = rememberLazyListState(
-        initialFirstVisibleItemIndex = day.items.indexOfFirst { it.calendarKey == restoreKey }.coerceAtLeast(0)
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)) {
-        Text(
-            text = calendarDayLabel(day.date, today),
-            style = MaterialTheme.typography.titleLarge,
-            color = if (day.date == today) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxxl)
-        )
-        LazyRow(
-            state = rowState,
-            modifier = Modifier.focusRestorer(),
-            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-        ) {
-            itemsIndexed(
-                items = day.items,
-                key = { _, item -> item.calendarKey },
-                contentType = { _, _ -> "episode" }
-            ) { index, item ->
-                var focused by remember { mutableStateOf(false) }
-                val key = item.calendarKey
-                ContinueWatchingCard(
-                    item = item,
-                    onClick = { onEpisodeClick(item.info) },
-                    onLongPress = {},
-                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                    isFocused = focused,
-                    showAiredBadge = false,
-                    modifier = Modifier
-                        .then(
-                            if (index == 0 && firstItemFocusRequester != null) {
-                                Modifier.focusRequester(firstItemFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .then(if (key == restoreKey) Modifier.focusRequester(restoreRequester) else Modifier)
-                        .onFocusChanged { state ->
-                            focused = state.isFocused
-                            if (state.isFocused) onItemFocused(key)
+    Row(horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
+        CalendarViewMode.entries.forEach { mode ->
+            val isSelected = mode == selected
+            Button(
+                onClick = { if (!isSelected) onSelected(mode) },
+                colors = ButtonDefaults.colors(
+                    containerColor = if (isSelected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary
+                ),
+                modifier = Modifier
+                    .then(if (isSelected) Modifier.focusRequester(selectedRequester) else Modifier)
+                    .semantics {
+                        role = Role.Tab
+                        this.selected = isSelected
+                    }
+            ) {
+                Icon(
+                    imageVector = when (mode) {
+                        CalendarViewMode.MONTH -> Icons.Default.CalendarViewMonth
+                        CalendarViewMode.AGENDA -> Icons.Default.ViewAgenda
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                Text(
+                    text = stringResource(
+                        when (mode) {
+                            CalendarViewMode.MONTH -> R.string.calendar_view_month
+                            CalendarViewMode.AGENDA -> R.string.calendar_view_agenda
                         }
+                    ),
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
     }
 }
-
-private val ContinueWatchingItem.NextUp.calendarKey: String
-    get() = "${info.contentId}|${info.videoId}"
-
-@Composable
-private fun calendarDayLabel(date: LocalDate, today: LocalDate): String =
-    when (ChronoUnit.DAYS.between(today, date)) {
-        0L -> stringResource(R.string.calendar_today)
-        1L -> stringResource(R.string.calendar_tomorrow)
-        -1L -> stringResource(R.string.calendar_yesterday)
-        else -> remember(date, today) {
-            val locale = Locale.getDefault()
-            val skeleton = if (date.year == today.year) "EEEEdMMMM" else "EEEEdMMMMy"
-            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(date)
-        }
-    }
