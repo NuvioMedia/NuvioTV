@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +26,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
 /** How long a finished sync stays on the video before it fades out. */
@@ -35,12 +35,51 @@ private const val RESULT_VISIBLE_MS = 3_000L
 private const val STATUS_GAP_GRACE_MS = 400L
 
 /**
+ * Once a sync has succeeded, a new run shows only after running this long: re-checks and switches
+ * to a better subtitle finish sooner and stay quiet, while a sync lost mid-playback takes longer.
+ */
+private const val LATER_RUN_SHOWN_AFTER_MS = 5_000L
+
+private fun AutoSyncState.isSuccess() = this == AutoSyncState.SYNCED || this == AutoSyncState.NOT_NEEDED
+
+/** Token for a result on screen; a new instance restarts its time, even for the same state. */
+private class ShownResult
+
+/** What one playback has shown so far; a new video or source starts a new one. */
+private class OsdSession(var lastSubtitleUrl: String?) {
+    var firstState = true
+
+    /** A sync succeeded: later runs and results stay quiet unless they bring news. */
+    var succeeded = false
+
+    /** A later run lasted long enough to be shown, so its result is shown too. */
+    var laterRunShown = false
+
+    var lastShownSuccess: Boolean? = null
+
+    fun restart() {
+        succeeded = false
+        laterRunShown = false
+        lastShownSuccess = null
+    }
+}
+
+/**
  * AutoSync status on the video, when turned on in settings: shown while a sync runs, then the
- * result for [RESULT_VISIBLE_MS]. [allowed] is false while the controls or a panel cover the corner;
- * a result that lands meanwhile gets its full time once the corner is free again.
+ * result for [RESULT_VISIBLE_MS]. After the first success it stays quiet for the rest of the
+ * playback ([playbackKey]), except for a run lasting [LATER_RUN_SHOWN_AFTER_MS] (sync lost
+ * mid-playback) with its result, or a success after a shown failure. Picking another subtitle in
+ * the subtitle panel starts over. [allowed] is false while the controls or a panel cover the
+ * corner; a result that lands meanwhile gets its full time once the corner is free again.
  */
 @Composable
-internal fun AutoSyncStatusOsd(subtitleUrl: String?, allowed: Boolean, modifier: Modifier = Modifier) {
+internal fun AutoSyncStatusOsd(
+    subtitleUrl: String?,
+    playbackKey: Any?,
+    subtitlePanelOpen: Boolean,
+    allowed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     AutoSyncPreferences.ensureLoaded(context)
     val autoSyncEnabled by AutoSyncPreferences.enabled.collectAsState()
@@ -52,41 +91,64 @@ internal fun AutoSyncStatusOsd(subtitleUrl: String?, allowed: Boolean, modifier:
     val status by AutoSyncSyncedSubtitle.status.collectAsState()
     val state = status?.takeIf { subtitleUrl != null && it.url == subtitleUrl }?.state
 
+    val session = remember(playbackKey) { OsdSession(subtitleUrl) }
     var visible by remember { mutableStateOf(false) }
     // Kept after hiding so the fade-out still has something to draw.
     var shownState by remember { mutableStateOf<AutoSyncState?>(null) }
-    // A finished sync not yet on screen for its full time; the time only counts while uncovered.
-    var pendingResult by remember { mutableStateOf<AutoSyncState?>(null) }
-    val firstState = remember { AtomicBoolean(true) }
-    LaunchedEffect(state) {
-        // A result already there when this appears comes from before it: don't replay it.
-        val alreadyFinished = firstState.getAndSet(false)
+    // The result on screen; its time only counts while the corner is uncovered.
+    var shownResult by remember { mutableStateOf<ShownResult?>(null) }
+
+    // Another subtitle picked in the subtitle panel is a sync the user asked for: show it again.
+    SideEffect {
+        if (subtitleUrl != session.lastSubtitleUrl) {
+            if (subtitlePanelOpen && subtitleUrl != null) session.restart()
+            session.lastSubtitleUrl = subtitleUrl
+        }
+    }
+
+    LaunchedEffect(state, session) {
+        val firstState = session.firstState
+        session.firstState = false
         when {
+            state == null -> {
+                delay(STATUS_GAP_GRACE_MS)
+                // A result still on screen finishes its time; only a running sync disappears.
+                if (shownResult == null) visible = false
+            }
             state == AutoSyncState.IN_PROGRESS -> {
-                pendingResult = null
+                if (session.succeeded) {
+                    // A result still on screen finishes its time; this run shows only if it lasts.
+                    delay(LATER_RUN_SHOWN_AFTER_MS)
+                    session.laterRunShown = true
+                }
+                shownResult = null
                 shownState = state
                 visible = true
             }
-            state == null -> {
-                delay(STATUS_GAP_GRACE_MS)
-                pendingResult = null
-                visible = false
-            }
-            alreadyFinished -> {
-                pendingResult = null
+            firstState -> {
+                // A result already there when this appears comes from before it: don't replay it.
+                if (state.isSuccess()) session.succeeded = true
                 visible = false
             }
             else -> {
-                pendingResult = state
-                shownState = state
-                visible = true
+                val success = state.isSuccess()
+                val show = !session.succeeded || session.laterRunShown ||
+                    (success && session.lastShownSuccess == false)
+                session.laterRunShown = false
+                if (success) session.succeeded = true
+                if (show) {
+                    session.lastShownSuccess = success
+                    shownState = state
+                    shownResult = ShownResult()
+                    visible = true
+                }
             }
         }
     }
-    LaunchedEffect(pendingResult, allowed) {
-        if (pendingResult == null || !allowed) return@LaunchedEffect
+    LaunchedEffect(shownResult, allowed) {
+        if (shownResult == null || !allowed) return@LaunchedEffect
         delay(RESULT_VISIBLE_MS)
-        pendingResult = null
+        shownResult = null
         visible = false
     }
 
