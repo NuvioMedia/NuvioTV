@@ -2183,6 +2183,13 @@
 
     <string name="library_syncing">Syncing Trakt library\u2026</string>
     <string name="library_title">Library</string>
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_tomorrow">Tomorrow</string>
+    <string name="calendar_yesterday">Yesterday</string>
+    <string name="calendar_updating">Updating…</string>
+    <string name="calendar_empty_title">No upcoming episodes</string>
+    <string name="calendar_empty_subtitle">New episodes of series in your library and the shows you are watching appear here</string>
     <string name="library_filter_list">List</string>
     <string name="library_filter_type">Type</string>
     <string name="library_filter_sort">Sort</string>
@@ -2562,6 +2569,7 @@
     <string name="nav_discover">Discover</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
+    <string name="nav_calendar">Calendar</string>
     <string name="nav_addons">Addons</string>
     <string name="nav_movies">Movies</string>
     <string name="nav_series">Series</string>

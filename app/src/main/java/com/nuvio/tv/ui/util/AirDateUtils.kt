@@ -1,15 +1,26 @@
 package com.nuvio.tv.ui.util
 
 import android.content.Context
+import android.text.format.DateFormat
 import com.nuvio.tv.R
 import com.nuvio.tv.core.util.isEpisodeReleaseAired
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 internal fun parseEpisodeReleaseDate(raw: String?): LocalDate? {
     return parseEpisodeReleaseLocalDate(raw)
+}
+
+internal fun formatEpisodeAirDateLabel(releaseDate: LocalDate): String {
+    val todayLocal = LocalDate.now(ZoneId.systemDefault())
+    val locale = Locale.getDefault()
+    val skeleton = if (releaseDate.year == todayLocal.year) "dMMM" else "dMMMy"
+    val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
+    return DateTimeFormatter.ofPattern(pattern, locale).format(releaseDate)
 }
 
 internal fun computeAirDateBadgeText(
