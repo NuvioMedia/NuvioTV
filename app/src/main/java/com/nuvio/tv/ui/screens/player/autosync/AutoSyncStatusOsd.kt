@@ -167,10 +167,15 @@ internal fun AutoSyncStatusOsd(
     }
 }
 
-/** The state's colour as a dot on a dark disc, pulsing while the sync runs. */
+/**
+ * The state's colour as a dot on a dark disc, pulsing while the sync runs. Without a label, a grey
+ * "not needed" dot reads as nothing done, so it takes the synced colour: the subtitle is in sync.
+ */
 @Composable
 private fun AutoSyncStatusDot(state: AutoSyncState) {
-    val color = autoSyncStateVisual(state).color
+    val color = autoSyncStateVisual(
+        if (state == AutoSyncState.NOT_NEEDED) AutoSyncState.SYNCED else state,
+    ).color
     Box(
         modifier = Modifier
             .size(18.dp)
