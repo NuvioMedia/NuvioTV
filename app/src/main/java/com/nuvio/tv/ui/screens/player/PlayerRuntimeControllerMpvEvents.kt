@@ -99,16 +99,31 @@ internal class MpvEventRelay(
     }
 
     override fun eventProperty(property: String) {
-        if (property != MPV_TRACK_LIST_PROPERTY) return
         if (!active.get() || epoch != controller.mpvEventRelayEpoch) return
-        controller.markMpvTracksStale()
+        when (property) {
+            MPV_TRACK_LIST_PROPERTY -> controller.markMpvTracksStale()
+            MPV_CHAPTER_LIST_PROPERTY -> controller.markMpvChaptersStale()
+            MPV_SID_PROPERTY, MPV_SUB_TEXT_PROPERTY -> syncStyledSubtitles()
+        }
     }
 
     override fun eventProperty(property: String, value: Long) = Unit
     override fun eventProperty(property: String, value: Boolean) = Unit
-    override fun eventProperty(property: String, value: String) = Unit
+    override fun eventProperty(property: String, value: String) {
+        if (property != MPV_SID_PROPERTY && property != MPV_SUB_TEXT_PROPERTY) return
+        if (!active.get() || epoch != controller.mpvEventRelayEpoch) return
+        syncStyledSubtitles()
+    }
+
     override fun eventProperty(property: String, value: Double) = Unit
     override fun eventProperty(property: String, value: MPVNode) = Unit
+
+    private fun syncStyledSubtitles() {
+        controller.scope.launch {
+            if (!active.get() || epoch != controller.mpvEventRelayEpoch) return@launch
+            controller.syncMpvStyledSubtitles()
+        }
+    }
 }
 
 internal fun PlayerRuntimeController.registerMpvEventRelay(view: NuvioMpvSurfaceView) {
@@ -121,6 +136,7 @@ internal fun PlayerRuntimeController.registerMpvEventRelay(view: NuvioMpvSurface
     resetMpvStartupWatchdog()
     // Changes that happened before the relay was attached are not replayed.
     markMpvTracksStale()
+    markMpvChaptersStale()
     val relay = MpvEventRelay(this, mpvEventRelayEpoch)
     mpvEventRelay = relay
     runCatching { view.mpv.addObserver(relay) }
@@ -260,6 +276,10 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
         lastPlaybackDiagnosticsForReport =
             lastPlaybackDiagnosticsForReport.copy(result = "Error: $detailedError")
 
+        // A link that has likely expired is fetched again before anything else is tried on it.
+        if (tryRefreshExpiredLinkAfterError(detailedError)) return
+        if (tryFallbackToNextSourceAfterError(detailedError)) return
+
         val startupFailed = !hasRenderedFirstFrame
         if (startupFailed &&
             maybeAutoSwitchInternalPlayerOnStartupError(
@@ -277,6 +297,7 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
         }
         val retryCanHelp = httpCode == null || !isPermanentHttpStatus(httpCode)
         if (retryCanHelp && attemptMpvAutoRetry(detailedError = detailedError, savedPosition = savedPosition)) return
+        if (tryNextStream(detailedError)) return
 
         finishLoadingDiagnostics("mpv_error")
         cancelNextEpisodeAutoPlayOnFatalError()
@@ -361,6 +382,10 @@ internal fun PlayerRuntimeController.maybeRunMpvStartupWatchdog(view: NuvioMpvSu
                 idleTicks = mpvIdleActiveTicks,
                 stallTicks = mpvStartupStallTicks,
                 absoluteTicks = mpvStartupAbsoluteTicks
+            ),
+            limits = MpvStartupWatchdogPolicy.limitsFor(
+                currentStreamUrl,
+                com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(currentStreamUrl)
             )
         )
     )

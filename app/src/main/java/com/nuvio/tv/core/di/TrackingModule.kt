@@ -13,6 +13,7 @@ import com.nuvio.tv.data.repository.TraktTrackingProvider
 import com.nuvio.tv.data.simkl.SimklLibraryService
 import com.nuvio.tv.core.tracking.TrackingHistoryWriter
 import com.nuvio.tv.core.tracking.TrackingProgressProvider
+import com.nuvio.tv.core.tracking.TrackingRatingProvider
 import com.nuvio.tv.data.repository.TraktTrackingHistoryWriter
 import com.nuvio.tv.data.repository.TraktTrackingProgressProvider
 import com.nuvio.tv.data.simkl.SimklTrackingHistoryWriter
@@ -26,6 +27,8 @@ import com.nuvio.tv.data.wetrakr.WeTrakrTrackingHistoryWriter
 import com.nuvio.tv.data.wetrakr.WeTrakrTrackingLibraryProvider
 import com.nuvio.tv.data.wetrakr.WeTrakrTrackingProgressProvider
 import com.nuvio.tv.data.wetrakr.WeTrakrTrackingProvider
+import com.nuvio.tv.data.mdblist.MdbListUserRatings
+import com.nuvio.tv.data.simkl.SimklRatings
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -67,6 +70,14 @@ abstract class TrackingModule {
     @Binds
     @IntoSet
     abstract fun bindWeTrakrHistory(writer: WeTrakrTrackingHistoryWriter): TrackingHistoryWriter
+
+    @Binds
+    @IntoSet
+    abstract fun bindMdbListRatings(provider: MdbListUserRatings): TrackingRatingProvider
+
+    @Binds
+    @IntoSet
+    abstract fun bindSimklRatings(provider: SimklRatings): TrackingRatingProvider
 
     @Binds
     @Singleton
