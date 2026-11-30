@@ -466,7 +466,7 @@ fun LibraryScreen(
                     val title = when {
                         uiState.sourceMode == LibrarySourceMode.TRAKT && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_trakt_not_auth_title)
                         uiState.sourceMode == LibrarySourceMode.SIMKL && !uiState.isTrackingAuthenticated -> stringResource(R.string.library_empty_simkl_not_auth_title)
-                        uiState.sourceMode == LibrarySourceMode.FLOPPY -> stringResource(R.string.library_empty_floppy_title, selectedTypeLabel)
+                        uiState.sourceMode == LibrarySourceMode.FLOPPY -> stringResource(R.string.library_empty_floppy_title)
                         else -> stringResource(R.string.library_empty_title)
                     }
                     val subtitle = when {

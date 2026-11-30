@@ -969,6 +969,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
     TrackingProviderId.TRAKT -> stringResource(R.string.trakt_name)
     TrackingProviderId.SIMKL -> stringResource(R.string.simkl_name)
     TrackingProviderId.MDBLIST -> stringResource(R.string.mdblist_name)
+    TrackingProviderId.FLOPPY -> stringResource(R.string.floppy_name)
     null -> stringResource(R.string.trakt_setting_off)
 }
 
@@ -976,7 +977,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
 private fun ratingSourceDescription(source: TrackingProviderId): String? = when (source) {
     TrackingProviderId.SIMKL -> stringResource(R.string.tracking_ratings_simkl_description)
     TrackingProviderId.MDBLIST -> stringResource(R.string.tracking_ratings_mdblist_description)
-    TrackingProviderId.TRAKT -> null
+    TrackingProviderId.TRAKT, TrackingProviderId.FLOPPY -> null
 }
 
 @Composable
