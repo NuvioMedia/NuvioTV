@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.media.MediaCodecList
 import android.os.Build
+import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
@@ -42,49 +43,125 @@ internal fun hardwareFirstVideoDecoders(format: Format, decoders: List<MediaCode
 /**
  * Startup gate for [HardwareFirstVideoRenderer].
  *
- * Keeps initial video codec creation off Media3's placeholder and detached surfaces until a real
+ * Keeps new video codec creation off Media3's placeholder and detached surfaces until a real
  * output surface is attached, and suppresses Media3's `getCodec() == null` readiness shortcut
- * until a codec has been initialized, or retained across a re-enable, since the last renderer
- * reset. Once a codec exists, Media3's own `VideoFrameReleaseControl` gates readiness on
- * first-frame release (and resets across seeks, surface changes, and stream changes), while later
- * surface loss keeps upstream Media3 behavior (parking a live codec on its placeholder/detached
- * surface, or staying ready if Media3 releases the codec on workaround devices) so backgrounding
- * a paused player does not enter `STATE_BUFFERING`. `VIDEO_EFFECT` (`VideoSink`) is unaffected.
+ * until a codec has been initialized since the last renderer reset (or transition from tunneled
+ * to non-tunneled playback). Once a codec exists, Media3's own `VideoFrameReleaseControl` gates
+ * readiness on first-frame release (and resets across seeks, surface changes, and stream changes);
+ * parking an existing live codec on its placeholder/detached surface across surface loss keeps
+ * upstream Media3 behavior, and if Media3 releases the codec mid-session (e.g. workaround devices,
+ * flush-release on disable, or background reclamation), [hasInitializedCodec] stays true across
+ * re-enable so a paused player does not enter `STATE_BUFFERING`.
+ *
+ * If the gate blocks in the foreground without a surface for [surfaceWaitTimeoutMs], it drops for
+ * this renderer until [onReset] (falling back to upstream Media3 placeholder/readiness behavior)
+ * so a missing surface cannot leave playback stuck in `STATE_BUFFERING`. The timer pauses and
+ * resets while backgrounded so leaving the app during startup does not initialize a codec on a
+ * placeholder surface. `VIDEO_EFFECT` (`VideoSink`) is unaffected.
  */
-internal class HardwareVideoStartupGate {
+internal class HardwareVideoStartupGate(
+    private val surfaceWaitTimeoutMs: Long = DEFAULT_SURFACE_WAIT_TIMEOUT_MS,
+    private val onSurfaceWaitTimeout: (waitedMs: Long) -> Unit = {},
+) {
+    companion object {
+        const val DEFAULT_SURFACE_WAIT_TIMEOUT_MS = 2_000L
+        private const val UNSET_MS = Long.MIN_VALUE
+    }
+
     var hasInitializedCodec: Boolean = false
         private set
 
-    fun onEnabled(hasCodec: Boolean) {
-        hasInitializedCodec = hasCodec
+    var timedOutWaitingForSurface: Boolean = false
+        private set
+
+    private var wasTunneled: Boolean = false
+    private var foregroundWaitStartedAtMs: Long = UNSET_MS
+
+    fun onEnabled(hasCodec: Boolean, tunneling: Boolean) {
+        foregroundWaitStartedAtMs = UNSET_MS
+        if (hasCodec) {
+            hasInitializedCodec = true
+        } else if (wasTunneled && !tunneling) {
+            // MediaCodecVideoRenderer.onEnabled() releases a retained tunneled codec when switching
+            // to non-tunneled playback; re-arm the gate for the new non-tunneled codec.
+            hasInitializedCodec = false
+            timedOutWaitingForSurface = false
+        }
+        wasTunneled = tunneling
     }
 
     fun onCodecInitialized() {
         hasInitializedCodec = true
+        foregroundWaitStartedAtMs = UNSET_MS
     }
 
     fun onReset() {
         hasInitializedCodec = false
+        wasTunneled = false
+        foregroundWaitStartedAtMs = UNSET_MS
+        timedOutWaitingForSurface = false
     }
 
     fun shouldAllowOffDisplaySurface(
         hasCodec: Boolean,
         superAllowed: Boolean,
-    ): Boolean = hasCodec && superAllowed
+        tunneling: Boolean = false,
+        nowMs: Long = 0L,
+        isInBackground: Boolean = false,
+    ): Boolean {
+        if (!superAllowed) return false
+        if (hasCodec || tunneling || timedOutWaitingForSurface) return true
+        return checkForegroundWaitTimeout(nowMs = nowMs, isInBackground = isInBackground)
+    }
 
     fun isReady(
         superReady: Boolean,
         tunneling: Boolean,
         hasCodec: Boolean,
-    ): Boolean = superReady && (tunneling || hasCodec || hasInitializedCodec)
+        nowMs: Long = 0L,
+        isInBackground: Boolean = false,
+    ): Boolean {
+        if (!superReady) return false
+        if (tunneling || hasCodec || hasInitializedCodec || timedOutWaitingForSurface) return true
+        return checkForegroundWaitTimeout(nowMs = nowMs, isInBackground = isInBackground)
+    }
+
+    private fun checkForegroundWaitTimeout(nowMs: Long, isInBackground: Boolean): Boolean {
+        if (isInBackground) {
+            foregroundWaitStartedAtMs = UNSET_MS
+            return false
+        }
+        if (foregroundWaitStartedAtMs == UNSET_MS) {
+            foregroundWaitStartedAtMs = nowMs
+            return false
+        }
+        val waitedMs = nowMs - foregroundWaitStartedAtMs
+        if (waitedMs >= surfaceWaitTimeoutMs) {
+            timedOutWaitingForSurface = true
+            onSurfaceWaitTimeout(waitedMs)
+            return true
+        }
+        return false
+    }
 }
 
 /**
  * The platform video renderer with [hardwareFirstVideoDecoders] applied to its decoder list
- * and [HardwareVideoStartupGate] keeping initial non-tunneled codec creation on the real surface.
+ * and [HardwareVideoStartupGate] keeping new non-tunneled codec creation on the real surface.
  */
-internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Builder) : MediaCodecVideoRenderer(builder) {
-    private val startupGate = HardwareVideoStartupGate()
+internal class HardwareFirstVideoRenderer(
+    builder: MediaCodecVideoRenderer.Builder,
+    private val isInBackgroundProvider: () -> Boolean = { false },
+) : MediaCodecVideoRenderer(builder) {
+    private val startupGate = HardwareVideoStartupGate(
+        onSurfaceWaitTimeout = { waitedMs ->
+            Log.w(
+                PlayerRuntimeController.TAG,
+                "VIDEO_STARTUP_GATE: no video surface after ${waitedMs}ms in foreground; " +
+                    "falling back to default Media3 surface behavior",
+            )
+        },
+    )
 
     override fun getDecoderInfos(
         mediaCodecSelector: MediaCodecSelector,
@@ -95,9 +172,8 @@ internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Build
 
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
-        // Check after super.onEnabled(), which may release a retained codec when tunneling changes
-        // (onPositionReset may also release a retained codec later, leaving hasInitializedCodec true).
-        startupGate.onEnabled(hasCodec = codec != null)
+        // Check after super.onEnabled(), which releases a retained codec when tunneling changes.
+        startupGate.onEnabled(hasCodec = codec != null, tunneling = configuration.tunneling)
     }
 
     override fun onCodecInitialized(
@@ -119,8 +195,9 @@ internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Build
     }
 
     /**
-     * Create the initial video codec on the real output surface only. Once a codec exists, Media3
-     * may park it on its placeholder surface across a surface loss as it does by default.
+     * Create a new video codec on the real output surface only (unless the foreground wait timeout
+     * elapses). Once a codec exists, Media3 may park that live codec on its placeholder surface
+     * across a surface loss as it does by default.
      *
      * Observed on a MediaTek MT5896 TV: a codec configured on Media3's `PlaceholderSurface` and
      * moved to the `SurfaceView` later stays off the TV's hardware video pipeline (no HDR picture
@@ -130,13 +207,19 @@ internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Build
         startupGate.shouldAllowOffDisplaySurface(
             hasCodec = codec != null,
             superAllowed = super.shouldUsePlaceholderSurface(codecInfo),
+            tunneling = configuration.tunneling,
+            nowMs = clock.elapsedRealtime(),
+            isInBackground = isInBackgroundProvider(),
         )
 
-    /** Same initial-surface rule for API 35+ detached-surface codecs. */
+    /** Same real-surface rule for API 35+ detached-surface codecs. */
     override fun shouldUseDetachedSurface(codecInfo: MediaCodecInfo): Boolean =
         startupGate.shouldAllowOffDisplaySurface(
             hasCodec = codec != null,
             superAllowed = super.shouldUseDetachedSurface(codecInfo),
+            tunneling = configuration.tunneling,
+            nowMs = clock.elapsedRealtime(),
+            isInBackground = isInBackgroundProvider(),
         )
 
     override fun isReady(): Boolean =
@@ -144,6 +227,8 @@ internal class HardwareFirstVideoRenderer(builder: MediaCodecVideoRenderer.Build
             superReady = super.isReady(),
             tunneling = configuration.tunneling,
             hasCodec = codec != null,
+            nowMs = clock.elapsedRealtime(),
+            isInBackground = isInBackgroundProvider(),
         )
 }
 
