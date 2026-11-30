@@ -106,6 +106,10 @@ class TrackingSettingsViewModelTest {
         }
         val settings = mockk<TraktSettingsDataStore> {
             every { simklAnimeIdPreference } returns MutableStateFlow(SimklAnimeIdPreference.DEFAULT)
+            every { simklRewatchMode } returns MutableStateFlow(SimklRewatchMode.Default)
+            every { simklWatchedThresholdPercent } returns MutableStateFlow(
+                TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT
+            )
         }
         val trakt = mockk<TraktAuthDataStore> { every { state } returns flowOf(TraktAuthState()) }
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
