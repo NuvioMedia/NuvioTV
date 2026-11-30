@@ -131,7 +131,7 @@ object NewznabProtocol {
         caps: NewznabCapabilities, offset: Int = 0, wholeSeason: Boolean = false): HttpUrl? {
         val params = if (request.series) caps.tvParams else caps.movieParams
         val builder = apiUrl(indexer, if (request.series) "tvsearch" else "movie")
-        ID_PARAMS.forEach { builder.removeAllQueryParameters(it) }
+        SEARCH_PARAMS.forEach { builder.removeAllQueryParameters(it) }
         val idParam = when {
             request.series && !("season" in params && "ep" in params) -> null
             request.imdbId != null && "imdbid" in params -> "imdbid" to request.imdbId.removePrefix("tt")
@@ -142,32 +142,29 @@ object NewznabProtocol {
         }
         // Season-wide text searches are too broad to share between episodes.
         if (wholeSeason && (!request.series || idParam == null)) return null
+        if (request.series && (request.season == null || request.episode == null)) return null
+        val genericSearch = idParam == null && caps.searchAvailable
+        val episodeFields = request.series && !genericSearch && "season" in params && "ep" in params
         if (idParam != null) {
             builder.setQueryParameter(idParam.first, idParam.second)
         } else {
             // Query the way release names are spelled: "Amélie" and "Marvel's" are posted as Amelie and Marvels.
             val title = request.title?.let { releaseSpelling(it).replace(NON_WORD, " ").trim() }
                 ?.takeIf { it.isNotBlank() } ?: return null
-            if ("q" !in params) {
-                if (!caps.searchAvailable) return null
-                builder.setQueryParameter("t", "search")
-            }
-            val query = if (request.series) {
-                title + if (request.season != null && request.episode != null) {
-                    " S%02dE%02d".format(Locale.ROOT, request.season, request.episode)
-                } else ""
-            } else title
+            if (genericSearch) builder.setQueryParameter("t", "search")
+            else if ("q" !in params) return null
+            // Generic search matches release names. A structured TV search adds its own episode fields.
+            val query = if (request.series && !episodeFields)
+                "%s S%02dE%02d".format(Locale.ROOT, title, request.season, request.episode)
+            else title
             builder.setQueryParameter("q", query)
-            if (!request.series && request.year != null && "year" in params) {
+            if (!genericSearch && !request.series && request.year != null && "year" in params) {
                 builder.setQueryParameter("year", request.year.toString())
             }
         }
-        if (request.series) {
-            // Never turn an episode lookup into an unbounded whole-series ID lookup.
-            if (request.season == null || request.episode == null) return null
-            if (idParam != null && !("season" in params && "ep" in params)) return null
-            if ("season" in params) builder.setQueryParameter("season", request.season.toString())
-            if ("ep" in params && !wholeSeason) builder.setQueryParameter("ep", request.episode.toString())
+        if (episodeFields) {
+            builder.setQueryParameter("season", request.season.toString())
+            if (!wholeSeason) builder.setQueryParameter("ep", request.episode.toString())
         }
         return builder.setQueryParameter("extended", "1")
             .setQueryParameter("cat", if (request.series) "5000" else "2000")
@@ -179,6 +176,7 @@ object NewznabProtocol {
     fun isIdSearch(url: HttpUrl) = ID_PARAMS.any { url.queryParameter(it) != null }
 
     private val ID_PARAMS = listOf("imdbid", "tvdbid", "tmdbid")
+    private val SEARCH_PARAMS = ID_PARAMS + listOf("q", "year", "season", "ep")
 
     fun capabilities(xml: String): NewznabCapabilities {
         val root = document(xml)
