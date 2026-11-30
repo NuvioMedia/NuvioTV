@@ -15,29 +15,13 @@ class PlayerStallWatchdogPolicyTest {
                 durationMs = 120_000L,
                 stalledForMs = 30_000L,
                 isInBackground = true,
-                isLoading = true,
             ),
         )
         assertEquals(PlayerStallWatchdogPolicy.Decision.ResetTimer, decision)
     }
 
     @Test
-    fun `resets timer when player is not loading even past stall threshold`() {
-        val decision = PlayerStallWatchdogPolicy.evaluate(
-            PlayerStallWatchdogPolicy.Input(
-                bufferedPositionMs = 45_000L,
-                playheadMs = 5_000L,
-                durationMs = 120_000L,
-                stalledForMs = 30_000L,
-                isInBackground = false,
-                isLoading = false,
-            ),
-        )
-        assertEquals(PlayerStallWatchdogPolicy.Decision.ResetTimer, decision)
-    }
-
-    @Test
-    fun `keeps waiting below stall threshold while actively loading in foreground`() {
+    fun `keeps waiting below stall threshold in foreground`() {
         val decision = PlayerStallWatchdogPolicy.evaluate(
             PlayerStallWatchdogPolicy.Input(
                 bufferedPositionMs = 45_000L,
@@ -45,14 +29,13 @@ class PlayerStallWatchdogPolicyTest {
                 durationMs = 120_000L,
                 stalledForMs = PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS - 1L,
                 isInBackground = false,
-                isLoading = true,
             ),
         )
         assertEquals(PlayerStallWatchdogPolicy.Decision.KeepWaiting, decision)
     }
 
     @Test
-    fun `seeks past buffered edge when stalled while loading in foreground`() {
+    fun `seeks past buffered edge when stalled in foreground`() {
         val decision = PlayerStallWatchdogPolicy.evaluate(
             PlayerStallWatchdogPolicy.Input(
                 bufferedPositionMs = 45_000L,
@@ -60,7 +43,6 @@ class PlayerStallWatchdogPolicyTest {
                 durationMs = 120_000L,
                 stalledForMs = PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS,
                 isInBackground = false,
-                isLoading = true,
             ),
         )
         assertEquals(
@@ -80,7 +62,6 @@ class PlayerStallWatchdogPolicyTest {
                     durationMs = 120_000L,
                     stalledForMs = 20_000L,
                     isInBackground = false,
-                    isLoading = true,
                 ),
             ),
         )
@@ -93,7 +74,6 @@ class PlayerStallWatchdogPolicyTest {
                     durationMs = C.TIME_UNSET,
                     stalledForMs = 20_000L,
                     isInBackground = false,
-                    isLoading = true,
                 ),
             ),
         )
@@ -106,7 +86,6 @@ class PlayerStallWatchdogPolicyTest {
                     durationMs = 120_000L,
                     stalledForMs = 20_000L,
                     isInBackground = false,
-                    isLoading = true,
                 ),
             ),
         )

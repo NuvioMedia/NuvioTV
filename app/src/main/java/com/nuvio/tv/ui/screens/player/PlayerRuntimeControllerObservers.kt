@@ -883,13 +883,12 @@ internal fun PlayerRuntimeController.maybeScheduleStallWatchdog() {
                         durationMs = livePlayer.duration,
                         stalledForMs = stalledForMs,
                         isInBackground = isInBackground,
-                        isLoading = livePlayer.isLoading,
                     )
                 )
             ) {
                 PlayerStallWatchdogPolicy.Decision.ResetTimer -> {
-                    // Don't accumulate stall time while backgrounded or after loading stops (e.g.
-                    // buffer full while a renderer waits for its surface); restart once active again.
+                    // Don't self-seek while backgrounded (e.g. if the surface was destroyed before
+                    // the video codec existed); restart the stall timer on return.
                     lastBufferedPosition = bufferedNow
                     lastAdvanceAtMs = nowMs
                 }
