@@ -6,8 +6,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
+import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.repository.MetaRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -76,6 +79,43 @@ class NewznabClientTest {
             assertFalse(NewznabProtocol.isIdSearch(query))
             coVerify(exactly = 0) { tmdb.tmdbToImdb(any(), any()) }
             coVerify(exactly = 0) { api.getTvExternalIds(any(), any()) }
+        }
+    }
+
+    @Test fun `forced movie query uses the catalog title when TMDB cannot supply one`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                val body = when (url.queryParameter("t")) {
+                    "caps" -> altHubCaps
+                    "search" -> """<rss><channel>
+                        <item><title>Dune.1984.1080p</title><link>/1984</link></item>
+                        <item><title>Dune.2021.1080p</title><link>/2021</link></item>
+                        </channel></rss>"""
+                    else -> emptyPage
+                }
+                MockResponse().setBody(body)
+            }
+            val tmdb = mockk<TmdbService>()
+            coEvery { tmdb.ensureTmdbId("tt1160419", "movie") } returns null
+            val meta = mockk<Meta> {
+                every { name } returns "Dune"
+                every { releaseInfo } returns "2021"
+            }
+            val metas = mockk<MetaRepository>()
+            every { metas.getCachedMeta("movie", "tt1160419") } returns meta
+            val config = UsenetSourceConfiguration(enabled = true, providers = listOf(UsenetProvider()),
+                indexers = listOf(server.indexer().copy(searchMode = UsenetSearchMode.FORCED_QUERY)))
+            val service = BuiltInUsenetService(NewznabClient(MemoryStorage()), tmdb, mockk(), metas = metas)
+            val streams = service.search(config, "movie", "tt1160419", null, null).toList()
+                .single().groups!!.single().streams
+            assertEquals(listOf("Dune.2021.1080p"), streams.map { it.title })
+            assertEquals(listOf("caps", "search"), asked.map { it.queryParameter("t") })
+            val query = asked.last()
+            assertEquals("Dune", query.queryParameter("q"))
+            assertEquals("2000", query.queryParameter("cat"))
+            assertNull(query.queryParameter("year"))
+            assertFalse(NewznabProtocol.isIdSearch(query))
+            coVerify(exactly = 0) { metas.getMetaFromAllAddons(any(), any(), any()) }
         }
     }
 

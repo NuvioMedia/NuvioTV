@@ -193,10 +193,11 @@ copies across indexers.
 
 ID searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
 only, looked up through TMDB) and TMDB IDs.
-Title searches require TMDB metadata. Titles
-are queried and compared the way release names spell them: without accents
-(umlauts match both `Koenig` and `Konig`), without apostrophes, and with `&`
-equal to `and`. A movie's release year may differ from TMDB's by one year,
+Title searches use TMDB's title when available and fall back to the catalog title.
+On indexers with general search, an episode query uses the show name and episode
+number together (for example, `The Show S02E03`). Title searches drop accents
+and apostrophes. Matching accepts both `Koenig` and `Konig` for umlauts and
+treats `&` as `and`. A movie's release year may differ from the catalog year by one year,
 which is common between festival and release dates.
 
 A release must be named after the title, not after another title containing

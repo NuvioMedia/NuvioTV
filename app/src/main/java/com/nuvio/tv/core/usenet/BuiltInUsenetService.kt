@@ -422,6 +422,20 @@ class BuiltInUsenetService @Inject constructor(
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
             }
+            // Only a title search needs the catalog fallback. Share it across indexers, including retries.
+            val titleMetadata = async(start = CoroutineStart.LAZY) {
+                val details = metadata.await()
+                if (!details?.title.isNullOrBlank()) return@async details
+                // A catalog can number anime by absolute episode or by cour. Use its mapped show's title.
+                val ids = if (series && animeMetaId(videoId, series) != null) listOfNotNull(equivalent?.imdbId)
+                    else listOfNotNull(contentId, request.imdbId, baseTmdb?.let { "tmdb:$it" }, baseTmdb,
+                        videoId.takeUnless { series }).distinct()
+                val meta = ids.firstNotNullOfOrNull { cachedMeta(type, it) }
+                    ?: ids.firstOrNull()?.let { fetchedMeta(type, it) } ?: return@async null
+                val title = meta.name.takeIf { it.isNotBlank() } ?: return@async null
+                (details ?: request).copy(title = title, year = details?.year
+                    ?: meta.releaseInfo?.take(4)?.toIntOrNull() ?: meta.released?.take(4)?.toIntOrNull())
+            }
             // A series' metadata, once it came within a few seconds: it tells the series' releases from
             // another series' of its name. Like the episode counts, the list never waits for it, and is
             // arranged again when it comes.
@@ -488,8 +502,9 @@ class BuiltInUsenetService @Inject constructor(
                         val result = try {
                             val caps = client.capabilities(indexer)
                             val found = searchIndexer(indexer, request, caps, config.indexerResults(indexer),
-                                metadata) { releases -> seriesChecked(indexer, releases,
-                                    seriesFacts.get() ?: metadata.takeIf { it.isCompleted }?.await()) }
+                                metadata, titleMetadata) { releases -> seriesChecked(indexer, releases,
+                                    titleMetadata.takeIf { it.isCompleted }?.await() ?: seriesFacts.get()
+                                        ?: metadata.takeIf { it.isCompleted }?.await()) }
                             val original = if (needsOriginal)
                                 metadata.await()?.originalLanguage else null
                             Result.success(if (original == null) found else found.map { it.copy(originalLanguage = original) })
@@ -586,6 +601,7 @@ class BuiltInUsenetService @Inject constructor(
                 // A lower priority is searched only when this one listed nothing; after the last, nothing is.
                 if (tier === tiers.last() || arranged(outcomes()).isNotEmpty()) break
             }
+            titleMetadata.cancel()
             metadata.cancel()
             seriesLookup?.cancel()
             factsLookup?.cancel()
@@ -606,35 +622,35 @@ class BuiltInUsenetService @Inject constructor(
     }
 
     private suspend fun searchIndexer(indexer: UsenetIndexer, request: UsenetSearchRequest, caps: NewznabCapabilities,
-        limit: Int, metadata: Deferred<UsenetSearchRequest?>,
+        limit: Int, metadata: Deferred<UsenetSearchRequest?>, titleMetadata: Deferred<UsenetSearchRequest?>,
         seriesCheck: suspend (List<UsenetRelease>) -> List<UsenetRelease>): List<UsenetRelease> {
         val mode = indexer.searchMode
-        val search = when {
-            mode == UsenetSearchMode.FORCED_QUERY -> metadata.await()
-            NewznabProtocol.searchUrl(indexer, request, caps) != null -> request
-            else -> metadata.await()
-        } ?: error("Metadata unavailable")
-        val byId = mode != UsenetSearchMode.FORCED_QUERY &&
-            NewznabProtocol.searchUrl(indexer, search, caps)?.let(NewznabProtocol::isIdSearch) == true
+        fun supportsId(candidate: UsenetSearchRequest) =
+            NewznabProtocol.searchUrl(indexer, candidate, caps)?.let(NewznabProtocol::isIdSearch) == true
+        val idRequest = when {
+            mode == UsenetSearchMode.FORCED_QUERY -> null
+            supportsId(request) -> request
+            else -> metadata.await()?.takeIf(::supportsId)
+        }
         val check = seriesCheck.takeIf { request.series }
-        suspend fun retry() = askAgain(indexer, byId, caps, limit, check) { metadata.await() }.orEmpty()
+        suspend fun retry() = askAgain(indexer, idRequest != null, caps, limit, check) { titleMetadata.await() }.orEmpty()
         val found = try {
-            val releases = if (byId) client.search(indexer, search, caps, limit)
-                else searchByTitle(indexer, search, caps, limit)
+            val releases = if (idRequest != null) client.search(indexer, idRequest, caps, limit)
+                else searchByTitle(indexer, titleMetadata.await() ?: error("Metadata unavailable"), caps, limit)
             when {
                 check != null -> check(releases)
-                byId -> confirmed(indexer, releases) { metadata.await() }
+                idRequest != null -> confirmed(indexer, releases) { metadata.await() }
                 else -> releases
             }
         } catch (e: CancellationException) { throw e }
         catch (e: IndexerCooldownException) { throw e }
         catch (e: NewznabAuthException) { throw e }
         catch (e: Exception) {
-            if (mode != UsenetSearchMode.BOTH || !byId) throw e
+            if (mode != UsenetSearchMode.BOTH || idRequest == null) throw e
             return retry().ifEmpty { throw e }
         }
         if (found.isEmpty()) return retry()
-        if (mode != UsenetSearchMode.BOTH || !byId) return found
+        if (mode != UsenetSearchMode.BOTH || idRequest == null) return found
         return try { found + retry() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { found }

@@ -1,16 +1,21 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbAlternativeTitlesResponse
 import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.data.remote.api.TmdbMovieNamesResponse
 import com.nuvio.tv.data.remote.api.TmdbTranslationsResponse
+import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.flattenInSearchOrder
+import com.nuvio.tv.domain.repository.MetaRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -526,6 +531,34 @@ class BuiltInUsenetServiceTest {
         val results = BuiltInUsenetService(client, tmdb, mockk<TmdbApi>()).search(config, "movie", "tt1", null, null).toList()
         assertEquals(listOf("Titles: indexer search failed. Check the API URL, key and limits."), results.mapNotNull { it.failure })
         assertEquals(listOf("Movie.2020.1080p\nIds"), results.mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.description })
+    }
+
+    @Test fun `forced indexers share the catalog show lookup when TMDB is offline and the cache is cold`() = runTest {
+        val first = UsenetIndexer(name = "First", apiUrl = "https://one.test/api", searchMode = UsenetSearchMode.FORCED_QUERY)
+        val second = first.copy(id = "second", name = "Second", apiUrl = "https://two.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(first, second))
+        val client = mockk<NewznabClient>()
+        val tmdb = mockk<TmdbService>()
+        coEvery { tmdb.ensureTmdbId("tt123:2:3", "series") } throws java.io.IOException("offline")
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        val meta = mockk<Meta> {
+            every { name } returns "The Show"
+            every { releaseInfo } returns "2020–"
+        }
+        val metas = mockk<MetaRepository>()
+        every { metas.getCachedMeta("series", "tt123") } returns null
+        every { metas.getMetaFromAllAddons("series", "tt123") } returns flowOf(NetworkResult.Success(meta))
+        for (indexer in config.indexers) {
+            coEvery { client.search(indexer, match { it.title == "The Show" && it.imdbId == null &&
+                it.season == 2 && it.episode == 3 }, any()) } returns listOf(
+                release(indexer, "The.Show.2020.S02E03.1080p"), release(indexer, "The.Show.1990.S02E03.1080p"))
+        }
+        val streams = BuiltInUsenetService(client, tmdb, mockk(), metas = metas)
+            .search(config, "series", "tt123:2:3", null, null).toList()
+            .mapNotNull { it.groups }.last().flattenInSearchOrder()
+        assertEquals(setOf("First", "Second"), streams.map { it.addonName }.toSet())
+        assertTrue(streams.all { it.title == "The.Show.2020.S02E03.1080p" })
+        verify(exactly = 1) { metas.getMetaFromAllAddons("series", "tt123") }
     }
 
     @Test fun `tvdb id is looked up for indexers that only search tv by tvdb`() = runTest {
