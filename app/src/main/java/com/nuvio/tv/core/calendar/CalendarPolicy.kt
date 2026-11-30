@@ -3,12 +3,14 @@ package com.nuvio.tv.core.calendar
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.domain.model.CalendarEpisode
 import com.nuvio.tv.domain.model.CalendarSeries
+import java.time.Instant
+import java.time.ZoneOffset
 
 private const val HOUR_MS = 3_600_000L
 private const val DAY_MS = 24 * HOUR_MS
 
 internal const val CALENDAR_MAX_EPISODES = 60
-internal const val CALENDAR_PAST_WINDOW_MS = 45 * DAY_MS
+internal const val CALENDAR_PAST_WINDOW_MS = 62 * DAY_MS
 internal const val CALENDAR_STALE_MS = 60 * DAY_MS
 internal const val CALENDAR_AFTER_AIR_MS = 3 * HOUR_MS
 internal const val CALENDAR_MAX_WAIT_MS = 7 * DAY_MS
@@ -21,18 +23,25 @@ private const val MAX_RETRY_MS = DAY_MS
 
 internal fun trimCalendarEpisodes(episodes: List<CalendarEpisode>, nowMs: Long): List<CalendarEpisode> {
     val cutoff = nowMs - CALENDAR_PAST_WINDOW_MS
+    val skipBefore = Instant.ofEpochMilli(cutoff - DAY_MS).atOffset(ZoneOffset.UTC).toLocalDate().toString()
     val seen = HashSet<Long>()
-    return episodes.asSequence()
+    val dated = episodes.asSequence()
+        .filterNot { it.released.isIsoDayBefore(skipBefore) }
         .mapNotNull { episode ->
             val releasedAt = parseEpisodeReleaseInstant(episode.released)?.toEpochMilli() ?: return@mapNotNull null
             if (releasedAt < cutoff) null else releasedAt to episode
         }
         .sortedBy { it.first }
         .filter { (_, episode) -> seen.add(episode.season.toLong() shl 32 or episode.episode.toLong()) }
-        .take(CALENDAR_MAX_EPISODES)
-        .map { it.second }
         .toList()
+    val split = dated.indexOfFirst { it.first > nowMs }.let { if (it < 0) dated.size else it }
+    val upcoming = minOf(dated.size - split, maxOf(CALENDAR_MAX_EPISODES / 2, CALENDAR_MAX_EPISODES - split))
+    val aired = minOf(split, CALENDAR_MAX_EPISODES - upcoming)
+    return dated.subList(split - aired, split + upcoming).map { it.second }
 }
+
+private fun String.isIsoDayBefore(day: String): Boolean =
+    length >= day.length && this[4] == '-' && this[7] == '-' && compareTo(day) < 0
 
 internal fun nextCalendarRefreshAt(episodes: List<CalendarEpisode>, nowMs: Long): Long {
     var upcoming = Long.MAX_VALUE
