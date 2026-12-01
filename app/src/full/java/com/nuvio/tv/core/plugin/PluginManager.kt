@@ -583,7 +583,9 @@ class PluginManager @Inject constructor(
      * whole list and concurrent repository downloads would drop each other's rows.
      */
     suspend fun refreshAllRepositories() {
+        val now = System.currentTimeMillis()
         val repos = dataStore.repositories.first()
+            .filter { repo -> now - repo.lastUpdated !in 0 until STARTUP_REFRESH_MIN_AGE_MS }
         Log.d(TAG, "Startup plugin refresh: ${repos.size} repositories")
         repos.forEach { repo ->
             // Lock per repository so a long sweep does not block add/remove/toggle for minutes.
@@ -624,10 +626,6 @@ class PluginManager @Inject constructor(
     private suspend fun refreshExternalRepository(repo: PluginRepository): Result<Unit> {
         val parseResult = externalRepoParser.tryParse(repo.url)
             ?: return Result.failure(Exception("Failed to parse external repository"))
-
-        // Evict stale class loaders for old scrapers
-        val oldScrapers = dataStore.scrapers.first().filter { it.repositoryId == repo.id }
-        oldScrapers.forEach { externalExtensionLoader.evictCache(it.id) }
 
         val updatedRepo = repo.copy(
             name = parseResult.name,
@@ -1205,6 +1203,7 @@ class PluginManager @Inject constructor(
                             Log.e(TAG, "Failed to download extension: ${plugin.name}")
                             return@withPermit
                         }
+                        externalExtensionLoader.evictCache(scraperId)
 
                         val supportedTypes = plugin.tvTypes
                             ?.mapNotNull { tvTypeFromString(it) }
@@ -1221,7 +1220,7 @@ class PluginManager @Inject constructor(
                             version = plugin.version.toString(),
                             filename = plugin.url,
                             supportedTypes = supportedTypes,
-                            enabled = true,
+                            enabled = existingScrapers.firstOrNull { it.id == scraperId }?.enabled ?: true,
                             manifestEnabled = plugin.status == 1,
                             logo = plugin.iconUrl,
                             contentLanguage = emptyList(),
@@ -1251,5 +1250,6 @@ class PluginManager @Inject constructor(
 
     companion object {
         private const val MAX_PARALLEL_DOWNLOADS = 10
+        private const val STARTUP_REFRESH_MIN_AGE_MS = 6 * 60 * 60 * 1000L
     }
 }

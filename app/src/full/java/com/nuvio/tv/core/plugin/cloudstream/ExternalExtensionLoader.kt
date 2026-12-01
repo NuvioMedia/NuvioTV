@@ -207,13 +207,6 @@ class ExternalExtensionLoader @Inject constructor(
         try {
             val targetFile = File(extensionsDir, "${safeFileName(scraperId)}.cs3")
 
-            // Remove existing read-only file before writing (DEX files are set
-            // read-only for API 28+ compat, so overwriting would fail with EACCES)
-            if (targetFile.exists()) {
-                targetFile.setWritable(true)
-                targetFile.delete()
-            }
-
             val request = Request.Builder()
                 .url(downloadUrl)
                 .header("User-Agent", "NuvioTV/1.0")
@@ -238,7 +231,20 @@ class ExternalExtensionLoader @Inject constructor(
                     return@withContext null
                 }
 
-                targetFile.writeBytes(bytes)
+                val partialFile = File(extensionsDir, "${safeFileName(scraperId)}.cs3.part")
+                partialFile.writeBytes(bytes)
+
+                // Remove existing read-only file before writing (DEX files are set
+                // read-only for API 28+ compat, so overwriting would fail with EACCES)
+                if (targetFile.exists()) {
+                    targetFile.setWritable(true)
+                    targetFile.delete()
+                }
+                if (!partialFile.renameTo(targetFile)) {
+                    partialFile.delete()
+                    Log.e(TAG, "Failed to install extension $scraperId")
+                    return@withContext null
+                }
 
                 // Fix for Android API 28+: DEX files must be read-only
                 // Writing writable DEX files is blocked on newer Android versions

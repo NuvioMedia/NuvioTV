@@ -76,6 +76,7 @@ class StartupSyncService @Inject constructor(
     private var startupPullJob: Job? = null
     private var activityPullJob: Job? = null
     private var periodicSurfacePullJob: Job? = null
+    private val pluginStartupRefreshStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pluginSyncGenerationLock = Any()
     private var pluginSyncGeneration = 0
     private val pluginSyncScheduler = PluginSyncScheduler(
@@ -105,7 +106,9 @@ class StartupSyncService @Inject constructor(
     init {
         scope.launch {
             profileManager.activeProfileReady.first { ready -> ready }
-            pluginManager.refreshAllRepositories()
+            if (authManager.authState.first { it !is AuthState.Loading } !is AuthState.FullAccount) {
+                refreshPluginRepositoriesOnce()
+            }
         }
         scope.launch {
             authManager.authState.collect { state ->
@@ -686,6 +689,11 @@ class StartupSyncService @Inject constructor(
         pluginSyncScheduler.enqueue(profileId)
     }
 
+    private fun refreshPluginRepositoriesOnce() {
+        if (!pluginStartupRefreshStarted.compareAndSet(false, true)) return
+        scope.launch { pluginManager.refreshAllRepositories() }
+    }
+
     private suspend fun pullPlugins(profileId: Int, generation: Int) {
         if (!authManager.isAuthenticated) return
         pluginManager.discardPendingSync()
@@ -707,6 +715,7 @@ class StartupSyncService @Inject constructor(
                 pluginManager.isSyncingFromRemote = false
                 if (coroutineContext.isActive) {
                     pluginManager.flushPendingSync()
+                    refreshPluginRepositoriesOnce()
                 } else {
                     pluginManager.discardPendingSync()
                 }
