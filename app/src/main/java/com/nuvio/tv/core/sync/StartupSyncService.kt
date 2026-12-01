@@ -36,7 +36,7 @@ private const val FORCE_RESYNC_MIN_INTERVAL_MS = 30_000L
 private const val FULL_STARTUP_PULL_TTL_MS = 6 * 60 * 60 * 1000L
 private const val FOREGROUND_ACTIVITY_PULL_DELAY_MS = 2_500L
 private const val FOREGROUND_ACTIVITY_PULL_MIN_INTERVAL_MS = 2 * 60_000L
-private const val FOREGROUND_PANEL_PULL_MIN_INTERVAL_MS = 5 * 60_000L
+private const val FOREGROUND_PANEL_PULL_MIN_INTERVAL_MS = 15 * 60_000L
 private const val PERIODIC_SURFACE_PULL_INTERVAL_MS = 15 * 60_000L
 
 internal data class SurfacePullFreshness(
@@ -201,25 +201,26 @@ class StartupSyncService @Inject constructor(
      */
     private fun scheduleForegroundPanelPull() {
         val state = authManager.authState.value as? AuthState.FullAccount ?: return
-        if (startupPullJob?.isActive == true) return
         val key = pullKey(state.userId)
         val now = SystemClock.elapsedRealtime()
         if (
+            startupPullJob?.isActive == true ||
             foregroundPanelPullJob?.isActive == true ||
             foregroundPanelPullFreshness.isRecent(key, now, FOREGROUND_PANEL_PULL_MIN_INTERVAL_MS)
         ) {
             return
         }
-        foregroundPanelPullFreshness = SurfacePullFreshness(key = key, pulledAtMs = now)
 
         foregroundPanelPullJob = scope.launch {
+            delay(FOREGROUND_ACTIVITY_PULL_DELAY_MS)
+            val currentState = authManager.authState.value as? AuthState.FullAccount ?: return@launch
             // The full startup pull already covers these surfaces.
-            if (startupPullJob?.isActive == true) return@launch
+            if (pullKey(currentState.userId) != key || startupPullJob?.isActive == true) return@launch
             val profileId = profileManager.activeProfileId.value
             Log.d(TAG, "Foreground panel sync started profile=$profileId")
-            val addonsPulled = coroutineScope {
+            val succeeded = coroutineScope {
                 val addons = async { pullRealtimeAddons(profileId) }
-                launch {
+                val profileSettings = async {
                     profileSettingsSyncService.pullCurrentProfileFromRemote()
                         .onSuccess { applied ->
                             Log.d(TAG, "Foreground profile settings pull completed profile=$profileId applied=$applied")
@@ -227,8 +228,9 @@ class StartupSyncService @Inject constructor(
                         .onFailure { error ->
                             Log.e(TAG, "Foreground profile settings pull failed profile=$profileId", error)
                         }
+                        .isSuccess
                 }
-                launch {
+                val homeCatalogs = async {
                     homeCatalogSettingsSyncService.pullFromRemote()
                         .onSuccess { applied ->
                             Log.d(TAG, "Foreground home catalog pull completed profile=$profileId applied=$applied")
@@ -236,12 +238,17 @@ class StartupSyncService @Inject constructor(
                         .onFailure { error ->
                             Log.e(TAG, "Foreground home catalog pull failed profile=$profileId", error)
                         }
+                        .isSuccess
                 }
-                addons.await()
+                addons.await() && profileSettings.await() && homeCatalogs.await()
             }
-            // The remote addon list changed, so screens holding catalogs re-request them.
-            if (addonsPulled) _manualAddonRefreshes.tryEmit(Unit)
-            Log.d(TAG, "Foreground panel sync completed profile=$profileId")
+            if (succeeded) {
+                foregroundPanelPullFreshness = SurfacePullFreshness(
+                    key = key,
+                    pulledAtMs = SystemClock.elapsedRealtime()
+                )
+            }
+            Log.d(TAG, "Foreground panel sync completed profile=$profileId succeeded=$succeeded")
         }
     }
 
@@ -477,6 +484,12 @@ class StartupSyncService @Inject constructor(
                         key = key,
                         pulledAtMs = lastPulledAtMs
                     )
+                    if (includeProfileSettings) {
+                        foregroundPanelPullFreshness = SurfacePullFreshness(
+                            key = key,
+                            pulledAtMs = lastPulledAtMs
+                        )
+                    }
                     syncCompleted = true
                     break
                 }
