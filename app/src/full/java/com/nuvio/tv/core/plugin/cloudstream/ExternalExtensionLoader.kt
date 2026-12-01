@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.plugin.TestDiagnostics
 import dalvik.system.DexClassLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -209,7 +210,7 @@ class ExternalExtensionLoader @Inject constructor(
 
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "NuvioTV/1.0")
+                .header("User-Agent", "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0")
                 .header("Cache-Control", "no-cache")
                 .build()
 
