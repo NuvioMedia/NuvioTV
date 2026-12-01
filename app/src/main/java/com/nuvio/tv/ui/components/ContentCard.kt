@@ -103,6 +103,7 @@ fun ContentCard(
     focusedPosterBackdropExpandDelaySeconds: Int = 3,
     focusedPosterBackdropTrailerEnabled: Boolean = false,
     focusedPosterBackdropTrailerMuted: Boolean = true,
+    descriptionAutoScrollEnabled: Boolean = false,
     trailerPreviewUrl: String? = null,
     trailerPreviewAudioUrl: String? = null,
     onRequestTrailerPreview: (MetaPreview) -> Unit = {},
@@ -706,14 +707,14 @@ fun ContentCard(
                     }
                     item.description?.takeIf { it.isNotBlank() }?.let { description ->
                         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
-                        Text(
+                        AutoScrollingText(
                             text = description,
                             style = MaterialTheme.typography.bodySmall.copy(
                                 textDirection = description.contentTextDirection()
                             ),
                             color = NuvioTheme.colors.TextPrimary,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            autoScrollEnabled = descriptionAutoScrollEnabled
                         )
                     }
                     } // Column (expanded)

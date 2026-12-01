@@ -105,6 +105,7 @@ import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import kotlinx.coroutines.launch
+import com.nuvio.tv.core.util.firstGraphemeOrNull
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -465,7 +466,7 @@ private fun HeroSection(
                     )
                 } else {
                     Text(
-                        text = person.name.firstOrNull()?.uppercase() ?: "?",
+                        text = person.name.firstGraphemeOrNull()?.uppercase() ?: "?",
                         style = MaterialTheme.typography.displayLarge,
                         color = NuvioTheme.colors.TextTertiary
                     )
@@ -641,7 +642,7 @@ private fun FilmographyFilterTabs(
                     text = when (filter) {
                         FilmographyFilter.ALL -> stringResource(R.string.cast_detail_filter_all)
                         FilmographyFilter.MOVIES -> stringResource(R.string.type_movies)
-                        FilmographyFilter.SERIES -> stringResource(R.string.type_series)
+                        FilmographyFilter.SERIES -> stringResource(R.string.type_series_plural)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(
