@@ -119,6 +119,7 @@ class ExternalRepoParser @Inject constructor(
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0")
+                .header("Cache-Control", "no-cache")
                 .build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
