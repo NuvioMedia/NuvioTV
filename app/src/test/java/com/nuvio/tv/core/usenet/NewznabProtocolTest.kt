@@ -423,6 +423,14 @@ class NewznabProtocolTest {
         assertTrue(episode("The Office", "The.Office.US.S01E01.720p"))
         assertTrue(episode("Doctor Who", "Doctor.Who.2005.S01E01.720p"))
         assertFalse(episode("Batman", "The.Batman.S01E01.720p"))
+        // A one-word title takes one word before it at most: a longer name is another show's.
+        assertFalse(episode("War", "Chief.of.War.S01E01.2160p.ATVP.WEB-DL"))
+        assertFalse(episode("War", "Juni.Taisen.Zodiac.War.S01E01.1080p.BluRay"))
+        assertFalse(episode("War", "[01/25] \"group-chief.of.war.s01e01.1080p.bluray.x264.r20\""))
+        assertTrue(episode("War", "War.2026.S01E01.2160p.WEB.H265"))
+        assertTrue(episode("War", "group-war.s01e01.1080p.web.h264"))
+        // An upload's part count is no word of its name.
+        assertTrue(episode("War", "[1/2] \"War 2026 S01E01 1080p AMZN WEB-DL.mkv\""))
         // After the episode number comes its own name, which is not the show's.
         assertFalse(episode("Suits", "Supernoobs.S01E01.Super.Noob.Suits.480p.WEB-DL"))
         assertTrue(episode("Suits", "Suits.S01E01.Pilot.1080p"))
