@@ -2077,7 +2077,6 @@
     <string name="subtitle_dialog_title">Feliratok</string>
     <string name="subtitle_no_builtin">Nincs elérhető beépített felirat</string>
     <string name="subtitle_loading_addon">Feliratok betöltése a kiegészítőkből...</string>
-    <string name="subtitle_no_addon">Nincs elérhető felirat a kiegészítőkből</string>
     <string name="subtitle_text_color">Szöveg színe</string>
     <string name="subtitle_outline_color">Körvonal színe</string>
     <string name="subtitle_reset_defaults">Alapértelmezések visszaállítása</string>

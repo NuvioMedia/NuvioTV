@@ -2063,7 +2063,6 @@
     <string name="subtitle_dialog_title">Ondertiteling</string>
     <string name="subtitle_no_builtin">Geen ingebouwde ondertitels beschikbaar</string>
     <string name="subtitle_loading_addon">Ondertitels laden van add-ons\u2026</string>
-    <string name="subtitle_no_addon">Geen ondertitels van add-ons beschikbaar</string>
     <string name="subtitle_text_color">Tekstkleur</string>
     <string name="subtitle_outline_color">Randkleur</string>
     <string name="subtitle_reset_defaults">Standaardwaarden herstellen</string>

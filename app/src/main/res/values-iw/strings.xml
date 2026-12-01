@@ -2085,7 +2085,6 @@
     <string name="subtitle_dialog_title">כתוביות</string>
     <string name="subtitle_no_builtin">אין כתוביות מובנות זמינות</string>
     <string name="subtitle_loading_addon">הכתוביות מהתוספים נטענות…</string>
-    <string name="subtitle_no_addon">אין כתוביות תוסף זמינות</string>
     <string name="subtitle_text_color">צבע טקסט</string>
     <string name="subtitle_outline_color">צבע קו מתאר</string>
     <string name="subtitle_reset_defaults">איפוס לברירות מחדל</string>

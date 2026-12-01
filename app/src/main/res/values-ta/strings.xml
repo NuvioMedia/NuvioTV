@@ -1265,7 +1265,6 @@
     <string name="subtitle_dialog_title">வசனங்கள்</string>
     <string name="subtitle_no_builtin">உட்பொதிக்கப்பட்ட வசனங்கள் இல்லை</string>
     <string name="subtitle_loading_addon">ஆடான்களிலிருந்து வசனங்கள் ஏற்றப்படுகிறது\u2026</string>
-    <string name="subtitle_no_addon">ஆடான் வசனங்கள் இல்லை</string>
     <string name="subtitle_text_color">உரை நிறம்</string>
     <string name="subtitle_outline_color">வெளிக்கோடு நிறம்</string>
     <string name="subtitle_reset_defaults">இயல்புநிலைக்கு மீட்டமை</string>

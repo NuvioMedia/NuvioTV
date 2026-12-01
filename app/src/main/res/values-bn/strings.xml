@@ -1829,7 +1829,6 @@
     <string name="subtitle_dialog_title">সাবটাইটেল</string>
     <string name="subtitle_no_builtin">কোনো বিল্ট-ইন সাবটাইটেল উপলব্ধ নেই</string>
     <string name="subtitle_loading_addon">অ্যাডন থেকে সাবটাইটেল লোড করা হচ্ছে…</string>
-    <string name="subtitle_no_addon">কোনো অ্যাডন সাবটাইটেল উপলব্ধ নেই</string>
     <string name="subtitle_text_color">টেক্সট কালার</string>
     <string name="subtitle_outline_color">আউটলাইনের রঙ</string>
     <string name="subtitle_reset_defaults">ডিফল্ট রিসেট করুন</string>

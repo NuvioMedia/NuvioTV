@@ -121,7 +121,7 @@ internal fun SubtitleSelectionOverlay(
     var persistedStyleFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     val sessionPreferredLanguage = remember(visible) { subtitleStyle.preferredLanguage }
     val sessionSecondaryPreferredLanguage = remember(visible) { subtitleStyle.secondaryPreferredLanguage }
-    val sessionShowOnlyPreferredLanguages = remember(visible) { subtitleStyle.showOnlyPreferredLanguages }
+    val sessionShowOnlyPreferredLanguages = remember(visible) { subtitleStyle.filtersToPreferredLanguages }
     val sessionSelectedInternalIndex = remember(visible) { selectedInternalIndex }
     val sessionInternalTracks = remember(visible) { internalTracks.map(TrackInfo::copy) }
     val sessionAddonSubtitles = remember(visible, addonSubtitles) { addonSubtitles.map(Subtitle::copy) }
@@ -545,6 +545,7 @@ internal fun SubtitleSelectionOverlay(
                     SubtitleOptionsRail(
                         selectedLanguageKey = selectedLanguageKey,
                         options = subtitleOptions,
+                        hasAvailableLanguages = languageItems.size > 1,
                         isLoadingAddons = sessionIsLoadingAddons,
                         listState = optionListState,
                         itemFocusRequesters = optionItemRequesters,
@@ -712,6 +713,7 @@ private fun SubtitleLanguageRail(
 private fun SubtitleOptionsRail(
     selectedLanguageKey: String,
     options: List<SubtitleOptionRailItem>,
+    hasAvailableLanguages: Boolean,
     isLoadingAddons: Boolean,
     listState: LazyListState,
     itemFocusRequesters: Map<String, FocusRequester>,
@@ -768,16 +770,16 @@ private fun SubtitleOptionsRail(
 
     RailColumn(width = 300.dp, title = stringResource(R.string.subtitle_dialog_title)) {
         when {
-            selectedLanguageKey == SubtitleOffLanguageKey -> {
+            selectedLanguageKey == SubtitleOffLanguageKey && hasAvailableLanguages -> {
                 OverlayEmptyCard(text = stringResource(R.string.subtitle_none))
             }
 
             options.isEmpty() && isLoadingAddons -> {
-                OverlayLoadingCard(text = stringResource(R.string.subtitle_loading_addon))
+                OverlayLoadingCard()
             }
 
             options.isEmpty() -> {
-                OverlayEmptyCard(text = stringResource(R.string.subtitle_no_addon))
+                OverlayEmptyCard(text = stringResource(R.string.subtitle_no_subtitles_found))
             }
 
             else -> {
@@ -1476,24 +1478,14 @@ private fun SubtitleFormatBadge(label: String, selected: Boolean) {
 }
 
 @Composable
-private fun OverlayLoadingCard(text: String) {
+private fun OverlayLoadingCard() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            LoadingIndicator(modifier = Modifier.size(NuvioTheme.spacing.xl))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = NuvioTheme.colors.TextTertiary
-            )
-        }
+        LoadingIndicator(modifier = Modifier.size(NuvioTheme.spacing.xl))
     }
 }
 
@@ -2043,7 +2035,9 @@ private fun buildSubtitleLanguageRailItems(
     val languageEntries = if (showOnlyPreferredLanguages) {
         val preferredKeys = preferredOrder.toSet()
         counts.entries.filter { entry ->
-            entry.key in preferredKeys || entry.key == currentLanguageKey
+            entry.key in preferredKeys ||
+                entry.key == currentLanguageKey ||
+                entry.key == SubtitleUnknownLanguageKey
         }
     } else {
         counts.entries
@@ -2237,7 +2231,7 @@ private fun streamProvidedSubtitleTitle(subtitle: Subtitle): String {
 }
 
 private fun normalizeOverlayLanguageKey(language: String?): String {
-    if (language.isNullOrBlank()) return SubtitleUnknownLanguageKey
+    if (language == null || PlayerSubtitleUtils.isUnknownLanguage(language)) return SubtitleUnknownLanguageKey
     val normalized = PlayerSubtitleUtils.normalizeLanguageCode(language)
     return when (normalized) {
         "pt-br", "es-419", "sr-me" -> normalized
@@ -2259,6 +2253,7 @@ private fun normalizeOverlayLanguageKeyForTrack(track: TrackInfo): String {
         name = track.name,
         trackId = track.trackId
     )
+    if (PlayerSubtitleUtils.isUnknownLanguage(variant)) return SubtitleUnknownLanguageKey
     return when (variant) {
         "pt-br", "es-419", "sr-me" -> variant
         else -> variant

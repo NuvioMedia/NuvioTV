@@ -1222,7 +1222,6 @@
     <string name="subtitle_dialog_title">Podnapisi</string>
     <string name="subtitle_no_builtin">Vgrajeni podnapisi niso na voljo</string>
     <string name="subtitle_loading_addon">Nalaganje podnapisov iz dodatkov\u2026</string>
-    <string name="subtitle_no_addon">Podnapisi iz dodatkov niso na voljo</string>
     <string name="subtitle_text_color">Barva besedila</string>
     <string name="subtitle_outline_color">Barva obrobe</string>
     <string name="subtitle_reset_defaults">Ponastavi privzete vrednosti</string>

@@ -1741,7 +1741,6 @@
 <string name="subtitle_dialog_title">Sottotitoli</string>
 <string name="subtitle_no_builtin">Nessun sottotitolo integrato disponibile</string>
 <string name="subtitle_loading_addon">Caricamento sottotitoli dagli addon\u2026</string>
-<string name="subtitle_no_addon">Nessun sottotitolo da addon disponibile</string>
 <string name="subtitle_text_color">Colore del testo</string>
 <string name="subtitle_outline_color">Colore del contorno</string>
 <string name="subtitle_reset_defaults">Ripristina predefiniti</string>

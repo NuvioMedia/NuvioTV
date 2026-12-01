@@ -1945,7 +1945,6 @@
     <string name="subtitle_dialog_title">Субтитри</string>
     <string name="subtitle_no_builtin">Няма вградени субтитри</string>
     <string name="subtitle_loading_addon">Зареждане на субтитри от добавки\u2026</string>
-    <string name="subtitle_no_addon">Няма налични субтитри за добавката</string>
     <string name="subtitle_text_color">Цвят на текста</string>
     <string name="subtitle_outline_color">Цвят на контура</string>
     <string name="subtitle_reset_defaults">Нулиране на настройките по подразбиране</string>
