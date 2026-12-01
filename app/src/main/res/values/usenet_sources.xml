@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usenet_title_search_filters">Title search filters</string>
+    <string name="usenet_reject_conflicting_ids">Reject conflicting IDs</string>
+    <string name="usenet_reject_conflicting_ids_hint">Hide title search results when a reported IMDb, TMDB or TVDB ID disagrees with a known ID from the same catalog.</string>
     <string name="usenet_strict_title_matching">Hide ambiguous title matches</string>
     <string name="usenet_strict_title_matching_hint">For title searches, hide results with extra title words unless a known title or an IMDb, TMDB or TVDB ID confirms the match. This can hide valid releases.</string>
     <string name="usenet_search_mode">Search mode</string>
