@@ -38,7 +38,10 @@ private const val DOT_PULSE_HALF_MS = 700
 /** A running sync pulses twice, then dims until its result. */
 private const val RUN_PULSES_MS = 4L * DOT_PULSE_HALF_MS
 
-/** Opacity of a running sync once dimmed: there if looked for, without drawing the eye. */
+/**
+ * Opacity of a running sync once dimmed: there if looked for, without drawing the eye. It is a floor, not a
+ * fraction of the chosen transparency, so a transparent status does not fade out of sight.
+ */
 private const val RUN_DIMMED_ALPHA = 0.2f
 
 /** Rides over the short gap while AutoSync switches to another subtitle and then marks it. */
@@ -76,7 +79,8 @@ private class OsdSession(var lastSubtitleUrl: String?) {
 
 /**
  * AutoSync status on the video, when turned on in settings: a running sync pulses twice and then
- * dims to [RUN_DIMMED_ALPHA], since a run can take a while; the result shows at full strength for
+ * dims to [RUN_DIMMED_ALPHA] (or stays at the chosen opacity if that is fainter), since a run can take
+ * a while; the result shows at the chosen opacity for
  * [RESULT_VISIBLE_MS]. After the first success it stays quiet for the rest of the
  * playback ([playbackKey]), except for a run lasting [LATER_RUN_SHOWN_AFTER_MS] (sync lost
  * mid-playback) with its result, or a success after a shown failure. Picking another subtitle in
@@ -174,8 +178,9 @@ internal fun AutoSyncStatusOsd(
         delay(RUN_PULSES_MS)
         dimmed = true
     }
-    val runAlpha by animateFloatAsState(
-        targetValue = if (dimmed) RUN_DIMMED_ALPHA else 1f,
+    val chosenAlpha = 1f - transparency / 100f
+    val shownAlpha by animateFloatAsState(
+        targetValue = if (dimmed) minOf(chosenAlpha, RUN_DIMMED_ALPHA) else chosenAlpha,
         animationSpec = tween(600),
         label = "autosync_osd_run_alpha",
     )
@@ -184,7 +189,7 @@ internal fun AutoSyncStatusOsd(
         visible = allowed && visible,
         enter = fadeIn(animationSpec = tween(200)),
         exit = fadeOut(animationSpec = tween(400)),
-        modifier = modifier.graphicsLayer { alpha = (1f - transparency / 100f) * runAlpha },
+        modifier = modifier.graphicsLayer { alpha = shownAlpha },
     ) {
         val current = shownState ?: return@AnimatedVisibility
         if (dotOnly) {
