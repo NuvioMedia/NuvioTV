@@ -77,6 +77,8 @@ internal fun CalendarDayPanel(
     nextDate: LocalDate?,
     isLoading: Boolean,
     blurUnwatchedEpisodes: Boolean,
+    watchedKeys: Set<String>,
+    useEpisodeThumbnails: Boolean,
     firstItemRequester: FocusRequester,
     restoreKey: String?,
     onRestoreHandled: (Boolean) -> Unit,
@@ -138,7 +140,8 @@ internal fun CalendarDayPanel(
                     }
                     CalendarEpisodeRow(
                         info = item.info,
-                        blurThumbnail = blurUnwatchedEpisodes && item.info.thumbnail != null,
+                        blurUnwatched = blurUnwatchedEpisodes && item.calendarKey !in watchedKeys,
+                        useEpisodeThumbnails = useEpisodeThumbnails,
                         focusRequester = requester,
                         extraFocusRequester = firstItemRequester.takeIf { index == 0 && requester !== firstItemRequester },
                         onClick = { onEpisodeClick(item.info, item.calendarKey) },
@@ -191,7 +194,8 @@ internal fun CalendarDayPanel(
 @Composable
 private fun CalendarEpisodeRow(
     info: NextUpInfo,
-    blurThumbnail: Boolean,
+    blurUnwatched: Boolean,
+    useEpisodeThumbnails: Boolean,
     focusRequester: FocusRequester?,
     extraFocusRequester: FocusRequester?,
     onClick: () -> Unit,
@@ -202,7 +206,12 @@ private fun CalendarEpisodeRow(
     val shape = remember { RoundedCornerShape(NuvioTheme.radii.md) }
     val context = LocalContext.current
     val density = LocalDensity.current
-    val image = info.thumbnail ?: info.backdrop ?: info.poster
+    val image = if (useEpisodeThumbnails) {
+        info.thumbnail ?: info.backdrop ?: info.poster
+    } else {
+        info.backdrop ?: info.poster ?: info.thumbnail
+    }
+    val blurThumbnail = blurUnwatched && info.thumbnail != null && image == info.thumbnail
     val request = remember(image) {
         image?.let {
             val widthPx = with(density) { ThumbnailWidth.roundToPx() }

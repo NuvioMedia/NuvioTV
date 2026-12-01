@@ -205,6 +205,30 @@ class CalendarDaysTest {
         assertEquals(listOf("mal:3", "mal:2"), days.single().items.map { it.info.contentId })
     }
 
+    @Test
+    fun `watched episodes are found through sibling ids`() {
+        val days = buildCalendarDays(
+            series = listOf(
+                series("tt1", "Show", episode(1, "2026-11-25T18:00:00Z"), episode(2, "2026-11-26T18:00:00Z")),
+                series("kitsu:9", "Anime", episode(3, "2026-11-27T18:00:00Z"))
+            ),
+            nowMs = now,
+            zone = utc,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today,
+            formatAirDate = format
+        )
+
+        val watched = calendarWatchedKeys(
+            days,
+            watchedEpisodes = mapOf("tt1" to setOf(1 to 1), "tt9" to setOf(1 to 3)),
+            siblings = mapOf("kitsu:9" to setOf("tt9"))
+        )
+
+        assertEquals(setOf("tt1|tt1:1:1", "kitsu:9|tt1:1:3"), watched)
+        assertTrue(calendarWatchedKeys(days, emptyMap(), emptyMap()).isEmpty())
+    }
+
     private fun episode(number: Int, released: String) =
         CalendarEpisode(videoId = "tt1:1:$number", season = 1, episode = number, released = released)
 

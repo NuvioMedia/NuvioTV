@@ -190,6 +190,8 @@ internal fun CalendarMonthView(
             nextDate = nextDate,
             isLoading = !state.isLoaded || (state.isRefreshing && state.daysByDate.isEmpty()),
             blurUnwatchedEpisodes = state.blurUnwatchedEpisodes,
+            watchedKeys = state.watchedKeys,
+            useEpisodeThumbnails = state.useEpisodeThumbnails,
             firstItemRequester = panelRequester,
             restoreKey = restoreKey.takeIf { restorePending },
             onRestoreHandled = { restored ->

@@ -95,6 +95,23 @@ internal fun buildMonthGrid(
 internal val ContinueWatchingItem.NextUp.calendarKey: String
     get() = "${info.contentId}|${info.videoId}"
 
+internal fun calendarWatchedKeys(
+    days: List<CalendarDay>,
+    watchedEpisodes: Map<String, Set<Pair<Int, Int>>>,
+    siblings: Map<String, Set<String>>
+): Set<String> {
+    if (watchedEpisodes.isEmpty()) return emptySet()
+    val keys = HashSet<String>()
+    for (day in days) {
+        for (item in day.items) {
+            val episode = item.info.season to item.info.episode
+            val ids = siblings[item.info.contentId].orEmpty() + item.info.contentId
+            if (ids.any { watchedEpisodes[it]?.contains(episode) == true }) keys += item.calendarKey
+        }
+    }
+    return keys
+}
+
 private fun episodeIdentity(series: CalendarSeries, episode: CalendarEpisode): String =
     "${series.name.lowercase()}|${episode.season}|${episode.episode}|${episode.released}"
 

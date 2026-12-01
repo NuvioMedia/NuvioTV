@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.domain.model.CalendarViewMode
+import com.nuvio.tv.domain.repository.WatchProgressRepository
+import com.nuvio.tv.ui.components.continueWatchingUsesEpisodeThumbnails
 import com.nuvio.tv.ui.util.formatEpisodeAirDateLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -41,14 +43,22 @@ data class CalendarUiState(
     val focusReady: Boolean = false,
     val isLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
-    val blurUnwatchedEpisodes: Boolean = false
+    val blurUnwatchedEpisodes: Boolean = false,
+    val useEpisodeThumbnails: Boolean = true,
+    val watchedKeys: Set<String> = emptySet()
+)
+
+private data class CalendarArtwork(
+    val blurUnwatchedEpisodes: Boolean,
+    val useEpisodeThumbnails: Boolean
 )
 
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
     private val calendarRepository: CalendarRepository,
-    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
+    private val watchProgressRepository: WatchProgressRepository
 ) : ViewModel() {
     private val refreshBaseline = calendarRepository.completedRefreshes.value
     private var startedWithCache: Boolean? = null
@@ -56,12 +66,21 @@ class CalendarViewModel @Inject constructor(
     val viewMode: StateFlow<CalendarViewMode?> = layoutPreferenceDataStore.calendarViewMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val artwork = combine(
+        layoutPreferenceDataStore.blurUnwatchedEpisodes,
+        layoutPreferenceDataStore.useEpisodeThumbnailsInCw,
+        layoutPreferenceDataStore.continueWatchingCardStyle
+    ) { blur, useEpisodeThumbnails, cardStyle ->
+        CalendarArtwork(blur, continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails))
+    }
+
     val uiState: StateFlow<CalendarUiState> = combine(
         calendarRepository.series,
         calendarRepository.isRefreshing,
         calendarRepository.completedRefreshes,
-        layoutPreferenceDataStore.blurUnwatchedEpisodes
-    ) { series, refreshing, completed, blur ->
+        artwork,
+        watchProgressRepository.allProgress
+    ) { series, refreshing, completed, artwork, _ ->
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
@@ -84,7 +103,17 @@ class CalendarViewModel @Inject constructor(
             focusReady = days.isNotEmpty() && (cached || refreshed),
             isLoaded = allDays.isNotEmpty() || refreshed,
             isRefreshing = refreshing,
-            blurUnwatchedEpisodes = blur
+            blurUnwatchedEpisodes = artwork.blurUnwatchedEpisodes,
+            useEpisodeThumbnails = artwork.useEpisodeThumbnails,
+            watchedKeys = if (artwork.blurUnwatchedEpisodes) {
+                calendarWatchedKeys(
+                    allDays,
+                    watchProgressRepository.getWatchedShowEpisodes(),
+                    watchProgressRepository.getShowIdSiblings()
+                )
+            } else {
+                emptySet()
+            }
         )
     }
         .distinctUntilChanged()
