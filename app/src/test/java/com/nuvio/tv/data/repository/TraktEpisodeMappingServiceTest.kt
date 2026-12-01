@@ -7,12 +7,21 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktSeasonDto
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import retrofit2.Response
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class TraktEpisodeMappingServiceTest {
     @Test
     fun `episodes the addon has keep their numbers when another season's count differs`() = runTest {
@@ -77,6 +86,54 @@ class TraktEpisodeMappingServiceTest {
 
         assertEquals(2, mapped?.season)
         assertEquals(1, mapped?.episode)
+    }
+
+    @Test
+    fun `a cancelled request lets the next mapping for the same show retry`() = runTest {
+        val traktApi = traktApi(traktSeasons = listOf(48))
+        val availableResponse = traktApi.getShowSeasons("Bearer a", "tt1", "episodes")
+        coEvery { traktApi.getShowSeasons(any(), any(), any()) } coAnswers { awaitCancellation() }
+        val service = service(traktApi, addonSeasons = listOf(24, 24))
+
+        val first = async {
+            service.resolveEpisodeMapping("tt1", "series", videoId = null, season = 2, episode = 11)
+        }
+        runCurrent()
+        first.cancelAndJoin()
+
+        coEvery { traktApi.getShowSeasons(any(), any(), any()) } returns availableResponse
+        val mapping = withTimeout(1_000) {
+            service.resolveEpisodeMapping("tt1", "series", videoId = null, season = 2, episode = 11)
+        }
+
+        assertEquals(1, mapping?.season)
+        assertEquals(35, mapping?.episode)
+    }
+
+    @Test
+    fun `a failed request completes every caller waiting for the same show`() = runTest {
+        val finishRequest = CompletableDeferred<Unit>()
+        val traktApi = mockk<TraktApi> {
+            coEvery { getShowSeasons(any(), any(), any()) } coAnswers {
+                finishRequest.await()
+                Response.error(503, "".toResponseBody())
+            }
+        }
+        val service = service(traktApi, addonSeasons = listOf(24, 24))
+
+        val first = async {
+            service.resolveEpisodeMapping("tt1", "series", videoId = null, season = 2, episode = 11)
+        }
+        runCurrent()
+        val waiter = async {
+            service.resolveEpisodeMapping("tt1", "series", videoId = null, season = 2, episode = 12)
+        }
+        runCurrent()
+        finishRequest.complete(Unit)
+
+        assertNull(first.await())
+        assertNull(withTimeout(1_000) { waiter.await() })
+        coVerify(exactly = 1) { traktApi.getShowSeasons(any(), any(), any()) }
     }
 
     private fun chapterTitles(seasonCounts: List<Int>): (Int, Int) -> String = { season, episode ->
