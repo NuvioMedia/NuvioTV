@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.util.towardEnd
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioMotion
 
@@ -90,13 +91,14 @@ fun PostPlayOverlay(
 
     var placedFocused by remember(isAutoPlay, controlsVisible) { mutableStateOf(false) }
 
+    val slideRtl = isRtlLayout()
     val transition = updateTransition(targetState = mode, label = "PostPlayMode")
 
     transition.AnimatedVisibility(
         visible = { it != null },
-        enter = slideInHorizontally(animationSpec = tween(260), initialOffsetX = { it / 2 }) +
+        enter = slideInHorizontally(animationSpec = tween(260), initialOffsetX = { (it / 2).towardEnd(slideRtl) }) +
             fadeIn(animationSpec = tween(220)),
-        exit = slideOutHorizontally(animationSpec = tween(200), targetOffsetX = { it / 2 }) +
+        exit = slideOutHorizontally(animationSpec = tween(200), targetOffsetX = { (it / 2).towardEnd(slideRtl) }) +
             fadeOut(animationSpec = tween(160)),
         modifier = modifier,
     ) {
