@@ -1894,7 +1894,6 @@
   <string name="subtitle_dialog_title">Υπότιτλοι</string>
   <string name="subtitle_no_builtin">Δεν υπάρχουν ενσωματωμένοι υπότιτλοι</string>
   <string name="subtitle_loading_addon">Φόρτωση υποτίτλων από πρόσθετα…</string>
-  <string name="subtitle_no_addon">Δεν υπάρχουν υπότιτλοι από πρόσθετα</string>
   <string name="subtitle_text_color">Χρώμα κειμένου</string>
   <string name="subtitle_outline_color">Χρώμα περιγράμματος</string>
   <string name="subtitle_reset_defaults">Επαναφορά προεπιλογών</string>

@@ -2085,7 +2085,6 @@
     <string name="subtitle_dialog_title">Sous-titres</string>
     <string name="subtitle_no_builtin">Aucun sous-titre intégré disponible</string>
     <string name="subtitle_loading_addon">Chargement des sous-titres depuis les addons…</string>
-    <string name="subtitle_no_addon">Aucun sous-titre d’addon disponible</string>
     <string name="subtitle_text_color">Couleur du texte</string>
     <string name="subtitle_outline_color">Couleur du contour</string>
     <string name="subtitle_reset_defaults">Rétablir les valeurs par défaut</string>

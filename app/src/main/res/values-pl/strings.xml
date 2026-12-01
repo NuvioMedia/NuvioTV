@@ -296,6 +296,7 @@
     <string name="sub_use_forced_subtitles_desc">Preferuj wymuszone napisy, gdy dźwięk pasuje do języka napisów; jeśli są niedostępne, nie wybieraj niczego</string>
     <string name="sub_show_only_preferred_languages">Pokaż tylko preferowane języki</string>
     <string name="sub_show_only_preferred_languages_desc">Ukryj wszystkie inne języki napisów na liście wyboru</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Najpierw wybierz preferowany lub drugi język napisów</string>
     <string name="sub_strip_sdh">Usuń napisy SDH</string>
     <string name="sub_strip_sdh_desc">Ukryj opisy dźwięków i etykiety mówców z napisów tekstowych</string>
     <string name="sub_organization">Organizacja napisów</string>
@@ -912,7 +913,7 @@
     <string name="subtitle_dialog_title">Napisy</string>
     <string name="subtitle_no_builtin">Brak wbudowanych napisów</string>
     <string name="subtitle_loading_addon">Ładowanie napisów z dodatków\u2026</string>
-    <string name="subtitle_no_addon">Brak napisów z dodatków</string>
+    <string name="subtitle_no_subtitles_found">Nie znaleziono napisów</string>
     <string name="subtitle_text_color">Kolor tekstu</string>
     <string name="subtitle_outline_color">Kolor obrysu</string>
     <string name="subtitle_reset_defaults">Przywróć domyślne</string>

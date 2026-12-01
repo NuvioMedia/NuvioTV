@@ -2051,7 +2051,6 @@
     <string name="subtitle_dialog_title">Legendas</string>
     <string name="subtitle_no_builtin">Nenhuma legenda incorporada disponível</string>
     <string name="subtitle_loading_addon">A carregar legendas das extensões\u2026</string>
-    <string name="subtitle_no_addon">Nenhuma legenda de extensão disponível</string>
     <string name="subtitle_text_color">Cor do texto</string>
     <string name="subtitle_outline_color">Cor do contorno</string>
     <string name="subtitle_reset_defaults">Repor predefinições</string>

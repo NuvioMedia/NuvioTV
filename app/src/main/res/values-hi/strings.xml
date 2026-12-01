@@ -722,7 +722,6 @@
     <string name="subtitle_dialog_title">सबटाइटल</string>
     <string name="subtitle_no_builtin">कोई बिल्ट-इन सबटाइटल उपलब्ध नहीं</string>
     <string name="subtitle_loading_addon">ऐडऑन से सबटाइटल लोड हो रहे हैं\u2026</string>
-    <string name="subtitle_no_addon">कोई ऐडऑन सबटाइटल उपलब्ध नहीं</string>
     <string name="subtitle_text_color">टेक्स्ट रंग</string>
     <string name="subtitle_outline_color">आउटलाइन रंग</string>
     <string name="subtitle_reset_defaults">डिफ़ॉल्ट रीसेट करें</string>

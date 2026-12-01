@@ -1774,7 +1774,6 @@
     <string name="subtitle_dialog_title">Titlovi</string>
     <string name="subtitle_no_builtin">Nema ugrađenih titlova</string>
     <string name="subtitle_loading_addon">Učitavanje titlova iz dodataka\u2026</string>
-    <string name="subtitle_no_addon">Nema dostupnih titlova iz dodataka</string>
     <string name="subtitle_text_color">Boja teksta</string>
     <string name="subtitle_outline_color">Boja ivice</string>
     <string name="subtitle_reset_defaults">Vrati podrazumevano</string>
