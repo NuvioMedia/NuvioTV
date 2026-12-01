@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player.autosync
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -30,6 +31,15 @@ import kotlinx.coroutines.delay
 
 /** How long a finished sync stays on the video before it fades out. */
 private const val RESULT_VISIBLE_MS = 3_000L
+
+/** Half a pulse of the running-sync dot: fading out, or back in. */
+private const val DOT_PULSE_HALF_MS = 700
+
+/** A running sync pulses twice, then dims until its result. */
+private const val RUN_PULSES_MS = 4L * DOT_PULSE_HALF_MS
+
+/** Opacity of a running sync once dimmed: there if looked for, without drawing the eye. */
+private const val RUN_DIMMED_ALPHA = 0.2f
 
 /** Rides over the short gap while AutoSync switches to another subtitle and then marks it. */
 private const val STATUS_GAP_GRACE_MS = 400L
@@ -65,8 +75,9 @@ private class OsdSession(var lastSubtitleUrl: String?) {
 }
 
 /**
- * AutoSync status on the video, when turned on in settings: shown while a sync runs, then the
- * result for [RESULT_VISIBLE_MS]. After the first success it stays quiet for the rest of the
+ * AutoSync status on the video, when turned on in settings: a running sync pulses twice and then
+ * dims to [RUN_DIMMED_ALPHA], since a run can take a while; the result shows at full strength for
+ * [RESULT_VISIBLE_MS]. After the first success it stays quiet for the rest of the
  * playback ([playbackKey]), except for a run lasting [LATER_RUN_SHOWN_AFTER_MS] (sync lost
  * mid-playback) with its result, or a success after a shown failure. Picking another subtitle in
  * the subtitle panel starts over. [allowed] is false while the controls or a panel cover the
@@ -97,6 +108,8 @@ internal fun AutoSyncStatusOsd(
     var shownState by remember { mutableStateOf<AutoSyncState?>(null) }
     // The result on screen; its time only counts while the corner is uncovered.
     var shownResult by remember { mutableStateOf<ShownResult?>(null) }
+    // A running sync that has done its pulses; a result or a new run lights it up again.
+    var dimmed by remember { mutableStateOf(false) }
 
     // Another subtitle picked in the subtitle panel is a sync the user asked for: show it again.
     SideEffect {
@@ -121,6 +134,8 @@ internal fun AutoSyncStatusOsd(
                     delay(LATER_RUN_SHOWN_AFTER_MS)
                     session.laterRunShown = true
                 }
+                // A run already on screen (another subtitle, the audio sync taking over) stays dimmed.
+                if (!visible || shownState != AutoSyncState.IN_PROGRESS) dimmed = false
                 shownResult = null
                 shownState = state
                 visible = true
@@ -138,6 +153,7 @@ internal fun AutoSyncStatusOsd(
                 if (success) session.succeeded = true
                 if (show) {
                     session.lastShownSuccess = success
+                    dimmed = false
                     shownState = state
                     shownResult = ShownResult()
                     visible = true
@@ -151,28 +167,41 @@ internal fun AutoSyncStatusOsd(
         shownResult = null
         visible = false
     }
+    // The pulses only count while the corner is uncovered, like the result's time.
+    val pulsing = visible && shownState == AutoSyncState.IN_PROGRESS && !dimmed
+    LaunchedEffect(pulsing, allowed) {
+        if (!pulsing || !allowed) return@LaunchedEffect
+        delay(RUN_PULSES_MS)
+        dimmed = true
+    }
+    val runAlpha by animateFloatAsState(
+        targetValue = if (dimmed) RUN_DIMMED_ALPHA else 1f,
+        animationSpec = tween(600),
+        label = "autosync_osd_run_alpha",
+    )
 
     AnimatedVisibility(
         visible = allowed && visible,
         enter = fadeIn(animationSpec = tween(200)),
         exit = fadeOut(animationSpec = tween(400)),
-        modifier = modifier.graphicsLayer { alpha = 1f - transparency / 100f },
+        modifier = modifier.graphicsLayer { alpha = (1f - transparency / 100f) * runAlpha },
     ) {
         val current = shownState ?: return@AnimatedVisibility
         if (dotOnly) {
-            AutoSyncStatusDot(current)
+            AutoSyncStatusDot(current, animate = !dimmed)
         } else {
-            AutoSyncStatusContent(state = current, onVideo = true)
+            AutoSyncStatusContent(state = current, onVideo = true, animate = !dimmed)
         }
     }
 }
 
 /**
- * The state's colour as a dot on a dark disc, pulsing while the sync runs. Without a label, a grey
- * "not needed" dot reads as nothing done, so it takes the synced colour: the subtitle is in sync.
+ * The state's colour as a dot on a dark disc, pulsing while the sync runs and [animate] is on.
+ * Without a label, a grey "not needed" dot reads as nothing done, so it takes the synced colour:
+ * the subtitle is in sync.
  */
 @Composable
-private fun AutoSyncStatusDot(state: AutoSyncState) {
+private fun AutoSyncStatusDot(state: AutoSyncState, animate: Boolean) {
     val color = autoSyncStateVisual(
         if (state == AutoSyncState.NOT_NEEDED) AutoSyncState.SYNCED else state,
     ).color
@@ -182,11 +211,11 @@ private fun AutoSyncStatusDot(state: AutoSyncState) {
             .background(Color.Black.copy(alpha = 0.5f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (state == AutoSyncState.IN_PROGRESS) {
+        if (state == AutoSyncState.IN_PROGRESS && animate) {
             val pulse = rememberInfiniteTransition(label = "autosync_osd_dot").animateFloat(
                 initialValue = 1f,
                 targetValue = 0.35f,
-                animationSpec = infiniteRepeatable(tween(durationMillis = 700), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(tween(durationMillis = DOT_PULSE_HALF_MS), RepeatMode.Reverse),
                 label = "autosync_osd_dot_alpha",
             )
             Box(

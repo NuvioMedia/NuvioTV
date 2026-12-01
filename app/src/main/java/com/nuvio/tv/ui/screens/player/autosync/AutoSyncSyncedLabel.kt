@@ -1,10 +1,8 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,8 +21,10 @@ import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -150,9 +150,15 @@ private val OnVideoTextShadow = Shadow(color = Color.Black.copy(alpha = 0.85f), 
 /**
  * Status icon with the "Auto Sync Status" title and the state below it.
  * [onVideo] draws it over the playing video: brighter title and a text shadow instead of a panel.
+ * [animate] off stops the running-sync icon where it is.
  */
 @Composable
-internal fun AutoSyncStatusContent(state: AutoSyncState, modifier: Modifier = Modifier, onVideo: Boolean = false) {
+internal fun AutoSyncStatusContent(
+    state: AutoSyncState,
+    modifier: Modifier = Modifier,
+    onVideo: Boolean = false,
+    animate: Boolean = true,
+) {
     val colors = NuvioTheme.colors
     val (icon, color, label) = autoSyncStateVisual(state)
     val shadow = if (onVideo) OnVideoTextShadow else null
@@ -169,7 +175,7 @@ internal fun AutoSyncStatusContent(state: AutoSyncState, modifier: Modifier = Mo
             contentAlignment = Alignment.Center,
         ) {
             if (state == AutoSyncState.IN_PROGRESS) {
-                SpinningStatusIcon(icon, color)
+                SpinningStatusIcon(icon, color, spinning = animate)
             } else {
                 Icon(
                     imageVector = icon,
@@ -200,19 +206,22 @@ internal fun AutoSyncStatusContent(state: AutoSyncState, modifier: Modifier = Mo
 }
 
 @Composable
-private fun SpinningStatusIcon(icon: ImageVector, tint: Color) {
-    val angle by rememberInfiniteTransition(label = "autosync_status").animateFloat(
-        initialValue = 0f,
-        targetValue = -360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 1_200, easing = LinearEasing)),
-        label = "autosync_status_angle",
-    )
+private fun SpinningStatusIcon(icon: ImageVector, tint: Color, spinning: Boolean) {
+    val angle = remember { Animatable(0f) }
+    // Stopping leaves the icon at its angle instead of snapping it back upright.
+    LaunchedEffect(spinning) {
+        if (!spinning) return@LaunchedEffect
+        while (true) {
+            angle.snapTo(angle.value % 360f)
+            angle.animateTo(angle.value - 360f, tween(durationMillis = 1_200, easing = LinearEasing))
+        }
+    }
     Icon(
         imageVector = icon,
         contentDescription = null,
         tint = tint,
         modifier = Modifier
             .size(10.dp)
-            .graphicsLayer { rotationZ = angle },
+            .graphicsLayer { rotationZ = angle.value },
     )
 }
