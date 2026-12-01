@@ -431,6 +431,23 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `first stream selects a nuvio app link`() {
+        val link = stream(addonName = "AddonA", name = "Open details", externalUrl = "nuvio://tmdb/movie/603")
+
+        val selected = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(link),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = StreamAutoPlaySource.ALL_SOURCES,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = emptySet(),
+            selectedPlugins = emptySet()
+        )
+
+        assertEquals(link, selected)
+    }
+
+    @Test
     fun `first stream selects a stream that only has a YouTube id`() {
         // The two streams an addon such as Newsio returns for a YouTube video: the bare ytId,
         // then the watch page as an external link.
