@@ -1708,9 +1708,6 @@ internal object AutomaticSubtitleSync {
         response: AutoSyncRawHttpResponse,
     ): String {
         if (response.status !in 200..299) error("subtitle HTTP ${response.status}")
-        if (response.body.endsWith("\n...[truncated]")) {
-            error("subtitle response exceeded $MAX_SUBTITLE_RESPONSE_BYTES bytes")
-        }
         if (response.body.isBlank()) error("empty subtitle response")
         return response.body
     }
