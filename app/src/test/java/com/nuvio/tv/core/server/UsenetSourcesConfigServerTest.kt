@@ -95,15 +95,20 @@ class UsenetSourcesConfigServerTest {
         assertEquals(listOf("Renamed", "Indexer", "Indexer"), setup.saved)
     }
 
-    @Test fun `phone edits round trip strict matching and older clients preserve it`() {
+    @Test fun `phone edits round trip title filters and older clients preserve them`() {
         fun save(extra: String) = call("/api/indexers",
             """{"id":"i1","name":"Indexer","apiUrl":"https://indexer.example/api"$extra}""").first
         assertFalse(setup.configuration.indexers.single().strictTitleMatching)
-        assertEquals(200, save(""","strictTitleMatching":true"""))
-        assertTrue(call("/api/sources").second.contains(""""strictTitleMatching":true"""))
+        assertTrue(setup.configuration.indexers.single().rejectConflictingIds)
+        assertEquals(200, save(""","strictTitleMatching":true,"rejectConflictingIds":false"""))
+        val saved = Json.decodeFromString<PhoneSources>(call("/api/sources").second).indexers.single()
+        assertEquals(false, saved.rejectConflictingIds)
+        assertEquals(true, saved.strictTitleMatching)
         assertEquals(200, save(""))
         assertTrue(setup.configuration.indexers.single().strictTitleMatching)
-        assertEquals(200, save(""","strictTitleMatching":false"""))
+        assertFalse(setup.configuration.indexers.single().rejectConflictingIds)
+        assertEquals(200, save(""","strictTitleMatching":false,"rejectConflictingIds":true"""))
+        assertTrue(setup.configuration.indexers.single().rejectConflictingIds)
         assertFalse(setup.configuration.indexers.single().strictTitleMatching)
     }
 

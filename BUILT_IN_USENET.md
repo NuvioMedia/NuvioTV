@@ -208,8 +208,14 @@ may follow a series title before its episode or tags (country tags such as
 (`Marvels.Daredevil`), except an article before a one-word title. A movie may
 carry a subtitle before its year, which the year check then judges.
 
-**Hide ambiguous title matches** is off by default for each indexer. Enable it
-in the TV or phone indexer editor to check extra title words on any title
+Each indexer has two title search filters under **Advanced** in the TV and phone editors.
+**Reject conflicting IDs** is on by default. A title search drops a release when any
+reported IMDb, TMDB or TVDB ID disagrees with the known ID from the same catalog,
+even if the release name matches exactly. Results with no comparable IDs still go
+through the usual title, year and episode checks. This applies to Forced Query,
+Automatic’s title fallback and the title search in Both.
+
+**Hide ambiguous title matches** is off by default. Enable it to check extra title words on any title
 search, including Automatic's fallback and the title search in Both. For
 example, a search for *House* can otherwise return *Full House*, and a search
 for *Scream* (2022) can return *Scream VI* (2023). A known title or a matching

@@ -86,6 +86,7 @@ object UsenetSourcesWebPage {
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
   .check { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem; text-transform: none; letter-spacing: 0;
     font-size: 0.9rem; color: rgba(255,255,255,0.75); }
+  #iAdvanced summary { cursor: pointer; padding: 0.6rem 0; }
   .check input { width: auto; margin: 0; accent-color: #fff; }
   .actions { display: flex; gap: 0.6rem; margin-top: 0.5rem; }
   .btn { flex: 1; background: transparent; border: 1px solid rgba(255,255,255,0.25); border-radius: 100px; padding: 0.8rem 1rem;
@@ -170,8 +171,13 @@ ${UsenetRankingWebPage.style}
         <option value="BOTH">${s(R.string.usenet_search_both)}</option>
       </select>
       <div class="hint">${s(R.string.usenet_search_mode_hint)}</div>
-      <label class="check"><input type="checkbox" id="iStrictTitle"> ${s(R.string.usenet_strict_title_matching)}</label>
-      <div class="hint">${s(R.string.usenet_strict_title_matching_hint)}</div>
+      <details id="iAdvanced">
+        <summary>${s(R.string.settings_advanced)}</summary>
+        <label class="check"><input type="checkbox" id="iRejectConflicts" aria-describedby="iRejectHint"> ${s(R.string.usenet_reject_conflicting_ids)}</label>
+        <div class="hint" id="iRejectHint">${s(R.string.usenet_reject_conflicting_ids_hint)}</div>
+        <label class="check"><input type="checkbox" id="iStrictTitle" aria-describedby="iStrictHint"> ${s(R.string.usenet_strict_title_matching)}</label>
+        <div class="hint" id="iStrictHint">${s(R.string.usenet_strict_title_matching_hint)}</div>
+      </details>
       <div class="actions">
         <button class="btn" type="button" data-cancel>${s(R.string.action_cancel)}</button>
         <button class="btn" type="button" id="testIndexer">${s(R.string.usenet_test_indexer)}</button>
@@ -308,6 +314,8 @@ function openIndexer(x) {
   $('iPriority').value = x ? x.priority : 1;
   $('iFetchLimit').value = x ? (x.fetchResultsLimit ?? -1) : -1;
   $('iSearchMode').value = x?.searchMode || 'AUTO';
+  $('iAdvanced').open = false;
+  $('iRejectConflicts').checked = x?.rejectConflictingIds ?? true;
   $('iStrictTitle').checked = x?.strictTitleMatching ?? false;
   $('indexerForm').classList.add('open');
   setStatus('');
@@ -321,7 +329,7 @@ function providerValue() {
 function indexerValue() {
   return { id: editing.indexer, name: $('iName').value, apiUrl: $('iUrl').value, apiPath: $('iPath').value, apiKey: $('iKey').value,
     priority: parseInt($('iPriority').value, 10), searchMode: $('iSearchMode').value, strictTitleMatching: $('iStrictTitle').checked,
-    fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
+    rejectConflictingIds: $('iRejectConflicts').checked, fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
 }
 async function run(button, pending, action) {
   button.disabled = true;
