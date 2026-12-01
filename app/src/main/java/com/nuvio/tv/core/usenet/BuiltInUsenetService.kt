@@ -661,7 +661,7 @@ class BuiltInUsenetService @Inject constructor(
         val query = metadata.copy(imdbId = null, tmdbId = null, tvdbId = null)
         if (NewznabProtocol.searchUrl(indexer, query, caps) == null) return emptyList()
         val found = client.search(indexer, query, caps, limit)
-        return if (indexer.strictTitleMatching) NewznabProtocol.confirmedQueryTitles(metadata, found) else found
+        return NewznabProtocol.filterQueryResults(metadata, found, indexer.rejectConflictingIds, indexer.strictTitleMatching)
     }
 
     /**

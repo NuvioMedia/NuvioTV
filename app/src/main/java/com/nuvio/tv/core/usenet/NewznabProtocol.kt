@@ -376,23 +376,26 @@ object NewznabProtocol {
         name != null && words(name).let { it.isNotEmpty() && it == words(title) }
 
     /** Additional evidence for results that already passed the title, year and episode checks. */
-    fun confirmedQueryTitles(request: UsenetSearchRequest, releases: List<UsenetRelease>): List<UsenetRelease> {
-        if (releases.isEmpty()) return releases
-        val titles = titleVariants(listOfNotNull(request.title, request.originalTitle) + request.otherTitles.orEmpty())
+    fun filterQueryResults(request: UsenetSearchRequest, releases: List<UsenetRelease>,
+        rejectConflictingIds: Boolean, strictTitleMatching: Boolean): List<UsenetRelease> {
+        if (releases.isEmpty() || (!rejectConflictingIds && !strictTitleMatching)) return releases
+        val titles = if (strictTitleMatching)
+            titleVariants(listOfNotNull(request.title, request.originalTitle) + request.otherTitles.orEmpty())
+        else emptyList()
         val imdb = request.imdbId?.removePrefix("tt")?.toLongOrNull()
         val tmdb = request.tmdbId?.toLongOrNull()
         val tvdb = request.tvdbId?.toLongOrNull()
         fun agrees(expected: Long?, reported: Long?): Boolean? =
             if (expected != null && reported != null) expected == reported else null
         return releases.filter { release ->
+            val agreements = listOfNotNull(
+                agrees(imdb, release.imdbId), agrees(tmdb, release.tmdbId), agrees(tvdb, release.tvdbId)
+            )
+            val conflict = false in agreements
+            if (rejectConflictingIds && conflict) return@filter false
+            if (!strictTitleMatching || (!conflict && true in agreements)) return@filter true
             val name = words(release.title).split(' ')
-            titles.any { isNamedAs(name, it, request.series, strict = true) } || run {
-                // An indexer can mis-tag a release. Conflicting IDs cannot confirm an ambiguous name.
-                val agreements = listOfNotNull(
-                    agrees(imdb, release.imdbId), agrees(tmdb, release.tmdbId), agrees(tvdb, release.tvdbId)
-                )
-                agreements.isNotEmpty() && agreements.all { it }
-            }
+            titles.any { isNamedAs(name, it, request.series, strict = true) }
         }
     }
 

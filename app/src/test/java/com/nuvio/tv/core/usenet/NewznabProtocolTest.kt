@@ -511,7 +511,8 @@ class NewznabProtocolTest {
         val scream = UsenetSearchRequest(imdbId = "tt11245972", tmdbId = "646385", title = "Scream", year = 2022)
         fun check(request: UsenetSearchRequest, release: UsenetRelease, strictMatch: Boolean) {
             assertTrue(release.title, NewznabProtocol.matches(release, request, idSearch = false))
-            assertEquals(release.title, strictMatch, NewznabProtocol.confirmedQueryTitles(request, listOf(release)).isNotEmpty())
+            assertEquals(release.title, strictMatch, NewznabProtocol.filterQueryResults(request, listOf(release),
+                rejectConflictingIds = false, strictTitleMatching = true).isNotEmpty())
         }
         check(house, UsenetRelease("Full.House.S01E03.1080p", "url"), false)
         check(house, UsenetRelease("House.S01E03.1080p", "url"), true)
@@ -525,6 +526,17 @@ class NewznabProtocolTest {
         val daredevil = house.copy(title = "Daredevil", tmdbId = "61889", tvdbId = "281662")
         check(daredevil, prefixed, true)
         check(daredevil, prefixed.copy(tvdbId = 123), false)
+    }
+
+    @Test fun `a conflicting known id rejects an exact title even if another id agrees`() {
+        val movie = UsenetSearchRequest(title = "The Perfect Lie", imdbId = "tt00123", tmdbId = "456")
+        val exact = UsenetRelease("The.Perfect.Lie.1080p", "url")
+        val accepted = listOf(exact, exact.copy(imdbId = 123), exact.copy(tvdbId = 789))
+        val conflicting = listOf(exact.copy(imdbId = 999), exact.copy(imdbId = 123, tmdbId = 999))
+        for (strict in listOf(false, true)) {
+            assertEquals(accepted, NewznabProtocol.filterQueryResults(movie, accepted + conflicting,
+                rejectConflictingIds = true, strictTitleMatching = strict))
+        }
     }
 
     @Test fun `text fallback rejects wrong title year and episode but allows season packs`() {

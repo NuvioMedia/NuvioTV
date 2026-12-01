@@ -119,7 +119,7 @@ class NewznabClientTest {
         }
     }
 
-    @Test fun `strict forced query uses ids from RSS only to confirm ambiguous titles`() = runBlocking {
+    @Test fun `forced query applies both title filters independently without sending ids`() = runBlocking {
         MockWebServer().use { server ->
             val asked = server.answer { url ->
                 if (url.queryParameter("t") == "caps") MockResponse().setBody(
@@ -128,6 +128,9 @@ class NewznabClientTest {
                     <item><title>Marvels.Daredevil.S01E03.1080p</title><link>/a</link><n:attr name="tmdb" value="61889"/></item>
                     <item><title>Another.Daredevil.S01E03.1080p</title><link>/b</link><n:attr name="tmdbid" value="99"/></item>
                     <item><title>Marvels.Daredevil.Season.1.Episode.4</title><link>/c</link><n:attr name="tmdbid" value="61889"/></item>
+                    <item><title>Daredevil.S01E03.2160p</title><link>/d</link><n:attr name="tmdbid" value="99"/></item>
+                    <item><title>Daredevil.S01E03.720p</title><link>/e</link></item>
+                    <item><title>Another.Daredevil.S01E03.720p</title><link>/f</link></item>
                     </channel></rss>""")
             }
             val api = mockk<TmdbApi>()
@@ -136,16 +139,22 @@ class NewznabClientTest {
             val service = BuiltInUsenetService(NewznabClient(MemoryStorage()), mockk(), api)
             val indexer = server.indexer().copy(apiUrl = server.url("/api?custom=1&tmdbid=99").toString(),
                 searchMode = UsenetSearchMode.FORCED_QUERY)
-            suspend fun search(strict: Boolean): Set<String?> {
+            suspend fun search(strict: Boolean, rejectConflicts: Boolean = indexer.rejectConflictingIds): Set<String?> {
                 val config = UsenetSourceConfiguration(enabled = true, providers = listOf(UsenetProvider()),
-                    indexers = listOf(indexer.copy(strictTitleMatching = strict)))
+                    indexers = listOf(indexer.copy(strictTitleMatching = strict, rejectConflictingIds = rejectConflicts)))
                 return service.search(config, "series", "tmdb:61889:1:3", null, null).toList()
                     .last { it.groups != null }.groups!!.flatMap { it.streams }.map { it.title }.toSet()
             }
-            assertEquals(setOf("Marvels.Daredevil.S01E03.1080p", "Another.Daredevil.S01E03.1080p"), search(false))
-            assertEquals(setOf("Marvels.Daredevil.S01E03.1080p"), search(true))
+            val confirmed = setOf("Marvels.Daredevil.S01E03.1080p", "Daredevil.S01E03.720p")
+            val ambiguous = "Another.Daredevil.S01E03.720p"
+            val wrongExact = "Daredevil.S01E03.2160p"
+            val wrongAmbiguous = "Another.Daredevil.S01E03.1080p"
+            assertEquals(confirmed + ambiguous, search(strict = false))
+            assertEquals(confirmed, search(strict = true))
+            assertEquals(confirmed + wrongExact, search(strict = true, rejectConflicts = false))
+            assertEquals(confirmed + ambiguous + wrongExact + wrongAmbiguous, search(strict = false, rejectConflicts = false))
             val queries = asked.filter { it.queryParameter("t") != "caps" }
-            assertEquals(2, queries.size)
+            assertEquals(4, queries.size)
             assertTrue(queries.all { it.queryParameter("t") == "tvsearch" && it.queryParameter("q") == "Daredevil" &&
                 it.queryParameter("season") == "1" && it.queryParameter("ep") == "3" &&
                 it.queryParameter("custom") == "1" && !NewznabProtocol.isIdSearch(it) })

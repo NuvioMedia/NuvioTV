@@ -63,7 +63,8 @@ data class UsenetIndexer(
     /** Null uses the global fetch setting; zero reads all pages. Independent of the display limit. */
     val fetchResultsLimit: Int? = null,
     val searchMode: UsenetSearchMode = UsenetSearchMode.AUTO,
-    val strictTitleMatching: Boolean = false
+    val strictTitleMatching: Boolean = false,
+    val rejectConflictingIds: Boolean = true
 ) {
     /**
      * The Newznab endpoint: [apiUrl] with [apiPath] appended, keeping the URL's query parameters.
