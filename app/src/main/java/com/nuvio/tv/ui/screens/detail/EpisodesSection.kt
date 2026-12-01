@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
@@ -111,6 +113,7 @@ import com.nuvio.tv.ui.components.MonochromePosterPlaceholder
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.RewatchMarker
 import com.nuvio.tv.ui.components.WatchedMarker
+import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
@@ -140,6 +143,13 @@ data class SeasonPosterTabsStyle(
     val posters: Map<Int, String?>
 )
 
+/** Display order of the season tabs: regular seasons ascending, specials (season 0) last. */
+internal fun seasonTabOrder(seasons: List<Int>): List<Int> {
+    val regularSeasons = seasons.filter { it > 0 }.sorted()
+    val specials = seasons.filter { it == 0 }
+    return regularSeasons + specials
+}
+
 internal fun resolveSeasonPosters(meta: Meta, seasons: List<Int>): Map<Int, String>? {
     val posters = seasons.mapNotNull { season ->
         val poster = meta.videos.firstNotNullOfOrNull { video ->
@@ -164,11 +174,7 @@ fun SeasonTabs(
     posterStyle: SeasonPosterTabsStyle? = null
 ) {
     // Move season 0 (specials) to the end
-    val sortedSeasons = remember(seasons) {
-        val regularSeasons = seasons.filter { it > 0 }.sorted()
-        val specials = seasons.filter { it == 0 }
-        regularSeasons + specials
-    }
+    val sortedSeasons = remember(seasons) { seasonTabOrder(seasons) }
 
     val isRtl = isRtlLayout()
     val initialSeasonIndex = remember(sortedSeasons, selectedSeason) {
@@ -342,6 +348,20 @@ private fun SeasonTab(
     val longPressKeyTracker = rememberLongPressKeyTracker()
     val label = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season)
     val isHighlighted = isFocused || (isSelected && !rowHasFocus)
+    val containerColor by animateColorAsState(
+        targetValue = if (isSelected) NuvioTheme.colors.SurfaceVariant else NuvioTheme.colors.BackgroundCard,
+        animationSpec = NuvioMotion.mediumTween(),
+        label = "seasonTabContainer"
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> NuvioTheme.colors.OnSecondary
+            isSelected -> NuvioTheme.colors.TextPrimary
+            else -> textSecondary
+        },
+        animationSpec = if (isFocused) snap() else NuvioMotion.mediumTween(),
+        label = "seasonTabText"
+    )
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Card(
@@ -406,7 +426,7 @@ private fun SeasonTab(
                 },
             shape = CardDefaults.shape(shape = tabShape),
             colors = CardDefaults.colors(
-                containerColor = if (isSelected) NuvioTheme.colors.SurfaceVariant else NuvioTheme.colors.BackgroundCard,
+                containerColor = containerColor,
                 focusedContainerColor = NuvioTheme.colors.Secondary
             ),
             border = if (isPosterMode && isSelected && !rowHasFocus) selectedPosterTabBorder else tabBorder,
@@ -418,11 +438,7 @@ private fun SeasonTab(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.titleMedium,
-                    color = when {
-                        isFocused -> NuvioTheme.colors.OnSecondary
-                        isSelected -> NuvioTheme.colors.TextPrimary
-                        else -> textSecondary
-                    },
+                    color = textColor,
                     modifier = Modifier.padding(vertical = 10.dp, horizontal = 20.dp)
                 )
             }
@@ -526,9 +542,20 @@ fun EpisodesRow(
     onScrollToEpisodeHandled: () -> Unit = {},
     anchorEpisodeId: String? = null,
     windowResetKey: String? = null,
-    ratingMedia: (Video) -> TrackingMediaReference? = { null }
+    ratingMedia: (Video) -> TrackingMediaReference? = { null },
+    /**
+     * Called when the user presses Left on the first episode (direction = -1) or Right on the
+     * last episode (direction = 1). Return true if a season switch was triggered.
+     */
+    onSeasonEdgeReached: (direction: Int) -> Boolean = { false },
+    /**
+     * False while this row is animating out after a season change. Its cards stay focusable so the
+     * focused card keeps focus until the new row takes it, but it no longer triggers season switches.
+     */
+    isInteractive: Boolean = true
 ) {
     val dedupedEpisodes = remember(episodes) { episodes.distinctBy { it.id } }
+    var focusedEpisodeId by remember { mutableStateOf<String?>(null) }
     var optionsEpisode by remember { mutableStateOf<Video?>(null) }
     val isOverlayOpen = optionsEpisode != null
     val cardMetrics = rememberEpisodeCardMetrics(posterCardCornerRadiusDp)
@@ -625,6 +652,21 @@ fun EpisodesRow(
                 if (
                     isHorizontalKey &&
                     native.action == AndroidKeyEvent.ACTION_DOWN &&
+                    native.repeatCount == 0
+                ) {
+                    val edgeEpisodeId = if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
+                        dedupedEpisodes.lastOrNull()?.id
+                    } else {
+                        dedupedEpisodes.firstOrNull()?.id
+                    }
+                    if (isInteractive && edgeEpisodeId != null && focusedEpisodeId == edgeEpisodeId) {
+                        val direction = if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                        if (onSeasonEdgeReached(direction)) return@onPreviewKeyEvent true
+                    }
+                }
+                if (
+                    isHorizontalKey &&
+                    native.action == AndroidKeyEvent.ACTION_DOWN &&
                     native.repeatCount > 0
                 ) {
                     val now = System.currentTimeMillis()
@@ -655,7 +697,12 @@ fun EpisodesRow(
             val episodeFocusRequester = remember(episode.id) { episodeFocusRequesters.getOrPut(episode.id) { FocusRequester() } }
             val episodeOnClick = remember(episode, onEpisodeClick) { { onEpisodeClick(episode) } }
             val episodeOnLongPress = remember(episode.id) { { optionsEpisode = episode } }
-            val episodeOnFocused = remember(episode.id) { { onEpisodeFocused(episode.id) } }
+            val episodeOnFocused = remember(episode.id) {
+                {
+                    focusedEpisodeId = episode.id
+                    onEpisodeFocused(episode.id)
+                }
+            }
             val isRestoreTarget = episode.id == restoreEpisodeId
             val episodeOnFocusRestored = remember(isRestoreTarget, onRestoreFocusHandled) {
                 if (isRestoreTarget) onRestoreFocusHandled else null
