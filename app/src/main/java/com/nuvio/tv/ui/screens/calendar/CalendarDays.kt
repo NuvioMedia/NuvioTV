@@ -46,10 +46,12 @@ internal fun buildCalendarDays(
     formatAirDate: (LocalDate) -> String
 ): List<CalendarDay> {
     val buckets = TreeMap<LocalDate, MutableList<ContinueWatchingItem.NextUp>>()
+    val seen = HashSet<String>()
     for (entry in series) {
         for (episode in entry.episodes) {
             val (date, releasedAt) = calendarRelease(episode.released, zone) ?: continue
             if (date.isBefore(from) || date.isAfter(to)) continue
+            if (!seen.add(episodeIdentity(entry, episode))) continue
             buckets.getOrPut(date) { ArrayList() } += entry.toCalendarItem(episode, releasedAt, nowMs, date, formatAirDate)
         }
     }
@@ -92,6 +94,9 @@ internal fun buildMonthGrid(
 
 internal val ContinueWatchingItem.NextUp.calendarKey: String
     get() = "${info.contentId}|${info.videoId}"
+
+private fun episodeIdentity(series: CalendarSeries, episode: CalendarEpisode): String =
+    "${series.name.lowercase()}|${episode.season}|${episode.episode}|${episode.released}"
 
 internal fun calendarFocusDayIndex(days: List<CalendarDay>, today: LocalDate): Int {
     val upcoming = days.indexOfFirst { !it.date.isBefore(today) }

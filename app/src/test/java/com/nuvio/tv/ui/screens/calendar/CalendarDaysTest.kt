@@ -187,6 +187,24 @@ class CalendarDaysTest {
         assertEquals(0, calendarFocusDayIndex(emptyList(), today))
     }
 
+    @Test
+    fun `the same episode from sibling entries is shown once`() {
+        val days = buildCalendarDays(
+            series = listOf(
+                series("mal:2", "Show", episode(5, "2026-12-01T18:00:00Z")),
+                series("mal:1", "Show", episode(5, "2026-12-01T18:00:00Z")),
+                series("mal:3", "Other", episode(5, "2026-12-01T18:00:00Z"))
+            ),
+            nowMs = now,
+            zone = utc,
+            from = today,
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        )
+
+        assertEquals(listOf("mal:3", "mal:2"), days.single().items.map { it.info.contentId })
+    }
+
     private fun episode(number: Int, released: String) =
         CalendarEpisode(videoId = "tt1:1:$number", season = 1, episode = number, released = released)
 
