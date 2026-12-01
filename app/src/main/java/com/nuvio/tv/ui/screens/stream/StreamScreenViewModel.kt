@@ -2417,7 +2417,10 @@ class StreamScreenViewModel @Inject constructor(
                     )
                 }
                 // Download subtitle files to local cache and convert to content:// URIs
-                subtitleFileCache.cacheSubtitles(inputs)
+                subtitleFileCache.cacheSubtitles(
+                    inputs,
+                    episode?.let { com.nuvio.tv.core.player.SubtitleEpisode(season = season, episode = it) },
+                )
             }
         } catch (cancellation: CancellationException) {
             throw cancellation

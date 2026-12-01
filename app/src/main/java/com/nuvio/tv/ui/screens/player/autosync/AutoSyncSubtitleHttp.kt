@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player.autosync
 
 import androidx.annotation.VisibleForTesting
 import com.nuvio.tv.core.player.SubtitleDownloadBody
+import com.nuvio.tv.core.player.SubtitleEpisode
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,6 +27,7 @@ internal object AutoSyncSubtitleHttp {
         headers: Map<String, String>,
         maxResponseBodyBytes: Int,
         languageHint: String? = null,
+        episode: SubtitleEpisode? = null,
     ): AutoSyncRawHttpResponse {
         val requestBuilder = Request.Builder()
             .url(url)
@@ -78,6 +80,7 @@ internal object AutoSyncSubtitleHttp {
                                         body = current.body.takeIf { current.isSuccessful },
                                         maxBytes = maxResponseBodyBytes,
                                         languageHint = languageHint,
+                                        episode = episode,
                                     ),
                                     headers = current.headers
                                         .toMultimap()
@@ -113,7 +116,8 @@ internal object AutoSyncSubtitleHttp {
         body: ResponseBody?,
         maxBytes: Int,
         languageHint: String?,
-    ): String = body?.let { SubtitleDownloadBody.decode(it, languageHint, maxBytes) }.orEmpty()
+        episode: SubtitleEpisode? = null,
+    ): String = body?.let { SubtitleDownloadBody.decode(it, languageHint, maxBytes, episode) }.orEmpty()
 }
 
 internal data class AutoSyncRawHttpResponse(

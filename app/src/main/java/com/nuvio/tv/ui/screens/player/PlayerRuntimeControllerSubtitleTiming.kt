@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.player.SubtitleArchiveException
 import com.nuvio.tv.core.player.SubtitleDownloadBody
+import com.nuvio.tv.core.player.SubtitleEpisode
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -247,6 +248,10 @@ internal suspend fun PlayerRuntimeController.downloadSubtitleBody(
         throw lastError ?: IllegalStateException("Subtitle download failed")
     }
 
+/** The playing episode, so a subtitle season pack gives its subtitle; null for movies. */
+internal fun PlayerRuntimeController.playingSubtitleEpisode(): SubtitleEpisode? =
+    currentEpisode?.let { SubtitleEpisode(season = currentSeason, episode = it) }
+
 // Request control headers, never copied to a subtitle request from the stream or the subtitle.
 private val SUBTITLE_REQUEST_EXCLUDED_HEADERS = setOf("range", "host", "connection", "transfer-encoding")
 
@@ -434,7 +439,9 @@ private fun PlayerRuntimeController.executeSubtitleDownload(
         if (!response.isSuccessful) {
             error(context.getString(com.nuvio.tv.R.string.subtitle_download_failed_http, response.code))
         }
-        val body = response.body?.let { SubtitleDownloadBody.decode(it, languageHint) }.orEmpty()
+        val body = response.body
+            ?.let { SubtitleDownloadBody.decode(it, languageHint, episode = playingSubtitleEpisode()) }
+            .orEmpty()
         if (body.isBlank()) {
             error(context.getString(com.nuvio.tv.R.string.subtitle_download_empty_content))
         }
