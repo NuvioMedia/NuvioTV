@@ -586,8 +586,16 @@ class PluginManager @Inject constructor(
      */
     suspend fun refreshAllRepositories() {
         val now = System.currentTimeMillis()
+        val scrapers = dataStore.scrapers.first()
         val repos = dataStore.repositories.first()
-            .filter { repo -> now - repo.lastUpdated !in 0 until STARTUP_REFRESH_MIN_AGE_MS }
+            .filter { repo ->
+                val due = now - repo.lastUpdated !in 0 until STARTUP_REFRESH_MIN_AGE_MS
+                // lastUpdated is written even when some code downloads fail, so retry
+                // recent repositories that are missing scraper rows.
+                val missingScrapers =
+                    scrapers.count { scraper -> scraper.repositoryId == repo.id } < repo.scraperCount
+                due || missingScrapers
+            }
         Log.d(TAG, "Startup plugin refresh: ${repos.size} repositories")
         repos.forEach { repo ->
             // Lock per repository so a long sweep does not block add/remove/toggle for minutes.
