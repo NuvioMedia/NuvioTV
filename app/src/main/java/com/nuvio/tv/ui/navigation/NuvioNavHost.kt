@@ -11,6 +11,7 @@ import com.nuvio.tv.LocalRootContentInset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.ui.screens.home.DISCOVER_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.components.BackgroundTrailerLayer
 import androidx.compose.foundation.layout.padding
@@ -123,9 +124,12 @@ private fun PlaybackNavHost(
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     fun isLeavingFramedHeroTrailer(): Boolean {
         val controller = backgroundTrailerController ?: return false
-        return controller.activeRequest?.bounds != null &&
-            controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) &&
-            !controller.isPinned(HOME_HERO_TRAILER_OWNER)
+        val activeOwner = when {
+            controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) -> HOME_HERO_TRAILER_OWNER
+            controller.isRenderingFor(DISCOVER_HERO_TRAILER_OWNER) -> DISCOVER_HERO_TRAILER_OWNER
+            else -> null
+        } ?: return false
+        return controller.activeRequest?.bounds != null && !controller.isPinned(activeOwner)
     }
 
     fun isStreamToPlayer(from: String, to: String): Boolean {

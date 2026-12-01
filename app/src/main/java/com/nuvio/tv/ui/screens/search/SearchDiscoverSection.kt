@@ -1,26 +1,34 @@
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class
+)
+
 package com.nuvio.tv.ui.screens.search
 
-import com.nuvio.tv.ui.theme.NuvioTheme
-import com.nuvio.tv.ui.screens.home.HeroBackdropState
-
-import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,38 +41,49 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.draw.clip
-import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
-import kotlinx.coroutines.delay
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.nuvio.tv.ui.util.RtlKeyUtils
-import com.nuvio.tv.ui.util.contentTextDirection
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -72,37 +91,242 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.LocalContentFocusRequester
+import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.R
+import com.nuvio.tv.domain.model.CatalogRow
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.stableItemKey
 import com.nuvio.tv.ui.components.EmptyScreenState
-import com.nuvio.tv.ui.components.GridContentCard
 import com.nuvio.tv.ui.components.LoadingIndicator
-import com.nuvio.tv.ui.components.LocalCardDepthStyle
-import com.nuvio.tv.ui.components.PosterCardStyle
-import com.nuvio.tv.ui.components.nuvioCardDepth
-import com.nuvio.tv.domain.model.CardDepthSurface
-import com.nuvio.tv.ui.util.dpadVerticalFastScroll
-import com.nuvio.tv.ui.util.formatAddonTypeLabel
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.screens.home.DISCOVER_HERO_TRAILER_OWNER
+import com.nuvio.tv.ui.screens.home.FocusedCatalogSelection
+import com.nuvio.tv.ui.screens.home.HeroCarouselRow
+import com.nuvio.tv.ui.screens.home.HeroPreview
+import com.nuvio.tv.ui.screens.home.HeroTitleBlock
+import com.nuvio.tv.ui.screens.home.MODERN_HERO_FOCUS_DEBOUNCE_MS
+import com.nuvio.tv.ui.screens.home.MODERN_HERO_MEDIA_WIDTH_FRACTION
+import com.nuvio.tv.ui.screens.home.MODERN_HERO_TEXT_WIDTH_FRACTION
+import com.nuvio.tv.ui.screens.home.ModernCarouselItem
+import com.nuvio.tv.ui.screens.home.ModernHeroScene
+import com.nuvio.tv.ui.screens.home.ModernHeroSceneState
+import com.nuvio.tv.ui.screens.home.ModernPayload
+import com.nuvio.tv.ui.screens.home.ModernRowSection
+import com.nuvio.tv.ui.screens.home.buildCatalogItem
+import com.nuvio.tv.ui.screens.home.extractYearText
+import com.nuvio.tv.ui.screens.home.firstNonBlank
+import com.nuvio.tv.ui.screens.home.isSeriesType
+import com.nuvio.tv.ui.theme.NuvioMotion
+import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.util.StableRef
+import com.nuvio.tv.ui.util.asStable
+import com.nuvio.tv.ui.util.contentTextDirection
+import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.localizedGenreLabel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+internal data class SearchModernMetrics(
+    val useLandscapePosters: Boolean,
+    val alwaysShowLandscapeClearlogo: Boolean,
+    val fullScreenBackdrop: Boolean,
+    val trailerPlaybackTarget: FocusedPosterTrailerPlaybackTarget,
+    val effectiveAutoplayEnabled: Boolean,
+    val effectiveExpandEnabled: Boolean,
+    val shouldActivateFocusedPosterFlow: Boolean,
+    val portraitCatalogCardWidth: Dp,
+    val portraitCatalogCardHeight: Dp,
+    val landscapeCatalogCardWidth: Dp,
+    val landscapeCatalogCardHeight: Dp,
+    val rowHorizontalPadding: Dp,
+    val screenHeight: Dp,
+    val rowsViewportHeight: Dp,
+    val rowTitleHeight: Dp,
+    val heroBackdropHeight: Dp,
+    val heroMediaWidthPx: Int,
+    val heroMediaHeightPx: Int,
+    val heroMetadataModifier: Modifier
+)
+
+@Composable
+internal fun rememberSearchModernMetrics(uiState: SearchUiState): SearchModernMetrics {
+    val localDensity = LocalDensity.current
+    val localConfiguration = LocalConfiguration.current
+    val screenWidth = localConfiguration.screenWidthDp.dp
+    val screenHeight = localConfiguration.screenHeightDp.dp
+
+    val useLandscapePosters = uiState.modernLandscapePostersEnabled
+    val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
+    val fullScreenBackdrop = uiState.modernHeroFullScreenBackdropEnabled
+    val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
+    val effectiveAutoplayEnabled =
+        uiState.focusedPosterBackdropTrailerEnabled &&
+            (useLandscapePosters || uiState.focusedPosterBackdropExpandEnabled)
+    val landscapeExpandedCardMode =
+        useLandscapePosters &&
+            effectiveAutoplayEnabled &&
+            trailerPlaybackTarget == FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD
+    val effectiveExpandEnabled =
+        (uiState.focusedPosterBackdropExpandEnabled && !useLandscapePosters) ||
+            landscapeExpandedCardMode
+    val shouldActivateFocusedPosterFlow =
+        effectiveExpandEnabled ||
+            (effectiveAutoplayEnabled &&
+                trailerPlaybackTarget != FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD)
+
+    val portraitBaseWidth = uiState.posterCardWidthDp.dp
+    val portraitBaseHeight = uiState.posterCardHeightDp.dp
+    val portraitCatalogCardWidth = portraitBaseWidth * 0.84f * 1.08f
+    val portraitCatalogCardHeight = portraitBaseHeight * 0.84f * 1.08f
+    val landscapeCatalogCardWidth = portraitBaseWidth * 1.24f * 1.34f
+    val landscapeCatalogCardHeight = landscapeCatalogCardWidth / 1.77f
+    val rowHorizontalPadding = 52.dp
+    val rowsViewportHeightFraction = if (useLandscapePosters) 0.49f else 0.52f
+    val rowsViewportHeight = remember(screenHeight, rowsViewportHeightFraction) {
+        screenHeight * rowsViewportHeightFraction
+    }
+    val rowTitleLineHeight = MaterialTheme.typography.titleMedium.lineHeight
+    val rowTitleHeight = remember(rowTitleLineHeight, localDensity) {
+        with(localDensity) {
+            runCatching { rowTitleLineHeight.toDp() }
+                .getOrDefault(NuvioTheme.spacing.xl)
+        }
+    }
+    val heroBackdropHeight = remember(screenHeight, rowsViewportHeight, rowTitleHeight) {
+        (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight)
+    }
+    val heroMediaWidthPx = remember(screenWidth, localDensity, fullScreenBackdrop) {
+        with(localDensity) {
+            if (fullScreenBackdrop) screenWidth.roundToPx()
+            else (screenWidth * MODERN_HERO_MEDIA_WIDTH_FRACTION).roundToPx()
+        }.coerceAtLeast(1)
+    }
+    val heroMediaHeightPx = remember(heroBackdropHeight, screenHeight, localDensity, fullScreenBackdrop) {
+        with(localDensity) {
+            if (fullScreenBackdrop) screenHeight.roundToPx()
+            else heroBackdropHeight.roundToPx()
+        }.coerceAtLeast(1)
+    }
+    val heroMetadataModifier = remember(rowHorizontalPadding, rowsViewportHeight) {
+        Modifier
+            .padding(
+                start = rowHorizontalPadding,
+                end = NuvioTheme.spacing.xxxl,
+                bottom = rowsViewportHeight + NuvioTheme.spacing.lg
+            )
+            .fillMaxWidth(MODERN_HERO_TEXT_WIDTH_FRACTION)
+    }
+
+    return SearchModernMetrics(
+        useLandscapePosters = useLandscapePosters,
+        alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
+        fullScreenBackdrop = fullScreenBackdrop,
+        trailerPlaybackTarget = trailerPlaybackTarget,
+        effectiveAutoplayEnabled = effectiveAutoplayEnabled,
+        effectiveExpandEnabled = effectiveExpandEnabled,
+        shouldActivateFocusedPosterFlow = shouldActivateFocusedPosterFlow,
+        portraitCatalogCardWidth = portraitCatalogCardWidth,
+        portraitCatalogCardHeight = portraitCatalogCardHeight,
+        landscapeCatalogCardWidth = landscapeCatalogCardWidth,
+        landscapeCatalogCardHeight = landscapeCatalogCardHeight,
+        rowHorizontalPadding = rowHorizontalPadding,
+        screenHeight = screenHeight,
+        rowsViewportHeight = rowsViewportHeight,
+        rowTitleHeight = rowTitleHeight,
+        heroBackdropHeight = heroBackdropHeight,
+        heroMediaWidthPx = heroMediaWidthPx,
+        heroMediaHeightPx = heroMediaHeightPx,
+        heroMetadataModifier = heroMetadataModifier
+    )
+}
+
+internal fun resolveSearchModernHeroState(
+    activeCarouselItem: ModernCarouselItem?,
+    enrichedPreviews: Map<String, MetaPreview>,
+    enrichingItemId: String?,
+    failedEnrichmentIds: Set<String>,
+    heroEnrichmentEnabled: Boolean,
+    showFullReleaseDate: Boolean
+): Triple<String?, HeroPreview?, Boolean> {
+    val activeItemId = activeCarouselItem?.metaPreview?.id
+    val enrichmentActive = enrichingItemId != null && enrichingItemId == activeItemId
+
+    val enrichedItem = activeItemId?.let { enrichedPreviews[it] }
+    val enrichedHero = if (enrichedItem != null) {
+        HeroPreview(
+            title = enrichedItem.name,
+            logo = enrichedItem.logo,
+            description = enrichedItem.description,
+            contentTypeText = activeCarouselItem.heroPreview.contentTypeText,
+            isSeries = isSeriesType(enrichedItem.apiType),
+            yearText = extractYearText(enrichedItem.type, enrichedItem.releaseInfo, enrichedItem.released, showFullReleaseDate)
+                ?: activeCarouselItem.heroPreview.yearText,
+            runtimeText = formatHeroRuntime(enrichedItem.runtime)
+                ?: activeCarouselItem.heroPreview.runtimeText,
+            imdbText = enrichedItem.imdbRating?.let { String.format(java.util.Locale.US, "%.1f", it) },
+            ageRatingText = enrichedItem.ageRating,
+            statusText = enrichedItem.status,
+            countryText = enrichedItem.country,
+            languageText = enrichedItem.language?.uppercase(),
+            genres = enrichedItem.genres.take(3).asStable(),
+            poster = enrichedItem.poster,
+            backdrop = enrichedItem.backdropUrl,
+            imageUrl = activeCarouselItem.heroPreview.imageUrl,
+            mdbListRatings = enrichedItem.mdbListRatings,
+            mdbListRatingOrder = enrichedItem.mdbListRatingOrder,
+            frozenBackdropUrl = activeCarouselItem.heroPreview.frozenBackdropUrl,
+            frozenLogoUrl = activeCarouselItem.heroPreview.frozenLogoUrl
+        )
+    } else null
+
+    val resolvedHero = when {
+        activeCarouselItem == null -> null
+        enrichmentActive -> activeCarouselItem.heroPreview
+        enrichedHero != null -> enrichedHero
+        else -> activeCarouselItem.heroPreview
+    }
+
+    val enrichmentFailed = activeItemId != null && activeItemId in failedEnrichmentIds
+    val effectiveEnrichmentActive = activeCarouselItem != null && (
+        enrichmentActive ||
+            (enrichedHero == null && activeItemId != null && heroEnrichmentEnabled && !enrichmentFailed)
+        )
+
+    val heroBackdrop = firstNonBlank(
+        resolvedHero?.backdrop,
+        resolvedHero?.imageUrl,
+        resolvedHero?.poster
+    )
+
+    return Triple(heroBackdrop, resolvedHero, effectiveEnrichmentActive)
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 internal fun DiscoverSection(
     uiState: SearchUiState,
-    posterCardStyle: PosterCardStyle,
     watchedMovieIds: Set<String> = emptySet(),
     watchedSeriesIds: Set<String> = emptySet(),
-    focusResults: Boolean,
+    enrichingItemId: State<String?>,
+    enrichedPreviews: State<Map<String, MetaPreview>>,
+    failedEnrichmentIds: State<Set<String>>,
+    trailerPreviewUrls: Map<String, String> = emptyMap(),
+    trailerPreviewAudioUrls: Map<String, String> = emptyMap(),
     showBuiltInHeader: Boolean = true,
-    firstItemFocusRequester: FocusRequester,
     focusedItemIndex: Int,
     shouldRestoreFocusedItem: Boolean,
     blockFilterFocus: Boolean = false,
     onRestoreFocusedItemHandled: () -> Unit,
     onNavigateToDetail: (String, String, String) -> Unit,
     onDiscoverItemFocused: (Int) -> Unit,
+    onItemFocus: (MetaPreview) -> Unit,
+    onPreloadAdjacentItem: (MetaPreview) -> Unit,
+    onRequestTrailerPreview: (String, String, String?, String) -> Unit,
     onSelectType: (String) -> Unit,
     onSelectCatalog: (String) -> Unit,
     onSelectGenre: (String?) -> Unit,
@@ -113,15 +337,29 @@ internal fun DiscoverSection(
     val selectedCatalog = uiState.discoverCatalogs.firstOrNull { it.key == uiState.selectedDiscoverCatalogKey }
     val filteredCatalogs = uiState.discoverCatalogs.filter { it.type == uiState.selectedDiscoverType }
     val genres = selectedCatalog?.genres.orEmpty()
+    val hasGenres = genres.isNotEmpty()
     var expandedPicker by remember { mutableStateOf<String?>(null) }
-    val filterFocusRequester = remember { FocusRequester() }
-    var gridHasFocus by remember { mutableStateOf(false) }
 
-    androidx.activity.compose.BackHandler(enabled = gridHasFocus) {
-        try { filterFocusRequester.requestFocus() } catch (_: Exception) {}
+    LaunchedEffect(hasGenres) {
+        if (!hasGenres && expandedPicker == "genre") {
+            expandedPicker = null
+        }
     }
 
+    val filterFocusRequester = remember { FocusRequester() }
+    val rowFocusRequester = remember { FocusRequester() }
+    val contentFocusRequester = LocalContentFocusRequester.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val sidebarExpanded = LocalSidebarExpanded.current
+    val isSidebarExpanded = remember(sidebarExpanded) { derivedStateOf { sidebarExpanded } }
+    val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val coroutineScope = rememberCoroutineScope()
+
     val localContext = LocalContext.current
+    val localDensity = LocalDensity.current
+    val localConfiguration = LocalConfiguration.current
+    val screenWidth = localConfiguration.screenWidthDp.dp
+    val screenHeight = localConfiguration.screenHeightDp.dp
     fun localizedTypeLabel(type: String): String = localizedContentType(localContext, type)
 
     val availableTypes = remember(uiState.discoverCatalogs) {
@@ -129,189 +367,855 @@ internal fun DiscoverSection(
     }
     val selectedTypeLabel = localizedTypeLabel(uiState.selectedDiscoverType)
     val selectedCatalogLabel = selectedCatalog?.catalogName ?: stringResource(R.string.discover_select_catalog)
-    val selectedGenreLabel = uiState.selectedDiscoverGenre?.let { localizedGenreLabel(it) } ?: stringResource(R.string.discover_genre_default)
+    val selectedGenreLabel = uiState.selectedDiscoverGenre?.let { localizedGenreLabel(it) }
+        ?: stringResource(R.string.discover_genre_default)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = NuvioTheme.spacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+    val metrics = rememberSearchModernMetrics(uiState)
+    val useLandscapePosters = metrics.useLandscapePosters
+    val alwaysShowLandscapeClearlogo = metrics.alwaysShowLandscapeClearlogo
+    val fullScreenBackdrop = metrics.fullScreenBackdrop
+    val trailerPlaybackTarget = metrics.trailerPlaybackTarget
+    val effectiveAutoplayEnabled = metrics.effectiveAutoplayEnabled
+    val effectiveExpandEnabled = metrics.effectiveExpandEnabled
+    val shouldActivateFocusedPosterFlow = metrics.shouldActivateFocusedPosterFlow
+    val portraitCatalogCardWidth = metrics.portraitCatalogCardWidth
+    val portraitCatalogCardHeight = metrics.portraitCatalogCardHeight
+    val landscapeCatalogCardWidth = metrics.landscapeCatalogCardWidth
+    val landscapeCatalogCardHeight = metrics.landscapeCatalogCardHeight
+    val rowHorizontalPadding = metrics.rowHorizontalPadding
+    val rowsViewportHeight = metrics.rowsViewportHeight
+
+    val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
+    val rowKey = "discover_$filterKey"
+
+    val strTypeMovie = stringResource(R.string.type_movie)
+    val strTypeSeries = stringResource(R.string.type_series)
+
+    val cachedCarouselItems = remember { mutableMapOf<String, ModernCarouselItem>() }
+    val carouselRow = remember(
+        rowKey,
+        selectedCatalog,
+        uiState.discoverResults,
+        uiState.discoverHasMore,
+        uiState.pendingDiscoverResults,
+        uiState.discoverLoadingMore,
+        useLandscapePosters,
+        uiState.catalogTypeSuffixEnabled,
+        uiState.showFullReleaseDate,
+        uiState.homeImdbRatingsVisibility,
+        strTypeMovie,
+        strTypeSeries
     ) {
-        Text(
-            text = stringResource(R.string.discover_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = if (showBuiltInHeader) NuvioTheme.colors.TextPrimary else Color.Transparent
+        val catalog = selectedCatalog ?: return@remember null
+        if (uiState.discoverResults.isEmpty()) return@remember null
+        val catalogRow = CatalogRow(
+            addonId = catalog.addonId,
+            addonName = catalog.addonName,
+            addonBaseUrl = catalog.addonBaseUrl,
+            catalogId = catalog.catalogId,
+            catalogName = catalog.catalogName,
+            type = ContentType.fromString(catalog.type),
+            rawType = catalog.type,
+            items = uiState.discoverResults,
+            isLoading = uiState.discoverLoadingMore,
+            hasMore = uiState.discoverHasMore || uiState.pendingDiscoverResults.isNotEmpty(),
+            currentPage = uiState.discoverPage,
+            supportsSkip = catalog.supportsSkip || uiState.pendingDiscoverResults.isNotEmpty(),
+            skipStep = catalog.skipStep
         )
+        val occurrences = mutableMapOf<String, Int>()
+        val mappedItems = catalogRow.items.map { item ->
+            val occurrence = occurrences.getOrDefault(item.id, 0)
+            occurrences[item.id] = occurrence + 1
+            val cacheKey = "${rowKey}::${item.id}_$occurrence"
+            val built = buildCatalogItem(
+                item = item,
+                row = catalogRow,
+                useLandscapePosters = useLandscapePosters,
+                occurrence = occurrence,
+                strTypeMovie = strTypeMovie,
+                strTypeSeries = strTypeSeries,
+                showFullReleaseDate = uiState.showFullReleaseDate,
+                showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
+                previousCachedItem = cachedCarouselItems[cacheKey]
+            ).copy(key = catalogRow.stableItemKey(item, occurrence))
+            cachedCarouselItems[cacheKey] = built
+            built
+        }
+        HeroCarouselRow(
+            key = rowKey,
+            title = catalog.catalogName,
+            globalRowIndex = 0,
+            items = mappedItems.asStable(),
+            catalogId = catalog.catalogId,
+            addonId = catalog.addonId,
+            apiType = catalog.type,
+            supportsSkip = catalogRow.supportsSkip,
+            hasMore = catalogRow.hasMore,
+            isLoading = catalogRow.isLoading
+        )
+    }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+    LaunchedEffect(rowKey) {
+        cachedCarouselItems.keys.retainAll { it.startsWith("$rowKey::") }
+    }
+
+    val focusedItemByRow = remember { mutableStateMapOf<String, Int>() }
+    val rowListStates = remember { mutableStateMapOf<String, LazyListState>() }
+    val loadMoreRequestedTotals = remember { mutableStateMapOf<String, Int>() }
+    val itemFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
+    val stableFocusedItemByRow = remember { StableRef<MutableMap<String, Int>>(focusedItemByRow) }
+    val stableRowListStates = remember { StableRef<MutableMap<String, LazyListState>>(rowListStates) }
+    val stableLoadMoreRequestedTotals = remember { StableRef<MutableMap<String, Int>>(loadMoreRequestedTotals) }
+    val stableItemFocusRequesters = remember { StableRef<MutableMap<Int, FocusRequester>>(itemFocusRequesters) }
+
+    val posterRowHasFocus = remember { mutableStateOf(false) }
+    val activeRowKey = remember { mutableStateOf<String?>(null) }
+    val activeItemIndex = remember { mutableIntStateOf(0) }
+    val pendingRowFocusKey = remember { mutableStateOf<String?>(null) }
+    val pendingRowFocusIndex = remember { mutableStateOf<Int?>(null) }
+    val pendingRowFocusNonce = remember { mutableIntStateOf(0) }
+    val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
+    val heroFocusSettleDelayMs = remember { mutableLongStateOf(MODERN_HERO_FOCUS_DEBOUNCE_MS) }
+    val focusedCatalogSelection = remember { mutableStateOf<FocusedCatalogSelection?>(null) }
+    val expandedCatalogFocusKey = remember { mutableStateOf<String?>(null) }
+    val expansionInteractionNonce = remember { mutableIntStateOf(0) }
+    val isRapidHorizontalNav = remember { mutableStateOf(false) }
+    var lastRequestedTrailerFocusKey by remember { mutableStateOf<String?>(null) }
+    var endedHeroTrailerFocusKey by remember { mutableStateOf<String?>(null) }
+    var selectorsHaveFocus by remember { mutableStateOf(false) }
+    var lastFocusedAreaIsRow by rememberSaveable { mutableStateOf(true) }
+    var initialContentFocusRequested by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(rowKey) {
+        rowListStates.keys.retainAll(setOf(rowKey))
+        loadMoreRequestedTotals.keys.retainAll(setOf(rowKey))
+        focusedItemByRow.keys.retainAll(setOf(rowKey))
+        itemFocusRequesters.clear()
+        activeItemIndex.intValue = 0
+        focusedCatalogSelection.value = null
+        expandedCatalogFocusKey.value = null
+        lastRequestedTrailerFocusKey = null
+        endedHeroTrailerFocusKey = null
+    }
+
+    LaunchedEffect(
+        carouselRow?.key,
+        carouselRow?.items?.list?.size,
+        uiState.discoverInitialized,
+        uiState.discoverLoading,
+        shouldRestoreFocusedItem,
+        blockFilterFocus
+    ) {
+        if (initialContentFocusRequested || shouldRestoreFocusedItem || blockFilterFocus) return@LaunchedEffect
+        if (selectorsHaveFocus || expandedPicker != null) {
+            initialContentFocusRequested = true
+            return@LaunchedEffect
+        }
+        val row = carouselRow
+        if (row != null && row.items.list.isNotEmpty()) {
+            initialContentFocusRequested = true
+            focusedItemByRow[row.key] = 0
+            activeRowKey.value = row.key
+            activeItemIndex.intValue = 0
+            pendingRowFocusKey.value = row.key
+            pendingRowFocusIndex.value = 0
+            pendingRowFocusNonce.intValue++
+        } else if (uiState.discoverInitialized && !uiState.discoverLoading) {
+            initialContentFocusRequested = true
+            filterFocusRequester.requestFocusAfterFrames(frames = 2)
+        }
+    }
+
+    LaunchedEffect(shouldRestoreFocusedItem, carouselRow?.items?.list?.size) {
+        if (!shouldRestoreFocusedItem) return@LaunchedEffect
+        val row = carouselRow
+        if (row == null) {
+            // Nothing to restore yet; once loading settles, stop blocking the filter chips.
+            if (uiState.discoverInitialized && !uiState.discoverLoading) {
+                onRestoreFocusedItemHandled()
+            }
+            return@LaunchedEffect
+        }
+        val items = row.items.list
+        if (items.isEmpty()) {
+            onRestoreFocusedItemHandled()
+            return@LaunchedEffect
+        }
+        val targetIndex = focusedItemIndex.coerceIn(0, items.lastIndex)
+        focusedItemByRow[row.key] = targetIndex
+        activeItemIndex.intValue = targetIndex
+        pendingRowFocusKey.value = row.key
+        pendingRowFocusIndex.value = targetIndex
+        pendingRowFocusNonce.intValue++
+        // The row may already hold focus on targetIndex, so no new focus event (and therefore no
+        // onPendingRowFocusCleared) would fire. Never leave the filters blocked forever.
+        delay(500)
+        onRestoreFocusedItemHandled()
+    }
+
+    val shouldInterceptBack = remember {
+        derivedStateOf {
+            if (!posterRowHasFocus.value || carouselRow == null) return@derivedStateOf false
+            val currentIdx = focusedItemByRow[rowKey] ?: activeItemIndex.intValue
+            currentIdx > 0
+        }
+    }
+    BackHandler(enabled = shouldInterceptBack.value) {
+        focusedItemByRow[rowKey] = 0
+        activeItemIndex.intValue = 0
+        pendingRowFocusKey.value = rowKey
+        pendingRowFocusIndex.value = 0
+        pendingRowFocusNonce.intValue++
+        coroutineScope.launch {
+            rowListStates[rowKey]?.scrollToItem(0, 0)
+        }
+    }
+
+    // Clear expansion & trailer as soon as focus leaves the poster row or a dropdown/sidebar opens.
+    LaunchedEffect(
+        posterRowHasFocus.value,
+        focusedCatalogSelection.value?.focusKey,
+        expansionInteractionNonce.intValue,
+        shouldActivateFocusedPosterFlow,
+        trailerPlaybackTarget,
+        uiState.focusedPosterBackdropExpandDelaySeconds,
+        isSidebarExpanded.value,
+        expandedPicker
+    ) {
+        expandedCatalogFocusKey.value = null
+        endedHeroTrailerFocusKey = null
+        if (!posterRowHasFocus.value) return@LaunchedEffect
+        if (!shouldActivateFocusedPosterFlow) return@LaunchedEffect
+        if (isSidebarExpanded.value || expandedPicker != null) return@LaunchedEffect
+        val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
+        if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
+        val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
+        delay(expansionDelayMs)
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        if (posterRowHasFocus.value &&
+            shouldActivateFocusedPosterFlow &&
+            !isSidebarExpanded.value &&
+            expandedPicker == null &&
+            focusedCatalogSelection.value?.focusKey == selection.focusKey
         ) {
-            DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f)
-                    .focusRequester(filterFocusRequester),
-                title = stringResource(R.string.discover_filter_type),
-                value = selectedTypeLabel,
-                selectedValue = uiState.selectedDiscoverType,
-                expanded = expandedPicker == "type",
-                options = availableTypes.map { type ->
-                    val label = localizedTypeLabel(type)
-                    DiscoverOption(label, type)
-                },
-                onExpandedChange = { shouldExpand ->
-                    expandedPicker = if (shouldExpand) "type" else null
-                },
-                onSelect = { option ->
-                    onSelectType(option.value)
-                    expandedPicker = null
-                },
-                blockFocus = blockFilterFocus
-            )
+            expandedCatalogFocusKey.value = selection.focusKey
+        }
+    }
 
-            DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f),
-                title = stringResource(R.string.discover_filter_catalog),
-                value = selectedCatalogLabel,
-                selectedValue = uiState.selectedDiscoverCatalogKey,
-                expanded = expandedPicker == "catalog",
-                options = filteredCatalogs.map { DiscoverOption(it.catalogName, it.key) },
-                onExpandedChange = { shouldExpand ->
-                    expandedPicker = if (shouldExpand) "catalog" else null
-                },
-                onSelect = { option ->
-                    onSelectCatalog(option.value)
-                    expandedPicker = null
-                },
-                blockFocus = blockFilterFocus
-            )
+    LaunchedEffect(
+        posterRowHasFocus.value,
+        focusedCatalogSelection.value?.focusKey,
+        effectiveAutoplayEnabled,
+        isSidebarExpanded.value,
+        expandedPicker
+    ) {
+        if (!posterRowHasFocus.value || !effectiveAutoplayEnabled || isSidebarExpanded.value || expandedPicker != null) {
+            lastRequestedTrailerFocusKey = null
+            return@LaunchedEffect
+        }
+        val selection = focusedCatalogSelection.value ?: run {
+            lastRequestedTrailerFocusKey = null
+            return@LaunchedEffect
+        }
+        val payload = selection.payload as? ModernPayload.Catalog ?: run {
+            lastRequestedTrailerFocusKey = null
+            return@LaunchedEffect
+        }
+        if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
+        delay(150)
+        if (!posterRowHasFocus.value || focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
+        onRequestTrailerPreview(
+            payload.itemId,
+            payload.trailerTitle,
+            payload.trailerReleaseInfo,
+            payload.trailerApiType
+        )
+        lastRequestedTrailerFocusKey = selection.focusKey
+    }
 
-            DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f),
-                title = stringResource(R.string.discover_filter_genre),
-                value = selectedGenreLabel,
-                selectedValue = uiState.selectedDiscoverGenre ?: "__default__",
-                expanded = expandedPicker == "genre",
-                options = buildList {
-                    add(DiscoverOption(stringResource(R.string.discover_genre_default), "__default__"))
-                    addAll(genres.map { DiscoverOption(localizedGenreLabel(it), it) })
-                },
-                onExpandedChange = { shouldExpand ->
-                    expandedPicker = if (shouldExpand) "genre" else null
-                },
-                onSelect = { option ->
-                    onSelectGenre(option.value.takeUnless { it == "__default__" })
-                    expandedPicker = null
-                },
-                blockFocus = blockFilterFocus
+    val displayedItemState = remember(carouselRow) {
+        derivedStateOf {
+            val row = carouselRow ?: return@derivedStateOf null
+            val idx = if (posterRowHasFocus.value) {
+                activeItemIndex.intValue
+            } else {
+                focusedItemByRow[row.key] ?: 0
+            }
+            val clamped = idx.coerceIn(0, (row.items.list.size - 1).coerceAtLeast(0))
+            row.items.list.getOrNull(clamped)
+        }
+    }
+
+    LaunchedEffect(activeItemIndex.intValue, carouselRow?.key) {
+        if (!posterRowHasFocus.value) return@LaunchedEffect
+        val timeSinceLast = System.currentTimeMillis() - lastHeroNavigationAtMs.longValue
+        if (timeSinceLast in 1..300) {
+            isRapidHorizontalNav.value = true
+        }
+        delay(heroFocusSettleDelayMs.longValue)
+        isRapidHorizontalNav.value = false
+    }
+
+    // Keep item 0 (or last viewed item) enriched while the user browses the selectors.
+    LaunchedEffect(displayedItemState.value?.metaPreview?.id, posterRowHasFocus.value, filterKey) {
+        if (posterRowHasFocus.value) return@LaunchedEffect
+        val preview = displayedItemState.value?.metaPreview ?: return@LaunchedEffect
+        onItemFocus(preview)
+    }
+
+    val resolvedHeroState = remember(
+        displayedItemState,
+        enrichedPreviews,
+        enrichingItemId,
+        failedEnrichmentIds,
+        uiState.heroEnrichmentEnabled
+    ) {
+        derivedStateOf {
+            resolveSearchModernHeroState(
+                activeCarouselItem = displayedItemState.value,
+                enrichedPreviews = enrichedPreviews.value,
+                enrichingItemId = enrichingItemId.value,
+                failedEnrichmentIds = failedEnrichmentIds.value,
+                heroEnrichmentEnabled = uiState.heroEnrichmentEnabled,
+                showFullReleaseDate = uiState.showFullReleaseDate
             )
         }
+    }
 
-        selectedCatalog?.let { catalog ->
-            val metadataSegments = buildList {
-                add(catalog.addonName)
-                if (uiState.catalogTypeSuffixEnabled) {
-                    localizedTypeLabel(catalog.type)
-                        .takeIf { it.isNotEmpty() }
-                        ?.let(::add)
-                }
-                uiState.selectedDiscoverGenre?.let { add(localizedGenreLabel(it)) }
-            }
-            Text(
-                text = metadataSegments.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = NuvioTheme.colors.TextSecondary
+    val expandedFocusedSelectionState = remember {
+        derivedStateOf {
+            if (!posterRowHasFocus.value) null
+            else focusedCatalogSelection.value
+                ?.takeIf { it.focusKey == expandedCatalogFocusKey.value }
+                ?.takeIf { it.payload is ModernPayload.Catalog }
+        }
+    }
+
+    val heroTrailerUrlsState = remember(trailerPreviewUrls, trailerPreviewAudioUrls) {
+        derivedStateOf {
+            val selection = expandedFocusedSelectionState.value
+                ?.takeIf { it.focusKey != endedHeroTrailerFocusKey }
+            val itemId = (selection?.payload as? ModernPayload.Catalog)?.itemId
+            val url = itemId?.let { trailerPreviewUrls[it] }
+            val audioUrl = itemId?.let { trailerPreviewAudioUrls[it] }
+            url to audioUrl
+        }
+    }
+
+    val shouldPlayHeroTrailerState = remember(
+        posterRowHasFocus,
+        effectiveAutoplayEnabled,
+        trailerPlaybackTarget,
+        heroTrailerUrlsState,
+        isSidebarExpanded,
+        isRapidHorizontalNav,
+        expandedPicker
+    ) {
+        derivedStateOf {
+            posterRowHasFocus.value &&
+                effectiveAutoplayEnabled &&
+                !isSidebarExpanded.value &&
+                expandedPicker == null &&
+                !isRapidHorizontalNav.value &&
+                trailerPlaybackTarget != FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD &&
+                !heroTrailerUrlsState.value.first.isNullOrBlank()
+        }
+    }
+
+    var heroTrailerFirstFrameRendered by remember { mutableStateOf(false) }
+    LaunchedEffect(heroTrailerUrlsState.value.first) {
+        heroTrailerFirstFrameRendered = false
+    }
+
+    val liveHeroSceneState = remember(
+        resolvedHeroState,
+        shouldPlayHeroTrailerState,
+        heroTrailerUrlsState,
+        uiState.focusedPosterBackdropTrailerMuted,
+        fullScreenBackdrop
+    ) {
+        derivedStateOf {
+            val (heroBackdrop, resolvedHero, enrichmentActive) = resolvedHeroState.value
+            val (trailerUrl, trailerAudioUrl) = heroTrailerUrlsState.value
+            val preview = if (enrichmentActive) null else resolvedHero
+            ModernHeroSceneState(
+                heroBackdrop = heroBackdrop,
+                preview = preview,
+                enrichmentActive = enrichmentActive,
+                shouldPlayTrailer = shouldPlayHeroTrailerState.value,
+                trailerFirstFrameRendered = heroTrailerFirstFrameRendered,
+                trailerUrl = trailerUrl,
+                trailerAudioUrl = trailerAudioUrl,
+                trailerPlaybackKey = trailerUrl,
+                trailerMuted = uiState.focusedPosterBackdropTrailerMuted,
+                fullScreenBackdrop = fullScreenBackdrop
             )
         }
+    }
 
-        when {
-            uiState.discoverLoading && uiState.discoverResults.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 28.dp, bottom = 28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    LoadingIndicator()
-                }
-            }
+    val stableHeroSceneStateRef = remember { mutableStateOf<ModernHeroSceneState?>(null) }
+    val currentLiveHeroSceneStateHolder = remember {
+        mutableStateOf(Snapshot.withoutReadObservation { liveHeroSceneState.value })
+    }
+    val isRapidHorizontalNavHolder = remember {
+        mutableStateOf(Snapshot.withoutReadObservation { isRapidHorizontalNav.value })
+    }
 
-            uiState.discoverResults.isNotEmpty() -> {
-                Box(modifier = Modifier.onFocusChanged { gridHasFocus = it.hasFocus }) {
-                DiscoverGrid(
-                    items = uiState.discoverResults,
-                    posterCardStyle = posterCardStyle,
-                    watchedMovieIds = watchedMovieIds,
-                    watchedSeriesIds = watchedSeriesIds,
-                    focusResults = focusResults,
-                    firstItemFocusRequester = firstItemFocusRequester,
-                    focusedItemIndex = focusedItemIndex,
-                    shouldRestoreFocusedItem = shouldRestoreFocusedItem,
-                    onRestoreFocusedItemHandled = onRestoreFocusedItemHandled,
-                    onItemFocused = onDiscoverItemFocused,
-                    pendingCount = uiState.pendingDiscoverResults.size,
-                    canLoadMore = uiState.discoverHasMore,
-                    isLoadingMore = uiState.discoverLoadingMore,
-                    onLoadMore = onLoadMore,
-                    onItemClick = { _, item ->
-                        HeroBackdropState.update(item.backdropUrl)
-                        onNavigateToDetail(
-                            item.id,
-                            item.apiType,
-                            selectedCatalog?.addonBaseUrl ?: ""
-                        )
-                    },
-                    onItemLongPress = { item ->
-                        onItemLongPress(item, selectedCatalog?.addonBaseUrl ?: "")
-                    },
-                    filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
-                )
-                }
-            }
+    DiscoverIsolatedReadScope {
+        val latestLive = liveHeroSceneState.value
+        val rapidNav = isRapidHorizontalNav.value
+        currentLiveHeroSceneStateHolder.value = latestLive
+        isRapidHorizontalNavHolder.value = rapidNav
+        if (!rapidNav && !latestLive.enrichmentActive) {
+            stableHeroSceneStateRef.value = latestLive
+        } else if (latestLive.preview == null && carouselRow == null) {
+            stableHeroSceneStateRef.value = latestLive
+        }
+    }
 
-            uiState.discoverInitialized && selectedCatalog == null -> {
-                EmptyScreenState(
-                    title = stringResource(R.string.discover_empty_no_catalog_title),
-                    subtitle = stringResource(R.string.discover_empty_no_catalog_subtitle),
-                    icon = Icons.Default.Search
-                )
-            }
-
-            uiState.discoverInitialized && !uiState.discoverLoading && selectedCatalog != null -> {
-                EmptyScreenState(
-                    title = stringResource(R.string.discover_empty_no_content_title),
-                    subtitle = stringResource(R.string.discover_empty_no_content_subtitle),
-                    icon = Icons.Default.Search
-                )
+    val heroSceneStateLambda = remember {
+        {
+            val currentLive = currentLiveHeroSceneStateHolder.value
+            val isRapidNav = isRapidHorizontalNavHolder.value
+            val stable = stableHeroSceneStateRef.value
+            when {
+                isRapidNav && stable != null -> stable
+                else -> currentLive
             }
         }
     }
-}
 
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
+    val rowTitleHeight = metrics.rowTitleHeight
+    val heroBackdropHeight = metrics.heroBackdropHeight
+    val heroMediaWidthPx = metrics.heroMediaWidthPx
+    val heroMediaHeightPx = metrics.heroMediaHeightPx
+    val isFullScreenState = remember(fullScreenBackdrop) { derivedStateOf { fullScreenBackdrop } }
+    val isFullScreenLambda = remember { { isFullScreenState.value } }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        val heroMediaModifier = remember(heroBackdropHeight, screenHeight, fullScreenBackdrop) {
+            if (fullScreenBackdrop) {
+                Modifier.align(Alignment.TopStart).fillMaxWidth().height(screenHeight)
+            } else {
+                Modifier.align(Alignment.TopEnd).offset(x = NuvioTheme.spacing.huge).fillMaxWidth(MODERN_HERO_MEDIA_WIDTH_FRACTION).height(heroBackdropHeight)
+            }
+        }
+
+        ModernHeroScene(
+            state = heroSceneStateLambda,
+            isFullScreen = isFullScreenLambda,
+            bgColor = NuvioTheme.colors.Background,
+            modifier = heroMediaModifier,
+            requestWidthPx = heroMediaWidthPx,
+            requestHeightPx = heroMediaHeightPx,
+            onTrailerEnded = { endedHeroTrailerFocusKey = expandedCatalogFocusKey.value },
+            onFirstFrameRendered = { heroTrailerFirstFrameRendered = true },
+            trailerOwner = DISCOVER_HERO_TRAILER_OWNER,
+            seedBackdropFromSharedState = false
+        )
+
+        if (showBuiltInHeader && carouselRow == null && !uiState.discoverLoading) {
+            Text(
+                text = stringResource(R.string.discover_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = NuvioTheme.colors.TextPrimary,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = rowHorizontalPadding, top = NuvioTheme.spacing.lg)
+            )
+        }
+
+        val heroMetadataModifier = remember(metrics.heroMetadataModifier) {
+            Modifier.align(Alignment.BottomStart).then(metrics.heroMetadataModifier)
+        }
+
+        key(filterKey) {
+            HeroTitleBlock(
+                previewProvider = {
+                    if (carouselRow == null) null
+                    else {
+                        val state = heroSceneStateLambda()
+                        if (isRapidHorizontalNav.value || state.enrichmentActive) null
+                        else state.preview
+                    }
+                },
+                enrichmentActive = {
+                    when {
+                        carouselRow == null -> false
+                        isRapidHorizontalNav.value -> false
+                        else -> heroSceneStateLambda().enrichmentActive
+                    }
+                },
+                portraitMode = !useLandscapePosters,
+                showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
+                mdbListShowOnHero = uiState.mdbListShowOnHero,
+                mdbListRatingOrder = uiState.mdbListRatingOrder,
+                descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
+                modifier = heroMetadataModifier
+            )
+        }
+
+        // Bottom viewport mirrors Modern Home's lower region: compact filter pills replace the row title,
+        // followed by a single ModernRowSection right underneath.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(rowsViewportHeight)
+                .focusRequester(contentFocusRequester)
+                .focusRestorer {
+                    if (lastFocusedAreaIsRow && carouselRow != null) rowFocusRequester
+                    else filterFocusRequester
+                }
+                .focusGroup()
+        ) {
+            val downTarget = if (carouselRow != null) rowFocusRequester else FocusRequester.Cancel
+            // Keep menus within the bottom space below the pills (accounting for Material3's 48dp window margin)
+            // so taller lists like Genre never flip upward over the hero.
+            val maxMenuHeight = remember(rowsViewportHeight) {
+                (rowsViewportHeight - 84.dp).coerceIn(120.dp, 240.dp)
+            }
+
+            var pillBarCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            var focusedPillBounds by remember { mutableStateOf<Rect?>(null) }
+            var lastSelectorsFocused by remember { mutableStateOf(false) }
+            LaunchedEffect(selectorsHaveFocus) {
+                lastSelectorsFocused = selectorsHaveFocus
+            }
+            val updateFocusedPillBounds: (LayoutCoordinates) -> Unit = { pillCoords ->
+                val container = pillBarCoordinates
+                if (container != null && container.isAttached && pillCoords.isAttached) {
+                    focusedPillBounds = container.localBoundingBoxOf(pillCoords, clipBounds = false)
+                }
+            }
+
+            val headerReferenceStyle = MaterialTheme.typography.titleMedium.let { style ->
+                remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
+            }
+            val bottomGapPx = with(localDensity) { 14.dp.roundToPx() }
+            // Keep the header slot's total layout height identical to Home's row title + 14.dp gap
+            // so enlarging the pills never shifts the hero above or the posters below.
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    Text(
+                        text = " ",
+                        style = headerReferenceStyle,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .padding(bottom = 14.dp)
+                            .clearAndSetSemantics {}
+                            .drawWithContent {}
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { pillBarCoordinates = it },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = rowHorizontalPadding)
+                                .onFocusChanged { state ->
+                                    selectorsHaveFocus = state.hasFocus
+                                    if (state.hasFocus) lastFocusedAreaIsRow = false
+                                }
+                                .focusRestorer(filterFocusRequester)
+                                .focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DiscoverDropdownPicker(
+                                cardModifier = Modifier
+                                    .focusRequester(filterFocusRequester)
+                                    .focusProperties { down = downTarget },
+                                accessibilityLabel = stringResource(R.string.discover_filter_type),
+                                value = selectedTypeLabel,
+                                selectedValue = uiState.selectedDiscoverType,
+                                expanded = expandedPicker == "type",
+                                options = availableTypes.map { type ->
+                                    DiscoverOption(localizedTypeLabel(type), type)
+                                },
+                                maxChipWidth = 190.dp,
+                                maxMenuHeight = maxMenuHeight,
+                                onExpandedChange = { shouldExpand ->
+                                    expandedPicker = if (shouldExpand) "type" else null
+                                },
+                                onSelect = { option ->
+                                    onSelectType(option.value)
+                                    expandedPicker = null
+                                },
+                                onFocusedBoundsChanged = updateFocusedPillBounds,
+                                blockFocus = blockFilterFocus
+                            )
+
+                            DiscoverDropdownPicker(
+                                cardModifier = Modifier.focusProperties { down = downTarget },
+                                accessibilityLabel = stringResource(R.string.discover_filter_catalog),
+                                value = selectedCatalogLabel,
+                                selectedValue = uiState.selectedDiscoverCatalogKey,
+                                expanded = expandedPicker == "catalog",
+                                options = filteredCatalogs.map {
+                                    DiscoverOption("${it.catalogName} · ${it.addonName}", it.key)
+                                },
+                                maxChipWidth = 300.dp,
+                                maxMenuHeight = maxMenuHeight,
+                                onExpandedChange = { shouldExpand ->
+                                    expandedPicker = if (shouldExpand) "catalog" else null
+                                },
+                                onSelect = { option ->
+                                    onSelectCatalog(option.value)
+                                    expandedPicker = null
+                                },
+                                onFocusedBoundsChanged = updateFocusedPillBounds,
+                                blockFocus = blockFilterFocus
+                            )
+
+                            if (hasGenres) {
+                                DiscoverDropdownPicker(
+                                    cardModifier = Modifier.focusProperties { down = downTarget },
+                                    accessibilityLabel = stringResource(R.string.discover_filter_genre),
+                                    value = selectedGenreLabel,
+                                    selectedValue = uiState.selectedDiscoverGenre ?: "__default__",
+                                    expanded = expandedPicker == "genre",
+                                    options = buildList {
+                                        add(DiscoverOption(stringResource(R.string.discover_genre_default), "__default__"))
+                                        addAll(genres.map { DiscoverOption(localizedGenreLabel(it), it) })
+                                    },
+                                    maxChipWidth = 230.dp,
+                                    maxMenuHeight = maxMenuHeight,
+                                    onExpandedChange = { shouldExpand ->
+                                        expandedPicker = if (shouldExpand) "genre" else null
+                                    },
+                                    onSelect = { option ->
+                                        onSelectGenre(option.value.takeUnless { it == "__default__" })
+                                        expandedPicker = null
+                                    },
+                                    onFocusedBoundsChanged = updateFocusedPillBounds,
+                                    blockFocus = blockFilterFocus
+                                )
+                            }
+                        }
+
+                        focusedPillBounds?.let { bounds ->
+                            val shouldGlide = selectorsHaveFocus && lastSelectorsFocused
+                            val boundsSpec = if (shouldGlide) {
+                                tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+                            } else {
+                                snap()
+                            }
+                            val ringLeft by animateFloatAsState(bounds.left, boundsSpec, label = "discoverPillRingLeft")
+                            val ringTop by animateFloatAsState(bounds.top, boundsSpec, label = "discoverPillRingTop")
+                            val ringWidth by animateFloatAsState(bounds.width, boundsSpec, label = "discoverPillRingWidth")
+                            val ringHeight by animateFloatAsState(bounds.height, boundsSpec, label = "discoverPillRingHeight")
+                            val ringAlpha by animateFloatAsState(
+                                targetValue = if (selectorsHaveFocus) 1f else 0f,
+                                animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.quick),
+                                label = "discoverPillRingAlpha"
+                            )
+                            if (ringAlpha > 0f) {
+                                val ringShape = remember { RoundedCornerShape(20.dp) }
+                                Box(
+                                    modifier = Modifier
+                                        .align(AbsoluteAlignment.TopLeft)
+                                        .absoluteOffset { IntOffset(ringLeft.roundToInt(), ringTop.roundToInt()) }
+                                        .size(
+                                            width = with(localDensity) { ringWidth.toDp() },
+                                            height = with(localDensity) { ringHeight.toDp() }
+                                        )
+                                        .graphicsLayer { alpha = ringAlpha }
+                                        .border(
+                                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                                            shape = ringShape
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { measurables, constraints ->
+                val refPlaceable = measurables[0].measure(constraints.copy(minHeight = 0))
+                val pillsPlaceable = measurables[1].measure(constraints.copy(minHeight = 0))
+                val slotHeight = refPlaceable.height
+                val titleBandHeight = (slotHeight - bottomGapPx).coerceAtLeast(0)
+                val pillsY = (titleBandHeight - pillsPlaceable.height) / 2
+                layout(constraints.maxWidth, slotHeight) {
+                    pillsPlaceable.placeRelative(0, pillsY)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                    when {
+                        uiState.discoverLoading && uiState.discoverResults.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LoadingIndicator()
+                            }
+                        }
+
+                        carouselRow != null -> {
+                            val isActiveRowLambda = remember(rowKey) {
+                                { posterRowHasFocus.value }
+                            }
+                            val stableEnrichedPreviews = remember(enrichedPreviews) {
+                                derivedStateOf { enrichedPreviews.value.asStable() }
+                            }
+                            val stableExpandedTrailerUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.first } }
+                            val stableExpandedTrailerAudioUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.second } }
+                            val isCatalogItemWatched = remember(watchedMovieIds, watchedSeriesIds) {
+                                { item: MetaPreview ->
+                                    val isSeries = item.apiType.equals("series", ignoreCase = true) ||
+                                        item.apiType.equals("tv", ignoreCase = true)
+                                    if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds
+                                }
+                            }
+                            val isVerticalRowsScrollingState = remember { mutableStateOf(false) }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onFocusChanged { state ->
+                                        val hasFocus = state.hasFocus
+                                        posterRowHasFocus.value = hasFocus
+                                        if (hasFocus) lastFocusedAreaIsRow = true
+                                        activeRowKey.value = if (hasFocus) rowKey else null
+                                        if (!hasFocus) {
+                                            focusedCatalogSelection.value = null
+                                            expandedCatalogFocusKey.value = null
+                                        }
+                                    }
+                            ) {
+                                ModernRowSection(
+                                    row = carouselRow,
+                                    isActiveRow = isActiveRowLambda,
+                                    rowFocusRequester = rowFocusRequester,
+                                    isVerticalRowsScrollingState = isVerticalRowsScrollingState,
+                                    rowTitleBottom = 0.dp,
+                                    defaultBringIntoViewSpec = defaultBringIntoViewSpec,
+                                    focusStateCatalogRowScrollIndex = 0,
+                                    focusStateCatalogRowScrollAnchor = null,
+                                    focusedItemByRow = stableFocusedItemByRow,
+                                    rowListStates = stableRowListStates,
+                                    loadMoreRequestedTotals = stableLoadMoreRequestedTotals,
+                                    pendingRowFocusKey = pendingRowFocusKey,
+                                    pendingRowFocusIndex = pendingRowFocusIndex,
+                                    pendingRowFocusNonce = pendingRowFocusNonce,
+                                    onPendingRowFocusCleared = {
+                                        pendingRowFocusKey.value = null
+                                        pendingRowFocusIndex.value = null
+                                        onRestoreFocusedItemHandled()
+                                    },
+                                    onRowItemFocused = { focusedKey, index, _ ->
+                                        val now = System.currentTimeMillis()
+                                        val timeSinceLast = now - lastHeroNavigationAtMs.longValue
+                                        heroFocusSettleDelayMs.longValue =
+                                            if (lastHeroNavigationAtMs.longValue != 0L && timeSinceLast in 1 until 130L) 400L
+                                            else MODERN_HERO_FOCUS_DEBOUNCE_MS
+                                        lastHeroNavigationAtMs.longValue = now
+                                        activeRowKey.value = focusedKey
+                                        activeItemIndex.intValue = index
+                                        focusedItemByRow[focusedKey] = index
+                                        onDiscoverItemFocused(index)
+                                    },
+                                    useLandscapePosters = useLandscapePosters,
+                                    alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
+                                    showLabels = uiState.modernPosterLabelsEnabled,
+                                    posterCardCornerRadius = uiState.posterCardCornerRadiusDp.dp,
+                                    focusedPosterBackdropTrailerMuted = uiState.focusedPosterBackdropTrailerMuted,
+                                    effectiveExpandEnabled = effectiveExpandEnabled,
+                                    effectiveAutoplayEnabled = effectiveAutoplayEnabled,
+                                    trailerPlaybackTarget = trailerPlaybackTarget,
+                                    expandedCatalogFocusKey = expandedCatalogFocusKey,
+                                    expandedTrailerPreviewUrl = stableExpandedTrailerUrl,
+                                    expandedTrailerPreviewAudioUrl = stableExpandedTrailerAudioUrl,
+                                    portraitCatalogCardWidth = portraitCatalogCardWidth,
+                                    portraitCatalogCardHeight = portraitCatalogCardHeight,
+                                    landscapeCatalogCardWidth = landscapeCatalogCardWidth,
+                                    landscapeCatalogCardHeight = landscapeCatalogCardHeight,
+                                    continueWatchingCardWidth = portraitCatalogCardWidth,
+                                    continueWatchingCardHeight = portraitCatalogCardHeight,
+                                    blurUnwatchedEpisodes = false,
+                                    useEpisodeThumbnails = false,
+                                    continueWatchingCardStyle = com.nuvio.tv.domain.model.ContinueWatchingCardStyle.CARD,
+                                    continueWatchingCornerRadius = uiState.posterCardCornerRadiusDp.dp,
+                                    onContinueWatchingClick = {},
+                                    onContinueWatchingOptions = {},
+                                    isCatalogItemWatched = isCatalogItemWatched,
+                                    onCatalogItemLongPress = onItemLongPress,
+                                    onItemFocus = onItemFocus,
+                                    onPreloadAdjacentItem = onPreloadAdjacentItem,
+                                    enrichedPreviews = stableEnrichedPreviews,
+                                    onCatalogSelectionFocused = { selection ->
+                                        if (posterRowHasFocus.value && focusedCatalogSelection.value != selection) {
+                                            focusedCatalogSelection.value = selection
+                                        }
+                                    },
+                                    onNavigateToDetail = onNavigateToDetail,
+                                    onNavigateToFolderDetail = { _, _ -> },
+                                    onLoadMoreCatalog = { _, _, _ -> onLoadMore() },
+                                    onBackdropInteraction = { expansionInteractionNonce.intValue++ },
+                                    onExpandedCatalogFocusKeyChange = { expandedCatalogFocusKey.value = it },
+                                    sharedPlaceholderShimmerOffsetState = null,
+                                    itemFocusRequesters = stableItemFocusRequesters,
+                                    showRowTitle = false
+                                )
+                            }
+                        }
+
+                        uiState.discoverInitialized && selectedCatalog == null -> {
+                            EmptyScreenState(
+                                title = stringResource(R.string.discover_empty_no_catalog_title),
+                                subtitle = stringResource(R.string.discover_empty_no_catalog_subtitle),
+                                icon = Icons.Default.Search
+                            )
+                        }
+
+                        uiState.discoverInitialized && !uiState.discoverLoading && selectedCatalog != null -> {
+                            EmptyScreenState(
+                                title = stringResource(R.string.discover_empty_no_content_title),
+                                subtitle = stringResource(R.string.discover_empty_no_content_subtitle),
+                                icon = Icons.Default.Search
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun DiscoverDropdownPicker(
     modifier: Modifier = Modifier,
-    title: String,
+    cardModifier: Modifier = Modifier,
+    accessibilityLabel: String,
     value: String,
     selectedValue: String?,
     expanded: Boolean,
     options: List<DiscoverOption>,
+    maxChipWidth: androidx.compose.ui.unit.Dp,
+    maxMenuHeight: androidx.compose.ui.unit.Dp,
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (DiscoverOption) -> Unit,
+    onFocusedBoundsChanged: (LayoutCoordinates) -> Unit,
     blockFocus: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    var anchorSize by remember { mutableStateOf(IntSize.Zero) }
-    // Seed focused option with the current selection so reopen highlights the right row
-    // even before focus lands (fixes #2848 / incomplete #2507 race on TV).
+    var pillCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var focusedOptionValue by remember(expanded) {
         mutableStateOf(if (expanded) selectedValue else null)
     }
     val selectedItemFocusRequester = remember { FocusRequester() }
     val selectedBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val chipShape = remember { RoundedCornerShape(20.dp) }
 
-    // Popup content attaches focus targets a few frames after expand. A fixed 50ms
-    // delay was flaky on TV and left focus on the first item for non-top selections.
     LaunchedEffect(expanded, selectedValue) {
         if (!expanded || selectedValue == null) return@LaunchedEffect
         var focused = selectedItemFocusRequester.requestFocusAfterFrames(frames = 3)
@@ -323,8 +1227,6 @@ private fun DiscoverDropdownPicker(
         }
         if (!focused) return@LaunchedEffect
         runCatching { selectedBringIntoViewRequester.bringIntoView() }
-        // Material DropdownMenu may still move initial focus to the first item after
-        // the popup settles; re-assert once so long lists keep the real selection.
         delay(48)
         if (runCatching { selectedItemFocusRequester.requestFocus() }.getOrDefault(false)) {
             runCatching { selectedBringIntoViewRequester.bringIntoView() }
@@ -334,29 +1236,37 @@ private fun DiscoverDropdownPicker(
     Box(modifier = modifier) {
         Card(
             onClick = { onExpandedChange(!expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { anchorSize = it }
+            modifier = cardModifier
+                .widthIn(max = maxChipWidth)
+                .onGloballyPositioned { coords ->
+                    pillCoordinates = coords
+                    if (isFocused && coords.isAttached) {
+                        onFocusedBoundsChanged(coords)
+                    }
+                }
                 .onFocusChanged { state ->
                     isFocused = state.isFocused
+                    if (state.isFocused) {
+                        pillCoordinates?.takeIf { it.isAttached }?.let(onFocusedBoundsChanged)
+                    }
                 }
                 .then(
                     if (blockFocus) Modifier.focusProperties { canFocus = false }
                     else Modifier
                 ),
-            shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
+            shape = CardDefaults.shape(shape = chipShape),
             colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
+                containerColor = NuvioTheme.colors.BackgroundCard.copy(alpha = 0.72f),
                 focusedContainerColor = NuvioTheme.colors.FocusBackground
             ),
             border = CardDefaults.border(
                 border = Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-                    shape = RoundedCornerShape(14.dp)
+                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border.copy(alpha = 0.45f)),
+                    shape = chipShape
                 ),
                 focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = RoundedCornerShape(14.dp)
+                    border = BorderStroke(NuvioTheme.spacing.hairline, Color.Transparent),
+                    shape = chipShape
                 )
             ),
             scale = CardDefaults.scale(
@@ -364,38 +1274,28 @@ private fun DiscoverDropdownPicker(
                 pressedScale = 1.0f
             )
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
+            Row(
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NuvioTheme.colors.TextTertiary
+                    text = value,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Medium,
+                        textDirection = value.contentTextDirection()
+                    ),
+                    color = NuvioTheme.colors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            textDirection = value.contentTextDirection()
-                        ),
-                        color = NuvioTheme.colors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (expanded) stringResource(R.string.cd_collapse, title) else stringResource(R.string.cd_expand, title),
-                        modifier = Modifier.size(20.dp),
-                        tint = if (isFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.TextSecondary
-                    )
-                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) stringResource(R.string.cd_collapse, accessibilityLabel) else stringResource(R.string.cd_expand, accessibilityLabel),
+                    modifier = Modifier.size(18.dp),
+                    tint = if (isFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.TextSecondary
+                )
             }
         }
 
@@ -405,9 +1305,10 @@ private fun DiscoverDropdownPicker(
                 focusedOptionValue = null
                 onExpandedChange(false)
             },
+            offset = DpOffset(0.dp, 4.dp),
             modifier = Modifier
-                .width(with(LocalDensity.current) { anchorSize.width.toDp() })
-                .heightIn(max = 320.dp),
+                .widthIn(min = 210.dp, max = 320.dp)
+                .heightIn(max = maxMenuHeight),
             shape = RoundedCornerShape(14.dp),
             containerColor = NuvioTheme.colors.BackgroundCard,
             tonalElevation = NuvioTheme.spacing.none,
@@ -417,11 +1318,7 @@ private fun DiscoverDropdownPicker(
             options.forEach { option ->
                 val isSelected = option.value == selectedValue
                 val isOptionFocused = option.value == focusedOptionValue
-                val itemTextColor = when {
-                    isOptionFocused -> NuvioTheme.colors.OnSecondary
-                    isSelected -> NuvioTheme.colors.TextPrimary
-                    else -> NuvioTheme.colors.TextPrimary
-                }
+                val itemTextColor = if (isOptionFocused) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary
                 val itemBackgroundColor = when {
                     isOptionFocused -> NuvioTheme.colors.Secondary
                     isSelected -> NuvioTheme.colors.FocusBackground
@@ -479,345 +1376,7 @@ private data class DiscoverOption(
     val value: String
 )
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun DiscoverGrid(
-    items: List<MetaPreview>,
-    posterCardStyle: PosterCardStyle,
-    watchedMovieIds: Set<String> = emptySet(),
-    watchedSeriesIds: Set<String> = emptySet(),
-    focusResults: Boolean,
-    firstItemFocusRequester: FocusRequester,
-    focusedItemIndex: Int,
-    shouldRestoreFocusedItem: Boolean,
-    onRestoreFocusedItemHandled: () -> Unit,
-    onItemFocused: (Int) -> Unit,
-    pendingCount: Int,
-    canLoadMore: Boolean,
-    isLoadingMore: Boolean,
-    onLoadMore: () -> Unit,
-    onItemClick: (Int, MetaPreview) -> Unit,
-    onItemLongPress: (MetaPreview) -> Unit = {},
-    filterKey: String = ""
-) {
-    val restoreFocusRequester = remember { FocusRequester() }
-    val gridState = rememberLazyGridState()
-    var pendingFocusOnNewItemIndex by remember { mutableStateOf<Int?>(null) }
-
-    // Scroll to top only when the filter combination actually changes (not on initial composition / back navigation).
-    var previousFilterKey by remember { mutableStateOf(filterKey) }
-    LaunchedEffect(filterKey) {
-        if (filterKey != previousFilterKey) {
-            gridState.scrollToItem(0, 0)
-            previousFilterKey = filterKey
-        }
-    }
-    var localRestoreFocusedItemIndex by remember { mutableStateOf(-1) }
-    var localShouldRestoreFocusedItem by remember { mutableStateOf(false) }
-    val effectiveFocusedItemIndex = if (localShouldRestoreFocusedItem) {
-        localRestoreFocusedItemIndex
-    } else {
-        focusedItemIndex
-    }
-    val effectiveShouldRestoreFocusedItem = shouldRestoreFocusedItem || localShouldRestoreFocusedItem
-    val actionType = when {
-        pendingCount > 0 -> DiscoverGridAction.ShowMore
-        isLoadingMore -> DiscoverGridAction.Loading
-        canLoadMore -> DiscoverGridAction.LoadMore
-        else -> DiscoverGridAction.None
-    }
-    val totalCells = items.size + if (actionType != DiscoverGridAction.None) 1 else 0
-    val hasActionCell = actionType != DiscoverGridAction.None
-
-    val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
-    val adaptiveStyle = remember(posterCardStyle) {
-        val cardWidth = posterCardStyle.width
-        posterCardStyle.copy(
-            width = cardWidth,
-            height = cardWidth * 1.5f
-        )
-    }
-
-    LaunchedEffect(effectiveShouldRestoreFocusedItem, effectiveFocusedItemIndex, totalCells) {
-        if (!effectiveShouldRestoreFocusedItem) return@LaunchedEffect
-        if (effectiveFocusedItemIndex !in 0 until totalCells) {
-            if (localShouldRestoreFocusedItem) {
-                localShouldRestoreFocusedItem = false
-                localRestoreFocusedItemIndex = -1
-            } else {
-                onRestoreFocusedItemHandled()
-            }
-            return@LaunchedEffect
-        }
-        try {
-            restoreFocusRequester.requestFocus()
-        } catch (_: Exception) {
-        }
-        repeat(2) { withFrameNanos { } }
-        try {
-            restoreFocusRequester.requestFocus()
-        } catch (_: Exception) {
-        }
-        if (localShouldRestoreFocusedItem) {
-            localShouldRestoreFocusedItem = false
-            localRestoreFocusedItemIndex = -1
-        } else {
-            onRestoreFocusedItemHandled()
-        }
-    }
-
-    LaunchedEffect(items.size, pendingFocusOnNewItemIndex) {
-        val targetIndex = pendingFocusOnNewItemIndex ?: return@LaunchedEffect
-        if (items.size <= targetIndex) return@LaunchedEffect
-        pendingFocusOnNewItemIndex = null
-        localRestoreFocusedItemIndex = targetIndex
-        localShouldRestoreFocusedItem = true
-    }
-
-    // Infinite scroll: auto-load more when the user scrolls near the end.
-    val shouldAutoLoad = canLoadMore && !isLoadingMore && items.isNotEmpty()
-    LaunchedEffect(gridState.firstVisibleItemIndex, items.size, shouldAutoLoad) {
-        if (!shouldAutoLoad) return@LaunchedEffect
-        val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@LaunchedEffect
-        if (lastVisible >= items.size - 6) {
-            onLoadMore()
-        }
-    }
-
-    // Per-item FocusRequesters for focusRestorer on the grid.
-    // Pre-create the requester for the focused item so focusRestorer can use it
-    // even before the grid items are composed (first return from navigation).
-    val itemFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
-    val focusedItemRequester = remember(focusedItemIndex) {
-        itemFocusRequesters.getOrPut(focusedItemIndex) { FocusRequester() }
-    }
-
-    // Column the user was navigating in at the moment fast-scroll engaged.
-    // Captured on drag-start (see onFastScrollingChanged below) because the
-    // originally-focused card will have scrolled out of visibleItemsInfo by
-    // the time landing runs — looking it up at landing time is unreliable
-    // and was causing focus to jump to a different column after long drags.
-    var fastScrollStartColumn by remember { mutableStateOf<Int?>(null) }
-
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Adaptive(
-            minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
-        ),
-        modifier = Modifier.fillMaxSize()
-            .focusRestorer { focusedItemRequester }
-            .dpadVerticalFastScroll(
-                scrollableState = gridState,
-                onFastScrollingChanged = { active ->
-                    // Only snapshot on drag-start. The modifier fires
-                    // active=false BEFORE it calls resolveVerticalLanding,
-                    // so clearing here would wipe the column right before
-                    // landing reads it. Next drag-start will overwrite.
-                    if (active) {
-                        fastScrollStartColumn = gridState.layoutInfo
-                            .visibleItemsInfo
-                            .firstOrNull { it.index == focusedItemIndex }
-                            ?.column
-                    }
-                },
-                resolveVerticalLanding = { sign ->
-                    // Keep the user on the column they were navigating in
-                    // so fast-scroll feels like a single vertical strip,
-                    // not a teleport to an arbitrary cell in the viewport.
-                    // Exclude the action (Load More / Loading) cell up front
-                    // — it lives at index == items.size and when items.size
-                    // % columns == 0 it lands at column 0 of a brand-new
-                    // tail row, which would otherwise hijack every column-0
-                    // landing and bounce focus to the last content cell.
-                    val contentVisible = gridState.layoutInfo.visibleItemsInfo
-                        .filter { it.index < items.size }
-                    if (contentVisible.isEmpty()) {
-                        null
-                    } else {
-                        val col = fastScrollStartColumn
-                        val sameColumn = if (col != null) {
-                            contentVisible.filter { it.column == col }
-                        } else {
-                            emptyList()
-                        }
-                        val target = when {
-                            sameColumn.isNotEmpty() && sign > 0 -> sameColumn.last()
-                            sameColumn.isNotEmpty() && sign < 0 -> sameColumn.first()
-                            sign > 0 -> contentVisible.last()
-                            else -> contentVisible.first()
-                        }
-                        val requester = itemFocusRequesters[target.index]
-                        runCatching { requester?.requestFocus() }
-                        null // Discover uses imperative requestFocus for now
-                    }
-                }
-            ),
-        contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xxl),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
-    ) {
-        itemsIndexed(
-            items = items,
-            key = { index, item -> item.id.ifEmpty { "discover_$index" } },
-            contentType = { _, _ -> "content_card" }
-        ) { index, item ->
-            val itemFocusReq = remember(index) { itemFocusRequesters.getOrPut(index) { FocusRequester() } }
-            val focusReq = when {
-                effectiveShouldRestoreFocusedItem && index == effectiveFocusedItemIndex -> restoreFocusRequester
-                focusResults && index == 0 -> firstItemFocusRequester
-                else -> itemFocusReq
-            }
-            GridContentCard(
-                item = item,
-                onClick = { onItemClick(index, item) },
-                onLongPress = { onItemLongPress(item) },
-                posterCardStyle = adaptiveStyle,
-                isWatched = run {
-                    val isSeries = item.apiType.equals("series", ignoreCase = true) || item.apiType.equals("tv", ignoreCase = true)
-                    if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds
-                },
-                modifier = Modifier
-                    .padding(top = 3.dp)
-                    .width(adaptiveStyle.width),
-                focusRequester = focusReq,
-                onFocused = {
-                    onItemFocused(index)
-                }
-            )
-        }
-
-        if (hasActionCell) {
-            item(
-                key = "discover_action",
-                contentType = "action_card"
-            ) {
-                val actionIndex = items.size
-                val focusReq = when {
-                    effectiveShouldRestoreFocusedItem && actionIndex == effectiveFocusedItemIndex -> restoreFocusRequester
-                    focusResults && items.isEmpty() -> firstItemFocusRequester
-                    else -> null
-                }
-                DiscoverActionCard(
-                    actionType = actionType,
-                    posterCardStyle = adaptiveStyle,
-                    modifier = Modifier
-                        .padding(top = 3.dp)
-                        .width(adaptiveStyle.width),
-                    focusRequester = focusReq,
-                    onFocused = { onItemFocused(actionIndex) },
-                    onClick = {
-                        when (actionType) {
-                            DiscoverGridAction.ShowMore -> {
-                                pendingFocusOnNewItemIndex = items.size
-                                onLoadMore()
-                            }
-                            DiscoverGridAction.LoadMore -> {
-                                pendingFocusOnNewItemIndex = items.size
-                                onLoadMore()
-                            }
-                            DiscoverGridAction.Loading -> Unit
-                            DiscoverGridAction.None -> Unit
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-private sealed class DiscoverGridAction {
-    object None : DiscoverGridAction()
-    object ShowMore : DiscoverGridAction()
-    object LoadMore : DiscoverGridAction()
-    object Loading : DiscoverGridAction()
-}
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun DiscoverActionCard(
-    actionType: DiscoverGridAction,
-    posterCardStyle: PosterCardStyle,
-    modifier: Modifier = Modifier,
-    focusRequester: FocusRequester? = null,
-    onFocused: () -> Unit = {},
-    onClick: () -> Unit
-) {
-    val cardShape = RoundedCornerShape(posterCardStyle.cornerRadius)
-    val title = when (actionType) {
-        DiscoverGridAction.ShowMore -> stringResource(R.string.discover_load_more)
-        DiscoverGridAction.LoadMore -> stringResource(R.string.discover_load_more)
-        DiscoverGridAction.Loading -> stringResource(R.string.discover_loading)
-        DiscoverGridAction.None -> ""
-    }
-    val cardDepthStyle = LocalCardDepthStyle.current
-    val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
-    val endKey = RtlKeyUtils.endDpadKey(
-        androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    )
-
-    Column(
-        modifier = modifier.then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
-    ) {
-        Card(
-            onClick = onClick,
-            modifier = Modifier
-                .then(
-                    if (globalLandscape) Modifier.fillMaxWidth().aspectRatio(com.nuvio.tv.domain.model.PosterShape.LANDSCAPE.aspectRatio())
-                    else Modifier.width(posterCardStyle.width).height(posterCardStyle.height)
-                )
-                .focusProperties { canFocus = actionType != DiscoverGridAction.Loading }
-                .onPreviewKeyEvent { event ->
-                    actionType != DiscoverGridAction.None &&
-                        event.nativeKeyEvent.action == AndroidKeyEvent.ACTION_DOWN &&
-                        event.nativeKeyEvent.keyCode == endKey
-                }
-                .onFocusChanged { state -> if (state.isFocused) onFocused() }
-                .then(
-                    if (focusRequester != null) Modifier.focusRequester(focusRequester)
-                    else Modifier
-                ),
-            shape = CardDefaults.shape(shape = cardShape),
-            colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                focusedContainerColor = NuvioTheme.colors.FocusBackground
-            ),
-            border = CardDefaults.border(
-                focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(posterCardStyle.focusedBorderWidth),
-                    shape = cardShape
-                )
-            ),
-            scale = CardDefaults.scale(focusedScale = posterCardStyle.focusedScale)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(cardShape)
-                    .nuvioCardDepth(
-                        shape = cardShape,
-                        surface = CardDepthSurface.POSTERS,
-                        style = cardDepthStyle
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (actionType == DiscoverGridAction.Loading) {
-                    LoadingIndicator()
-                } else {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NuvioTheme.colors.TextPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-        // Reserve space for label to match GridContentCard height
-        Spacer(
-            modifier = Modifier
-                .then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
-                .padding(top = NuvioTheme.spacing.sm)
-                .height(MaterialTheme.typography.titleMedium.lineHeight.value.dp)
-        )
-    }
+private fun DiscoverIsolatedReadScope(content: @Composable () -> Unit) {
+    content()
 }

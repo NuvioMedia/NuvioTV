@@ -1,0 +1,651 @@
+package com.nuvio.tv.ui.screens.search
+
+import android.util.Log
+import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.tmdb.TmdbEnrichment
+import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
+import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
+import com.nuvio.tv.domain.model.MDBListRatings
+import com.nuvio.tv.domain.model.MDBListSettings
+import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.screens.home.extractYear
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val TAG = "SearchDiscoverModern"
+private const val FOCUS_ENRICH_DEBOUNCE_MS = 220L
+private const val ADJACENT_ENRICH_DEBOUNCE_MS = 120L
+private const val TRAILER_PREVIEW_DEBOUNCE_MS = 180L
+
+private data class DiscoverModernBackdropPrefs(
+    val expandEnabled: Boolean,
+    val expandDelaySeconds: Int,
+    val trailerEnabled: Boolean,
+    val trailerMuted: Boolean,
+    val trailerPlaybackTarget: FocusedPosterTrailerPlaybackTarget
+)
+
+private data class DiscoverModernVisualPrefs(
+    val landscapePosters: Boolean,
+    val alwaysShowLandscapeClearlogo: Boolean,
+    val posterLabelsEnabled: Boolean,
+    val fullScreenBackdrop: Boolean,
+    val descriptionAutoScrollEnabled: Boolean,
+    val homeImdbRatingsVisibility: HomeImdbRatingsVisibility,
+    val showFullReleaseDate: Boolean
+)
+
+@OptIn(FlowPreview::class)
+internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
+    if (discoverModernObserverStarted) return
+    discoverModernObserverStarted = true
+
+    val backdropPrefsFlow = combine(
+        layoutPreferenceDataStore.focusedPosterBackdropExpandEnabled,
+        layoutPreferenceDataStore.focusedPosterBackdropExpandDelaySeconds,
+        layoutPreferenceDataStore.focusedPosterBackdropTrailerEnabled,
+        layoutPreferenceDataStore.focusedPosterBackdropTrailerMuted,
+        layoutPreferenceDataStore.focusedPosterBackdropTrailerPlaybackTarget
+    ) { expandEnabled, expandDelaySeconds, trailerEnabled, trailerMuted, target ->
+        DiscoverModernBackdropPrefs(
+            expandEnabled = expandEnabled,
+            expandDelaySeconds = expandDelaySeconds,
+            trailerEnabled = trailerEnabled && AppFeaturePolicy.inAppTrailerPlaybackEnabled,
+            trailerMuted = trailerMuted,
+            trailerPlaybackTarget = target
+        )
+    }
+
+    val visualPrefsFlow = combine(
+        layoutPreferenceDataStore.modernLandscapePostersEnabled,
+        layoutPreferenceDataStore.alwaysShowLandscapeClearlogo,
+        layoutPreferenceDataStore.modernPosterLabelsEnabled,
+        layoutPreferenceDataStore.modernHeroFullScreenBackdropEnabled,
+        layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled
+    ) { landscape, alwaysLogo, labels, fullScreen, autoScroll ->
+        DiscoverModernVisualPrefs(
+            landscapePosters = landscape,
+            alwaysShowLandscapeClearlogo = alwaysLogo,
+            posterLabelsEnabled = labels,
+            fullScreenBackdrop = fullScreen,
+            descriptionAutoScrollEnabled = autoScroll,
+            homeImdbRatingsVisibility = HomeImdbRatingsVisibility.SHOW_ALL,
+            showFullReleaseDate = true
+        )
+    }
+
+    viewModelScope.launch {
+        combine(
+            backdropPrefsFlow,
+            visualPrefsFlow,
+            layoutPreferenceDataStore.homeImdbRatingsVisibility,
+            layoutPreferenceDataStore.showFullReleaseDate
+        ) { backdrop, visual, imdbVisibility, showFullReleaseDate ->
+            backdrop to visual.copy(
+                homeImdbRatingsVisibility = imdbVisibility,
+                showFullReleaseDate = showFullReleaseDate
+            )
+        }
+            .distinctUntilChanged()
+            .debounce(100)
+            .collectLatest { (backdrop, visual) ->
+                _uiState.update {
+                    it.copy(
+                        modernLandscapePostersEnabled = visual.landscapePosters,
+                        alwaysShowLandscapeClearlogo = visual.alwaysShowLandscapeClearlogo,
+                        modernPosterLabelsEnabled = visual.posterLabelsEnabled,
+                        modernHeroFullScreenBackdropEnabled = visual.fullScreenBackdrop,
+                        heroDescriptionAutoScrollEnabled = visual.descriptionAutoScrollEnabled,
+                        homeImdbRatingsVisibility = visual.homeImdbRatingsVisibility,
+                        showFullReleaseDate = visual.showFullReleaseDate,
+                        focusedPosterBackdropExpandEnabled = backdrop.expandEnabled,
+                        focusedPosterBackdropExpandDelaySeconds = backdrop.expandDelaySeconds,
+                        focusedPosterBackdropTrailerEnabled = backdrop.trailerEnabled,
+                        focusedPosterBackdropTrailerMuted = backdrop.trailerMuted,
+                        focusedPosterBackdropTrailerPlaybackTarget = backdrop.trailerPlaybackTarget
+                    )
+                }
+            }
+    }
+
+    viewModelScope.launch {
+        layoutPreferenceDataStore.focusedPosterTrailerContinueInDetails
+            .distinctUntilChanged()
+            .collectLatest { enabled ->
+                discoverContinueTrailerInDetails = enabled
+            }
+    }
+
+    viewModelScope.launch {
+        layoutPreferenceDataStore.preferExternalMetaAddonDetail
+            .collectLatest { enabled ->
+                discoverExternalMetaPrefetchEnabled = enabled
+                updateDiscoverHeroEnrichmentEnabled()
+            }
+    }
+
+    viewModelScope.launch {
+        tmdbSettingsDataStore.settings
+            .collectLatest { settings ->
+                val languageChanged = discoverTmdbSettings.language != settings.language
+                discoverTmdbSettings = settings
+                updateDiscoverHeroEnrichmentEnabled()
+                if (languageChanged) {
+                    discoverPrefetchedTmdbIds.clear()
+                    discoverPrefetchedExternalMetaIds.clear()
+                    _enrichedPreviews.value = emptyMap()
+                    _failedEnrichmentIds.value = emptySet()
+                }
+            }
+    }
+
+    viewModelScope.launch {
+        mdbListSettingsDataStore.settings
+            .collectLatest { settings ->
+                discoverMdbListSettings = settings
+                _uiState.update {
+                    it.copy(
+                        mdbListShowOnHero = settings.showOnHero,
+                        mdbListRatingOrder = settings.enabledRatingOrder()
+                    )
+                }
+            }
+    }
+}
+
+private fun SearchViewModel.updateDiscoverHeroEnrichmentEnabled() {
+    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val enrichEnabled = tmdbEnabled || discoverExternalMetaPrefetchEnabled
+    _uiState.update {
+        if (it.heroEnrichmentEnabled == enrichEnabled) it
+        else it.copy(heroEnrichmentEnabled = enrichEnabled)
+    }
+}
+
+internal fun SearchViewModel.resetDiscoverModernTransientState() {
+    discoverEnrichJob?.cancel()
+    discoverAdjacentPrefetchJob?.cancel()
+    discoverTrailerJob?.cancel()
+    pendingDiscoverEnrichItemId = null
+    pendingDiscoverAdjacentItemId = null
+    activeDiscoverTrailerItemId = null
+    discoverTrailerRequestVersion++
+    _enrichingItemId.value = null
+}
+
+internal fun SearchViewModel.onDiscoverItemFocusPipeline(item: MetaPreview) {
+    if (item.id.isBlank() || item.id.startsWith("__placeholder_")) return
+
+    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val mdbSettings = discoverMdbListSettings
+    val mdbNeeded = mdbSettings != null &&
+        mdbListRepository.isAvailable(mdbSettings) &&
+        mdbSettings.showOnHero &&
+        (findDiscoverItemById(item.id)?.mdbListRatings == null) &&
+        item.id !in discoverMdbNegativeIds
+
+    val tmdbAlreadyDone = !tmdbEnabled || item.id in discoverPrefetchedTmdbIds
+    val externalAlreadyDone = !discoverExternalMetaPrefetchEnabled || item.id in discoverPrefetchedExternalMetaIds
+    if (tmdbAlreadyDone && externalAlreadyDone && !mdbNeeded) {
+        if (item.id !in _enrichedPreviews.value) {
+            addDiscoverEnrichedPreview(item.id, findDiscoverItemById(item.id) ?: item)
+        }
+        if (_enrichingItemId.value == item.id) _enrichingItemId.value = null
+        prefetchDiscoverDetailMeta(item)
+        return
+    }
+    if (pendingDiscoverEnrichItemId == item.id) return
+
+    if (_enrichingItemId.value != null && _enrichingItemId.value != item.id) {
+        _enrichingItemId.value = null
+    }
+
+    val willEnrich = tmdbEnabled || discoverExternalMetaPrefetchEnabled
+    pendingDiscoverEnrichItemId = item.id
+    discoverEnrichJob?.cancel()
+    discoverEnrichJob = viewModelScope.launch {
+        delay(FOCUS_ENRICH_DEBOUNCE_MS)
+        if (pendingDiscoverEnrichItemId != item.id) {
+            if (_enrichingItemId.value == item.id) _enrichingItemId.value = null
+            return@launch
+        }
+        prefetchDiscoverDetailMeta(item)
+        val alreadyEnriched = item.id in _enrichedPreviews.value
+        if (willEnrich && !alreadyEnriched) {
+            _enrichingItemId.value = item.id
+        }
+
+        try {
+            withContext(Dispatchers.IO) {
+                enrichDiscoverItemInternal(item, fetchMdbList = true)
+                watchProgressRepository.getAllEpisodeProgress(item.id.substringBefore(":")).first()
+            }
+        } finally {
+            if (pendingDiscoverEnrichItemId == item.id) pendingDiscoverEnrichItemId = null
+            if (_enrichingItemId.value == item.id) {
+                _enrichingItemId.value = null
+                if (item.id !in _enrichedPreviews.value &&
+                    item.id !in discoverPrefetchedExternalMetaIds &&
+                    item.id !in discoverPrefetchedTmdbIds
+                ) {
+                    _failedEnrichmentIds.update { it + item.id }
+                }
+            }
+        }
+    }
+}
+
+internal fun SearchViewModel.preloadAdjacentDiscoverItemPipeline(item: MetaPreview) {
+    if (item.id.isBlank() || item.id.startsWith("__placeholder_")) return
+    if (item.id in discoverPrefetchedTmdbIds || item.id in discoverPrefetchedExternalMetaIds) return
+    if (pendingDiscoverEnrichItemId == item.id || pendingDiscoverAdjacentItemId == item.id) return
+
+    pendingDiscoverAdjacentItemId = item.id
+    discoverAdjacentPrefetchJob?.cancel()
+    discoverAdjacentPrefetchJob = viewModelScope.launch {
+        delay(ADJACENT_ENRICH_DEBOUNCE_MS)
+        if (pendingDiscoverAdjacentItemId != item.id) return@launch
+        if (item.id in discoverPrefetchedTmdbIds || item.id in discoverPrefetchedExternalMetaIds) return@launch
+        prefetchDiscoverDetailMeta(item)
+        try {
+            withContext(Dispatchers.IO) {
+                enrichDiscoverItemInternal(item, fetchMdbList = false)
+            }
+        } finally {
+            if (pendingDiscoverAdjacentItemId == item.id) {
+                pendingDiscoverAdjacentItemId = null
+            }
+        }
+    }
+}
+
+private suspend fun SearchViewModel.enrichDiscoverItemInternal(
+    item: MetaPreview,
+    fetchMdbList: Boolean
+) = coroutineScope {
+    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val tmdbDeferred = if (tmdbEnabled && item.id !in discoverPrefetchedTmdbIds) {
+        val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
+        if (tmdbId != null) {
+            async {
+                runCatching {
+                    tmdbMetadataService.fetchEnrichment(
+                        tmdbId = tmdbId,
+                        contentType = item.type,
+                        language = discoverTmdbSettings.language
+                    )
+                }.getOrNull()
+            }
+        } else null
+    } else null
+
+    val externalDeferred = if (discoverExternalMetaPrefetchEnabled &&
+        item.id !in discoverPrefetchedExternalMetaIds &&
+        discoverExternalMetaInFlightIds.add(item.id)
+    ) {
+        async { fetchDiscoverExternalMeta(item) }
+            .also { d -> d.invokeOnCompletion { discoverExternalMetaInFlightIds.remove(item.id) } }
+    } else null
+
+    val mdbSettings = discoverMdbListSettings
+    val mdbEnabled = fetchMdbList &&
+        mdbSettings != null &&
+        mdbListRepository.isAvailable(mdbSettings) &&
+        mdbSettings.showOnHero &&
+        item.id !in discoverMdbNegativeIds &&
+        (findDiscoverItemById(item.id)?.mdbListRatings == null)
+    val cachedMdb = if (mdbEnabled) {
+        mdbListRepository.cachedRatingsForMeta(
+            meta = item.toDiscoverMdbMeta(),
+            fallbackItemId = item.id,
+            fallbackItemType = item.apiType,
+            settings = mdbSettings
+        )
+    } else null
+    val mdbDeferred = if (mdbEnabled && cachedMdb == null) {
+        async {
+            runCatching {
+                mdbListRepository.getRatingsForMeta(
+                    meta = item.toDiscoverMdbMeta(),
+                    fallbackItemId = item.id,
+                    fallbackItemType = item.apiType
+                )
+            }.getOrNull()
+        }
+    } else null
+
+    val tmdbEnrichment = tmdbDeferred?.await()
+    val externalOutcome = externalDeferred?.await()
+    val externalMeta = (externalOutcome as? DiscoverExternalMetaOutcome.Resolved)?.meta
+    val mdbResult = cachedMdb ?: mdbDeferred?.await()
+
+    if (tmdbEnrichment != null) discoverPrefetchedTmdbIds.add(item.id)
+    if (externalOutcome != null && externalOutcome != DiscoverExternalMetaOutcome.Failed) {
+        discoverPrefetchedExternalMetaIds.add(item.id)
+    }
+    if (mdbEnabled && mdbResult == null) {
+        discoverMdbNegativeIds.add(item.id)
+    }
+
+    if (externalMeta != null) {
+        applyDiscoverExternalMeta(item, externalMeta)
+    }
+    if (tmdbEnrichment != null) {
+        applyDiscoverTmdbEnrichment(item, tmdbEnrichment)
+    }
+    if (mdbResult != null && mdbSettings != null) {
+        applyDiscoverMdbRatings(item, mdbResult.ratings, mdbSettings.enabledRatingOrder())
+    }
+
+    if (tmdbEnrichment == null && externalMeta == null && item.id !in discoverEnrichmentMergedIds) {
+        val current = findDiscoverItemById(item.id) ?: item
+        addDiscoverEnrichedPreview(item.id, current)
+    }
+}
+
+private sealed interface DiscoverExternalMetaOutcome {
+    data class Resolved(val meta: Meta) : DiscoverExternalMetaOutcome
+    object Final : DiscoverExternalMetaOutcome
+    object Failed : DiscoverExternalMetaOutcome
+}
+
+private fun MetaPreview.hasCompleteCatalogMeta(): Boolean =
+    !description.isNullOrBlank() && !backdropUrl.isNullOrBlank() && !logo.isNullOrBlank()
+
+private suspend fun SearchViewModel.fetchDiscoverExternalMeta(item: MetaPreview): DiscoverExternalMetaOutcome =
+    try {
+        // Catalog items can arrive as bare stubs from the primary metadata addon; passing
+        // sourceAddonBaseUrl for incomplete items would trigger SOURCE_SUFFICIENT and skip /meta/.
+        val sourceAddon = item.sourceAddonBaseUrl.takeIf { item.hasCompleteCatalogMeta() }
+        val result = metaRepository.getMetaFromAllAddons(item.apiType, item.id, sourceAddon)
+            .first { it is NetworkResult.Success || it is NetworkResult.Error }
+        when {
+            result is NetworkResult.Success -> DiscoverExternalMetaOutcome.Resolved(result.data)
+            result is NetworkResult.Error &&
+                (result.code == NetworkResult.SOURCE_SUFFICIENT_CODE ||
+                    result.code == NetworkResult.META_NOT_FOUND_CODE) ->
+                DiscoverExternalMetaOutcome.Final
+            else -> DiscoverExternalMetaOutcome.Failed
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "External meta fetch threw for ${item.id}: ${e.message}")
+        DiscoverExternalMetaOutcome.Failed
+    }
+
+private fun SearchViewModel.prefetchDiscoverDetailMeta(item: MetaPreview) {
+    if (!discoverBackgroundMetaPrefetchedIds.add(item.id)) return
+    viewModelScope.launch(Dispatchers.IO) {
+        metaRepository.getMetaFromAllAddons(
+            type = item.apiType,
+            id = item.id
+        ).first { it !is NetworkResult.Loading }
+    }
+}
+
+private fun SearchViewModel.applyDiscoverExternalMeta(item: MetaPreview, meta: Meta) {
+    val itemId = item.id
+    discoverEnrichmentMergedIds.add(itemId)
+    val incomingTrailerYtIds = meta.trailerYtIds
+    val seasonCount = meta.videos
+        .asSequence()
+        .mapNotNull { it.season }
+        .filter { it > 0 }
+        .distinct()
+        .count()
+        .takeIf { it > 0 }
+
+    updateDiscoverItem(itemId, fallbackItem = item) { current ->
+        current.copy(
+            background = meta.backdropUrl ?: current.backdropUrl,
+            logo = meta.logo ?: current.logo,
+            description = meta.description ?: current.description,
+            imdbRating = meta.imdbRating ?: current.imdbRating,
+            genres = if (meta.genres.isNotEmpty()) meta.genres else current.genres,
+            runtime = meta.runtime ?: current.runtime,
+            status = meta.status ?: current.status,
+            ageRating = meta.ageRating ?: current.ageRating,
+            language = meta.language ?: current.language,
+            country = meta.country ?: current.country,
+            seasonCount = seasonCount ?: current.seasonCount,
+            trailerYtIds = if (incomingTrailerYtIds.isNotEmpty()) incomingTrailerYtIds else current.trailerYtIds
+        )
+    }
+
+    if (incomingTrailerYtIds.isNotEmpty()) {
+        retryTrailerIfActive(itemId, incomingTrailerYtIds.firstOrNull())
+    }
+}
+
+private fun SearchViewModel.applyDiscoverTmdbEnrichment(item: MetaPreview, enrichment: TmdbEnrichment) {
+    val itemId = item.id
+    discoverEnrichmentMergedIds.add(itemId)
+    val enrichedYtIds = enrichment.trailers.mapNotNull { it.ytId }.distinct()
+    updateDiscoverItem(itemId, fallbackItem = item) { current ->
+        var merged = current
+        if (discoverTmdbSettings.useBasicInfo) {
+            merged = merged.copy(
+                name = enrichment.localizedTitle ?: merged.name,
+                description = enrichment.description ?: merged.description,
+                genres = if (enrichment.genres.isNotEmpty()) enrichment.genres else merged.genres
+            )
+        }
+        if (discoverTmdbSettings.useArtwork) {
+            merged = merged.copy(
+                background = enrichment.backdrop ?: merged.background,
+                logo = enrichment.logo ?: merged.logo
+            )
+        }
+        if (discoverTmdbSettings.useDetails) {
+            merged = merged.copy(
+                runtime = enrichment.runtimeMinutes?.toString() ?: merged.runtime,
+                ageRating = enrichment.ageRating ?: merged.ageRating,
+                status = enrichment.status ?: merged.status
+            )
+        }
+        if (enrichedYtIds.isNotEmpty() && merged.trailerYtIds.isEmpty()) {
+            merged = merged.copy(trailerYtIds = enrichedYtIds)
+        }
+        merged
+    }
+
+    if (enrichedYtIds.isNotEmpty()) {
+        retryTrailerIfActive(itemId, enrichedYtIds.firstOrNull())
+    }
+}
+
+private fun SearchViewModel.applyDiscoverMdbRatings(
+    item: MetaPreview,
+    ratings: MDBListRatings,
+    ratingOrder: List<String>
+) {
+    updateDiscoverItem(item.id, fallbackItem = item) { current ->
+        current.copy(
+            mdbListRatings = ratings,
+            mdbListRatingOrder = ratingOrder,
+            imdbRating = ratings.imdb?.toFloat() ?: current.imdbRating
+        )
+    }
+}
+
+private fun SearchViewModel.retryTrailerIfActive(itemId: String, fallbackYtId: String?) {
+    if (fallbackYtId.isNullOrBlank()) return
+    if (_trailerPreviewUrls.value.containsKey(itemId)) return
+    if (activeDiscoverTrailerItemId != itemId) return
+    discoverTrailerNegativeCache.remove(itemId)
+    discoverTrailerLoadingIds.remove(itemId)
+    discoverTrailerRequestVersion++
+    val current = findDiscoverItemById(itemId) ?: return
+    requestDiscoverTrailerPreviewPipeline(
+        itemId = current.id,
+        title = current.name,
+        releaseInfo = current.releaseInfo,
+        apiType = current.apiType,
+        fallbackYtId = fallbackYtId
+    )
+}
+
+private fun SearchViewModel.updateDiscoverItem(
+    itemId: String,
+    fallbackItem: MetaPreview? = null,
+    transform: (MetaPreview) -> MetaPreview
+) {
+    _failedEnrichmentIds.update { if (itemId in it) it - itemId else it }
+    val current = findDiscoverItemById(itemId) ?: fallbackItem ?: return
+    val merged = transform(current)
+    addDiscoverEnrichedPreview(itemId, merged)
+}
+
+private fun SearchViewModel.addDiscoverEnrichedPreview(itemId: String, preview: MetaPreview) {
+    _enrichedPreviews.update { current ->
+        val existing = current[itemId]
+        val merged = if (preview.mdbListRatings == null && existing?.mdbListRatings != null) {
+            preview.copy(
+                mdbListRatings = existing.mdbListRatings,
+                mdbListRatingOrder = existing.mdbListRatingOrder,
+                imdbRating = existing.mdbListRatings.imdb?.toFloat() ?: preview.imdbRating
+            )
+        } else {
+            preview
+        }
+        val updated = current + (itemId to merged)
+        if (updated.size <= 64) updated
+        else LinkedHashMap(updated).apply { while (size > 64) remove(keys.first()) }
+    }
+}
+
+private fun SearchViewModel.findDiscoverItemById(itemId: String): MetaPreview? {
+    _enrichedPreviews.value[itemId]?.let { return it }
+    val state = _uiState.value
+    return state.discoverResults.firstOrNull { it.id == itemId }
+        ?: state.pendingDiscoverResults.firstOrNull { it.id == itemId }
+}
+
+internal fun SearchViewModel.requestDiscoverTrailerPreviewPipeline(
+    itemId: String,
+    title: String,
+    releaseInfo: String?,
+    apiType: String,
+    fallbackYtId: String? = null
+) {
+    if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
+    if (ServerItemRef.isServerId(itemId)) return
+
+    val resolvedFallbackYtId = fallbackYtId ?: findDiscoverItemById(itemId)?.trailerYtIds?.firstOrNull()
+
+    activeDiscoverTrailerItemId = itemId
+    discoverTrailerRequestVersion++
+    val requestVersion = discoverTrailerRequestVersion
+
+    if (itemId in discoverTrailerNegativeCache) return
+    if (_trailerPreviewUrls.value.containsKey(itemId)) return
+    if (!discoverTrailerLoadingIds.add(itemId)) return
+
+    discoverTrailerJob?.cancel()
+    discoverTrailerJob = viewModelScope.launch {
+        try {
+            delay(TRAILER_PREVIEW_DEBOUNCE_MS)
+            if (discoverTrailerRequestVersion != requestVersion) return@launch
+
+            val (trailerSource, resolvedFallback) = withContext(Dispatchers.IO) {
+                val tmdbId = runCatching { tmdbService.ensureTmdbId(itemId, apiType) }.getOrNull()
+                val source = trailerService.getTrailerPlaybackSource(
+                    title = title,
+                    year = extractYear(releaseInfo),
+                    tmdbId = tmdbId,
+                    type = apiType
+                )
+                val fallback = if (source?.videoUrl.isNullOrBlank() && !resolvedFallbackYtId.isNullOrBlank()) {
+                    trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
+                        youtubeUrl = "https://www.youtube.com/watch?v=$resolvedFallbackYtId",
+                        title = title,
+                        year = extractYear(releaseInfo)
+                    )
+                } else {
+                    source
+                }
+                source to fallback
+            }
+
+            if (activeDiscoverTrailerItemId != itemId || discoverTrailerRequestVersion != requestVersion) {
+                return@launch
+            }
+
+            val resolvedSource = resolvedFallback ?: trailerSource
+
+            if (resolvedSource?.videoUrl.isNullOrBlank()) {
+                if (!trailerService.isRateLimited()) {
+                    discoverTrailerNegativeCache.add(itemId)
+                }
+                _trailerPreviewUrls.update { it - itemId }
+                _trailerPreviewAudioUrls.update { it - itemId }
+                discoverTrailerYoutubeKeys.remove(itemId)
+            } else {
+                _trailerPreviewUrls.update { it + (itemId to resolvedSource.videoUrl) }
+                resolvedSource.youtubeKey?.let { discoverTrailerYoutubeKeys[itemId] = it }
+                    ?: discoverTrailerYoutubeKeys.remove(itemId)
+                val audioUrl = resolvedSource.audioUrl
+                if (audioUrl.isNullOrBlank()) {
+                    _trailerPreviewAudioUrls.update { it - itemId }
+                } else {
+                    _trailerPreviewAudioUrls.update { it + (itemId to audioUrl) }
+                }
+            }
+        } finally {
+            discoverTrailerLoadingIds.remove(itemId)
+        }
+    }
+}
+
+internal fun SearchViewModel.beginDiscoverTrailerHandoffPipeline(itemId: String) {
+    if (!discoverContinueTrailerInDetails) return
+    val videoUrl = _trailerPreviewUrls.value[itemId] ?: return
+    val audioUrl = _trailerPreviewAudioUrls.value[itemId]
+    val youtubeKey = discoverTrailerYoutubeKeys[itemId]
+    if (backgroundTrailerController.beginTransfer(itemId, videoUrl, audioUrl, youtubeKey)) return
+    trailerPlayerPool.beginHandoff(
+        itemId = itemId,
+        videoUrl = videoUrl,
+        audioUrl = audioUrl,
+        youtubeKey = youtubeKey
+    )
+}
+
+private fun MetaPreview.toDiscoverMdbMeta(): Meta = Meta(
+    id = id,
+    type = type,
+    name = name,
+    poster = poster,
+    posterShape = posterShape,
+    background = background,
+    logo = logo,
+    description = description,
+    releaseInfo = releaseInfo,
+    imdbRating = imdbRating,
+    genres = genres,
+    runtime = runtime,
+    director = director,
+    cast = emptyList(),
+    videos = emptyList(),
+    country = country,
+    awards = null,
+    language = language,
+    links = links
+)

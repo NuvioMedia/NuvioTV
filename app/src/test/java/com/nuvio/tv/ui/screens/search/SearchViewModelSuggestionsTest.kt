@@ -453,6 +453,14 @@ class SearchViewModelSuggestionsTest {
             watchedSeriesStateHolder = watchedSeries,
             posterOptions = mockk<PosterOptionsController>(relaxed = true),
             serverCatalog = mockk { every { searchAddons } returns flowOf(emptyList()) },
+            tmdbService = mockk(relaxed = true),
+            tmdbMetadataService = mockk(relaxed = true),
+            tmdbSettingsDataStore = mockk(relaxed = true),
+            mdbListRepository = mockk(relaxed = true),
+            mdbListSettingsDataStore = mockk(relaxed = true),
+            trailerService = mockk(relaxed = true),
+            trailerPlayerPool = mockk(relaxed = true),
+            backgroundTrailerController = mockk(relaxed = true),
             context = mockk<Context>(relaxed = true)
         )
     }

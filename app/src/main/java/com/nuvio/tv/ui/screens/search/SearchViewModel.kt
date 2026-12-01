@@ -6,14 +6,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.player.BackgroundTrailerController
+import com.nuvio.tv.core.player.TrailerPlayerPool
+import com.nuvio.tv.core.tmdb.TmdbMetadataService
+import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.DiscoverSelectionDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.SearchHistoryDataStore
+import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.mediaserver.ServerCatalog
+import com.nuvio.tv.data.repository.MDBListRepository
+import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.DiscoverLocation
+import com.nuvio.tv.domain.model.MDBListSettings
+import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.model.catalogRowStableKey
 import com.nuvio.tv.domain.model.mergeCatalogPage
 import com.nuvio.tv.domain.model.nextCatalogSkip
@@ -51,19 +61,72 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val catalogRepository: CatalogRepository,
-    private val metaRepository: com.nuvio.tv.domain.repository.MetaRepository,
+    internal val metaRepository: com.nuvio.tv.domain.repository.MetaRepository,
     private val discoverSelectionDataStore: DiscoverSelectionDataStore,
-    private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
+    internal val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val searchHistoryDataStore: SearchHistoryDataStore,
-    private val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
+    internal val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     private val serverCatalog: ServerCatalog,
+    internal val tmdbService: TmdbService,
+    internal val tmdbMetadataService: TmdbMetadataService,
+    internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
+    internal val mdbListRepository: MDBListRepository,
+    internal val mdbListSettingsDataStore: MDBListSettingsDataStore,
+    internal val trailerService: TrailerService,
+    internal val trailerPlayerPool: TrailerPlayerPool,
+    internal val backgroundTrailerController: BackgroundTrailerController,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SearchUiState())
+    internal val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    internal val _enrichingItemId = MutableStateFlow<String?>(null)
+    val enrichingItemId: StateFlow<String?> = _enrichingItemId.asStateFlow()
+
+    internal val _enrichedPreviews = MutableStateFlow<Map<String, MetaPreview>>(emptyMap())
+    val enrichedPreviews: StateFlow<Map<String, MetaPreview>> = _enrichedPreviews.asStateFlow()
+
+    internal val _failedEnrichmentIds = MutableStateFlow<Set<String>>(emptySet())
+    val failedEnrichmentIds: StateFlow<Set<String>> = _failedEnrichmentIds.asStateFlow()
+
+    internal val _trailerPreviewUrls = MutableStateFlow<Map<String, String>>(emptyMap())
+    val trailerPreviewUrls: StateFlow<Map<String, String>> = _trailerPreviewUrls.asStateFlow()
+
+    internal val _trailerPreviewAudioUrls = MutableStateFlow<Map<String, String>>(emptyMap())
+    val trailerPreviewAudioUrls: StateFlow<Map<String, String>> = _trailerPreviewAudioUrls.asStateFlow()
+
+    internal var discoverModernObserverStarted: Boolean = false
+    internal var discoverEnrichJob: Job? = null
+    internal var discoverAdjacentPrefetchJob: Job? = null
+    internal var discoverTrailerJob: Job? = null
+    internal var pendingDiscoverEnrichItemId: String? = null
+    internal var pendingDiscoverAdjacentItemId: String? = null
+    internal val discoverPrefetchedTmdbIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverPrefetchedExternalMetaIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverExternalMetaInFlightIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverBackgroundMetaPrefetchedIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverEnrichmentMergedIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverTrailerLoadingIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverTrailerNegativeCache: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverMdbNegativeIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+    internal val discoverTrailerYoutubeKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile internal var activeDiscoverTrailerItemId: String? = null
+    @Volatile internal var discoverTrailerRequestVersion: Long = 0L
+    @Volatile internal var discoverContinueTrailerInDetails: Boolean = false
+    @Volatile internal var discoverExternalMetaPrefetchEnabled: Boolean = false
+    @Volatile internal var discoverTmdbSettings: TmdbSettings = TmdbSettings()
+    @Volatile internal var discoverMdbListSettings: MDBListSettings? = null
 
     /** Saved focus state for restoring scroll/focus position after returning from details. */
     var savedFocusRowKey: String? = null
@@ -90,6 +153,7 @@ class SearchViewModel @Inject constructor(
     private var activeSearchQuery: String? = null
     private var searchGeneration = 0L
     private var discoverJob: Job? = null
+    private var discoverAddonsJob: Job? = null
     private var catalogRowsUpdateJob: Job? = null
     private var suggestionJob: Job? = null
     private var liveSearchJob: Job? = null
@@ -99,6 +163,7 @@ class SearchViewModel @Inject constructor(
     private var pendingCatalogResponses = 0
     private var lastNonEmptyQuery: String = ""
     private var revealBatchAfterNextDiscoverFetch = false
+    private var userSelectedDiscoverCatalog = false
     private var hideUnreleasedContent = false
 
     private companion object {
@@ -130,7 +195,10 @@ class SearchViewModel @Inject constructor(
                 if (location == DiscoverLocation.OFF) {
                     discoverJob?.cancel()
                     discoverJob = null
+                    discoverAddonsJob?.cancel()
+                    discoverAddonsJob = null
                     revealBatchAfterNextDiscoverFetch = false
+                    userSelectedDiscoverCatalog = false
                     _uiState.update {
                         it.copy(
                             discoverInitialized = false,
@@ -200,9 +268,49 @@ class SearchViewModel @Inject constructor(
     fun ensureDiscoverLoaded() {
         val state = _uiState.value
         if (state.discoverLocation == DiscoverLocation.OFF) return
-        if (state.discoverInitialized || state.discoverLoading) return
-        viewModelScope.launch { loadDiscoverCatalogs() }
+        if (discoverAddonsJob?.isActive == true) return
+        discoverAddonsJob = viewModelScope.launch {
+            if (!_uiState.value.discoverInitialized) {
+                _uiState.update { it.copy(discoverLoading = true) }
+            }
+            try {
+                combine(
+                    addonRepository.getInstalledAddons(),
+                    serverCatalog.searchAddons
+                ) { installed, server ->
+                    installed.enabledAddons() + server
+                }
+                    .distinctUntilChanged()
+                    .collectLatest { addons ->
+                        if (_uiState.value.discoverLocation == DiscoverLocation.OFF) return@collectLatest
+                        applyDiscoverAddons(addons)
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(discoverInitialized = true, discoverLoading = false) }
+            }
+        }
     }
+
+    fun ensureDiscoverModernLoaded() {
+        ensureDiscoverModernObserversPipeline()
+        ensureDiscoverLoaded()
+    }
+
+    fun onDiscoverItemFocus(item: MetaPreview) = onDiscoverItemFocusPipeline(item)
+
+    fun preloadAdjacentDiscoverItem(item: MetaPreview) = preloadAdjacentDiscoverItemPipeline(item)
+
+    fun requestDiscoverTrailerPreview(
+        itemId: String,
+        title: String,
+        releaseInfo: String?,
+        apiType: String,
+        fallbackYtId: String? = null
+    ) = requestDiscoverTrailerPreviewPipeline(itemId, title, releaseInfo, apiType, fallbackYtId)
+
+    fun beginDiscoverTrailerHandoff(itemId: String) = beginDiscoverTrailerHandoffPipeline(itemId)
 
     private val metaPrefetchedIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var metaPrefetchJob: Job? = null
@@ -924,15 +1032,8 @@ class SearchViewModel @Inject constructor(
     private suspend fun searchAddons(): List<Addon> =
         addonRepository.getInstalledAddons().first().enabledAddons() + serverCatalog.searchAddons.first()
 
-    private suspend fun loadDiscoverCatalogs() {
+    private suspend fun applyDiscoverAddons(addons: List<Addon>) {
         if (_uiState.value.discoverLocation == DiscoverLocation.OFF) return
-        _uiState.update { it.copy(discoverLoading = true) }
-        val addons = try {
-            searchAddons()
-        } catch (_: Exception) {
-            _uiState.update { it.copy(discoverInitialized = true, discoverLoading = false) }
-            return
-        }
 
         val discoverCatalogs = addons.flatMap { addon ->
             addon.catalogs
@@ -945,6 +1046,7 @@ class SearchViewModel @Inject constructor(
                         .firstOrNull { it.name.equals("genre", ignoreCase = true) }
                         ?.options
                         .orEmpty()
+                        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
                     DiscoverCatalog(
                         key = catalogRowLegacyKey(addon.id, catalog.apiType, catalog.id),
                         addonId = addon.id,
@@ -960,38 +1062,68 @@ class SearchViewModel @Inject constructor(
                 }
         }
 
+        val previousState = _uiState.value
+        if (previousState.discoverInitialized &&
+            previousState.discoverCatalogs == discoverCatalogs &&
+            previousState.installedAddons == addons
+        ) {
+            return
+        }
+
+        val savedCatalogKey = discoverSelectionDataStore.getSelectedCatalogKey()
         val selectedCatalog = resolveDiscoverCatalog(
             catalogs = discoverCatalogs,
-            preferredKey = discoverSelectionDataStore.getSelectedCatalogKey(),
-            currentKey = _uiState.value.selectedDiscoverCatalogKey
+            preferredKey = if (userSelectedDiscoverCatalog) previousState.selectedDiscoverCatalogKey else savedCatalogKey,
+            currentKey = previousState.selectedDiscoverCatalogKey
         )
-        val selectedType = selectedCatalog?.type ?: "movie"
-        val selectedGenre: String? = null
+        val selectedCatalogChanged = previousState.selectedDiscoverCatalogKey != selectedCatalog?.key
 
-        _uiState.update {
-            it.copy(
-                installedAddons = addons,
-                discoverCatalogs = discoverCatalogs,
-                selectedDiscoverType = selectedType,
-                selectedDiscoverCatalogKey = selectedCatalog?.key,
-                selectedDiscoverGenre = selectedGenre,
-                discoverInitialized = true,
-                discoverLoading = false,
-                discoverResults = emptyList(),
-                pendingDiscoverResults = emptyList(),
-                discoverHasMore = true,
-                discoverPage = 1
-            )
-        }
-        selectedCatalog?.let { catalog ->
-            viewModelScope.launch {
-                discoverSelectionDataStore.setSelectedCatalogKey(catalog.key)
+        if (!previousState.discoverInitialized || selectedCatalogChanged) {
+            if (selectedCatalogChanged) {
+                resetDiscoverModernTransientState()
+            }
+            val selectedType = selectedCatalog?.type
+                ?: previousState.selectedDiscoverType.ifBlank { "movie" }
+            val selectedGenre = if (selectedCatalogChanged) null else previousState.selectedDiscoverGenre
+
+            _uiState.update {
+                it.copy(
+                    installedAddons = addons,
+                    discoverCatalogs = discoverCatalogs,
+                    selectedDiscoverType = selectedType,
+                    selectedDiscoverCatalogKey = selectedCatalog?.key,
+                    selectedDiscoverGenre = selectedGenre,
+                    discoverInitialized = true,
+                    discoverLoading = false,
+                    discoverResults = emptyList(),
+                    pendingDiscoverResults = emptyList(),
+                    discoverHasMore = true,
+                    discoverPage = 1
+                )
+            }
+            if (savedCatalogKey == null && selectedCatalog != null) {
+                viewModelScope.launch {
+                    discoverSelectionDataStore.setSelectedCatalogKey(selectedCatalog.key)
+                }
+            }
+            if (selectedCatalog != null) {
+                fetchDiscoverContent(reset = true)
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    installedAddons = addons,
+                    discoverCatalogs = discoverCatalogs,
+                    discoverInitialized = true,
+                    discoverLoading = false
+                )
             }
         }
-        fetchDiscoverContent(reset = true)
     }
 
     private fun selectDiscoverType(type: String) {
+        userSelectedDiscoverCatalog = true
+        resetDiscoverModernTransientState()
         val catalogs = _uiState.value.discoverCatalogs
         val selectedCatalog = pickDiscoverCatalog(
             catalogs = catalogs,
@@ -1020,6 +1152,8 @@ class SearchViewModel @Inject constructor(
 
     private fun selectDiscoverCatalog(catalogKey: String) {
         val catalog = _uiState.value.discoverCatalogs.firstOrNull { it.key == catalogKey } ?: return
+        userSelectedDiscoverCatalog = true
+        resetDiscoverModernTransientState()
         _uiState.update {
             it.copy(
                 selectedDiscoverCatalogKey = catalog.key,
@@ -1038,6 +1172,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun selectDiscoverGenre(genre: String?) {
+        resetDiscoverModernTransientState()
         _uiState.update {
             it.copy(
                 selectedDiscoverGenre = genre,
