@@ -116,8 +116,8 @@ class UsenetSourcesConfigServer(
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         return try {
             ok(json.encodeToString(UsenetRankingPhone.preview(input, UsenetRankingPhone.original(configuration.sort),
-                configuration.indexers.withIndex().groupBy { it.value.name.lowercase(java.util.Locale.ROOT) }
-                    .mapValues { (_, entries) -> entries.minOf { it.index } })))
+                configuration.indexers.groupBy { it.name.lowercase(java.util.Locale.ROOT) }
+                    .mapValues { (_, entries) -> entries.minOf { it.priority } })))
         } catch (e: IllegalArgumentException) { invalidRanking(e) }
     }
 

@@ -48,14 +48,14 @@ internal object UsenetRankingPhone {
     /** A native equivalent of the original comparator, for editing/previewing an existing setup. */
     fun original(sort: UsenetSort): StreamRankingProfile {
         val primary = when (sort) {
-            UsenetSort.QUALITY -> StreamRankingSort(StreamRankingKey.RESOLUTION)
-            UsenetSort.LARGEST -> StreamRankingSort(StreamRankingKey.SIZE)
-            UsenetSort.SMALLEST -> StreamRankingSort(StreamRankingKey.SIZE, false)
-            UsenetSort.NEWEST -> StreamRankingSort(StreamRankingKey.AGE)
-            UsenetSort.INDEXER -> StreamRankingSort(StreamRankingKey.INDEXER)
+            UsenetSort.QUALITY -> listOf(StreamRankingSort(StreamRankingKey.RESOLUTION), StreamRankingSort(StreamRankingKey.SIZE))
+            UsenetSort.LARGEST -> listOf(StreamRankingSort(StreamRankingKey.SIZE))
+            UsenetSort.SMALLEST -> listOf(StreamRankingSort(StreamRankingKey.SIZE, false))
+            UsenetSort.NEWEST -> listOf(StreamRankingSort(StreamRankingKey.AGE))
+            UsenetSort.INDEXER -> listOf(StreamRankingSort(StreamRankingKey.INDEXER))
         }
         return StreamRankingProfile(name = "Current sorting", topPerBucket = 0,
-            sort = (listOf(primary, StreamRankingSort(StreamRankingKey.INDEXER), StreamRankingSort(StreamRankingKey.RESOLUTION),
+            sort = (primary + listOf(StreamRankingSort(StreamRankingKey.INDEXER), StreamRankingSort(StreamRankingKey.RESOLUTION),
                 StreamRankingSort(StreamRankingKey.SIZE))).distinctBy { it.key })
     }
     fun preview(request: RankingPreviewRequest, original: StreamRankingProfile,
