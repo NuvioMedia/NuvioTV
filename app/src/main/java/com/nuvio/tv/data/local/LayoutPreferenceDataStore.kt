@@ -60,6 +60,9 @@ class LayoutPreferenceDataStore @Inject constructor(
         private const val DEFAULT_POSTER_CARD_CORNER_RADIUS_DP = 12
         private const val DEFAULT_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 3
         private const val MIN_FOCUSED_POSTER_BACKDROP_EXPAND_DELAY_SECONDS = 0
+        private const val DEFAULT_HERO_AUTO_ROTATE_INTERVAL_SECONDS = 10
+        private const val MIN_HERO_AUTO_ROTATE_INTERVAL_SECONDS = 5
+        private const val MAX_HERO_AUTO_ROTATE_INTERVAL_SECONDS = 30
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -112,6 +115,8 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val startupSplashEnabledKey = booleanPreferencesKey("startup_splash_enabled")
     private val alwaysShowLandscapeClearlogoKey = booleanPreferencesKey("always_show_landscape_clearlogo")
     private val heroDescriptionAutoScrollEnabledKey = booleanPreferencesKey("hero_description_auto_scroll_enabled")
+    private val heroAutoRotateEnabledKey = booleanPreferencesKey("hero_auto_rotate_enabled")
+    private val heroAutoRotateIntervalSecondsKey = intPreferencesKey("hero_auto_rotate_interval_seconds")
     private val episodeOptionsOverlayStyleKey = stringPreferencesKey("episode_options_overlay_style")
     private val homeImdbRatingsVisibilityKey = stringPreferencesKey("home_imdb_ratings_visibility")
     private val detailImdbRatingsVisibilityKey = stringPreferencesKey("detail_imdb_ratings_visibility")
@@ -375,6 +380,15 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val heroDescriptionAutoScrollEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[heroDescriptionAutoScrollEnabledKey] ?: false
+    }
+
+    val heroAutoRotateEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[heroAutoRotateEnabledKey] ?: true
+    }
+
+    val heroAutoRotateIntervalSeconds: Flow<Int> = profileFlow { prefs ->
+        (prefs[heroAutoRotateIntervalSecondsKey] ?: DEFAULT_HERO_AUTO_ROTATE_INTERVAL_SECONDS)
+            .coerceIn(MIN_HERO_AUTO_ROTATE_INTERVAL_SECONDS, MAX_HERO_AUTO_ROTATE_INTERVAL_SECONDS)
     }
 
     val episodeOptionsOverlayStyle: Flow<EpisodeOptionsOverlayStyle> = profileFlow { prefs ->
@@ -807,6 +821,21 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setHeroDescriptionAutoScrollEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[heroDescriptionAutoScrollEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setHeroAutoRotateEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[heroAutoRotateEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setHeroAutoRotateIntervalSeconds(seconds: Int) {
+        store().edit { prefs ->
+            prefs[heroAutoRotateIntervalSecondsKey] = seconds.coerceIn(
+                MIN_HERO_AUTO_ROTATE_INTERVAL_SECONDS,
+                MAX_HERO_AUTO_ROTATE_INTERVAL_SECONDS
+            )
         }
     }
 

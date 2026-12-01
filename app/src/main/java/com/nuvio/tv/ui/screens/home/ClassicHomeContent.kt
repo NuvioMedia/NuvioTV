@@ -605,6 +605,8 @@ fun ClassicHomeContent(
                     mdbListShowOnHero = uiState.mdbListShowOnHero,
                     mdbListRatingOrder = uiState.mdbListRatingOrder,
                     descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
+                    autoAdvanceEnabled = uiState.heroAutoRotateEnabled,
+                    autoAdvanceIntervalSeconds = uiState.heroAutoRotateIntervalSeconds,
                     onActiveItemChanged = { item ->
                         activeHeroItem = item
                         val idx = uiState.heroItems.indexOfFirst { it.id == item.id }

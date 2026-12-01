@@ -103,6 +103,30 @@ internal fun LayoutHomeLayoutSection(
             checked = uiState.heroSectionEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetHeroSectionEnabled(!uiState.heroSectionEnabled)) }
         )
+        if (uiState.heroSectionEnabled) {
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_hero_auto_rotate),
+                subtitle = stringResource(R.string.layout_hero_auto_rotate_sub),
+                checked = uiState.heroAutoRotateEnabled,
+                onToggle = {
+                    onEvent(LayoutSettingsEvent.SetHeroAutoRotateEnabled(!uiState.heroAutoRotateEnabled))
+                }
+            )
+            if (uiState.heroAutoRotateEnabled) {
+                SliderSettingsItem(
+                    title = stringResource(R.string.layout_hero_auto_rotate_interval),
+                    subtitle = stringResource(R.string.layout_hero_auto_rotate_interval_sub),
+                    value = uiState.heroAutoRotateIntervalSeconds,
+                    valueText = "${uiState.heroAutoRotateIntervalSeconds}s",
+                    minValue = 5,
+                    maxValue = 30,
+                    step = 1,
+                    onValueChange = { seconds ->
+                        onEvent(LayoutSettingsEvent.SetHeroAutoRotateIntervalSeconds(seconds))
+                    }
+                )
+            }
+        }
         if (uiState.heroSectionEnabled && uiState.availableCatalogs.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.layout_hero_catalogs),

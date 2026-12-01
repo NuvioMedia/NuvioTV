@@ -84,8 +84,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 
-private const val AUTO_ADVANCE_INTERVAL_MS = 10000L
+private const val DEFAULT_AUTO_ADVANCE_INTERVAL_SECONDS = 10
 private val YEAR_REGEX = Regex("""\b\d{4}\b""")
+
+// Null means "do not auto-advance": disabled, non-positive interval, or nothing to cycle.
+internal fun heroAutoAdvanceDelayMs(
+    enabled: Boolean,
+    intervalSeconds: Int,
+    itemCount: Int
+): Long? = if (enabled && intervalSeconds > 0 && itemCount > 1) {
+    intervalSeconds * 1000L
+} else {
+    null
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -102,6 +113,8 @@ fun HeroCarousel(
     mdbListShowOnHero: Boolean = false,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
+    autoAdvanceEnabled: Boolean = true,
+    autoAdvanceIntervalSeconds: Int = DEFAULT_AUTO_ADVANCE_INTERVAL_SECONDS,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -125,9 +138,13 @@ fun HeroCarousel(
     }
 
     // Auto-advance, focused or not; each slide change restarts the interval.
-    LaunchedEffect(activeIndex, items.size) {
-        if (items.size <= 1) return@LaunchedEffect
-        delay(AUTO_ADVANCE_INTERVAL_MS)
+    LaunchedEffect(activeIndex, items.size, autoAdvanceEnabled, autoAdvanceIntervalSeconds) {
+        val delayMs = heroAutoAdvanceDelayMs(
+            enabled = autoAdvanceEnabled,
+            intervalSeconds = autoAdvanceIntervalSeconds,
+            itemCount = items.size
+        ) ?: return@LaunchedEffect
+        delay(delayMs)
         // Let a long description finish scrolling before the slide is replaced.
         snapshotFlow { descriptionScrollHoldIndex == activeIndex }.first { !it }
         activeIndex = (activeIndex + 1) % items.size

@@ -100,6 +100,8 @@ data class LayoutSettingsUiState(
         com.nuvio.tv.core.poster.CustomPosterScreen.ALL,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val heroDescriptionAutoScrollEnabled: Boolean = false,
+    val heroAutoRotateEnabled: Boolean = true,
+    val heroAutoRotateIntervalSeconds: Int = 10,
 )
 
 data class CatalogInfo(
@@ -167,6 +169,8 @@ sealed class LayoutSettingsEvent {
     data class SetContinueWatchingCardStyle(val style: ContinueWatchingCardStyle) : LayoutSettingsEvent()
     data class SetAlwaysShowLandscapeClearlogo(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetHeroDescriptionAutoScrollEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetHeroAutoRotateEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetHeroAutoRotateIntervalSeconds(val seconds: Int) : LayoutSettingsEvent()
     data object ResetPosterCardStyle : LayoutSettingsEvent()
     data object ResetCardDepthStyle : LayoutSettingsEvent()
     data class SetCustomPosterUrlPattern(val pattern: String) : LayoutSettingsEvent()
@@ -482,6 +486,20 @@ class LayoutSettingsViewModel @Inject constructor(
                     updateUiStateIfChanged { it.copy(heroDescriptionAutoScrollEnabled = enabled) }
                 }
         }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.heroAutoRotateEnabled
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    updateUiStateIfChanged { it.copy(heroAutoRotateEnabled = enabled) }
+                }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.heroAutoRotateIntervalSeconds
+                .distinctUntilChanged()
+                .collect { seconds ->
+                    updateUiStateIfChanged { it.copy(heroAutoRotateIntervalSeconds = seconds) }
+                }
+        }
         loadAvailableCatalogs()
     }
 
@@ -542,6 +560,8 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetContinueWatchingCardStyle -> setContinueWatchingCardStyle(event.style)
             is LayoutSettingsEvent.SetAlwaysShowLandscapeClearlogo -> setAlwaysShowLandscapeClearlogo(event.enabled)
             is LayoutSettingsEvent.SetHeroDescriptionAutoScrollEnabled -> setHeroDescriptionAutoScrollEnabled(event.enabled)
+            is LayoutSettingsEvent.SetHeroAutoRotateEnabled -> setHeroAutoRotateEnabled(event.enabled)
+            is LayoutSettingsEvent.SetHeroAutoRotateIntervalSeconds -> setHeroAutoRotateIntervalSeconds(event.seconds)
             LayoutSettingsEvent.ResetPosterCardStyle -> resetPosterCardStyle()
             LayoutSettingsEvent.ResetCardDepthStyle -> resetCardDepthStyle()
             is LayoutSettingsEvent.SetCustomPosterUrlPattern -> setCustomPosterUrlPattern(event.pattern)
@@ -980,6 +1000,20 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.heroDescriptionAutoScrollEnabled == enabled) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setHeroDescriptionAutoScrollEnabled(enabled)
+        }
+    }
+
+    private fun setHeroAutoRotateEnabled(enabled: Boolean) {
+        if (_uiState.value.heroAutoRotateEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setHeroAutoRotateEnabled(enabled)
+        }
+    }
+
+    private fun setHeroAutoRotateIntervalSeconds(seconds: Int) {
+        if (_uiState.value.heroAutoRotateIntervalSeconds == seconds) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setHeroAutoRotateIntervalSeconds(seconds)
         }
     }
 

@@ -191,6 +191,8 @@ fun ModernHomeContent(
                     items = uiState.heroItems.asStable(),
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
+                    autoAdvanceEnabled = uiState.heroAutoRotateEnabled,
+                    autoAdvanceIntervalSeconds = uiState.heroAutoRotateIntervalSeconds,
                     onItemClick = { item ->
                         onNavigateToDetail(item.id, item.apiType, "")
                     },

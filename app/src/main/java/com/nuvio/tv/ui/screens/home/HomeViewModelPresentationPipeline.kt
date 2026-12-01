@@ -67,6 +67,8 @@ private data class LayoutUiPrefs(
     val modernLandscapePostersEnabled: Boolean,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val heroDescriptionAutoScrollEnabled: Boolean = false,
+    val heroAutoRotateEnabled: Boolean = true,
+    val heroAutoRotateIntervalSeconds: Int = 10,
     val modernHeroFullScreenBackdropEnabled: Boolean,
     val homeImdbRatingsVisibility: HomeImdbRatingsVisibility,
     val detailImdbRatingsVisibility: DetailImdbRatingsVisibility = DetailImdbRatingsVisibility.SHOW_ALL,
@@ -193,12 +195,19 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
         )
     }
 
+    val heroRotationPrefsFlow = combine(
+        layoutPreferenceDataStore.heroAutoRotateEnabled,
+        layoutPreferenceDataStore.heroAutoRotateIntervalSeconds,
+        ::Pair
+    )
+
     viewModelScope.launch {
         combine(
             baseLayoutUiPrefsFlow,
             modernLayoutPrefsFlow,
-            layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled
-        ) { basePrefs, modernPrefs, heroDescriptionAutoScrollEnabled ->
+            layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled,
+            heroRotationPrefsFlow
+        ) { basePrefs, modernPrefs, heroDescriptionAutoScrollEnabled, (heroAutoRotateEnabled, heroAutoRotateIntervalSeconds) ->
             basePrefs.copy(
                 modernLandscapePostersEnabled = modernPrefs.landscapePosters,
                 modernHeroFullScreenBackdropEnabled = modernPrefs.fullScreenBackdrop,
@@ -206,6 +215,8 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
                 alwaysShowLandscapeClearlogo = modernPrefs.alwaysShowLandscapeClearlogo,
                 detailImdbRatingsVisibility = modernPrefs.detailImdbRatingsVisibility,
                 heroDescriptionAutoScrollEnabled = heroDescriptionAutoScrollEnabled,
+                heroAutoRotateEnabled = heroAutoRotateEnabled,
+                heroAutoRotateIntervalSeconds = heroAutoRotateIntervalSeconds,
             )
         }
             .distinctUntilChanged()
@@ -251,6 +262,8 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
                         modernLandscapePostersEnabled = prefs.modernLandscapePostersEnabled,
                         alwaysShowLandscapeClearlogo = prefs.alwaysShowLandscapeClearlogo,
                         heroDescriptionAutoScrollEnabled = prefs.heroDescriptionAutoScrollEnabled,
+                        heroAutoRotateEnabled = prefs.heroAutoRotateEnabled,
+                        heroAutoRotateIntervalSeconds = prefs.heroAutoRotateIntervalSeconds,
                         modernHeroFullScreenBackdropEnabled = prefs.modernHeroFullScreenBackdropEnabled,
                         homeImdbRatingsVisibility = prefs.homeImdbRatingsVisibility,
                         detailImdbRatingsVisibility = prefs.detailImdbRatingsVisibility,
