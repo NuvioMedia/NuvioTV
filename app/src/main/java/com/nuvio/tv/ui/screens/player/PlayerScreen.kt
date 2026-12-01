@@ -4248,7 +4248,7 @@ private fun ErrorOverlay(
                             .onPlaced { targetButtonPlaced = true }
                             .onFocusChanged { mpvFocused = it.isFocused }
                             .focusProperties {
-                                right = if (showReportAction) reportFocusRequester else exitFocusRequester
+                                end = if (showReportAction) reportFocusRequester else exitFocusRequester
                             }
                     )
                 }
@@ -4267,8 +4267,8 @@ private fun ErrorOverlay(
                             .focusRequester(reportFocusRequester)
                             .onFocusChanged { reportFocused = it.isFocused }
                             .focusProperties {
-                                if (onSwitchMpvAction != null) left = mpvFocusRequester
-                                right = exitFocusRequester
+                                if (onSwitchMpvAction != null) start = mpvFocusRequester
+                                end = exitFocusRequester
                             }
                     )
                 }
@@ -4283,7 +4283,7 @@ private fun ErrorOverlay(
                         }
                         .onFocusChanged { exitFocused = it.isFocused }
                         .focusProperties {
-                            left = if (showReportAction) {
+                            start = if (showReportAction) {
                                 reportFocusRequester
                             } else if (onSwitchMpvAction != null) {
                                 mpvFocusRequester
