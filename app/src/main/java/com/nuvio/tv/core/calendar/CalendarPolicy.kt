@@ -17,6 +17,7 @@ internal const val CALENDAR_MAX_WAIT_MS = 7 * DAY_MS
 internal const val CALENDAR_AIRING_RECHECK_MS = 2 * DAY_MS
 internal const val CALENDAR_RECENT_AIR_MS = 14 * DAY_MS
 internal const val CALENDAR_IDLE_RECHECK_MS = 14 * DAY_MS
+internal const val CALENDAR_ENDED_RECHECK_MS = 30 * DAY_MS
 internal const val CALENDAR_MISSING_RECHECK_MS = 7 * DAY_MS
 private const val FIRST_RETRY_MS = 30 * 60_000L
 private const val MAX_RETRY_MS = DAY_MS
@@ -43,7 +44,11 @@ internal fun trimCalendarEpisodes(episodes: List<CalendarEpisode>, nowMs: Long):
 private fun String.isIsoDayBefore(day: String): Boolean =
     length >= day.length && this[4] == '-' && this[7] == '-' && compareTo(day) < 0
 
-internal fun nextCalendarRefreshAt(episodes: List<CalendarEpisode>, nowMs: Long): Long {
+internal fun nextCalendarRefreshAt(
+    episodes: List<CalendarEpisode>,
+    nowMs: Long,
+    hasOlderEpisodes: Boolean = false
+): Long {
     var upcoming = Long.MAX_VALUE
     var latestAired = Long.MIN_VALUE
     for (episode in episodes) {
@@ -58,6 +63,7 @@ internal fun nextCalendarRefreshAt(episodes: List<CalendarEpisode>, nowMs: Long)
         upcoming != Long.MAX_VALUE -> minOf(upcoming + CALENDAR_AFTER_AIR_MS, nowMs + CALENDAR_MAX_WAIT_MS)
         latestAired >= nowMs - CALENDAR_RECENT_AIR_MS -> nowMs + CALENDAR_AIRING_RECHECK_MS
         latestAired != Long.MIN_VALUE -> nowMs + CALENDAR_MAX_WAIT_MS
+        hasOlderEpisodes -> nowMs + CALENDAR_ENDED_RECHECK_MS
         else -> nowMs + CALENDAR_IDLE_RECHECK_MS
     }
 }

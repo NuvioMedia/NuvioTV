@@ -82,6 +82,77 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `read only mdblist lists do not make a series followed`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-dynamic", listedAt = 50, status = "mdblist:dynamic:1"),
+                libraryEntry("tt-external", listedAt = 40, status = "mdblist:external:2"),
+                libraryEntry("tt-liked", listedAt = 30, status = "mdblist:liked:3"),
+                libraryEntry("tt-watchlist", listedAt = 20, status = "mdblist:watchlist"),
+                libraryEntry("tt-own-list", listedAt = 10, status = "mdblist:list:4")
+            ),
+            progress = emptyList(),
+            nowMs = now
+        )
+
+        assertEquals(listOf("tt-watchlist", "tt-own-list"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `older watch history fills the remaining places after the library`() {
+        val targets = calendarTargets(
+            library = listOf(libraryEntry("tt-library", listedAt = 10)),
+            progress = emptyList(),
+            nowMs = now,
+            isDropped = { it == "tt-dropped" },
+            seeds = listOf(
+                progress("tt-old", lastWatched = now - 300 * day),
+                progress("tt-between-seasons", lastWatched = now - 120 * day),
+                progress("tt-dropped", lastWatched = now - 100 * day),
+                progress("tt-library", lastWatched = now - 200 * day)
+            )
+        )
+
+        assertEquals(listOf("tt-library", "tt-between-seasons", "tt-old"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `series past the limit stay followed while a new episode is announced`() {
+        val targets = calendarTargets(
+            library = listOf(libraryEntry("tt-library", listedAt = 10)),
+            progress = emptyList(),
+            nowMs = now,
+            seeds = listOf(
+                progress("tt-recent-history", lastWatched = now - 100 * day),
+                progress("tt-returning", lastWatched = now - 200 * day),
+                progress("tt-ended", lastWatched = now - 300 * day)
+            ),
+            siblings = mapOf("tt-returning" to setOf("tmdb:5")),
+            upcomingIds = setOf("tmdb:5"),
+            limit = 2
+        )
+
+        assertEquals(listOf("tt-library", "tt-recent-history", "tt-returning"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `a series under another id is followed once`() {
+        val targets = calendarTargets(
+            library = listOf(libraryEntry("tt-show", listedAt = 10)),
+            progress = listOf(progress("kitsu:7", lastWatched = now - day)),
+            nowMs = now,
+            seeds = listOf(progress("tmdb:9", lastWatched = now - 200 * day)),
+            siblings = mapOf(
+                "kitsu:7" to setOf("tt-show", "tmdb:9"),
+                "tt-show" to setOf("kitsu:7", "tmdb:9"),
+                "tmdb:9" to setOf("tt-show", "kitsu:7")
+            )
+        )
+
+        assertEquals(listOf("kitsu:7"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `movies, media server items, blanks and old progress are ignored`() {
         val targets = calendarTargets(
             library = listOf(

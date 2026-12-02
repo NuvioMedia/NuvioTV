@@ -1,5 +1,8 @@
 package com.nuvio.tv.core.calendar
 
+import com.nuvio.tv.data.mdblist.MDBLIST_DYNAMIC_LIST_KEY_PREFIX
+import com.nuvio.tv.data.mdblist.MDBLIST_EXTERNAL_LIST_KEY_PREFIX
+import com.nuvio.tv.data.mdblist.MDBLIST_LIKED_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.simkl.SimklListStatus
 import com.nuvio.tv.data.simkl.simklLibraryStatusDefinitions
@@ -25,11 +28,22 @@ internal fun calendarTargets(
     nowMs: Long,
     isDropped: (String) -> Boolean = { false },
     watched: List<WatchedItem> = emptyList(),
+    seeds: List<WatchProgress> = emptyList(),
+    siblings: Map<String, Set<String>> = emptyMap(),
+    upcomingIds: Set<String> = emptySet(),
     limit: Int = CALENDAR_MAX_TARGETS
 ): List<CalendarTarget> {
-    val targets = LinkedHashMap<String, CalendarTarget>()
+    val targets = ArrayList<CalendarTarget>()
+    val followedIds = HashSet<String>()
+    fun follow(target: CalendarTarget) {
+        val ids = siblings[target.contentId].orEmpty() + target.contentId
+        if (ids.any { it in followedIds }) return
+        followedIds += ids
+        targets += target
+    }
     val recentCutoff = nowMs - CALENDAR_RECENT_PROGRESS_MS
     val droppedInLibrary = library.asSequence().filter { it.isPausedOrDropped() }.mapTo(HashSet()) { it.id }
+    fun isLeftOut(contentId: String) = isDropped(contentId) || contentId in droppedInLibrary
     val recentProgress = progress.asSequence()
         .filter { it.contentType.isEpisodic() && it.lastWatched >= recentCutoff && it.contentId.isTrackable() }
         .map { item ->
@@ -41,21 +55,37 @@ internal fun calendarTargets(
             item.watchedAt to CalendarTarget(item.contentId, item.contentType, item.title, item.poster, null, null)
         }
     (recentProgress + recentWatches)
-        .filterNot { (_, target) -> isDropped(target.contentId) || target.contentId in droppedInLibrary }
+        .filterNot { (_, target) -> isLeftOut(target.contentId) }
         .sortedByDescending { (watchedAt, _) -> watchedAt }
-        .forEach { (_, target) -> targets.putIfAbsent(target.contentId, target) }
+        .forEach { (_, target) -> follow(target) }
     library.asSequence()
-        .filter { it.type.isEpisodic() && it.id.isTrackable() }
+        .filter { it.type.isEpisodic() && it.id.isTrackable() && it.isFollowedList() }
         .filterNot { isDropped(it.id) || it.isPausedOrDropped() }
         .sortedWith(compareBy<LibraryEntry> { it.followRank() }.thenByDescending { it.listedAt })
         .forEach { entry ->
-            targets.putIfAbsent(
-                entry.id,
-                CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo)
-            )
+            follow(CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo))
         }
-    return targets.values.take(limit)
+    seeds.asSequence()
+        .filter { it.contentType.isEpisodic() && it.contentId.isTrackable() }
+        .filterNot { isLeftOut(it.contentId) }
+        .sortedByDescending { it.lastWatched }
+        .forEach { seed ->
+            follow(CalendarTarget(seed.contentId, seed.contentType, seed.name, seed.poster, seed.backdrop, seed.logo))
+        }
+    val upcomingPastLimit = targets.drop(limit).filter { target ->
+        (siblings[target.contentId].orEmpty() + target.contentId).any { it in upcomingIds }
+    }
+    return targets.take(limit) + upcomingPastLimit
 }
+
+private val readOnlyMdbListPrefixes = listOf(
+    MDBLIST_DYNAMIC_LIST_KEY_PREFIX,
+    MDBLIST_EXTERNAL_LIST_KEY_PREFIX,
+    MDBLIST_LIKED_LIST_KEY_PREFIX
+)
+
+internal fun LibraryEntry.isFollowedList(): Boolean =
+    listKeys.isEmpty() || listKeys.any { key -> readOnlyMdbListPrefixes.none { key.startsWith(it) } }
 
 private val simklStatusByListKey = simklLibraryStatusDefinitions.associate { it.key to it.status }
 

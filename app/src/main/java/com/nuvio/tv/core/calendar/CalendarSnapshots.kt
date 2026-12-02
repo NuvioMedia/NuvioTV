@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.calendar
 
+import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.data.local.CalendarRetry
 import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.remote.supabase.CalendarRemoteSeries
@@ -35,7 +36,12 @@ internal fun CalendarSnapshot.withResults(
                     logo = schedule.logo ?: target.logo,
                     episodes = episodes,
                     fetchedAt = nowMs,
-                    nextRefreshAt = nextCalendarRefreshAt(episodes, nowMs)
+                    nextRefreshAt = nextCalendarRefreshAt(
+                        episodes,
+                        nowMs,
+                        hasOlderEpisodes = episodes.isEmpty() &&
+                            schedule.episodes.any { parseEpisodeReleaseInstant(it.released) != null }
+                    )
                 )
                 nextPending += id
                 nextRetries -= id

@@ -6,6 +6,11 @@ import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
+import com.nuvio.tv.domain.model.LibraryEntry
+import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.model.WatchedItem
 import com.nuvio.tv.data.remote.supabase.SupabaseCalendarRemoteDataSource
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.CalendarSeries
@@ -65,9 +70,16 @@ class CalendarRepository @Inject constructor(
     private val authManager: AuthManager,
     profileManager: ProfileManager,
     libraryRepository: LibraryRepository,
-    watchProgressRepository: WatchProgressRepository
+    watchProgressRepository: WatchProgressRepository,
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
 ) {
     private data class Loaded(val key: String, val snapshot: CalendarSnapshot)
+    private data class FollowSources(
+        val library: List<LibraryEntry>,
+        val progress: List<WatchProgress>,
+        val watched: List<WatchedItem>,
+        val seeds: List<WatchProgress>
+    )
     private data class SyncScope(val key: String, val profileId: Int, val account: Boolean)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -94,6 +106,13 @@ class CalendarRepository @Inject constructor(
         }
     }.filterNotNull().distinctUntilChanged()
 
+    private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current ->
+        flow {
+            ensureLoaded(current.key)
+            emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
+        }
+    }
+
     val premiereTargets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
         watchProgressRepository.allProgress
@@ -111,30 +130,52 @@ class CalendarRepository @Inject constructor(
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
+    private val upcomingIds: Flow<Set<String>> = combine(
+        snapshots.map { snapshot ->
+            val nowMs = System.currentTimeMillis()
+            snapshot.series.asSequence()
+                .filter { series ->
+                    series.episodes.any { episode ->
+                        (parseEpisodeReleaseInstant(episode.released)?.toEpochMilli() ?: 0L) > nowMs
+                    }
+                }
+                .mapTo(HashSet()) { it.contentId }
+        },
+        cwEnrichmentCache.snapshotVersion.map {
+            cwEnrichmentCache.getNextUpSnapshot().asSequence()
+                .filterNot { it.hasAired }
+                .mapTo(HashSet()) { it.contentId }
+        }
+    ) { stored, continueWatching -> stored + continueWatching }
+        .distinctUntilChanged()
+
     val targets: Flow<List<CalendarTarget>> = combine(
-        libraryRepository.libraryItems,
-        watchProgressRepository.allProgress,
-        watchProgressRepository.watchedItems,
-        premiereTargets
-    ) { library, progress, watched, premieres ->
+        combine(
+            libraryRepository.libraryItems,
+            watchProgressRepository.allProgress,
+            watchProgressRepository.watchedItems,
+            watchProgressRepository.observeNextUpSeeds()
+        ) { library, progress, watched, seeds -> FollowSources(library, progress, watched, seeds) },
+        premiereTargets,
+        upcomingIds
+    ) { sources, premieres, upcoming ->
+        val siblings = watchProgressRepository.getShowIdSiblings()
         val followed = calendarTargets(
-            library,
-            progress,
+            sources.library,
+            sources.progress,
             System.currentTimeMillis(),
             watchProgressRepository::isDroppedShow,
-            watched
+            sources.watched,
+            sources.seeds,
+            siblings,
+            upcoming
         )
-        val followedIds = followed.mapTo(HashSet()) { it.contentId }
-        followed + premieres.filter { it.contentId !in followedIds }
+        val followedIds = followed.flatMapTo(HashSet()) { siblings[it.contentId].orEmpty() + it.contentId }
+        followed + premieres.filter { premiere ->
+            (siblings[premiere.contentId].orEmpty() + premiere.contentId).none { it in followedIds }
+        }
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
-
-    private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current ->
-        flow {
-            ensureLoaded(current.key)
-            emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
-        }
-    }
 
     val series: Flow<List<CalendarSeries>> = combine(snapshots, targets) { snapshot, targets ->
         val byId = snapshot.series.associateBy { it.contentId }

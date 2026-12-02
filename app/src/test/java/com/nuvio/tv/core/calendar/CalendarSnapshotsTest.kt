@@ -20,6 +20,19 @@ class CalendarSnapshotsTest {
     private val target = CalendarTarget("tt1", "series", "Library Name", "library.jpg", null, null)
 
     @Test
+    fun `a schedule whose episodes all aired long ago is checked monthly, one without dates every two weeks`() {
+        val ended = EpisodeSchedule(null, null, null, null, listOf(episode("2025-01-10T02:00:00Z")))
+        val undated = EpisodeSchedule(null, null, null, null, emptyList())
+
+        val endedRow = CalendarSnapshot().withResults(listOf(target to EpisodeScheduleResult.Found(ended)), now).series.single()
+        val undatedRow = CalendarSnapshot().withResults(listOf(target to EpisodeScheduleResult.Found(undated)), now).series.single()
+
+        assertTrue(endedRow.episodes.isEmpty())
+        assertEquals(now + CALENDAR_ENDED_RECHECK_MS, endedRow.nextRefreshAt)
+        assertEquals(now + CALENDAR_IDLE_RECHECK_MS, undatedRow.nextRefreshAt)
+    }
+
+    @Test
     fun `found schedule replaces the row and is queued for push`() {
         val snapshot = CalendarSnapshot(retries = mapOf("tt1" to CalendarRetry(2, now)))
         val schedule = EpisodeSchedule(

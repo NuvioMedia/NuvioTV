@@ -198,6 +198,7 @@ class CalendarRepositoryTest {
         val watchProgressRepository = mockk<WatchProgressRepository> {
             every { allProgress } returns flowOf(emptyList())
             every { watchedItems } returns flowOf(emptyList())
+            every { observeNextUpSeeds() } returns flowOf(emptyList())
             every { isDroppedShow(any()) } returns false
             coEvery { getWatchedShowEpisodes() } returns emptyMap()
             coEvery { getShowIdSiblings() } returns emptyMap()
@@ -209,7 +210,11 @@ class CalendarRepositoryTest {
             authManager = authManager,
             profileManager = profileManager,
             libraryRepository = libraryRepository,
-            watchProgressRepository = watchProgressRepository
+            watchProgressRepository = watchProgressRepository,
+            cwEnrichmentCache = mockk {
+                every { snapshotVersion } returns MutableStateFlow(0)
+                coEvery { getNextUpSnapshot() } returns emptyList()
+            }
         )
     }
 
