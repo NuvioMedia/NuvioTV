@@ -334,22 +334,19 @@ internal class IecPassthroughAudioSink(
 
     override fun handleDiscontinuity() {
         if (isIecActive) {
-            synchronized(writeLock) {
-                val played = minOf(iecTrack?.playbackHeadFrames() ?: 0L, realEndFrames)
-                headAnchorFrames = fillerLedger.contentFrames(played)
+            if (isKeepAliveActive) {
+                synchronized(writeLock) {
+                    finishPartialFrame()
+                    resetIecState(keepTrack = true, keepCounters = true)
+                    headAnchorFrames = fillerLedger.contentFrames(realEndFrames)
+                }
+            } else {
+                synchronized(writeLock) {
+                    val played = minOf(iecTrack?.playbackHeadFrames() ?: 0L, realEndFrames)
+                    headAnchorFrames = fillerLedger.contentFrames(played)
+                }
+                resetIecState(keepTrack = true, keepCounters = true)
             }
-            clearUncommitted()
-            matPacker.reset()
-            while (pendingFrames.isNotEmpty()) recycleFrame(pendingFrames.removeFirst())
-            clearWrittenHistory()
-            pendingOffset = 0
-            leftover = ByteArray(0)
-            startPtsUs = C.TIME_UNSET
-            firstBufferPtsUs = C.TIME_UNSET
-            discardedAuSinceReset = 0
-            dtsDuration.clearPts()
-            writeStallStartedNanos = WRITE_STALL_NOT_STARTED
-            timestampClock.reset()
         } else {
             forwardReplay.clear()
             super.handleDiscontinuity()
@@ -1001,6 +998,8 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun requeueUnplayedContent() {
+        // Never prepend replay frames ahead of a half-written frame; pendingOffset belongs to pendingFrames.first().
+        if (pendingOffset > 0) return
         val track = iecTrack ?: return
         val frameSize = track.frameSizeBytes
         val headBytes = replayFromFrames(track) * frameSize

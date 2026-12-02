@@ -673,6 +673,124 @@ class IecKeepAliveTest {
         return out
     }
 
+    @Test
+    fun pause_whenPartialFrameCannotFinish_preservesBurstAlignmentOnResume() {
+        val stream = java.io.ByteArrayOutputStream()
+        var allowBytes = Int.MAX_VALUE
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.IEC_BURST
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                val take = minOf(size, allowBytes)
+                if (take <= 0) return 0
+                stream.write(data, offset, take)
+                written += take
+                allowBytes -= take
+                return take
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            keepAliveThreadEnabled = false
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+
+        // Write one full frame, then allow only half of the second frame so pendingOffset > 0.
+        allowBytes = FRAME + FRAME / 2
+        feed(sink, 0 until 72, ptsStartUs = 0L, expectAccepted = null)
+        assertEquals(FRAME + FRAME / 2, track.written)
+
+        // Buffer is now full (allowBytes == 0): pause's finishPartialFrame() cannot finish the second frame.
+        sink.pause()
+
+        // Resume with space available: the remaining half of frame 2 must complete cleanly on the burst boundary.
+        allowBytes = Int.MAX_VALUE
+        sink.play()
+        val bytes = stream.toByteArray()
+        assertEquals("written bytes must end on exact MAT burst boundary", 0, bytes.size % FRAME)
+        assertTrue("expected at least 2 complete frames", bytes.size >= 2 * FRAME)
+        for (frameIndex in 0 until bytes.size / FRAME) {
+            val base = frameIndex * FRAME
+            assertEquals("frame $frameIndex Pa lo", 0x72.toByte(), bytes[base])
+            assertEquals("frame $frameIndex Pa hi", 0xF8.toByte(), bytes[base + 1])
+            assertEquals("frame $frameIndex Pb lo", 0x1F.toByte(), bytes[base + 2])
+            assertEquals("frame $frameIndex Pb hi", 0x4E.toByte(), bytes[base + 3])
+        }
+    }
+
+    @Test
+    fun handleDiscontinuity_underKeepAlive_finishesPartialFrameAndAnchorsAtRealEnd() {
+        val stream = java.io.ByteArrayOutputStream()
+        var allowBytes = Int.MAX_VALUE
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.IEC_BURST
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                val take = minOf(size, allowBytes)
+                if (take <= 0) return 0
+                stream.write(data, offset, take)
+                written += take
+                allowBytes -= take
+                return take
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        var clockNanos = 1_000_000_000L
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clockNanos },
+            keepAliveThreadEnabled = false
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+
+        // Leave a partial second frame in flight, then open space before handleDiscontinuity().
+        allowBytes = FRAME + FRAME / 2
+        feed(sink, 0 until 72, ptsStartUs = 0L, expectAccepted = null)
+        assertEquals(FRAME + FRAME / 2, track.written)
+
+        allowBytes = Int.MAX_VALUE
+        sink.handleDiscontinuity()
+        // Partial frame must have been finished cleanly to a 61,440-byte burst boundary.
+        assertEquals(2 * FRAME, track.written)
+
+        // Feed new timeline starting at 10_000_000L while head is still at 0 (unplayed pre-discontinuity audio).
+        feed(sink, 0 until 48, ptsStartUs = 10_000_000L)
+        assertEquals(10_000_000L, sink.getCurrentPositionUs(false))
+
+        // Once pre-discontinuity audio plays out, position stays at 10_000_000L and advances only for new content.
+        track.playHead = 2 * FRAME
+        assertEquals(10_000_000L, sink.getCurrentPositionUs(false))
+        clockNanos += 20_000_000L
+        track.playHead = 3 * FRAME
+        val posAfterNewFrame = sink.getCurrentPositionUs(false)
+        assertEquals(10_020_000L, posAfterNewFrame)
+    }
+
     private fun plainDtsFormat(): Format = Format.Builder()
         .setSampleMimeType(MimeTypes.AUDIO_DTS)
         .setChannelCount(6)
