@@ -1,13 +1,50 @@
+@file:OptIn(ExperimentalTvMaterial3Api::class)
+
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.data.local.AudioLanguageOption
@@ -22,6 +59,7 @@ import com.nuvio.tv.data.local.SurroundFormatMode
 import com.nuvio.tv.data.local.displayName
 import com.nuvio.tv.ui.screens.player.Eac3TranscodingSupport
 import com.nuvio.tv.ui.screens.player.PlayerTunnelAvSyncPolicy
+import com.nuvio.tv.ui.theme.NuvioTheme
 
 internal fun rememberedTunnelStallClasses(settings: PlayerSettings): Set<String> =
     settings.tunnelDeadAudioClasses + PlayerTunnelAvSyncPolicy.deadAudioClasses
@@ -169,56 +207,23 @@ internal fun PlaybackAudioSection(
         if (settings.surroundFormatMode == SurroundFormatMode.MANUAL) {
             val switchesEnabled = enabled && settings.decoderPriority != 0
             val deviceOnly = settings.decoderPriority == 0
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_surround_allow_ac3),
-                subtitle = stringResource(R.string.audio_surround_allow_ac3_sub),
-                checked = settings.allowAc3Passthrough || deviceOnly,
-                onToggle = { onUpdate { setAllowAc3Passthrough(!settings.allowAc3Passthrough) } },
-                enabled = switchesEnabled
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_surround_allow_eac3),
-                subtitle = stringResource(R.string.audio_surround_allow_eac3_sub),
-                checked = settings.allowEac3Passthrough || deviceOnly,
-                onToggle = { onUpdate { setAllowEac3Passthrough(!settings.allowEac3Passthrough) } },
-                enabled = switchesEnabled
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_surround_allow_truehd),
-                subtitle = stringResource(R.string.audio_surround_allow_truehd_sub),
-                checked = settings.allowTruehdPassthrough || deviceOnly,
-                onToggle = { onUpdate { setAllowTruehdPassthrough(!settings.allowTruehdPassthrough) } },
-                enabled = switchesEnabled
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_surround_allow_dts),
-                subtitle = stringResource(R.string.audio_surround_allow_dts_sub),
-                checked = settings.allowDtsPassthrough || deviceOnly,
-                onToggle = { onUpdate { setAllowDtsPassthrough(!settings.allowDtsPassthrough) } },
-                enabled = switchesEnabled
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_surround_allow_dtshd),
-                subtitle = stringResource(R.string.audio_surround_allow_dtshd_sub),
-                checked = settings.allowDtshdPassthrough || deviceOnly,
-                onToggle = { onUpdate { setAllowDtshdPassthrough(!settings.allowDtshdPassthrough) } },
-                enabled = switchesEnabled
-            )
-            SettingsActionRow(
-                title = stringResource(R.string.audio_transcoding_handling),
-                subtitle = stringResource(R.string.audio_transcoding_handling_sub),
-                value = deniedCodecHandlingLabel(settings.deniedCodecHandling.availableOutput()),
+            SurroundPassthroughFormatsRow(
+                settings = settings,
                 enabled = switchesEnabled,
-                onClick = { onOpenDialog(PlaybackDialog.DENIED_CODEC_HANDLING) }
+                deviceOnly = deviceOnly,
+                onUpdate = onUpdate
+            )
+            SurroundBlockedOutputRow(
+                selectedHandling = settings.deniedCodecHandling.availableOutput(),
+                enabled = switchesEnabled,
+                onSelect = { handling -> onUpdate { setDeniedCodecHandling(handling) } }
             )
         }
 
-        SettingsActionRow(
-            title = stringResource(R.string.audio_surround_channel_target),
-            subtitle = null,
-            value = surroundChannelTargetLabel(settings.surroundChannelTarget),
+        SurroundChannelTargetRow(
+            selectedTarget = settings.surroundChannelTarget,
             enabled = enabled && settings.decoderPriority != 0,
-            onClick = { onOpenDialog(PlaybackDialog.SURROUND_CHANNEL_TARGET) }
+            onSelect = { target -> onUpdate { setSurroundChannelTarget(target) } }
         )
 
         SettingsToggleRow(
@@ -364,21 +369,6 @@ internal fun AudioSettingsDialogs(
             },
             onDismiss = onDismiss
         )
-        PlaybackDialog.DENIED_CODEC_HANDLING -> SettingsSingleChoiceDialog(
-            title = stringResource(R.string.audio_transcoding_handling),
-            subtitle = stringResource(R.string.audio_transcoding_handling_dialog_sub),
-            options = DeniedCodecHandling.entries.filter {
-                it != DeniedCodecHandling.TRANSCODE_EAC3 || Eac3TranscodingSupport.available
-            }.map { SettingsPickerOption(it, deniedCodecHandlingLabel(it)) },
-            selectedValue = settings.deniedCodecHandling.availableOutput(),
-            onOptionSelected = { handling ->
-                onUpdate { setDeniedCodecHandling(handling) }
-                onDismiss()
-            },
-            onDismiss = onDismiss,
-            width = 460.dp,
-            maxHeight = 380.dp
-        )
         PlaybackDialog.DECODER_PRIORITY -> DecoderPriorityDialog(
             selectedPriority = settings.decoderPriority,
             onPrioritySelected = { priority ->
@@ -391,14 +381,6 @@ internal fun AudioSettingsDialogs(
             selectedMode = settings.surroundFormatMode,
             onModeSelected = { mode ->
                 onUpdate { setSurroundFormatMode(mode) }
-                onDismiss()
-            },
-            onDismiss = onDismiss
-        )
-        PlaybackDialog.SURROUND_CHANNEL_TARGET -> SurroundChannelTargetDialog(
-            selectedTarget = settings.surroundChannelTarget,
-            onTargetSelected = { target ->
-                onUpdate { setSurroundChannelTarget(target) }
                 onDismiss()
             },
             onDismiss = onDismiss
@@ -554,52 +536,390 @@ private fun SurroundFormatModeDialog(
     )
 }
 
-@Composable
-private fun SurroundChannelTargetDialog(
-    selectedTarget: SurroundChannelTarget,
-    onTargetSelected: (SurroundChannelTarget) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val options = listOf(
-        SettingsPickerOption(
-            SurroundChannelTarget.AUTO,
-            stringResource(R.string.audio_surround_channel_auto),
-            stringResource(R.string.audio_surround_channel_auto_desc)
-        ),
-        SettingsPickerOption(
-            SurroundChannelTarget.CH_2_0,
-            stringResource(R.string.audio_surround_channel_2_0),
-            stringResource(R.string.audio_surround_channel_2_0_desc)
-        ),
-        SettingsPickerOption(
-            SurroundChannelTarget.CH_5_1,
-            stringResource(R.string.audio_surround_channel_5_1),
-            stringResource(R.string.audio_surround_channel_5_1_desc)
-        ),
-        SettingsPickerOption(
-            SurroundChannelTarget.CH_7_1,
-            stringResource(R.string.audio_surround_channel_7_1),
-            stringResource(R.string.audio_surround_channel_7_1_desc)
-        )
-    )
+private data class SurroundCodecCardItem(
+    val key: String,
+    val title: String,
+    val tag: String,
+    val active: Boolean,
+    val onToggle: () -> Unit
+)
 
-    SettingsSingleChoiceDialog(
-        title = stringResource(R.string.audio_surround_channel_target),
-        subtitle = stringResource(R.string.audio_surround_channel_target_dialog_subtitle),
-        options = options,
-        selectedValue = selectedTarget,
-        onOptionSelected = onTargetSelected,
-        onDismiss = onDismiss,
-        width = 460.dp,
-        maxHeight = 420.dp
-    )
+@Composable
+private fun SurroundOptionBlockHeader(
+    title: String,
+    subtitle: String?,
+    enabled: Boolean
+) {
+    val contentAlpha = if (enabled) 1f else 0.4f
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = SettingsRowContentInset,
+                end = SettingsRowContentInset,
+                top = NuvioTheme.spacing.sm,
+                bottom = NuvioTheme.spacing.xxs
+            ),
+        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = NuvioTheme.colors.TextPrimary.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.TextSecondary.copy(alpha = contentAlpha),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable
-private fun deniedCodecHandlingLabel(handling: DeniedCodecHandling): String = when (handling) {
-    DeniedCodecHandling.DECODE_PCM -> "PCM"
-    DeniedCodecHandling.TRANSCODE_AC3 -> "Dolby Digital (AC-3)"
-    DeniedCodecHandling.TRANSCODE_EAC3 -> "Dolby Digital Plus (E-AC-3)"
+private fun SurroundPassthroughFormatsRow(
+    settings: PlayerSettings,
+    enabled: Boolean,
+    deviceOnly: Boolean,
+    onUpdate: PlaybackSettingsUpdate
+) {
+    val items = listOf(
+        SurroundCodecCardItem(
+            key = "ac3",
+            title = stringResource(R.string.audio_surround_codec_ac3_short),
+            tag = stringResource(R.string.audio_surround_codec_ac3_tag),
+            active = settings.allowAc3Passthrough || deviceOnly,
+            onToggle = { onUpdate { setAllowAc3Passthrough(!settings.allowAc3Passthrough) } }
+        ),
+        SurroundCodecCardItem(
+            key = "eac3",
+            title = stringResource(R.string.audio_surround_codec_eac3_short),
+            tag = stringResource(R.string.audio_surround_codec_eac3_tag),
+            active = settings.allowEac3Passthrough || deviceOnly,
+            onToggle = { onUpdate { setAllowEac3Passthrough(!settings.allowEac3Passthrough) } }
+        ),
+        SurroundCodecCardItem(
+            key = "truehd",
+            title = stringResource(R.string.audio_surround_codec_truehd_short),
+            tag = stringResource(R.string.audio_surround_codec_truehd_tag),
+            active = settings.allowTruehdPassthrough || deviceOnly,
+            onToggle = { onUpdate { setAllowTruehdPassthrough(!settings.allowTruehdPassthrough) } }
+        ),
+        SurroundCodecCardItem(
+            key = "dts",
+            title = stringResource(R.string.audio_surround_codec_dts_short),
+            tag = stringResource(R.string.audio_surround_codec_dts_tag),
+            active = settings.allowDtsPassthrough || deviceOnly,
+            onToggle = { onUpdate { setAllowDtsPassthrough(!settings.allowDtsPassthrough) } }
+        ),
+        SurroundCodecCardItem(
+            key = "dtshd",
+            title = stringResource(R.string.audio_surround_codec_dtshd_short),
+            tag = stringResource(R.string.audio_surround_codec_dtshd_tag),
+            active = settings.allowDtshdPassthrough || deviceOnly,
+            onToggle = { onUpdate { setAllowDtshdPassthrough(!settings.allowDtshdPassthrough) } }
+        )
+    )
+    val rowState = rememberLazyListState()
+    val firstCodecFocusRequester = remember { FocusRequester() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SurroundOptionBlockHeader(
+            title = stringResource(R.string.audio_surround_passthrough_formats),
+            subtitle = stringResource(R.string.audio_surround_passthrough_formats_sub),
+            enabled = enabled
+        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            LazyRow(
+                state = rowState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsOptionRow(firstCodecFocusRequester),
+                contentPadding = PaddingValues(
+                    horizontal = SettingsRowContentInset,
+                    vertical = NuvioTheme.spacing.xs
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(items = items, key = { _, item -> item.key }) { index, item ->
+                    SurroundCodecCard(
+                        item = item,
+                        enabled = enabled,
+                        modifier = if (index == 0) {
+                            Modifier.focusRequester(firstCodecFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
+                }
+            }
+            SettingsHorizontalScrollIndicators(state = rowState)
+        }
+    }
+}
+
+@Composable
+private fun SurroundCodecCard(
+    item: SurroundCodecCardItem,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val contentAlpha = if (enabled) 1f else 0.4f
+    val cardShape = RoundedCornerShape(18.dp)
+
+    Card(
+        onClick = { if (enabled) item.onToggle() },
+        modifier = modifier
+            .width(138.dp)
+            .focusProperties { canFocus = enabled }
+            .onFocusChanged { state ->
+                val nowFocused = state.isFocused
+                if (isFocused != nowFocused) {
+                    isFocused = nowFocused
+                }
+            }
+            .semantics {
+                if (!enabled) disabled()
+                role = Role.Switch
+                toggleableState = if (item.active) ToggleableState.On else ToggleableState.Off
+            },
+        colors = CardDefaults.colors(
+            containerColor = NuvioTheme.colors.Background,
+            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        ),
+        border = CardDefaults.border(
+            border = if (item.active) Border(
+                border = NuvioTheme.focusRing.border(
+                    width = NuvioTheme.spacing.hairline,
+                    alpha = 0.75f * contentAlpha
+                ),
+                shape = cardShape
+            ) else Border.None,
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(
+                    width = NuvioTheme.spacing.xxs,
+                    alpha = contentAlpha
+                ),
+                shape = cardShape
+            )
+        ),
+        shape = CardDefaults.shape(cardShape),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.md)
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = (if (isFocused || item.active) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary)
+                    .copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
+
+            Text(
+                text = item.tag,
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.TextTertiary.copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
+
+            Text(
+                text = stringResource(
+                    if (item.active) R.string.audio_surround_status_passthrough
+                    else R.string.audio_surround_status_blocked
+                ),
+                style = NuvioTheme.textStyles.badge,
+                color = (if (item.active) NuvioTheme.colors.Secondary else NuvioTheme.colors.Error)
+                    .copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SurroundBlockedOutputRow(
+    selectedHandling: DeniedCodecHandling,
+    enabled: Boolean,
+    onSelect: (DeniedCodecHandling) -> Unit
+) {
+    val options = remember(Eac3TranscodingSupport.available) {
+        DeniedCodecHandling.entries.filter {
+            it != DeniedCodecHandling.TRANSCODE_EAC3 || Eac3TranscodingSupport.available
+        }
+    }
+    val firstFocusRequester = remember { FocusRequester() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SurroundOptionBlockHeader(
+            title = stringResource(R.string.audio_transcoding_handling),
+            subtitle = stringResource(R.string.audio_transcoding_handling_dialog_sub),
+            enabled = enabled
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = SettingsRowContentInset, vertical = NuvioTheme.spacing.xs)
+                .settingsOptionRow(firstFocusRequester),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            options.forEachIndexed { index, handling ->
+                val (title, subtitle) = when (handling) {
+                    DeniedCodecHandling.DECODE_PCM -> stringResource(R.string.audio_transcoding_pcm_title) to
+                        stringResource(R.string.audio_transcoding_pcm_desc)
+                    DeniedCodecHandling.TRANSCODE_AC3 -> stringResource(R.string.audio_transcoding_ac3_title) to
+                        stringResource(R.string.audio_transcoding_ac3_desc)
+                    DeniedCodecHandling.TRANSCODE_EAC3 -> stringResource(R.string.audio_transcoding_eac3_title) to
+                        stringResource(R.string.audio_transcoding_eac3_desc)
+                }
+                SurroundChoiceCard(
+                    title = title,
+                    subtitle = subtitle,
+                    isSelected = handling == selectedHandling,
+                    enabled = enabled,
+                    onClick = { onSelect(handling) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurroundChannelTargetRow(
+    selectedTarget: SurroundChannelTarget,
+    enabled: Boolean,
+    onSelect: (SurroundChannelTarget) -> Unit
+) {
+    val firstFocusRequester = remember { FocusRequester() }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SurroundOptionBlockHeader(
+            title = stringResource(R.string.audio_surround_channel_target),
+            subtitle = stringResource(R.string.audio_surround_channel_target_dialog_subtitle),
+            enabled = enabled
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = SettingsRowContentInset, vertical = NuvioTheme.spacing.xs)
+                .settingsOptionRow(firstFocusRequester),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SurroundChannelTarget.entries.forEachIndexed { index, target ->
+                SurroundChoiceCard(
+                    title = surroundChannelTargetLabel(target),
+                    subtitle = null,
+                    isSelected = target == selectedTarget,
+                    enabled = enabled,
+                    onClick = { onSelect(target) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurroundChoiceCard(
+    title: String,
+    subtitle: String?,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val contentAlpha = if (enabled) 1f else 0.4f
+    val cardShape = RoundedCornerShape(18.dp)
+
+    Card(
+        onClick = { if (enabled) onClick() },
+        modifier = modifier
+            .focusProperties { canFocus = enabled }
+            .onFocusChanged { state ->
+                val nowFocused = state.isFocused
+                if (isFocused != nowFocused) {
+                    isFocused = nowFocused
+                }
+            }
+            .semantics {
+                if (!enabled) disabled()
+                role = Role.RadioButton
+                this.selected = isSelected
+            },
+        colors = CardDefaults.colors(
+            containerColor = NuvioTheme.colors.Background,
+            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        ),
+        border = CardDefaults.border(
+            border = if (isSelected) Border(
+                border = NuvioTheme.focusRing.border(
+                    width = NuvioTheme.spacing.hairline,
+                    alpha = 0.75f * contentAlpha
+                ),
+                shape = cardShape
+            ) else Border.None,
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(
+                    width = NuvioTheme.spacing.xxs,
+                    alpha = contentAlpha
+                ),
+                shape = cardShape
+            )
+        ),
+        shape = CardDefaults.shape(cardShape),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.md)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = (if (isFocused || isSelected) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary)
+                    .copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextTertiary.copy(alpha = contentAlpha),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 private fun DeniedCodecHandling.availableOutput(): DeniedCodecHandling =
