@@ -419,7 +419,6 @@ internal fun DiscoverSection(
             items = uiState.discoverResults,
             isLoading = uiState.discoverLoadingMore,
             hasMore = uiState.discoverHasMore || uiState.pendingDiscoverResults.isNotEmpty(),
-            currentPage = uiState.discoverPage,
             supportsSkip = catalog.supportsSkip || uiState.pendingDiscoverResults.isNotEmpty(),
             skipStep = catalog.skipStep
         )

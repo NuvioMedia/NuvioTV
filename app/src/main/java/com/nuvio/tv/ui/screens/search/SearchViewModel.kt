@@ -167,7 +167,6 @@ class SearchViewModel @Inject constructor(
     private var hasRenderedFirstCatalog = false
     private var pendingCatalogResponses = 0
     private var revealBatchAfterNextDiscoverFetch = false
-    private var userSelectedDiscoverCatalog = false
     private var hideUnreleasedContent = false
 
     private companion object {
@@ -202,7 +201,6 @@ class SearchViewModel @Inject constructor(
                     discoverAddonsJob?.cancel()
                     discoverAddonsJob = null
                     revealBatchAfterNextDiscoverFetch = false
-                    userSelectedDiscoverCatalog = false
                     _uiState.update {
                         it.copy(
                             discoverInitialized = false,
@@ -1084,10 +1082,9 @@ class SearchViewModel @Inject constructor(
             return
         }
 
-        val savedCatalogKey = discoverSelectionDataStore.getSelectedCatalogKey()
         val selectedCatalog = resolveDiscoverCatalog(
             catalogs = discoverCatalogs,
-            preferredKey = if (userSelectedDiscoverCatalog) previousState.selectedDiscoverCatalogKey else savedCatalogKey,
+            preferredKey = previousState.selectedDiscoverCatalogKey,
             currentKey = previousState.selectedDiscoverCatalogKey
         )
         val selectedCatalogChanged = previousState.selectedDiscoverCatalogKey != selectedCatalog?.key
@@ -1115,11 +1112,6 @@ class SearchViewModel @Inject constructor(
                     discoverNextSkip = 0
                 )
             }
-            if (savedCatalogKey == null && selectedCatalog != null) {
-                viewModelScope.launch {
-                    discoverSelectionDataStore.setSelectedCatalogKey(selectedCatalog.key)
-                }
-            }
             if (selectedCatalog != null) {
                 fetchDiscoverContent(reset = true)
             }
@@ -1136,7 +1128,6 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun selectDiscoverType(type: String) {
-        userSelectedDiscoverCatalog = true
         resetDiscoverModernTransientState()
         val catalogs = _uiState.value.discoverCatalogs
         val selectedCatalog = pickDiscoverCatalog(
@@ -1156,17 +1147,11 @@ class SearchViewModel @Inject constructor(
                 discoverHasMore = true
             )
         }
-        selectedCatalog?.let { catalog ->
-            viewModelScope.launch {
-                discoverSelectionDataStore.setSelectedCatalogKey(catalog.key)
-            }
-        }
         fetchDiscoverContent(reset = true)
     }
 
     private fun selectDiscoverCatalog(catalogKey: String) {
         val catalog = _uiState.value.discoverCatalogs.firstOrNull { it.key == catalogKey } ?: return
-        userSelectedDiscoverCatalog = true
         resetDiscoverModernTransientState()
         _uiState.update {
             it.copy(
@@ -1178,9 +1163,6 @@ class SearchViewModel @Inject constructor(
                 discoverNextSkip = 0,
                 discoverHasMore = true
             )
-        }
-        viewModelScope.launch {
-            discoverSelectionDataStore.setSelectedCatalogKey(catalog.key)
         }
         fetchDiscoverContent(reset = true)
     }
