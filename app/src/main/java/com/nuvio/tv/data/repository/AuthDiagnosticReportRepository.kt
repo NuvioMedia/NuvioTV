@@ -27,18 +27,18 @@ class AuthDiagnosticReportRepository @Inject constructor(
     )
 
     suspend fun submit(report: AuthDiagnosticReportRequestDto): Result<String> = mutex.withLock {
-        drainQueuedLocked()
+        val remaining = drainQueuedLocked()
         return@withLock try {
             Result.success(upload(report))
         } catch (e: Exception) {
-            enqueueLocked(report)
+            queue.write(remaining + report)
             Result.failure(e)
         }
     }
 
-    private suspend fun drainQueuedLocked() {
+    private suspend fun drainQueuedLocked(): List<AuthDiagnosticReportRequestDto> {
         val queued = queue.read()
-        if (queued.isEmpty()) return
+        if (queued.isEmpty()) return emptyList()
         val remaining = mutableListOf<AuthDiagnosticReportRequestDto>()
         var blocked = false
         queued.forEach { report ->
@@ -53,7 +53,8 @@ class AuthDiagnosticReportRepository @Inject constructor(
                 }
             }
         }
-        queue.write(remaining)
+        if (remaining.size != queued.size) queue.write(remaining)
+        return remaining
     }
 
     private suspend fun upload(report: AuthDiagnosticReportRequestDto): String {
@@ -70,9 +71,6 @@ class AuthDiagnosticReportRepository @Inject constructor(
             ?: error("Auth diagnostics upload failed: missing report id")
     }
 
-    private suspend fun enqueueLocked(report: AuthDiagnosticReportRequestDto) {
-        queue.enqueue(report)
-    }
 }
 
 class AuthDiagnosticReportQueue(
@@ -81,10 +79,6 @@ class AuthDiagnosticReportQueue(
     private val maxReports: Int = 50
 ) {
     private val adapter = moshi.adapter(AuthDiagnosticReportRequestDto::class.java)
-
-    suspend fun enqueue(report: AuthDiagnosticReportRequestDto) {
-        write(read() + report)
-    }
 
     suspend fun read(): List<AuthDiagnosticReportRequestDto> = withContext(Dispatchers.IO) {
         if (!queueFile.exists()) return@withContext emptyList()
