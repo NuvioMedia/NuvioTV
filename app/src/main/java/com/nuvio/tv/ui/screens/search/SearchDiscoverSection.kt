@@ -475,6 +475,7 @@ internal fun DiscoverSection(
     val pendingRowFocusIndex = remember { mutableStateOf<Int?>(null) }
     val pendingRowFocusNonce = remember { mutableIntStateOf(0) }
     val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
+    val lastNavGapMs = remember { mutableLongStateOf(Long.MAX_VALUE) }
     val heroFocusSettleDelayMs = remember { mutableLongStateOf(MODERN_HERO_FOCUS_DEBOUNCE_MS) }
     val focusedCatalogSelection = remember { mutableStateOf<FocusedCatalogSelection?>(null) }
     val expandedCatalogFocusKey = remember { mutableStateOf<String?>(null) }
@@ -560,79 +561,6 @@ internal fun DiscoverSection(
             currentIdx > 0
         }
     }
-    BackHandler(enabled = shouldInterceptBack.value) {
-        focusedItemByRow[rowKey] = 0
-        activeItemIndex.intValue = 0
-        pendingRowFocusKey.value = rowKey
-        pendingRowFocusIndex.value = 0
-        pendingRowFocusNonce.intValue++
-        coroutineScope.launch {
-            rowListStates[rowKey]?.scrollToItem(0, 0)
-        }
-    }
-
-    // Clear expansion & trailer as soon as focus leaves the poster row or a dropdown/sidebar opens.
-    LaunchedEffect(
-        posterRowHasFocus.value,
-        focusedCatalogSelection.value?.focusKey,
-        expansionInteractionNonce.intValue,
-        shouldActivateFocusedPosterFlow,
-        trailerPlaybackTarget,
-        uiState.focusedPosterBackdropExpandDelaySeconds,
-        isSidebarExpanded.value,
-        expandedPicker
-    ) {
-        expandedCatalogFocusKey.value = null
-        endedHeroTrailerFocusKey = null
-        if (!posterRowHasFocus.value) return@LaunchedEffect
-        if (!shouldActivateFocusedPosterFlow) return@LaunchedEffect
-        if (isSidebarExpanded.value || expandedPicker != null) return@LaunchedEffect
-        val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
-        if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
-        val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
-        delay(expansionDelayMs)
-        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        if (posterRowHasFocus.value &&
-            shouldActivateFocusedPosterFlow &&
-            !isSidebarExpanded.value &&
-            expandedPicker == null &&
-            focusedCatalogSelection.value?.focusKey == selection.focusKey
-        ) {
-            expandedCatalogFocusKey.value = selection.focusKey
-        }
-    }
-
-    LaunchedEffect(
-        posterRowHasFocus.value,
-        focusedCatalogSelection.value?.focusKey,
-        effectiveAutoplayEnabled,
-        isSidebarExpanded.value,
-        expandedPicker
-    ) {
-        if (!posterRowHasFocus.value || !effectiveAutoplayEnabled || isSidebarExpanded.value || expandedPicker != null) {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
-        }
-        val selection = focusedCatalogSelection.value ?: run {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
-        }
-        val payload = selection.payload as? ModernPayload.Catalog ?: run {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
-        }
-        if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
-        delay(150)
-        if (!posterRowHasFocus.value || focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
-        onRequestTrailerPreview(
-            payload.itemId,
-            payload.trailerTitle,
-            payload.trailerReleaseInfo,
-            payload.trailerApiType
-        )
-        lastRequestedTrailerFocusKey = selection.focusKey
-    }
-
     val displayedItemState = remember(carouselRow) {
         derivedStateOf {
             val row = carouselRow ?: return@derivedStateOf null
@@ -646,21 +574,99 @@ internal fun DiscoverSection(
         }
     }
 
-    LaunchedEffect(activeItemIndex.intValue, carouselRow?.key) {
-        if (!posterRowHasFocus.value) return@LaunchedEffect
-        val timeSinceLast = System.currentTimeMillis() - lastHeroNavigationAtMs.longValue
-        if (timeSinceLast in 1..300) {
-            isRapidHorizontalNav.value = true
-        }
-        delay(heroFocusSettleDelayMs.longValue)
-        isRapidHorizontalNav.value = false
-    }
+    val latestOnRestoreFocusedItemHandled = rememberUpdatedState(onRestoreFocusedItemHandled)
+    val latestOnDiscoverItemFocused = rememberUpdatedState(onDiscoverItemFocused)
+    val latestOnLoadMore = rememberUpdatedState(onLoadMore)
 
-    // Keep item 0 (or last viewed item) enriched while the user browses the selectors.
-    LaunchedEffect(displayedItemState.value?.metaPreview?.id, posterRowHasFocus.value, filterKey) {
-        if (posterRowHasFocus.value) return@LaunchedEffect
-        val preview = displayedItemState.value?.metaPreview ?: return@LaunchedEffect
-        onItemFocus(preview)
+    DiscoverIsolatedReadScope {
+        BackHandler(enabled = shouldInterceptBack.value) {
+            focusedItemByRow[rowKey] = 0
+            activeItemIndex.intValue = 0
+            pendingRowFocusKey.value = rowKey
+            pendingRowFocusIndex.value = 0
+            pendingRowFocusNonce.intValue++
+            coroutineScope.launch {
+                rowListStates[rowKey]?.scrollToItem(0, 0)
+            }
+        }
+
+        // Clear expansion & trailer as soon as focus leaves the poster row or a dropdown/sidebar opens.
+        LaunchedEffect(
+            posterRowHasFocus.value,
+            focusedCatalogSelection.value?.focusKey,
+            expansionInteractionNonce.intValue,
+            shouldActivateFocusedPosterFlow,
+            trailerPlaybackTarget,
+            uiState.focusedPosterBackdropExpandDelaySeconds,
+            isSidebarExpanded.value,
+            expandedPicker
+        ) {
+            expandedCatalogFocusKey.value = null
+            endedHeroTrailerFocusKey = null
+            if (!posterRowHasFocus.value) return@LaunchedEffect
+            if (!shouldActivateFocusedPosterFlow) return@LaunchedEffect
+            if (isSidebarExpanded.value || expandedPicker != null) return@LaunchedEffect
+            val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
+            if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
+            val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
+            delay(expansionDelayMs)
+            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+            if (posterRowHasFocus.value &&
+                shouldActivateFocusedPosterFlow &&
+                !isSidebarExpanded.value &&
+                expandedPicker == null &&
+                focusedCatalogSelection.value?.focusKey == selection.focusKey
+            ) {
+                expandedCatalogFocusKey.value = selection.focusKey
+            }
+        }
+
+        LaunchedEffect(
+            posterRowHasFocus.value,
+            focusedCatalogSelection.value?.focusKey,
+            effectiveAutoplayEnabled,
+            isSidebarExpanded.value,
+            expandedPicker
+        ) {
+            if (!posterRowHasFocus.value || !effectiveAutoplayEnabled || isSidebarExpanded.value || expandedPicker != null) {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            val selection = focusedCatalogSelection.value ?: run {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            val payload = selection.payload as? ModernPayload.Catalog ?: run {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            if (selection.focusKey == lastRequestedTrailerFocusKey) return@LaunchedEffect
+            delay(150)
+            if (!posterRowHasFocus.value || focusedCatalogSelection.value?.focusKey != selection.focusKey) return@LaunchedEffect
+            onRequestTrailerPreview(
+                payload.itemId,
+                payload.trailerTitle,
+                payload.trailerReleaseInfo,
+                payload.trailerApiType
+            )
+            lastRequestedTrailerFocusKey = selection.focusKey
+        }
+
+        LaunchedEffect(activeItemIndex.intValue, carouselRow?.key) {
+            if (!posterRowHasFocus.value) return@LaunchedEffect
+            if (lastNavGapMs.longValue in 1..300) {
+                isRapidHorizontalNav.value = true
+            }
+            delay(heroFocusSettleDelayMs.longValue)
+            isRapidHorizontalNav.value = false
+        }
+
+        // Keep item 0 (or last viewed item) enriched while the user browses the selectors.
+        LaunchedEffect(displayedItemState.value?.metaPreview?.id, posterRowHasFocus.value, filterKey) {
+            if (posterRowHasFocus.value) return@LaunchedEffect
+            val preview = displayedItemState.value?.metaPreview ?: return@LaunchedEffect
+            onItemFocus(preview)
+        }
     }
 
     val resolvedHeroState = remember(
@@ -723,8 +729,10 @@ internal fun DiscoverSection(
     }
 
     var heroTrailerFirstFrameRendered by remember { mutableStateOf(false) }
-    LaunchedEffect(heroTrailerUrlsState.value.first) {
-        heroTrailerFirstFrameRendered = false
+    DiscoverIsolatedReadScope {
+        LaunchedEffect(heroTrailerUrlsState.value.first) {
+            heroTrailerFirstFrameRendered = false
+        }
     }
 
     val liveHeroSceneState = remember(
@@ -767,7 +775,13 @@ internal fun DiscoverSection(
         currentLiveHeroSceneStateHolder.value = latestLive
         isRapidHorizontalNavHolder.value = rapidNav
         if (!rapidNav && !latestLive.enrichmentActive) {
-            stableHeroSceneStateRef.value = latestLive
+            val hasNewPreview = latestLive.preview?.title?.isNotBlank() == true &&
+                stableHeroSceneStateRef.value?.preview != latestLive.preview
+            val hasNewBackdrop = latestLive.heroBackdrop != null &&
+                stableHeroSceneStateRef.value?.heroBackdrop != latestLive.heroBackdrop
+            if (hasNewPreview || hasNewBackdrop) {
+                stableHeroSceneStateRef.value = latestLive
+            }
         } else if (latestLive.preview == null && carouselRow == null) {
             stableHeroSceneStateRef.value = latestLive
         }
@@ -801,6 +815,9 @@ internal fun DiscoverSection(
             }
         }
 
+        val onHeroTrailerEnded = remember { { endedHeroTrailerFocusKey = expandedCatalogFocusKey.value } }
+        val onHeroFirstFrameRendered = remember { { heroTrailerFirstFrameRendered = true } }
+
         ModernHeroScene(
             state = heroSceneStateLambda,
             isFullScreen = isFullScreenLambda,
@@ -808,8 +825,8 @@ internal fun DiscoverSection(
             modifier = heroMediaModifier,
             requestWidthPx = heroMediaWidthPx,
             requestHeightPx = heroMediaHeightPx,
-            onTrailerEnded = { endedHeroTrailerFocusKey = expandedCatalogFocusKey.value },
-            onFirstFrameRendered = { heroTrailerFirstFrameRendered = true },
+            onTrailerEnded = onHeroTrailerEnded,
+            onFirstFrameRendered = onHeroFirstFrameRendered,
             trailerOwner = DISCOVER_HERO_TRAILER_OWNER,
             seedBackdropFromSharedState = false
         )
@@ -1077,6 +1094,44 @@ internal fun DiscoverSection(
                             }
                             val isVerticalRowsScrollingState = remember { mutableStateOf(false) }
 
+                            val onPendingRowFocusClearedLambda = remember {
+                                {
+                                    pendingRowFocusKey.value = null
+                                    pendingRowFocusIndex.value = null
+                                    latestOnRestoreFocusedItemHandled.value()
+                                }
+                            }
+                            val onRowItemFocusedLambda = remember {
+                                { focusedKey: String, index: Int, _: Boolean ->
+                                    val now = System.currentTimeMillis()
+                                    val timeSinceLast = now - lastHeroNavigationAtMs.longValue
+                                    if (activeRowKey.value != focusedKey || activeItemIndex.intValue != index) {
+                                        lastNavGapMs.longValue = if (lastHeroNavigationAtMs.longValue == 0L) Long.MAX_VALUE else timeSinceLast
+                                        heroFocusSettleDelayMs.longValue =
+                                            if (lastHeroNavigationAtMs.longValue != 0L && timeSinceLast in 1 until 130L) 400L
+                                            else MODERN_HERO_FOCUS_DEBOUNCE_MS
+                                        lastHeroNavigationAtMs.longValue = now
+                                    }
+                                    activeRowKey.value = focusedKey
+                                    activeItemIndex.intValue = index
+                                    focusedItemByRow[focusedKey] = index
+                                    latestOnDiscoverItemFocused.value(index)
+                                }
+                            }
+                            val onContinueWatchingClickLambda = remember { { _: com.nuvio.tv.ui.screens.home.ContinueWatchingItem -> } }
+                            val onContinueWatchingOptionsLambda = remember { { _: com.nuvio.tv.ui.screens.home.ContinueWatchingItem -> } }
+                            val onCatalogSelectionFocusedLambda = remember {
+                                { selection: FocusedCatalogSelection ->
+                                    if (posterRowHasFocus.value && focusedCatalogSelection.value != selection) {
+                                        focusedCatalogSelection.value = selection
+                                    }
+                                }
+                            }
+                            val onNavigateToFolderDetailLambda = remember { { _: String, _: String -> } }
+                            val onLoadMoreCatalogLambda = remember { { _: String, _: String, _: String -> latestOnLoadMore.value() } }
+                            val onBackdropInteractionLambda = remember { { expansionInteractionNonce.intValue++; Unit } }
+                            val onExpandedCatalogFocusKeyChangeLambda = remember { { key: String? -> expandedCatalogFocusKey.value = key } }
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1106,23 +1161,8 @@ internal fun DiscoverSection(
                                     pendingRowFocusKey = pendingRowFocusKey,
                                     pendingRowFocusIndex = pendingRowFocusIndex,
                                     pendingRowFocusNonce = pendingRowFocusNonce,
-                                    onPendingRowFocusCleared = {
-                                        pendingRowFocusKey.value = null
-                                        pendingRowFocusIndex.value = null
-                                        onRestoreFocusedItemHandled()
-                                    },
-                                    onRowItemFocused = { focusedKey, index, _ ->
-                                        val now = System.currentTimeMillis()
-                                        val timeSinceLast = now - lastHeroNavigationAtMs.longValue
-                                        heroFocusSettleDelayMs.longValue =
-                                            if (lastHeroNavigationAtMs.longValue != 0L && timeSinceLast in 1 until 130L) 400L
-                                            else MODERN_HERO_FOCUS_DEBOUNCE_MS
-                                        lastHeroNavigationAtMs.longValue = now
-                                        activeRowKey.value = focusedKey
-                                        activeItemIndex.intValue = index
-                                        focusedItemByRow[focusedKey] = index
-                                        onDiscoverItemFocused(index)
-                                    },
+                                    onPendingRowFocusCleared = onPendingRowFocusClearedLambda,
+                                    onRowItemFocused = onRowItemFocusedLambda,
                                     useLandscapePosters = useLandscapePosters,
                                     alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
                                     showLabels = uiState.modernPosterLabelsEnabled,
@@ -1144,23 +1184,19 @@ internal fun DiscoverSection(
                                     useEpisodeThumbnails = false,
                                     continueWatchingCardStyle = com.nuvio.tv.domain.model.ContinueWatchingCardStyle.CARD,
                                     continueWatchingCornerRadius = uiState.posterCardCornerRadiusDp.dp,
-                                    onContinueWatchingClick = {},
-                                    onContinueWatchingOptions = {},
+                                    onContinueWatchingClick = onContinueWatchingClickLambda,
+                                    onContinueWatchingOptions = onContinueWatchingOptionsLambda,
                                     isCatalogItemWatched = isCatalogItemWatched,
                                     onCatalogItemLongPress = onItemLongPress,
                                     onItemFocus = onItemFocus,
                                     onPreloadAdjacentItem = onPreloadAdjacentItem,
                                     enrichedPreviews = stableEnrichedPreviews,
-                                    onCatalogSelectionFocused = { selection ->
-                                        if (posterRowHasFocus.value && focusedCatalogSelection.value != selection) {
-                                            focusedCatalogSelection.value = selection
-                                        }
-                                    },
+                                    onCatalogSelectionFocused = onCatalogSelectionFocusedLambda,
                                     onNavigateToDetail = onNavigateToDetail,
-                                    onNavigateToFolderDetail = { _, _ -> },
-                                    onLoadMoreCatalog = { _, _, _ -> onLoadMore() },
-                                    onBackdropInteraction = { expansionInteractionNonce.intValue++ },
-                                    onExpandedCatalogFocusKeyChange = { expandedCatalogFocusKey.value = it },
+                                    onNavigateToFolderDetail = onNavigateToFolderDetailLambda,
+                                    onLoadMoreCatalog = onLoadMoreCatalogLambda,
+                                    onBackdropInteraction = onBackdropInteractionLambda,
+                                    onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChangeLambda,
                                     sharedPlaceholderShimmerOffsetState = null,
                                     itemFocusRequesters = stableItemFocusRequesters,
                                     showRowTitle = false

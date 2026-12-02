@@ -25,6 +25,8 @@ import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
 import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.domain.model.MDBListRatings
+import com.nuvio.tv.domain.model.MDBListRatingsResult
 import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.PosterShape
@@ -35,6 +37,7 @@ import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.components.posteroptions.PosterOptionsController
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -45,7 +48,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -708,6 +713,209 @@ class SearchDiscoverModernTest {
         assertEquals(1, viewModel.openSearchBarTrigger.value)
     }
 
+    @Test
+    fun `onDiscoverItemFocus publishes external meta tmdb enrichment and mdblist ratings in a single emission`() = runTest(mainDispatcher) {
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        val metaRepo = mockk<MetaRepository>(relaxed = true)
+        val mdbRepo = mockk<MDBListRepository>(relaxed = true)
+        every { mdbRepo.isAvailable(any()) } returns true
+        coEvery { mdbRepo.cachedRatingsForMeta(any(), any(), any(), any()) } returns null
+        coEvery { mdbRepo.getRatingsForMeta(any(), "tt8889991", "movie") } returns MDBListRatingsResult(
+            ratings = MDBListRatings(imdb = 8.6, tomatoes = 92.0),
+            hasImdbRating = true
+        )
+        every {
+            metaRepo.getMetaFromAllAddons("movie", "tt8889991", "https://cinemeta.test")
+        } returns flowOf(NetworkResult.Error("Source addon sufficient", NetworkResult.SOURCE_SUFFICIENT_CODE))
+        every {
+            metaRepo.getMetaFromAllAddons("movie", "tt8889991", null)
+        } returns flowOf(
+            NetworkResult.Success(
+                com.nuvio.tv.domain.model.Meta(
+                    id = "tt8889991",
+                    type = ContentType.MOVIE,
+                    name = "External Name",
+                    poster = "https://img.test/p.jpg",
+                    posterShape = PosterShape.POSTER,
+                    background = "https://img.test/ext_bg.jpg",
+                    logo = "https://img.test/ext_logo.png",
+                    description = "External description",
+                    releaseInfo = "2024",
+                    imdbRating = 7.9f,
+                    genres = listOf("Drama"),
+                    runtime = "110 min",
+                    director = emptyList(),
+                    cast = emptyList(),
+                    videos = emptyList(),
+                    country = "IT",
+                    awards = null,
+                    language = "it",
+                    links = emptyList()
+                )
+            )
+        )
+        coEvery { tmdbService.ensureTmdbId("tt8889991", "movie") } returns "888"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "888", contentType = ContentType.MOVIE, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "TMDB Titolo",
+            description = "TMDB Descrizione",
+            genres = listOf("Sci-Fi"),
+            backdrop = "https://img.test/tmdb_bg.jpg",
+            logo = "https://img.test/tmdb_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2024",
+            rating = null,
+            runtimeMinutes = 122,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = "PG-13",
+            status = "Released",
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = mockLayoutPreferences(preferExternalMetaAddonDetail = true),
+            metaRepository = metaRepo,
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = true, language = "it"),
+            mdbListSettings = MDBListSettings(enabled = true, showOnHero = true),
+            mdbListRepository = mdbRepo
+        )
+        viewModel.ensureDiscoverModernLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        val emissions = mutableListOf<Map<String, MetaPreview>>()
+        val collectorJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.enrichedPreviews.collect { map ->
+                if (map.isNotEmpty()) emissions.add(map)
+            }
+        }
+
+        val item = MetaPreview(
+            id = "tt8889991",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Original Title",
+            poster = "https://img.test/p.jpg",
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2024",
+            imdbRating = null,
+            genres = emptyList(),
+            sourceAddonBaseUrl = "https://cinemeta.test"
+        )
+        viewModel._uiState.update { it.copy(discoverResults = listOf(item)) }
+        viewModel.onDiscoverItemFocus(item)
+        advanceTimeBy(300)
+        advanceUntilIdle()
+        collectorJob.cancel()
+
+        assertEquals(1, emissions.size)
+        val merged = emissions.single()["tt8889991"]
+        assertEquals("TMDB Titolo", merged?.name)
+        assertEquals("TMDB Descrizione", merged?.description)
+        assertEquals("https://img.test/tmdb_logo.png", merged?.logo)
+        assertEquals("IT", merged?.country)
+        assertEquals(92.0, merged?.mdbListRatings?.tomatoes)
+        assertEquals(8.6f, merged?.imdbRating)
+    }
+
+    @Test
+    fun `preloadAdjacentDiscoverItem warms full hero enrichment including mdblist before focus`() = runTest(mainDispatcher) {
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        val mdbRepo = mockk<MDBListRepository>(relaxed = true)
+        every { mdbRepo.isAvailable(any()) } returns true
+        coEvery { mdbRepo.cachedRatingsForMeta(any(), any(), any(), any()) } returns null
+        coEvery { mdbRepo.getRatingsForMeta(any(), "tt8889992", "movie") } returns MDBListRatingsResult(
+            ratings = MDBListRatings(imdb = 7.8),
+            hasImdbRating = true
+        )
+        coEvery { tmdbService.ensureTmdbId("tt8889992", "movie") } returns "889"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "889", contentType = ContentType.MOVIE, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "Adjacent Title",
+            description = "Adjacent Description",
+            genres = listOf("Action"),
+            backdrop = "https://img.test/adj_bg.jpg",
+            logo = "https://img.test/adj_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2025",
+            rating = null,
+            runtimeMinutes = 100,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = null,
+            status = null,
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = mockLayoutPreferences(),
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = true, language = "it"),
+            mdbListSettings = MDBListSettings(enabled = true, showOnHero = true),
+            mdbListRepository = mdbRepo
+        )
+        viewModel.ensureDiscoverModernLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        val adjacentItem = MetaPreview(
+            id = "tt8889992",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Raw Adjacent",
+            poster = "https://img.test/adj_p.jpg",
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2025",
+            imdbRating = null,
+            genres = emptyList()
+        )
+        viewModel._uiState.update { it.copy(discoverResults = listOf(adjacentItem)) }
+
+        viewModel.preloadAdjacentDiscoverItem(adjacentItem)
+        advanceTimeBy(200)
+        advanceUntilIdle()
+
+        val cached = viewModel.enrichedPreviews.first { "tt8889992" in it }["tt8889992"]
+        assertEquals("Adjacent Description", cached?.description)
+        assertEquals("https://img.test/adj_logo.png", cached?.logo)
+        assertEquals(7.8, cached?.mdbListRatings?.imdb)
+
+        viewModel.onDiscoverItemFocus(adjacentItem)
+        advanceUntilIdle()
+        assertNull(viewModel.enrichingItemId.value)
+        coVerify(exactly = 1) { tmdbService.ensureTmdbId("tt8889992", "movie") }
+    }
+
     private fun mockLayoutPreferences(
         selectedLayout: HomeLayout = HomeLayout.MODERN,
         classicFocusGradient: Boolean = false,
@@ -756,6 +964,7 @@ class SearchDiscoverModernTest {
         tmdbMetadataService: TmdbMetadataService = mockk(relaxed = true),
         tmdbSettings: TmdbSettings = TmdbSettings(),
         mdbListSettings: MDBListSettings = MDBListSettings(),
+        mdbListRepository: MDBListRepository? = null,
         trailerService: TrailerService = mockk(relaxed = true),
         trailerPlayerPool: TrailerPlayerPool = mockk(relaxed = true),
         backgroundTrailerController: BackgroundTrailerController = mockk(relaxed = true)
@@ -777,8 +986,9 @@ class SearchDiscoverModernTest {
         every { tmdbSettingsStore.settings } returns MutableStateFlow(tmdbSettings)
         val mdbSettingsStore = mockk<MDBListSettingsDataStore>()
         every { mdbSettingsStore.settings } returns MutableStateFlow(mdbListSettings)
-        val mdbRepo = mockk<MDBListRepository>(relaxed = true)
-        every { mdbRepo.isAvailable(any()) } returns mdbListSettings.enabled
+        val mdbRepo = mdbListRepository ?: mockk<MDBListRepository>(relaxed = true).also {
+            every { it.isAvailable(any()) } returns mdbListSettings.enabled
+        }
 
         return SearchViewModel(
             addonRepository = addonRepo,

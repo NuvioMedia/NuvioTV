@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,6 +267,7 @@ internal fun ModernSearchResults(
     val pendingRowFocusIndex = remember { mutableStateOf<Int?>(null) }
     val pendingRowFocusNonce = remember { mutableIntStateOf(0) }
     val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
+    val lastNavGapMs = remember { mutableLongStateOf(Long.MAX_VALUE) }
     val heroFocusSettleDelayMs = remember { mutableLongStateOf(MODERN_HERO_FOCUS_DEBOUNCE_MS) }
     val lastFocusedContinueWatchingIndex = remember { mutableIntStateOf(-1) }
     val focusedCatalogSelection = remember { mutableStateOf<FocusedCatalogSelection?>(null) }
@@ -387,22 +389,24 @@ internal fun ModernSearchResults(
         pendingRowFocusNonce.intValue++
     }
 
-    BackHandler(enabled = !searchBarRevealed && resultsHaveFocus && !inputRowHasFocus && !backToFieldLatched) {
-        val currentRowKey = activeRowKey.value
-        val currentIdx = currentRowKey?.let { focusedItemByRow[it] } ?: activeItemIndex.intValue
-        if (currentIdx > 0 && currentRowKey != null) {
-            focusedItemByRow[currentRowKey] = 0
-            activeItemIndex.intValue = 0
-            pendingRowFocusKey.value = currentRowKey
-            pendingRowFocusIndex.value = 0
-            pendingRowFocusNonce.intValue++
-            coroutineScope.launch {
-                rowListStates[currentRowKey]?.scrollToItem(0, 0)
+    SearchResultsIsolatedReadScope {
+        BackHandler(enabled = !searchBarRevealed && resultsHaveFocus && !inputRowHasFocus && !backToFieldLatched) {
+            val currentRowKey = activeRowKey.value
+            val currentIdx = currentRowKey?.let { focusedItemByRow[it] } ?: activeItemIndex.intValue
+            if (currentIdx > 0 && currentRowKey != null) {
+                focusedItemByRow[currentRowKey] = 0
+                activeItemIndex.intValue = 0
+                pendingRowFocusKey.value = currentRowKey
+                pendingRowFocusIndex.value = 0
+                pendingRowFocusNonce.intValue++
+                coroutineScope.launch {
+                    rowListStates[currentRowKey]?.scrollToItem(0, 0)
+                }
+            } else {
+                expandedCatalogFocusKey.value = null
+                onBackToFieldLatchedChange(true)
+                revealAndFocusInput(true)
             }
-        } else {
-            expandedCatalogFocusKey.value = null
-            onBackToFieldLatchedChange(true)
-            revealAndFocusInput(true)
         }
     }
 
@@ -430,70 +434,72 @@ internal fun ModernSearchResults(
         }
     }
 
-    LaunchedEffect(
-        resultsHaveFocus,
-        searchBarRevealed,
-        focusedCatalogSelection.value?.focusKey,
-        expansionInteractionNonce.intValue,
-        metrics.shouldActivateFocusedPosterFlow,
-        metrics.trailerPlaybackTarget,
-        uiState.focusedPosterBackdropExpandDelaySeconds,
-        isSidebarExpanded.value
-    ) {
-        expandedCatalogFocusKey.value = null
-        endedHeroTrailerFocusKey = null
-        if (!resultsHaveFocus || searchBarRevealed || !metrics.shouldActivateFocusedPosterFlow || isSidebarExpanded.value) {
-            return@LaunchedEffect
-        }
-        val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
-        if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
-        if (selection.payload.itemId.startsWith("__placeholder_")) return@LaunchedEffect
-        val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
-        delay(expansionDelayMs)
-        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        if (resultsHaveFocus &&
-            !searchBarRevealed &&
-            metrics.shouldActivateFocusedPosterFlow &&
-            !isSidebarExpanded.value &&
-            focusedCatalogSelection.value?.focusKey == selection.focusKey
+    SearchResultsIsolatedReadScope {
+        LaunchedEffect(
+            resultsHaveFocus,
+            searchBarRevealed,
+            focusedCatalogSelection.value?.focusKey,
+            expansionInteractionNonce.intValue,
+            metrics.shouldActivateFocusedPosterFlow,
+            metrics.trailerPlaybackTarget,
+            uiState.focusedPosterBackdropExpandDelaySeconds,
+            isSidebarExpanded.value
         ) {
-            expandedCatalogFocusKey.value = selection.focusKey
+            expandedCatalogFocusKey.value = null
+            endedHeroTrailerFocusKey = null
+            if (!resultsHaveFocus || searchBarRevealed || !metrics.shouldActivateFocusedPosterFlow || isSidebarExpanded.value) {
+                return@LaunchedEffect
+            }
+            val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
+            if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
+            if (selection.payload.itemId.startsWith("__placeholder_")) return@LaunchedEffect
+            val expansionDelayMs = (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
+            delay(expansionDelayMs)
+            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+            if (resultsHaveFocus &&
+                !searchBarRevealed &&
+                metrics.shouldActivateFocusedPosterFlow &&
+                !isSidebarExpanded.value &&
+                focusedCatalogSelection.value?.focusKey == selection.focusKey
+            ) {
+                expandedCatalogFocusKey.value = selection.focusKey
+            }
         }
-    }
 
-    LaunchedEffect(
-        resultsHaveFocus,
-        searchBarRevealed,
-        focusedCatalogSelection.value?.focusKey,
-        metrics.effectiveAutoplayEnabled,
-        isSidebarExpanded.value
-    ) {
-        if (!resultsHaveFocus || searchBarRevealed || !metrics.effectiveAutoplayEnabled || isSidebarExpanded.value) {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
+        LaunchedEffect(
+            resultsHaveFocus,
+            searchBarRevealed,
+            focusedCatalogSelection.value?.focusKey,
+            metrics.effectiveAutoplayEnabled,
+            isSidebarExpanded.value
+        ) {
+            if (!resultsHaveFocus || searchBarRevealed || !metrics.effectiveAutoplayEnabled || isSidebarExpanded.value) {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            val selection = focusedCatalogSelection.value ?: run {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            val payload = selection.payload as? ModernPayload.Catalog ?: run {
+                lastRequestedTrailerFocusKey = null
+                return@LaunchedEffect
+            }
+            if (payload.itemId.startsWith("__placeholder_") || selection.focusKey == lastRequestedTrailerFocusKey) {
+                return@LaunchedEffect
+            }
+            delay(150)
+            if (!resultsHaveFocus || searchBarRevealed || focusedCatalogSelection.value?.focusKey != selection.focusKey) {
+                return@LaunchedEffect
+            }
+            onRequestTrailerPreview(
+                payload.itemId,
+                payload.trailerTitle,
+                payload.trailerReleaseInfo,
+                payload.trailerApiType
+            )
+            lastRequestedTrailerFocusKey = selection.focusKey
         }
-        val selection = focusedCatalogSelection.value ?: run {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
-        }
-        val payload = selection.payload as? ModernPayload.Catalog ?: run {
-            lastRequestedTrailerFocusKey = null
-            return@LaunchedEffect
-        }
-        if (payload.itemId.startsWith("__placeholder_") || selection.focusKey == lastRequestedTrailerFocusKey) {
-            return@LaunchedEffect
-        }
-        delay(150)
-        if (!resultsHaveFocus || searchBarRevealed || focusedCatalogSelection.value?.focusKey != selection.focusKey) {
-            return@LaunchedEffect
-        }
-        onRequestTrailerPreview(
-            payload.itemId,
-            payload.trailerTitle,
-            payload.trailerReleaseInfo,
-            payload.trailerApiType
-        )
-        lastRequestedTrailerFocusKey = selection.focusKey
     }
 
     val currentPresentationState = rememberUpdatedState(presentation)
@@ -516,10 +522,12 @@ internal fun ModernSearchResults(
         .flatMap { it.items.list.asSequence() }
         .mapNotNull { it.metaPreview }
         .firstOrNull { !it.id.startsWith("__placeholder_") }
-    LaunchedEffect(firstCatalogItem?.id, uiState.isSearching, resultsHaveFocus) {
-        if (resultsHaveFocus || uiState.isSearching) return@LaunchedEffect
-        val item = firstCatalogItem ?: return@LaunchedEffect
-        onItemFocus(item)
+    SearchResultsIsolatedReadScope {
+        LaunchedEffect(firstCatalogItem?.id, uiState.isSearching, resultsHaveFocus) {
+            if (resultsHaveFocus || uiState.isSearching) return@LaunchedEffect
+            val item = firstCatalogItem ?: return@LaunchedEffect
+            onItemFocus(item)
+        }
     }
 
     val displayedItemState = remember {
@@ -536,17 +544,18 @@ internal fun ModernSearchResults(
         }
     }
 
-    LaunchedEffect(activeItemIndex.intValue, activeRowKey.value, resultsHaveFocus, searchBarRevealed) {
-        if (!resultsHaveFocus || searchBarRevealed) {
+    SearchResultsIsolatedReadScope {
+        LaunchedEffect(activeItemIndex.intValue, activeRowKey.value, resultsHaveFocus, searchBarRevealed) {
+            if (!resultsHaveFocus || searchBarRevealed) {
+                isRapidHorizontalNav.value = false
+                return@LaunchedEffect
+            }
+            if (lastNavGapMs.longValue in 1..300) {
+                isRapidHorizontalNav.value = true
+            }
+            delay(heroFocusSettleDelayMs.longValue)
             isRapidHorizontalNav.value = false
-            return@LaunchedEffect
         }
-        val timeSinceLast = System.currentTimeMillis() - lastHeroNavigationAtMs.longValue
-        if (timeSinceLast in 1..300) {
-            isRapidHorizontalNav.value = true
-        }
-        delay(heroFocusSettleDelayMs.longValue)
-        isRapidHorizontalNav.value = false
     }
 
     val resolvedHeroState = remember {
@@ -595,8 +604,10 @@ internal fun ModernSearchResults(
     }
 
     var heroTrailerFirstFrameRendered by remember { mutableStateOf(false) }
-    LaunchedEffect(heroTrailerUrlsState.value.first) {
-        heroTrailerFirstFrameRendered = false
+    SearchResultsIsolatedReadScope {
+        LaunchedEffect(heroTrailerUrlsState.value.first) {
+            heroTrailerFirstFrameRendered = false
+        }
     }
 
     val showHeroContentState = remember {
@@ -642,7 +653,43 @@ internal fun ModernSearchResults(
         }
     }
 
-    val heroSceneStateLambda = remember { { liveHeroSceneState.value } }
+    val stableHeroSceneStateRef = remember { mutableStateOf<ModernHeroSceneState?>(null) }
+    val currentLiveHeroSceneStateHolder = remember {
+        mutableStateOf(Snapshot.withoutReadObservation { liveHeroSceneState.value })
+    }
+    val isRapidHorizontalNavHolder = remember {
+        mutableStateOf(Snapshot.withoutReadObservation { isRapidHorizontalNav.value })
+    }
+
+    SearchResultsIsolatedReadScope {
+        val latestLive = liveHeroSceneState.value
+        val rapidNav = isRapidHorizontalNav.value
+        currentLiveHeroSceneStateHolder.value = latestLive
+        isRapidHorizontalNavHolder.value = rapidNav
+        if (!rapidNav && !latestLive.enrichmentActive) {
+            val hasNewPreview = latestLive.preview?.title?.isNotBlank() == true &&
+                stableHeroSceneStateRef.value?.preview != latestLive.preview
+            val hasNewBackdrop = latestLive.heroBackdrop != null &&
+                stableHeroSceneStateRef.value?.heroBackdrop != latestLive.heroBackdrop
+            if (hasNewPreview || hasNewBackdrop || !showHeroContentState.value) {
+                stableHeroSceneStateRef.value = latestLive
+            }
+        } else if (!showHeroContentState.value) {
+            stableHeroSceneStateRef.value = latestLive
+        }
+    }
+
+    val heroSceneStateLambda = remember {
+        {
+            val currentLive = currentLiveHeroSceneStateHolder.value
+            val isRapidNav = isRapidHorizontalNavHolder.value
+            val stable = stableHeroSceneStateRef.value
+            when {
+                isRapidNav && stable != null -> stable
+                else -> currentLive
+            }
+        }
+    }
 
     val stableEnrichedPreviews = remember(enrichedPreviews) {
         derivedStateOf { enrichedPreviews.value.asStable() }
@@ -684,6 +731,9 @@ internal fun ModernSearchResults(
             }
         }
 
+        val onHeroTrailerEnded = remember { { endedHeroTrailerFocusKey = expandedCatalogFocusKey.value } }
+        val onHeroFirstFrameRendered = remember { { heroTrailerFirstFrameRendered = true } }
+
         ModernHeroScene(
             state = heroSceneStateLambda,
             isFullScreen = remember(metrics.fullScreenBackdrop) { { metrics.fullScreenBackdrop } },
@@ -691,8 +741,8 @@ internal fun ModernSearchResults(
             modifier = heroMediaModifier,
             requestWidthPx = metrics.heroMediaWidthPx,
             requestHeightPx = metrics.heroMediaHeightPx,
-            onTrailerEnded = { endedHeroTrailerFocusKey = expandedCatalogFocusKey.value },
-            onFirstFrameRendered = { heroTrailerFirstFrameRendered = true },
+            onTrailerEnded = onHeroTrailerEnded,
+            onFirstFrameRendered = onHeroFirstFrameRendered,
             trailerOwner = SEARCH_HERO_TRAILER_OWNER,
             seedBackdropFromSharedState = false
         )
@@ -713,6 +763,79 @@ internal fun ModernSearchResults(
             modifier = Modifier.align(Alignment.BottomStart).then(metrics.heroMetadataModifier)
         )
 
+        val latestOnBackToFieldLatchedChange = rememberUpdatedState(onBackToFieldLatchedChange)
+        val latestOnSearchFocusRestored = rememberUpdatedState(onSearchFocusRestored)
+        val latestOnActivePositionChanged = rememberUpdatedState(onActivePositionChanged)
+        val latestOnNavigateToDetailWithSave = rememberUpdatedState(onNavigateToDetailWithSave)
+        val latestOnItemLongPress = rememberUpdatedState(onItemLongPress)
+
+        val onFastScrollingChangedLambda = remember { { scrolling: Boolean -> isFastScrolling.value = scrolling } }
+        val onRowItemFocusedInternalLambda = remember {
+            { rowKey: String, index: Int, _: Boolean ->
+                activeRowKey.value = rowKey
+                activeItemIndex.intValue = index
+                focusedItemByRow[rowKey] = index
+                latestOnBackToFieldLatchedChange.value(false)
+                if (restoringSearchFocus.value) {
+                    latestOnSearchFocusRestored.value()
+                }
+                latestOnActivePositionChanged.value(
+                    rowKey,
+                    index,
+                    captureRowScrollPositions(),
+                    verticalRowListState.firstVisibleItemIndex,
+                    verticalRowListState.firstVisibleItemScrollOffset
+                )
+            }
+        }
+        val onNavigateToDetailLambda = remember {
+            { itemId: String, itemType: String, addonBaseUrl: String ->
+                val currentRowKey = activeRowKey.value ?: currentPresentationState.value.rows.list.firstOrNull()?.key.orEmpty()
+                val currentIndex = focusedItemByRow[currentRowKey] ?: activeItemIndex.intValue
+                latestOnNavigateToDetailWithSave.value(
+                    itemId,
+                    itemType,
+                    addonBaseUrl,
+                    currentRowKey,
+                    currentIndex,
+                    captureRowScrollPositions(),
+                    verticalRowListState.firstVisibleItemIndex,
+                    verticalRowListState.firstVisibleItemScrollOffset
+                )
+            }
+        }
+        val onNavigateToFolderDetailLambda = remember { { _: String, _: String -> } }
+        val onContinueWatchingClickLambda = remember { { _: com.nuvio.tv.ui.screens.home.ContinueWatchingItem -> } }
+        val onContinueWatchingOptionsLambda = remember { { _: com.nuvio.tv.ui.screens.home.ContinueWatchingItem -> } }
+        val onRequestLazyCatalogLoadLambda = remember { { _: String -> } }
+        val onBackdropInteractionLambda = remember { { expansionInteractionNonce.intValue++; Unit } }
+        val onExpandedCatalogFocusKeyChangeLambda = remember { { key: String? -> expandedCatalogFocusKey.value = key } }
+        val onCatalogItemLongPressLambda = remember {
+            { item: MetaPreview, addonBaseUrl: String ->
+                val currentRowKey = activeRowKey.value ?: currentPresentationState.value.rows.list.firstOrNull()?.key.orEmpty()
+                latestOnItemLongPress.value(currentRowKey, item, addonBaseUrl)
+            }
+        }
+        val onPendingRowFocusClearedLambda = remember {
+            {
+                pendingRowFocusKey.value = null
+                pendingRowFocusIndex.value = null
+            }
+        }
+        val onActiveRowKeyChangeLambda = remember { { key: String? -> activeRowKey.value = key } }
+        val onActiveItemIndexChangeLambda = remember { { index: Int -> activeItemIndex.intValue = index } }
+        val onLastHeroNavigationAtMsChangeLambda = remember {
+            { ms: Long ->
+                lastNavGapMs.longValue = if (lastHeroNavigationAtMs.longValue == 0L) Long.MAX_VALUE else (ms - lastHeroNavigationAtMs.longValue)
+                lastHeroNavigationAtMs.longValue = ms
+            }
+        }
+        val onHeroFocusSettleDelayChangeLambda = remember { { settleDelay: Long -> heroFocusSettleDelayMs.longValue = settleDelay } }
+        val onLastFocusedContinueWatchingIndexChangeLambda = remember { { index: Int -> lastFocusedContinueWatchingIndex.intValue = index } }
+        val onFocusedCatalogSelectionChangeLambda = remember { { selection: FocusedCatalogSelection? -> focusedCatalogSelection.value = selection } }
+        val onFocusedHeroMediaNonceChangeLambda = remember { { nonce: Int -> focusedHeroMediaNonce.intValue = nonce } }
+        val onExpansionInteractionNonceChangeLambda = remember { { nonce: Int -> expansionInteractionNonce.intValue = nonce } }
+
         ModernHomeRowsList(
             isVerticalRowsScrollingState = isVerticalRowsScrollingState,
             carouselRows = presentation.rows,
@@ -724,61 +847,24 @@ internal fun ModernSearchResults(
             activeRowKey = activeRowKey,
             activeItemIndex = activeItemIndex,
             isFastScrolling = isFastScrolling,
-            onFastScrollingChanged = { isFastScrolling.value = it },
+            onFastScrollingChanged = onFastScrollingChangedLambda,
             contentFocusRequester = resultsContentFocusRequester,
             rowsViewportHeight = metrics.rowsViewportHeight,
             catalogBottomPadding = NuvioTheme.spacing.none,
             verticalRowBringIntoViewSpec = verticalRowBringIntoViewSpec,
-            onRowItemFocusedInternal = { rowKey, index, _ ->
-                val now = System.currentTimeMillis()
-                val timeSinceLast = now - lastHeroNavigationAtMs.longValue
-                heroFocusSettleDelayMs.longValue =
-                    if (lastHeroNavigationAtMs.longValue != 0L && timeSinceLast in 1 until 130L) 400L
-                    else MODERN_HERO_FOCUS_DEBOUNCE_MS
-                lastHeroNavigationAtMs.longValue = now
-                activeRowKey.value = rowKey
-                activeItemIndex.intValue = index
-                focusedItemByRow[rowKey] = index
-                onBackToFieldLatchedChange(false)
-                if (restoringSearchFocus.value) {
-                    onSearchFocusRestored()
-                }
-                onActivePositionChanged(
-                    rowKey,
-                    index,
-                    captureRowScrollPositions(),
-                    verticalRowListState.firstVisibleItemIndex,
-                    verticalRowListState.firstVisibleItemScrollOffset
-                )
-            },
-            onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                val currentRowKey = activeRowKey.value ?: presentation.rows.list.firstOrNull()?.key.orEmpty()
-                val currentIndex = focusedItemByRow[currentRowKey] ?: activeItemIndex.intValue
-                onNavigateToDetailWithSave(
-                    itemId,
-                    itemType,
-                    addonBaseUrl,
-                    currentRowKey,
-                    currentIndex,
-                    captureRowScrollPositions(),
-                    verticalRowListState.firstVisibleItemIndex,
-                    verticalRowListState.firstVisibleItemScrollOffset
-                )
-            },
-            onNavigateToFolderDetail = { _, _ -> },
+            onRowItemFocusedInternal = onRowItemFocusedInternalLambda,
+            onNavigateToDetail = onNavigateToDetailLambda,
+            onNavigateToFolderDetail = onNavigateToFolderDetailLambda,
             onLoadMoreCatalog = onLoadMoreCatalog,
-            onContinueWatchingClick = {},
-            onContinueWatchingOptions = {},
-            onRequestLazyCatalogLoad = {},
-            onBackdropInteraction = { expansionInteractionNonce.intValue++ },
+            onContinueWatchingClick = onContinueWatchingClickLambda,
+            onContinueWatchingOptions = onContinueWatchingOptionsLambda,
+            onRequestLazyCatalogLoad = onRequestLazyCatalogLoadLambda,
+            onBackdropInteraction = onBackdropInteractionLambda,
             onItemFocus = onItemFocus,
             onPreloadAdjacentItem = onPreloadAdjacentItem,
-            onExpandedCatalogFocusKeyChange = { expandedCatalogFocusKey.value = it },
+            onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChangeLambda,
             isCatalogItemWatched = isCatalogItemWatched,
-            onCatalogItemLongPress = { item, addonBaseUrl ->
-                val currentRowKey = activeRowKey.value ?: presentation.rows.list.firstOrNull()?.key.orEmpty()
-                onItemLongPress(currentRowKey, item, addonBaseUrl)
-            },
+            onCatalogItemLongPress = onCatalogItemLongPressLambda,
             enrichedPreviews = stableEnrichedPreviews,
             trailerPreviewUrls = stableTrailerPreviewUrls,
             trailerPreviewAudioUrls = stableTrailerPreviewAudioUrls,
@@ -806,22 +892,19 @@ internal fun ModernSearchResults(
             pendingRowFocusKey = pendingRowFocusKey,
             pendingRowFocusIndex = pendingRowFocusIndex,
             pendingRowFocusNonce = pendingRowFocusNonce,
-            onPendingRowFocusCleared = {
-                pendingRowFocusKey.value = null
-                pendingRowFocusIndex.value = null
-            },
-            onActiveRowKeyChange = { activeRowKey.value = it },
-            onActiveItemIndexChange = { activeItemIndex.intValue = it },
+            onPendingRowFocusCleared = onPendingRowFocusClearedLambda,
+            onActiveRowKeyChange = onActiveRowKeyChangeLambda,
+            onActiveItemIndexChange = onActiveItemIndexChangeLambda,
             lastHeroNavigationAtMs = lastHeroNavigationAtMs,
-            onLastHeroNavigationAtMsChange = { lastHeroNavigationAtMs.longValue = it },
-            onHeroFocusSettleDelayChange = { heroFocusSettleDelayMs.longValue = it },
+            onLastHeroNavigationAtMsChange = onLastHeroNavigationAtMsChangeLambda,
+            onHeroFocusSettleDelayChange = onHeroFocusSettleDelayChangeLambda,
             lastFocusedContinueWatchingIndex = lastFocusedContinueWatchingIndex,
-            onLastFocusedContinueWatchingIndexChange = { lastFocusedContinueWatchingIndex.intValue = it },
+            onLastFocusedContinueWatchingIndexChange = onLastFocusedContinueWatchingIndexChangeLambda,
             focusedCatalogSelection = focusedCatalogSelection,
-            onFocusedCatalogSelectionChange = { focusedCatalogSelection.value = it },
+            onFocusedCatalogSelectionChange = onFocusedCatalogSelectionChangeLambda,
             focusedHeroMediaNonce = focusedHeroMediaNonce,
-            onFocusedHeroMediaNonceChange = { focusedHeroMediaNonce.intValue = it },
-            onExpansionInteractionNonceChange = { expansionInteractionNonce.intValue = it },
+            onFocusedHeroMediaNonceChange = onFocusedHeroMediaNonceChangeLambda,
+            onExpansionInteractionNonceChange = onExpansionInteractionNonceChangeLambda,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .onFocusChanged { state ->
@@ -1631,4 +1714,9 @@ internal fun GridSearchResults(
             }
         }
     }
+}
+
+@Composable
+private fun SearchResultsIsolatedReadScope(content: @Composable () -> Unit) {
+    content()
 }
