@@ -96,7 +96,7 @@ import kotlinx.coroutines.delay
 
 private val BadgeShape = RoundedCornerShape(NuvioTheme.radii.xs)
 private val CwNewEpisodeBadgeColor = Color(0xFF1D4ED8)
-private val CwNewSeasonBadgeColor = Color(0xFFB45309)
+internal val CwNewSeasonBadgeColor = Color(0xFFB45309)
 internal val CwPremiereBadgeColor = Color(0xFF7C3AED)
 
 /** URLs that failed to load — skip them immediately on next recomposition. */

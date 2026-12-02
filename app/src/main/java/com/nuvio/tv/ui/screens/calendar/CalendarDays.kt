@@ -140,6 +140,7 @@ private fun CalendarSeries.toCalendarItem(
     formatAirDate: (LocalDate) -> String
 ): ContinueWatchingItem.NextUp {
     val hasAired = releasedAt <= nowMs
+    val isNewSeason = episode.episode == 1 && episode.season > 1
     return ContinueWatchingItem.NextUp(
         NextUpInfo(
             contentId = contentId,
@@ -159,7 +160,9 @@ private fun CalendarSeries.toCalendarItem(
             lastWatched = 0L,
             sortTimestamp = releasedAt,
             releaseTimestamp = releasedAt,
-            isPremiere = episode.episode == 1
+            isReleaseAlert = hasAired && isNewSeason,
+            isNewSeasonRelease = isNewSeason,
+            isPremiere = episode.episode == 1 && episode.season == 1
         )
     )
 }
