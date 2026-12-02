@@ -466,6 +466,10 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
                 val file = java.io.File(cacheDir, "mpv_${subtitle.id.hashCode()}.$ext")
                 file.writeText(sanitized, Charsets.UTF_8)
                 file.absolutePath
+            } catch (e: com.nuvio.tv.core.player.SubtitleArchiveException) {
+                // mpv cannot open the archive either, so falling back to the URL would only fail again.
+                Log.w(PlayerRuntimeController.TAG, "Subtitle archive unusable for MPV: ${e.message}")
+                return@launch
             } catch (e: Exception) {
                 Log.w(PlayerRuntimeController.TAG, "Failed to cache normalized subtitle for MPV, falling back to URL", e)
                 subtitle.url
