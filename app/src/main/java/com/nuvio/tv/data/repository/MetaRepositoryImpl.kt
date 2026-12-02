@@ -558,8 +558,8 @@ class MetaRepositoryImpl @Inject constructor(
             try {
                 val response = api.getMetaSchedule(buildMetaUrl(addon.baseUrl, candidateType, id))
                 val meta = response.body()?.meta
-                if (response.isSuccessful && meta != null) {
-                    return EpisodeScheduleResult.Found(meta.toEpisodeSchedule())
+                if (response.isSuccessful && !meta?.name.isNullOrBlank()) {
+                    return EpisodeScheduleResult.Found(meta!!.toEpisodeSchedule())
                 }
                 if (!response.isSuccessful && response.code() != 404) failed = true
             } catch (e: CancellationException) {

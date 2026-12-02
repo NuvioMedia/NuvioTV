@@ -54,6 +54,28 @@ class MetaRepositoryEpisodeScheduleTest {
     }
 
     @Test
+    fun `an empty meta moves on to the next addon like the details page`() = runTest {
+        val api = mockk<AddonApi>()
+        coEvery { api.getMetaSchedule("https://first.example/meta/series/$contentId.json") } returns
+            Response.success(MetaScheduleResponseDto(MetaScheduleDto()))
+        coEvery { api.getMetaSchedule("https://second.example/meta/series/$contentId.json") } returns Response.success(
+            MetaScheduleResponseDto(
+                MetaScheduleDto(
+                    name = "Severance",
+                    videos = listOf(
+                        ScheduleVideoDto(id = "$contentId:2:1", released = "2026-12-01T02:00:00.000Z", season = 2, episode = 1)
+                    )
+                )
+            )
+        )
+        val repository = newRepository(api, addon("first"), addon("second"))
+
+        val result = repository.getEpisodeSchedule("series", contentId)
+
+        assertEquals("Severance", (result as EpisodeScheduleResult.Found).schedule.name)
+    }
+
+    @Test
     fun `tv requests go out as series`() = runTest {
         val api = mockk<AddonApi>()
         coEvery { api.getMetaSchedule(any()) } returns Response.success(MetaScheduleResponseDto(MetaScheduleDto(name = "Show")))
