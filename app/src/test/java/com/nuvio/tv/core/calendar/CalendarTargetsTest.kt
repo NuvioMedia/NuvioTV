@@ -2,6 +2,7 @@ package com.nuvio.tv.core.calendar
 
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.model.WatchedItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -47,6 +48,40 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `finished episodes count as recently watched`() {
+        val targets = calendarTargets(
+            library = listOf(libraryEntry("tt-library", listedAt = 50)),
+            progress = listOf(progress("tt-paused", lastWatched = now - 3 * day)),
+            nowMs = now,
+            watched = listOf(
+                watchedItem("tt-finished", watchedAt = now - day),
+                watchedItem("tt-long-ago", watchedAt = now - 200 * day),
+                watchedItem("tt-movie", watchedAt = now - day, type = "movie")
+            )
+        )
+
+        assertEquals(listOf("tt-finished", "tt-paused", "tt-library"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `simkl library statuses order the library and leave out paused and dropped series`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-completed", listedAt = 60, status = "simkl:status:completed"),
+                libraryEntry("tt-plan", listedAt = 50, status = "simkl:status:plantowatch"),
+                libraryEntry("tt-hold", listedAt = 40, status = "simkl:status:hold"),
+                libraryEntry("tt-dropped", listedAt = 30, status = "simkl:status:dropped"),
+                libraryEntry("tt-watching", listedAt = 10, status = "simkl:status:watching"),
+                libraryEntry("tt-plain", listedAt = 20)
+            ),
+            progress = listOf(progress("tt-dropped", lastWatched = now - day)),
+            nowMs = now
+        )
+
+        assertEquals(listOf("tt-watching", "tt-plain", "tt-plan", "tt-completed"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `movies, media server items, blanks and old progress are ignored`() {
         val targets = calendarTargets(
             library = listOf(
@@ -88,7 +123,21 @@ class CalendarTargetsTest {
         assertEquals(listOf("tt300", "tt299", "tt298", "tt297", "tt296"), targets.map { it.contentId })
     }
 
-    private fun libraryEntry(id: String, type: String = "series", listedAt: Long = 0L) = LibraryEntry(
+    private fun watchedItem(id: String, watchedAt: Long, type: String = "series") = WatchedItem(
+        contentId = id,
+        contentType = type,
+        title = id,
+        season = 1,
+        episode = 1,
+        watchedAt = watchedAt
+    )
+
+    private fun libraryEntry(
+        id: String,
+        type: String = "series",
+        listedAt: Long = 0L,
+        status: String? = null
+    ) = LibraryEntry(
         id = id,
         type = type,
         name = id,
@@ -100,6 +149,7 @@ class CalendarTargetsTest {
         imdbRating = null,
         genres = emptyList(),
         addonBaseUrl = null,
+        listKeys = setOfNotNull(status),
         listedAt = listedAt
     )
 

@@ -91,9 +91,10 @@ class CalendarRepository @Inject constructor(
 
     val targets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
-        watchProgressRepository.allProgress
-    ) { library, progress ->
-        calendarTargets(library, progress, System.currentTimeMillis(), watchProgressRepository::isDroppedShow)
+        watchProgressRepository.allProgress,
+        watchProgressRepository.watchedItems
+    ) { library, progress, watched ->
+        calendarTargets(library, progress, System.currentTimeMillis(), watchProgressRepository::isDroppedShow, watched)
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
