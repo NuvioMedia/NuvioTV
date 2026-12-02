@@ -58,13 +58,14 @@ internal fun calendarTargets(
         .filterNot { (_, target) -> isLeftOut(target.contentId) }
         .sortedByDescending { (watchedAt, _) -> watchedAt }
         .forEach { (_, target) -> follow(target) }
-    library.asSequence()
+    val (completedLibrary, activeLibrary) = library.asSequence()
         .filter { it.type.isEpisodic() && it.id.isTrackable() && it.isFollowedList() }
         .filterNot { isDropped(it.id) || it.isPausedOrDropped() }
         .sortedWith(compareBy<LibraryEntry> { it.followRank() }.thenByDescending { it.listedAt })
-        .forEach { entry ->
-            follow(CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo))
-        }
+        .partition { it.simklStatus() == SimklListStatus.COMPLETED }
+    activeLibrary.forEach { entry ->
+        follow(CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo))
+    }
     seeds.asSequence()
         .filter { it.contentType.isEpisodic() && it.contentId.isTrackable() }
         .filterNot { isLeftOut(it.contentId) }
@@ -72,6 +73,9 @@ internal fun calendarTargets(
         .forEach { seed ->
             follow(CalendarTarget(seed.contentId, seed.contentType, seed.name, seed.poster, seed.backdrop, seed.logo))
         }
+    completedLibrary.forEach { entry ->
+        follow(CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo))
+    }
     val upcomingPastLimit = targets.drop(limit).filter { target ->
         (siblings[target.contentId].orEmpty() + target.contentId).any { it in upcomingIds }
     }

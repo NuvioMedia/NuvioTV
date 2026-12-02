@@ -82,6 +82,21 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `completed simkl series come after the watch history`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-completed", listedAt = 30, status = "simkl:status:completed"),
+                libraryEntry("tt-watching", listedAt = 10, status = "simkl:status:watching")
+            ),
+            progress = emptyList(),
+            nowMs = now,
+            seeds = listOf(progress("tt-history", lastWatched = now - 200 * day))
+        )
+
+        assertEquals(listOf("tt-watching", "tt-history", "tt-completed"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `read only mdblist lists do not make a series followed`() {
         val targets = calendarTargets(
             library = listOf(
