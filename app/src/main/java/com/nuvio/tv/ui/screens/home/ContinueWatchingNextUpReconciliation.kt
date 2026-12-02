@@ -11,9 +11,7 @@ internal fun reconcileConclusiveNextUpItems(
     resolvedItems: List<ContinueWatchingItem.NextUp>,
     conclusivelyProcessedContentIds: Set<String>,
     dismissedNextUpKeys: Set<String>,
-    latestCompletedAtByContent: Map<String, Long> = resolvedItems.associate { item ->
-        item.info.contentId to item.info.lastWatched
-    }
+    completedSeedsByContent: Map<String, List<CompletedEpisodeSeed>>
 ): List<ContinueWatchingItem> {
     val acceptedResolvedItems = resolvedItems
         .distinctBy { item -> item.info.contentId }
@@ -36,7 +34,7 @@ internal fun reconcileConclusiveNextUpItems(
                     progress.contentId !in conclusivelyProcessedContentIds ||
                     shouldTreatAsActiveInProgressForNextUpSuppression(
                         progress = progress,
-                        latestCompletedAt = latestCompletedAtByContent[progress.contentId]
+                        completedSeeds = completedSeedsByContent[progress.contentId].orEmpty()
                     )
             }
         }
@@ -83,7 +81,7 @@ internal fun mergeConcurrentContinueWatchingEnrichment(
 internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
     resolvedItems: List<ContinueWatchingItem.NextUp>,
     conclusivelyProcessedContentIds: Set<String>,
-    latestCompletedAtByContent: Map<String, Long>,
+    completedSeedsByContent: Map<String, List<CompletedEpisodeSeed>>,
     dismissedNextUpKeys: Set<String>,
     sortMode: ContinueWatchingSortMode,
     pipelineProfileId: Int,
@@ -117,7 +115,7 @@ internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
             resolvedItems = acceptedResolvedItems,
             conclusivelyProcessedContentIds = conclusivelyProcessedContentIds,
             dismissedNextUpKeys = dismissedNextUpKeys,
-            latestCompletedAtByContent = latestCompletedAtByContent
+            completedSeedsByContent = completedSeedsByContent
         )
         val sorted = sortContinueWatchingItems(reconciled, sortMode)
         val (main, upcoming) = splitUpcomingItems(sorted, sortMode)
