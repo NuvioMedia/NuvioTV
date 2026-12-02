@@ -423,6 +423,11 @@ internal fun continueWatchingShouldBlur(
         is ContinueWatchingItem.InProgress -> item.episodeThumbnail
         is ContinueWatchingItem.NextUp -> item.info.thumbnail
     }?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    val seriesArtwork = when (item) {
+        is ContinueWatchingItem.InProgress -> listOf(item.progress.backdrop, item.progress.poster)
+        is ContinueWatchingItem.NextUp -> listOf(item.info.backdrop, item.info.poster)
+    }
+    if (seriesArtwork.any { it?.trim() == thumbnail }) return false
     val resolved = continueWatchingImageModel(item, useEpisodeThumbnails, preferPosterArtwork)
     return resolved?.trim() == thumbnail
 }
