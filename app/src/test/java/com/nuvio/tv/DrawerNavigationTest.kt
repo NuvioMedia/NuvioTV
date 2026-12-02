@@ -9,7 +9,7 @@ import org.junit.Test
 class DrawerNavigationTest {
 
     @Test
-    fun `navigating to Search uses live destination over stale optimistic route and opens search bar`() {
+    fun `navigating to Search uses live destination over stale optimistic route without resetting search`() {
         val navigatedRoutes = mutableListOf<String>()
         val optimisticUpdates = mutableListOf<String?>()
         var openSearchCount = 0
@@ -27,7 +27,7 @@ class DrawerNavigationTest {
         assertEquals(DrawerRouteResult.NAVIGATED, result)
         assertEquals(listOf(Screen.Search.route), navigatedRoutes)
         assertEquals(listOf<String?>(Screen.Search.route), optimisticUpdates)
-        assertEquals(1, openSearchCount)
+        assertEquals(0, openSearchCount)
     }
 
     @Test
@@ -109,15 +109,15 @@ class DrawerNavigationTest {
     }
 
     @Test
-    fun `Library and Settings preserve saved state while Home Discover and Search skip it`() {
+    fun `Search Library and Settings preserve saved state while Home save and Discover skip it`() {
         assertFalse(shouldSaveDrawerState(Screen.Home.route))
-        assertFalse(shouldSaveDrawerState(Screen.Search.route))
+        assertTrue(shouldSaveDrawerState(Screen.Search.route))
         assertTrue(shouldSaveDrawerState(Screen.Library.route))
         assertTrue(shouldSaveDrawerState(Screen.Settings.route))
         assertFalse(shouldSaveDrawerState(Screen.Discover.route))
 
         assertTrue(shouldRestoreDrawerState(Screen.Home.route))
-        assertFalse(shouldRestoreDrawerState(Screen.Search.route))
+        assertTrue(shouldRestoreDrawerState(Screen.Search.route))
         assertTrue(shouldRestoreDrawerState(Screen.Library.route))
         assertTrue(shouldRestoreDrawerState(Screen.Settings.route))
         assertFalse(shouldRestoreDrawerState(Screen.Discover.route))
