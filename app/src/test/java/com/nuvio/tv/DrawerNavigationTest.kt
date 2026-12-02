@@ -109,15 +109,15 @@ class DrawerNavigationTest {
     }
 
     @Test
-    fun `root tabs other than Discover preserve saved state and restoreState`() {
-        assertTrue(shouldSaveDrawerState(Screen.Home.route))
-        assertTrue(shouldSaveDrawerState(Screen.Search.route))
+    fun `Library and Settings preserve saved state while Home Discover and Search skip it`() {
+        assertFalse(shouldSaveDrawerState(Screen.Home.route))
+        assertFalse(shouldSaveDrawerState(Screen.Search.route))
         assertTrue(shouldSaveDrawerState(Screen.Library.route))
         assertTrue(shouldSaveDrawerState(Screen.Settings.route))
         assertFalse(shouldSaveDrawerState(Screen.Discover.route))
 
         assertTrue(shouldRestoreDrawerState(Screen.Home.route))
-        assertTrue(shouldRestoreDrawerState(Screen.Search.route))
+        assertFalse(shouldRestoreDrawerState(Screen.Search.route))
         assertTrue(shouldRestoreDrawerState(Screen.Library.route))
         assertTrue(shouldRestoreDrawerState(Screen.Settings.route))
         assertFalse(shouldRestoreDrawerState(Screen.Discover.route))

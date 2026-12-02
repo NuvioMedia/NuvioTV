@@ -2494,10 +2494,12 @@ internal fun executeDrawerNavigation(
 }
 
 internal fun shouldSaveDrawerState(currentRoute: String?): Boolean =
-    currentRoute != Screen.Discover.route
+    currentRoute != Screen.Discover.route &&
+        currentRoute != Screen.Home.route &&
+        currentRoute != Screen.Search.route
 
 internal fun shouldRestoreDrawerState(targetRoute: String): Boolean =
-    targetRoute != Screen.Discover.route
+    targetRoute != Screen.Discover.route && targetRoute != Screen.Search.route
 
 /**
  * Navigates to a top-level drawer route, returning `true` when already on [targetRoute] and
