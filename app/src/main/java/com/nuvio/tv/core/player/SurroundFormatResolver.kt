@@ -99,7 +99,7 @@ object SurroundFormatResolver {
         val anythingDenied = groupRepresentativeMimes.any { policy.deniesPassthrough(it) }
 
         val transcodePreferred = when {
-            !anythingDenied -> false
+            !anythingDenied || manualChannelTargetChannels == 2 -> false
             manualMode -> manualTranscodePreferred
             maxPcmChannels != null && maxPcmChannels > 2 -> false
             maxPcmChannels == 2 -> direct?.ac3 ?: autoOnArc

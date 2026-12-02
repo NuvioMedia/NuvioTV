@@ -3429,4 +3429,7 @@
     <string name="autosync_label_synced">Sincronizado automaticamente</string>
     <string name="stream_resume_from_time">Continuar a partir de %1$s</string>
     <string name="stream_resume_from_percent">Continuar a partir de %1$d%%</string>
+    <string name="audio_transcoding_handling">Saída para formatos bloqueados</string>
+    <string name="audio_transcoding_handling_sub">Saída para os formatos com passagem direta desligada acima.</string>
+    <string name="audio_transcoding_handling_dialog_sub">Escolha como reproduzir os formatos bloqueados acima. Se o formato Dolby escolhido estiver indisponível, o app usa PCM.</string>
 </resources>

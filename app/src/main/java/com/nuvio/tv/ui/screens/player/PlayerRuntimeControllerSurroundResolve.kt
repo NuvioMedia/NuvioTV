@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.content.Context
 import android.util.Log
+import androidx.media3.common.MimeTypes
 import com.nuvio.tv.core.player.DeniedTranscodePlanner
 import com.nuvio.tv.core.player.SurroundFormatResolver
 import com.nuvio.tv.data.local.AudioOutputChannels
@@ -24,15 +25,26 @@ internal data class SurroundResolveResult(
     val targetChannels: Int?,
     val downmixEnabled: Boolean,
     val audioOutputChannels: AudioOutputChannels,
-    val deniedTranscodeMimes: Set<String>
+    val deniedTranscodeMimes: Set<String>,
+    val eac3Target: Boolean = false,
+    val limitEac3ToFiveOne: Boolean = false
 )
 
 internal fun resolveSurroundForRoute(
     context: Context,
     playerSettings: PlayerSettings,
-    inputs: SurroundResolveInputs
+    inputs: SurroundResolveInputs,
+    retryEac3AtFiveOne: Boolean = false,
+    eac3DisabledForRoute: Boolean = false
 ): SurroundResolveResult {
     val currentRouteKey = inputs.routeKey
+    val manualMode = playerSettings.surroundFormatMode == SurroundFormatMode.MANUAL
+    val selectedChannels = when (playerSettings.surroundChannelTarget) {
+        SurroundChannelTarget.AUTO -> null
+        SurroundChannelTarget.CH_2_0 -> 2
+        SurroundChannelTarget.CH_5_1 -> 6
+        SurroundChannelTarget.CH_7_1 -> 8
+    }
     val surroundResolution = if (inputs.isBluetooth) {
         SurroundFormatResolver.Resolution.INERT
     } else {
@@ -42,20 +54,15 @@ internal fun resolveSurroundForRoute(
             playerSettings.audioRejectionsConfirmed
         )
         SurroundFormatResolver.resolve(
-            manualMode = playerSettings.surroundFormatMode == SurroundFormatMode.MANUAL,
+            manualMode = manualMode,
             allowAc3 = playerSettings.allowAc3Passthrough,
             allowEac3 = playerSettings.allowEac3Passthrough,
             allowTrueHd = playerSettings.allowTruehdPassthrough,
             allowDts = playerSettings.allowDtsPassthrough,
             allowDtsHd = playerSettings.allowDtshdPassthrough,
             manualTranscodePreferred =
-                playerSettings.deniedCodecHandling == DeniedCodecHandling.TRANSCODE_AC3,
-            manualChannelTargetChannels = when (playerSettings.surroundChannelTarget) {
-                SurroundChannelTarget.AUTO -> null
-                SurroundChannelTarget.CH_2_0 -> 2
-                SurroundChannelTarget.CH_5_1 -> 6
-                SurroundChannelTarget.CH_7_1 -> 8
-            },
+                playerSettings.deniedCodecHandling != DeniedCodecHandling.DECODE_PCM,
+            manualChannelTargetChannels = selectedChannels,
             direct = chainSnapshot.direct,
             rawMaxPcmChannels = chainSnapshot.maxPcmChannels,
             routeIsBluetooth = false,
@@ -72,19 +79,30 @@ internal fun resolveSurroundForRoute(
         inputs.effectiveDownmixEnabled &&
             inputs.effectiveAudioOutputChannels.channelCount <= surroundTargetChannels ->
             inputs.effectiveAudioOutputChannels
-        else -> surroundTargetToOutputChannels(surroundTargetChannels, inputs.effectiveAudioOutputChannels)
+        else -> surroundTargetToOutputChannels(
+            surroundTargetChannels,
+            inputs.effectiveAudioOutputChannels
+        )
     }
+    val wantsEac3 = manualMode &&
+        playerSettings.deniedCodecHandling == DeniedCodecHandling.TRANSCODE_EAC3
+    val eac3Target = wantsEac3 && Eac3TranscodingSupport.available && !eac3DisabledForRoute
+    val transcodeEnabled = surroundResolution.transcodePreferred &&
+        (!wantsEac3 || eac3Target)
     val deniedTranscodeMimes = DeniedTranscodePlanner.effectiveTranscodeMimes(
         policy = surroundResolution.policy,
-        transcodeDeniedToAc3 = surroundResolution.transcodePreferred,
-        forcePassthroughActive = inputs.forceOpticalActive
+        transcodeDeniedToAc3 = transcodeEnabled,
+        forcePassthroughActive = inputs.forceOpticalActive,
+        outputMimeType = if (eac3Target) MimeTypes.AUDIO_E_AC3 else MimeTypes.AUDIO_AC3
     )
     return SurroundResolveResult(
         resolution = surroundResolution,
         targetChannels = surroundTargetChannels,
         downmixEnabled = surroundDownmixEnabled,
         audioOutputChannels = surroundAudioOutputChannels,
-        deniedTranscodeMimes = deniedTranscodeMimes
+        deniedTranscodeMimes = deniedTranscodeMimes,
+        eac3Target = eac3Target,
+        limitEac3ToFiveOne = eac3Target && (selectedChannels == 6 || retryEac3AtFiveOne)
     )
 }
 
@@ -95,9 +113,11 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
     val settings = currentPlayerSettingsForReport
     val routeKey = currentAudioOutputRoute?.key ?: inputs.routeKey
     val surround = resolveSurroundForRoute(
-        context,
-        settings,
-        inputs.copy(routeKey = routeKey)
+        context = context,
+        playerSettings = settings,
+        inputs = inputs.copy(routeKey = routeKey),
+        retryEac3AtFiveOne = eac3Retry.shouldLimitToFiveOne(currentStreamUrl, routeKey),
+        eac3DisabledForRoute = eac3Retry.isEac3OpenFailedForRoute(routeKey)
     )
     val policy = surround.resolution.policy
     val policyChanged = playbackSpeedAwareAudioSink?.setPassthroughPolicy(policy) == true
@@ -108,7 +128,9 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
         downmixNormalizationEnabled = !settings.maintainOriginalAudioOnDownmix,
         lfeMixLevel = settings.downmixLfeLevel.level,
         forceOpticalPassthrough = inputs.forceOpticalActive,
-        deniedTranscodeMimes = surround.deniedTranscodeMimes
+        deniedTranscodeMimes = surround.deniedTranscodeMimes,
+        eac3Target = surround.eac3Target,
+        limitEac3ToFiveOne = surround.limitEac3ToFiveOne
     )
     val changed = surroundResolveNeedsReselect(lastAppliedSurroundResolve, surround) || policyChanged
     lastAppliedSurroundResolve = surround
@@ -118,6 +140,7 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
             "policy=[ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
             "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} learned=${policy.learnedDeniedGroups}] " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
+            "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
             "channelTarget=${surround.targetChannels}"
     )
     queuePlaybackRawEventLine(
@@ -125,6 +148,7 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
             "ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
             "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
+            "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
             "channelTarget=${surround.targetChannels}"
     )
     if (!changed) return

@@ -125,4 +125,34 @@ class AudioRoutingSnapshotTest {
         )
         assertNull(routing)
     }
+
+    @Test
+    fun transcodeEac3_resolvesFiveOneAndSevenOneLabels() {
+        val sevenOne = resolveAudioRoutingSnapshot(
+            sourceMime = MimeTypes.AUDIO_TRUEHD,
+            sourceChannelCount = 8,
+            isIecActive = false,
+            isTranscodingAc3 = false,
+            isAudioPathActive = true,
+            sinkMime = MimeTypes.AUDIO_E_AC3,
+            sinkChannelCount = 8,
+            isTranscodingEac3 = true
+        )
+        assertEquals(AudioRoutingMode.TRANSCODE_EAC3, sevenOne?.mode)
+        assertEquals("transcode E-AC-3 7.1", sevenOne?.outputFormat)
+        assertTrue(sevenOne!!.isFallback)
+
+        val fiveOne = resolveAudioRoutingSnapshot(
+            sourceMime = MimeTypes.AUDIO_TRUEHD,
+            sourceChannelCount = 8,
+            isIecActive = false,
+            isTranscodingAc3 = false,
+            isAudioPathActive = true,
+            sinkMime = MimeTypes.AUDIO_E_AC3,
+            sinkChannelCount = 6,
+            isTranscodingEac3 = true
+        )
+        assertEquals(AudioRoutingMode.TRANSCODE_EAC3, fiveOne?.mode)
+        assertEquals("transcode E-AC-3 5.1", fiveOne?.outputFormat)
+    }
 }

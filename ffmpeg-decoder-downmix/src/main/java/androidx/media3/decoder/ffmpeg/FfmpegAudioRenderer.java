@@ -35,6 +35,9 @@ import androidx.media3.common.util.TraceUtil;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.decoder.CryptoConfig;
+import androidx.media3.decoder.Decoder;
+import androidx.media3.decoder.DecoderInputBuffer;
+import androidx.media3.decoder.SimpleDecoderOutputBuffer;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.audio.AudioRendererEventListener;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -43,10 +46,13 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** Decodes and renders audio using FFmpeg. */
 @UnstableApi
-public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioDecoder> {
+public final class FfmpegAudioRenderer
+    extends DecoderAudioRenderer<
+        Decoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException>> {
 
   private static final String TAG = "FfmpegAudioRenderer";
 
@@ -65,6 +71,8 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
   private volatile boolean rendererEnabled;
   private volatile boolean downmixActive;
   private volatile boolean forceOpticalPassthrough;
+  private volatile boolean preferEac3Transcoding;
+  private volatile boolean forceEac3FiveOne;
   private volatile Set<String> deniedTranscodeMimes = Collections.emptySet();
 
   public FfmpegAudioRenderer() {
@@ -139,24 +147,22 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     if (forceOpticalPassthrough && MimeTypes.AUDIO_AC3.equals(mimeType)) {
       return C.FORMAT_UNSUPPORTED_SUBTYPE;
     }
-    boolean transcodeToAc3 = shouldTranscodeToAc3(format, mimeType);
+    @Nullable Format compressedOutput = selectCompressedOutput(format, mimeType);
 
-    if (!transcodeToAc3 && (format.channelCount <= 0 || format.sampleRate <= 0)) {
+    if (compressedOutput == null && (format.channelCount <= 0 || format.sampleRate <= 0)) {
       return format.cryptoType == C.CRYPTO_TYPE_NONE
           ? C.FORMAT_HANDLED
           : C.FORMAT_UNSUPPORTED_DRM;
     }
-    boolean supportsConfiguredOutput;
-    if (transcodeToAc3) {
-      supportsConfiguredOutput = sinkSupportsFormat(ac3OutputFormat(format));
-    } else {
+    if (compressedOutput == null) {
       int outputChannelCount = resolveOutputChannelCount(format.channelCount);
       boolean shouldRequestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
       @C.PcmEncoding int outputEncoding =
           shouldRequestDownmix ? C.ENCODING_PCM_FLOAT : C.ENCODING_PCM_16BIT;
-      supportsConfiguredOutput = sinkSupportsFormat(format, outputEncoding, outputChannelCount);
-    }
-    if (!supportsConfiguredOutput) {
+      if (!sinkSupportsFormat(format, outputEncoding, outputChannelCount)) {
+        return C.FORMAT_UNSUPPORTED_SUBTYPE;
+      }
+    } else if (forceOpticalPassthrough && !sinkSupportsFormat(compressedOutput)) {
       return C.FORMAT_UNSUPPORTED_SUBTYPE;
     }
     if (format.cryptoType != C.CRYPTO_TYPE_NONE) {
@@ -171,20 +177,28 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
   }
 
   @Override
-  protected FfmpegAudioDecoder createDecoder(Format format, @Nullable CryptoConfig cryptoConfig)
-      throws FfmpegDecoderException {
+  protected Decoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException>
+      createDecoder(Format format, @Nullable CryptoConfig cryptoConfig)
+          throws FfmpegDecoderException {
     TraceUtil.beginSection("createFfmpegAudioDecoder");
     String mimeType = checkNotNull(format.sampleMimeType);
-    boolean transcodeToAc3 = shouldTranscodeToAc3(format, mimeType);
+    @Nullable Format compressedOutput = selectCompressedOutput(format, mimeType);
     int initialInputBufferSize =
         format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
     @C.PcmEncoding int outputEncoding;
     int nativeOutputChannelCount;
     @Nullable String outputLayoutName;
-    if (transcodeToAc3) {
-      outputEncoding = C.ENCODING_AC3;
-      nativeOutputChannelCount = 6;
-      outputLayoutName = "5.1";
+    if (compressedOutput != null) {
+      boolean eac3 = MimeTypes.AUDIO_E_AC3.equals(compressedOutput.sampleMimeType);
+      outputEncoding = eac3 ? C.ENCODING_E_AC3 : C.ENCODING_AC3;
+      nativeOutputChannelCount = compressedOutput.channelCount;
+      if (eac3) {
+        boolean useFiveOneLayout =
+            nativeOutputChannelCount == 6 && (format.channelCount != 6 || forceEac3FiveOne);
+        outputLayoutName = useFiveOneLayout ? "5.1(side)" : null;
+      } else {
+        outputLayoutName = "5.1";
+      }
       downmixActive = false;
     } else {
       int outputChannelCount = resolveOutputChannelCount(format.channelCount);
@@ -208,24 +222,30 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     decoder.setLfeMixLevel(lfeMixLevel);
     activeDecoder = decoder;
     TraceUtil.endSection();
-    return decoder;
+    return decoder.isCompressedOutput() ? new EncodedEosDecoder(decoder) : decoder;
   }
 
   @Override
-  protected Format getOutputFormat(FfmpegAudioDecoder decoder) {
+  protected Format getOutputFormat(
+      Decoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException> decoder) {
     checkNotNull(decoder);
-    int encoding = decoder.getEncoding();
-    if (encoding == C.ENCODING_AC3) {
+    FfmpegAudioDecoder underlying =
+        decoder instanceof EncodedEosDecoder
+            ? ((EncodedEosDecoder) decoder).getUnderlyingDecoder()
+            : (FfmpegAudioDecoder) decoder;
+    int encoding = underlying.getEncoding();
+    if (encoding == C.ENCODING_AC3 || encoding == C.ENCODING_E_AC3) {
       return new Format.Builder()
-          .setSampleMimeType(MimeTypes.AUDIO_AC3)
-          .setChannelCount(decoder.getChannelCount())
-          .setSampleRate(decoder.getSampleRate())
+          .setSampleMimeType(
+              encoding == C.ENCODING_E_AC3 ? MimeTypes.AUDIO_E_AC3 : MimeTypes.AUDIO_AC3)
+          .setChannelCount(underlying.getChannelCount())
+          .setSampleRate(underlying.getSampleRate())
           .build();
     }
     return new Format.Builder()
         .setSampleMimeType(MimeTypes.AUDIO_RAW)
-        .setChannelCount(decoder.getChannelCount())
-        .setSampleRate(decoder.getSampleRate())
+        .setChannelCount(underlying.getChannelCount())
+        .setSampleRate(underlying.getSampleRate())
         .setPcmEncoding(encoding)
         .build();
   }
@@ -274,6 +294,14 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
             : Collections.unmodifiableSet(new HashSet<>(mimeTypes));
   }
 
+  public void setPreferEac3Transcoding(boolean enabled) {
+    preferEac3Transcoding = enabled;
+  }
+
+  public void setForceEac3FiveOne(boolean enabled) {
+    forceEac3FiveOne = enabled;
+  }
+
   /** Returns whether this renderer is the active playback path for FFmpeg downmix + center mix. */
   public boolean isCenterMixActive() {
     return rendererEnabled && activeDecoder != null && downmixActive;
@@ -288,6 +316,12 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     return rendererEnabled && activeDecoder != null && activeDecoder.getEncoding() == C.ENCODING_AC3;
   }
 
+  public boolean isTranscodingToEac3() {
+    return rendererEnabled
+        && activeDecoder != null
+        && activeDecoder.getEncoding() == C.ENCODING_E_AC3;
+  }
+
   /**
    * Returns whether the renderer's {@link AudioSink} supports the PCM format that will be output
    * from the decoder for the given input format and requested output encoding.
@@ -300,21 +334,31 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     return sinkSupportsFormat(Util.getPcmFormat(pcmEncoding, channelCount, inputFormat.sampleRate));
   }
 
-  private boolean shouldTranscodeToAc3(Format format, String mimeType) {
+  @Nullable
+  private Format selectCompressedOutput(Format format, String mimeType) {
     if (MimeTypes.AUDIO_AC3.equals(mimeType)) {
-      return false;
+      return null;
     }
-    boolean isDtsOrTrueHd = MimeTypes.AUDIO_DTS.equals(mimeType)
-        || MimeTypes.AUDIO_DTS_HD.equals(mimeType)
-        || MimeTypes.AUDIO_TRUEHD.equals(mimeType);
+    boolean isDtsOrTrueHd =
+        MimeTypes.AUDIO_DTS.equals(mimeType)
+            || MimeTypes.AUDIO_DTS_HD.equals(mimeType)
+            || MimeTypes.AUDIO_TRUEHD.equals(mimeType);
     boolean eligible = format.channelCount > 2 || format.channelCount <= 0 || isDtsOrTrueHd;
     if (!eligible) {
-      return false;
+      return null;
     }
-    if (forceOpticalPassthrough) {
-      return true;
+    boolean forceOptical = forceOpticalPassthrough;
+    if (!forceOptical && !deniedTranscodeMimes.contains(mimeType)) {
+      return null;
     }
-    return deniedTranscodeMimes.contains(mimeType) && sinkSupportsFormat(ac3OutputFormat(format));
+    if (preferEac3Transcoding && !forceOptical) {
+      if (MimeTypes.AUDIO_E_AC3.equals(mimeType) || MimeTypes.AUDIO_E_AC3_JOC.equals(mimeType)) {
+        return null;
+      }
+      return selectEac3Output(format.channelCount, forceEac3FiveOne, this::sinkSupportsFormat);
+    }
+    Format ac3 = ac3OutputFormat(format);
+    return forceOptical || sinkSupportsFormat(ac3) ? ac3 : null;
   }
 
   public static int ac3SampleRate(int inputSampleRate) {
@@ -340,6 +384,42 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
       return 0L;
     }
     return frameSamples * 1_000_000L / sampleRate;
+  }
+
+  public static boolean canEncodeEac3(int channels) {
+    return channels == 6 || channels == 8;
+  }
+
+  public static int eac3OutputChannels(int inputChannels, boolean forceFiveOne) {
+    if (inputChannels == 8) {
+      return forceFiveOne ? 6 : 8;
+    }
+    return 6;
+  }
+
+  @Nullable
+  static Format selectEac3Output(
+      int inputChannels, boolean forceFiveOne, Predicate<Format> supportsOutput) {
+    if (inputChannels == 1 || inputChannels == 2) {
+      return null;
+    }
+    int preferredChannels = eac3OutputChannels(inputChannels, forceFiveOne);
+    Format preferred =
+        new Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_E_AC3)
+            .setChannelCount(preferredChannels)
+            .setSampleRate(48000)
+            .build();
+    if (supportsOutput.test(preferred)) {
+      return preferred;
+    }
+    if (preferredChannels == 8) {
+      Format fallback = preferred.buildUpon().setChannelCount(6).build();
+      if (supportsOutput.test(fallback)) {
+        return fallback;
+      }
+    }
+    return null;
   }
 
   private static Format ac3OutputFormat(Format inputFormat) {

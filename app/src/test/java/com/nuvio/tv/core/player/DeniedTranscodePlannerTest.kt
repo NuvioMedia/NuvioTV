@@ -101,4 +101,36 @@ class DeniedTranscodePlannerTest {
             result
         )
     }
+
+    @Test
+    fun eac3Target_plansTrueHdDtsAndDtsHd_andExcludesEac3Mimes() {
+        val policy = AudioPassthroughPolicy(
+            allowEac3 = true,
+            allowTrueHd = false,
+            allowDts = false,
+            allowDtsHd = false
+        )
+        val result = DeniedTranscodePlanner.effectiveTranscodeMimes(
+            policy = policy,
+            transcodeDeniedToAc3 = true,
+            forcePassthroughActive = false,
+            outputMimeType = MimeTypes.AUDIO_E_AC3
+        )
+        assertEquals(
+            setOf(MimeTypes.AUDIO_TRUEHD, MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD),
+            result
+        )
+    }
+
+    @Test
+    fun eac3Target_yieldsEmptySet_whenEac3PassthroughIsDenied() {
+        val policy = AudioPassthroughPolicy(allowEac3 = false, allowTrueHd = false)
+        val result = DeniedTranscodePlanner.effectiveTranscodeMimes(
+            policy = policy,
+            transcodeDeniedToAc3 = true,
+            forcePassthroughActive = false,
+            outputMimeType = MimeTypes.AUDIO_E_AC3
+        )
+        assertTrue(result.isEmpty())
+    }
 }

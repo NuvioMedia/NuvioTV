@@ -417,4 +417,16 @@ class SurroundFormatResolverTest {
         val r = resolve(manualMode = true, allowTrueHd = false, rawMaxPcmChannels = 6)
         assertEquals(6, r.inferredChannelTarget)
     }
+
+    @Test
+    fun channelTarget_stereoTarget_disablesTranscodingInManualMode() {
+        val r = resolve(
+            manualMode = true,
+            allowTrueHd = false,
+            manualTranscodePreferred = true,
+            manualChannelTargetChannels = 2
+        )
+        assertFalse(r.transcodePreferred)
+        assertEquals(2, r.inferredChannelTarget)
+    }
 }

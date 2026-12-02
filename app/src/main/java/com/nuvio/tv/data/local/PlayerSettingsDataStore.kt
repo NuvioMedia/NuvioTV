@@ -299,7 +299,8 @@ enum class SurroundChannelTarget {
 
 enum class DeniedCodecHandling {
     DECODE_PCM,
-    TRANSCODE_AC3;
+    TRANSCODE_AC3,
+    TRANSCODE_EAC3;
 
     companion object {
         fun fromStoredString(value: String?): DeniedCodecHandling =

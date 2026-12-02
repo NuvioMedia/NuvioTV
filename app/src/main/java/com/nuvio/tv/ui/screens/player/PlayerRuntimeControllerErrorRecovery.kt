@@ -403,6 +403,34 @@ internal fun PlayerRuntimeController.tryAudioTrackPcmFallback(
     return true
 }
 
+internal fun PlayerRuntimeController.tryEac3FiveOneRetry(
+    error: PlaybackException,
+    failedOutputChannels: Int?,
+    positionMs: Long
+): Boolean {
+    val routeKey = currentAudioOutputRoute?.key
+    val reason = when {
+        failedOutputChannels != null -> {
+            if (!eac3Retry.recordOpenFailure(failedOutputChannels, currentStreamUrl, routeKey)) {
+                return false
+            }
+            "output_open"
+        }
+        Eac3TranscodingSupport.isLayoutMismatch(error) -> {
+            if (!eac3Retry.recordFiveOneRetry(currentStreamUrl, routeKey)) return false
+            "decoded_layout"
+        }
+        else -> return false
+    }
+
+    Log.w(PlayerRuntimeController.TAG, "Retrying E-AC-3 at 5.1 after $reason")
+    queuePlaybackRawEventLine(
+        "audio_retry mime=audio/eac3 reason=$reason fallbackChannels=6 positionMs=$positionMs"
+    )
+    scheduleDeferredPlayerReinitialize(fromPositionMs = positionMs, startPaused = userPausedManually)
+    return true
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun PlayerRuntimeController.tryPassthroughOpenRetry(error: PlaybackException): Boolean {
     val failedMime = failedAudioTrackInputFormat(error)?.sampleMimeType

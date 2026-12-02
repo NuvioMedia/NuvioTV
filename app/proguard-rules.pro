@@ -151,3 +151,13 @@
 
 -dontwarn java.beans.ConstructorProperties
 -dontwarn java.beans.Transient
+
+# Optional methods are reached reflectively so stock prebuilt AARs remain compatible.
+-keepclassmembers class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
+    public void setPreferEac3Transcoding(boolean);
+    public void setForceEac3FiveOne(boolean);
+    public boolean isTranscodingToEac3();
+}
+-keepclassmembers class androidx.media3.decoder.ffmpeg.FfmpegDecoderException {
+    public boolean isEac3LayoutMismatch();
+}

@@ -146,6 +146,7 @@ private fun PlayerRuntimeController.disposeExoPlayerBeforeRebuild() {
     }
     _exoPlayer = null
     playbackSpeedAwareAudioSink = null
+    debugAudioTrack = null
 }
 
 private fun PlayerRuntimeController.applyPendingSeeksAtReady(player: ExoPlayer) {
@@ -974,7 +975,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                 effectiveAudioOutputChannels = effectiveAudioOutputChannels
             )
             surroundResolveInputs = surroundInputs
-            val surround = resolveSurroundForRoute(context, playerSettings, surroundInputs)
+            val surround = resolveSurroundForRoute(
+                context = context,
+                playerSettings = playerSettings,
+                inputs = surroundInputs,
+                retryEac3AtFiveOne = eac3Retry.shouldLimitToFiveOne(url, currentRouteKey),
+                eac3DisabledForRoute = eac3Retry.isEac3OpenFailedForRoute(currentRouteKey)
+            )
             val surroundResolution = surround.resolution
             tunnelDeadClockSignature = if (isBluetoothAudioOutput || currentRouteKey == null) {
                 null
@@ -1065,6 +1072,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 forceOpticalPassthrough = isForcePassthroughActive,
                 useSystemPassthrough = playerSettings.useSystemPassthrough,
                 deniedTranscodeMimes = deniedTranscodeMimes,
+                eac3Target = surround.eac3Target,
+                limitEac3ToFiveOne = surround.limitEac3ToFiveOne,
+                onDebugAudioTrackCreated = { debugAudioTrack = it },
                 bluetoothForcePcm = isBluetoothAudioOutput,
                 playbackSpeedProvider = { _uiState.value.playbackSpeed },
                 initialForcePcm = hasTriedAudioPcmFallback || isBluetoothAudioOutput,
@@ -1081,7 +1091,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
                         lfeMixLevel = playerSettings.downmixLfeLevel.level,
                         forceOpticalPassthrough = isForcePassthroughActive,
-                        deniedTranscodeMimes = deniedTranscodeMimes
+                        deniedTranscodeMimes = deniedTranscodeMimes,
+                        eac3Target = surround.eac3Target,
+                        limitEac3ToFiveOne = surround.limitEac3ToFiveOne
                     )
                     applyCenterMixLevel(_uiState.value.centerMixLevelDb)
                     updateAudioControlAvailability()
@@ -1641,11 +1653,18 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
-                        if (tryPassthroughOpenRetry(error)) {
+                        val failedEac3Output = failedTranscodedEac3Output(error, ffmpegAudioRenderer?.name)
+                        if (tryEac3FiveOneRetry(error, failedEac3Output?.channelCount, currentPosition)) {
                             return
                         }
 
-                        if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED) {
+                        if (failedEac3Output == null && tryPassthroughOpenRetry(error)) {
+                            return
+                        }
+
+                        if (failedEac3Output == null &&
+                            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+                        ) {
                             val failingMime = (error as? androidx.media3.exoplayer.ExoPlaybackException)
                                 ?.rendererFormat?.sampleMimeType
                             val rejectedGroup = AudioPassthroughPolicy.groupOf(failingMime)
@@ -2370,6 +2389,9 @@ private class SubtitleOffsetRenderersFactory(
     private val forceOpticalPassthrough: Boolean,
     private val useSystemPassthrough: Boolean,
     private val deniedTranscodeMimes: Set<String> = emptySet(),
+    private val eac3Target: Boolean = false,
+    private val limitEac3ToFiveOne: Boolean = false,
+    private val onDebugAudioTrackCreated: (DebugAudioTrackBinding) -> Unit = {},
     private val bluetoothForcePcm: Boolean = false,
     private val playbackSpeedProvider: () -> Float,
     private val initialForcePcm: Boolean = false,
@@ -2465,6 +2487,21 @@ private class SubtitleOffsetRenderersFactory(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
             .setAudioTrackBufferSizeProvider(cappedPassthroughBufferSizeProvider)
+            .setAudioTrackProvider(object : DefaultAudioSink.AudioTrackProvider {
+                private val delegate = DefaultAudioSink.AudioTrackProvider.DEFAULT
+                override fun getAudioTrack(
+                    config: AudioSink.AudioTrackConfig,
+                    audioAttributes: androidx.media3.common.AudioAttributes,
+                    audioSessionId: Int,
+                    context: Context?
+                ): android.media.AudioTrack =
+                    delegate.getAudioTrack(config, audioAttributes, audioSessionId, context).also {
+                        onDebugAudioTrackCreated(DebugAudioTrackBinding(it, config))
+                    }
+
+                override fun getAudioTrackChannelConfig(channelConfig: Int): Int =
+                    delegate.getAudioTrackChannelConfig(channelConfig)
+            })
         val baseAudioSink = builder.build()
         var speedAwareSink: PlaybackSpeedAwareAudioSink? = null
         val iecAudioSink = IecPassthroughAudioSink(
@@ -2568,7 +2605,9 @@ private class SubtitleOffsetRenderersFactory(
                 downmixNormalizationEnabled = downmixNormalizationEnabled,
                 lfeMixLevel = downmixLfeLevel,
                 forceOpticalPassthrough = forceOpticalPassthrough,
-                deniedTranscodeMimes = deniedTranscodeMimes
+                deniedTranscodeMimes = deniedTranscodeMimes,
+                eac3Target = eac3Target,
+                limitEac3ToFiveOne = limitEac3ToFiveOne
             )
         }
         onFfmpegAudioRendererChanged(ffmpegRenderers.firstOrNull())
@@ -2580,10 +2619,16 @@ internal fun FfmpegAudioRenderer.applyDownmixSettings(
     downmixNormalizationEnabled: Boolean,
     lfeMixLevel: Float,
     forceOpticalPassthrough: Boolean,
-    deniedTranscodeMimes: Set<String>
+    deniedTranscodeMimes: Set<String>,
+    eac3Target: Boolean = false,
+    limitEac3ToFiveOne: Boolean = false
 ) {
     setForceOpticalPassthrough(forceOpticalPassthrough)
     setDeniedTranscodeMimes(deniedTranscodeMimes)
+    applyEac3Transcoding(
+        enabled = eac3Target && !forceOpticalPassthrough && deniedTranscodeMimes.isNotEmpty(),
+        forceFiveOne = limitEac3ToFiveOne
+    )
     if (downmixEnabled) {
         setAudioOutputChannels(
             audioOutputChannels.ffmpegLayoutName,
