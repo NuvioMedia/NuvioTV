@@ -689,6 +689,8 @@ class PlayerRuntimeController(
     internal var mpvActivePlaylistEntryId: Long? = null
     internal var mpvLastFileError: String? = null
     internal var mpvErrorRecoveryArmed: Boolean = false
+    internal var mpvFallbackUserAgentRetried: Boolean = false
+    internal var mpvLastRequestedStartPositionMs: Long = 0L
     internal var mpvStableProgressResetJob: Job? = null
     @Volatile internal var mpvLastErrorLogLine: String? = null
     internal val mpvErrorHandlingInProgress = AtomicBoolean(false)

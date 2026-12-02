@@ -62,7 +62,7 @@ internal object MatroskaChapterLoader {
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
-        .addInterceptor(PlayerPlaybackNetworking::retryWithFallbackUserAgentOnRejection)
+        .addInterceptor(PlayerPlaybackNetworking.userAgentFallbackInterceptor)
         .build()
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {

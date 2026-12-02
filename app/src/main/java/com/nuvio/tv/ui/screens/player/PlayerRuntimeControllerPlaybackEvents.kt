@@ -361,6 +361,10 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                 if (view != null) {
                     val failure = view.consumePlaybackFailure()
                     if (failure != null && streamFallbackSession?.ownsPlayback(currentStreamUrl) == true) {
+                        if (tryMpvFallbackUserAgentRetry()) {
+                            delay(150L)
+                            continue
+                        }
                         if (!maybeAutoSwitchInternalPlayerOnStartupError(failure, allowEngineFailover = true) &&
                             !tryNextStream(failure)
                         ) {
@@ -385,6 +389,9 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                 (pos > 0L || (playingNow && !cacheBuffering && playerDuration > 0L))
                             if (firstFrameReady) {
                                 hasRenderedFirstFrame = true
+                                if (mpvFallbackUserAgentRetried) {
+                                    PlayerPlaybackNetworking.rememberFallbackUserAgentHost(currentStreamUrl)
+                                }
                                 markMpvChaptersStale()
                                 recordPlayedRelease()
                                 resetMpvStartupWatchdog()
