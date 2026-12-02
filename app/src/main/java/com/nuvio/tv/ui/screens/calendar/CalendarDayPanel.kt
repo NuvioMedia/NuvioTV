@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -55,9 +54,14 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.transformations
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.LightweightCard
+import com.nuvio.tv.ui.components.continueWatchingImageModel
+import com.nuvio.tv.ui.components.continueWatchingShouldBlur
+import com.nuvio.tv.ui.util.BlurTransformation
 import com.nuvio.tv.ui.components.LoadingIndicator
+import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.screens.home.NextUpInfo
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.computeAirDateBadgeTextShort
@@ -139,7 +143,7 @@ internal fun CalendarDayPanel(
                         else -> null
                     }
                     CalendarEpisodeRow(
-                        info = item.info,
+                        item = item,
                         blurUnwatched = blurUnwatchedEpisodes && item.calendarKey !in watchedKeys,
                         useEpisodeThumbnails = useEpisodeThumbnails,
                         focusRequester = requester,
@@ -193,7 +197,7 @@ internal fun CalendarDayPanel(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CalendarEpisodeRow(
-    info: NextUpInfo,
+    item: ContinueWatchingItem.NextUp,
     blurUnwatched: Boolean,
     useEpisodeThumbnails: Boolean,
     focusRequester: FocusRequester?,
@@ -206,19 +210,17 @@ private fun CalendarEpisodeRow(
     val shape = remember { RoundedCornerShape(NuvioTheme.radii.md) }
     val context = LocalContext.current
     val density = LocalDensity.current
-    val image = if (useEpisodeThumbnails) {
-        info.thumbnail ?: info.backdrop ?: info.poster
-    } else {
-        info.backdrop ?: info.poster ?: info.thumbnail
-    }
-    val blurThumbnail = blurUnwatched && info.thumbnail != null && image == info.thumbnail
-    val request = remember(image) {
+    val info = item.info
+    val image = continueWatchingImageModel(item, useEpisodeThumbnails)
+    val blurThumbnail = continueWatchingShouldBlur(item, blurUnwatched, useEpisodeThumbnails)
+    val request = remember(image, blurThumbnail) {
         image?.let {
             val widthPx = with(density) { ThumbnailWidth.roundToPx() }
             ImageRequest.Builder(context)
                 .data(it)
                 .size(width = widthPx, height = (widthPx / THUMBNAIL_ASPECT).toInt())
                 .crossfade(true)
+                .apply { if (blurThumbnail) transformations(BlurTransformation()) }
                 .build()
         }
     }
@@ -254,9 +256,7 @@ private fun CalendarEpisodeRow(
                         model = request,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (blurThumbnail) Modifier.blur(10.dp) else Modifier)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }

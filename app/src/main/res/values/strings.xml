@@ -1153,6 +1153,8 @@
     <string name="layout_cw_enabled_sub">Show the Continue Watching row on the home screen.</string>
     <string name="layout_use_episode_thumbnails_cw">Use Episode Thumbnails in Continue Watching</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Use episode thumbnails as default image. When disabled, uses backdrop.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Use Episode Thumbnails in Calendar</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Poster cards do not show episode thumbnails, so this applies only to the episode calendar. When disabled, uses backdrop.</string>
     <string name="layout_season_posters">Season Posters</string>
     <string name="layout_season_posters_sub">Show seasons as posters instead of text tabs when available.</string>
     <string name="layout_blur_unwatched">Blur Unwatched Episodes</string>
@@ -1167,6 +1169,8 @@
     <string name="layout_episode_options_overlay_blur_desc">Use the full-screen layout with blurred episode artwork.</string>
     <string name="layout_blur_cw_next_up">Blur Unwatched in Continue Watching</string>
     <string name="layout_blur_cw_next_up_sub">Blur unwatched episode thumbnails in Continue Watching to avoid spoilers.</string>
+    <string name="layout_blur_calendar">Blur Unwatched in Calendar</string>
+    <string name="layout_blur_calendar_sub">Poster cards do not show episode thumbnails, so this applies only to the episode calendar.</string>
     <string name="layout_next_up_furthest_episode">Up Next From Furthest Episode</string>
     <string name="layout_next_up_furthest_episode_sub">Show next episode based on the furthest watched episode. Disable for rewatches to use the most recently watched episode instead.</string>
     <string name="layout_show_unaired_next_up">Show Unaired Next Up Episodes</string>

@@ -459,6 +459,8 @@
     <string name="layout_cw_enabled_sub">Pokaż rząd Kontynuuj oglądanie na ekranie głównym.</string>
     <string name="layout_use_episode_thumbnails_cw">Używaj miniatur odcinków w Kontynuuj oglądanie</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Używaj miniatur odcinków jako domyślnego obrazu. Po wyłączeniu używa tła serii.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Używaj miniatur odcinków w kalendarzu</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Karty z plakatami nie pokazują miniatur odcinków, więc to ustawienie dotyczy tylko kalendarza odcinków. Po wyłączeniu używa tła serii.</string>
     <string name="layout_hide_unreleased">Ukryj niewydane treści</string>
     <string name="layout_hide_unreleased_sub">Ukryj filmy i seriale, które jeszcze nie zostały wydane.</string>
     <string name="layout_season_posters">Plakaty sezonów</string>
@@ -467,6 +469,8 @@
     <string name="layout_blur_unwatched_sub">Rozmyj miniatury odcinków do czasu obejrzenia, aby uniknąć spoilerów.</string>
     <string name="layout_blur_cw_next_up">Rozmyj nieobejrzane w Kontynuuj oglądanie</string>
     <string name="layout_blur_cw_next_up_sub">Rozmyj miniatury następnych odcinków w sekcji Kontynuuj oglądanie</string>
+    <string name="layout_blur_calendar">Rozmyj nieobejrzane w kalendarzu</string>
+    <string name="layout_blur_calendar_sub">Karty z plakatami nie pokazują miniatur odcinków, więc to ustawienie dotyczy tylko kalendarza odcinków.</string>
     <string name="layout_next_up_furthest_episode">Następny z najdalszego odcinka</string>
     <string name="layout_next_up_furthest_episode_sub">Pokazuj następny odcinek na podstawie najdalszego obejrzanego. Wyłącz przy ponownym oglądaniu, aby używać ostatnio obejrzanego odcinka.</string>
     <string name="layout_show_unaired_next_up">Pokaż niewyemitowane odcinki</string>

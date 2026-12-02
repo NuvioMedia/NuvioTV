@@ -7,7 +7,6 @@ import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.domain.model.CalendarViewMode
 import com.nuvio.tv.domain.repository.WatchProgressRepository
-import com.nuvio.tv.ui.components.continueWatchingUsesEpisodeThumbnails
 import com.nuvio.tv.ui.util.formatEpisodeAirDateLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -67,11 +66,10 @@ class CalendarViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val artwork = combine(
-        layoutPreferenceDataStore.blurUnwatchedEpisodes,
-        layoutPreferenceDataStore.useEpisodeThumbnailsInCw,
-        layoutPreferenceDataStore.continueWatchingCardStyle
-    ) { blur, useEpisodeThumbnails, cardStyle ->
-        CalendarArtwork(blur, continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails))
+        layoutPreferenceDataStore.blurContinueWatchingNextUp,
+        layoutPreferenceDataStore.useEpisodeThumbnailsInCw
+    ) { blur, useEpisodeThumbnails ->
+        CalendarArtwork(blurUnwatchedEpisodes = blur, useEpisodeThumbnails = useEpisodeThumbnails)
     }
 
     val uiState: StateFlow<CalendarUiState> = combine(
