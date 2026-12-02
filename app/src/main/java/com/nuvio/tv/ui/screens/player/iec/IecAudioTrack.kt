@@ -157,12 +157,18 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
                     track.second
                 )
             }
-            if (sampleRate == 176_400) {
-                iec176400Usable = false
-                Log.w(TAG, "IEC61937 176.4 kHz open failed after probe")
-            } else {
-                iec61937Usable = false
-                Log.w(TAG, "IEC61937 open failed after probe")
+            when (iecOpenFailureImpact(sampleRate, channelCount)) {
+                IecOpenFailureImpact.INVALIDATE_176K -> {
+                    iec176400Usable = false
+                    Log.w(TAG, "IEC61937 176.4 kHz open failed after probe")
+                }
+                IecOpenFailureImpact.INVALIDATE_192K -> {
+                    iec61937Usable = false
+                    Log.w(TAG, "IEC61937 open failed after probe")
+                }
+                IecOpenFailureImpact.NONE -> {
+                    Log.w(TAG, "IEC61937 $sampleRate/$channelCount open failed; keeping HBR IEC probe state")
+                }
             }
         }
         return null
@@ -339,8 +345,8 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
                             iec61937Usable = true
                             iec61937ProbeRealFailures = 0
                             Log.i(TAG, "IEC61937 probe: usable on attempt ${attempt + 1}")
-                            iec61937ReadyListener?.invoke()
                             probe176400(mask)
+                            iec61937ReadyListener?.invoke()
                             reportProbeResult(true)
                             return@Thread
                         }
@@ -535,6 +541,14 @@ private class PlatformIecAudioTrack(
 private const val MIN_LATENCY_SAMPLE_MS = 500L
 
 internal enum class IecProbeAttemptAction { OPEN, DEFER, STOP_USABLE }
+
+internal enum class IecOpenFailureImpact { NONE, INVALIDATE_192K, INVALIDATE_176K }
+
+internal fun iecOpenFailureImpact(sampleRate: Int, channelCount: Int): IecOpenFailureImpact = when {
+    sampleRate == 176_400 && channelCount > 2 -> IecOpenFailureImpact.INVALIDATE_176K
+    sampleRate == 192_000 && channelCount > 2 -> IecOpenFailureImpact.INVALIDATE_192K
+    else -> IecOpenFailureImpact.NONE
+}
 
 internal fun iecProbeAttemptAction(
     usable: Boolean,

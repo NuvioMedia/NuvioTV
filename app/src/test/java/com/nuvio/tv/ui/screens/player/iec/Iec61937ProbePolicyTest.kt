@@ -87,6 +87,17 @@ class Iec61937ProbePolicyTest {
         assertEquals(1, cleared)
     }
 
+    @Test
+    fun openFailureImpact_onlyInvalidatesGlobalProbeForProbedHbrProfiles() {
+        assertEquals(IecOpenFailureImpact.INVALIDATE_192K, iecOpenFailureImpact(192_000, 8))
+        assertEquals(IecOpenFailureImpact.INVALIDATE_176K, iecOpenFailureImpact(176_400, 8))
+        // Plain DTS (44.1/48 kHz stereo) or 2-channel HRA failures must not kill 192 kHz HBR IEC.
+        assertEquals(IecOpenFailureImpact.NONE, iecOpenFailureImpact(44_100, 2))
+        assertEquals(IecOpenFailureImpact.NONE, iecOpenFailureImpact(48_000, 2))
+        assertEquals(IecOpenFailureImpact.NONE, iecOpenFailureImpact(192_000, 2))
+        assertEquals(IecOpenFailureImpact.NONE, iecOpenFailureImpact(176_400, 2))
+    }
+
     private fun format(mime: String): Format {
         return Format.Builder().setSampleMimeType(mime).build()
     }
