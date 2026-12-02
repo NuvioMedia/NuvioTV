@@ -158,7 +158,8 @@ private fun CalendarSeries.toCalendarItem(
             airDateLabel = if (hasAired) null else formatAirDate(date),
             lastWatched = 0L,
             sortTimestamp = releasedAt,
-            releaseTimestamp = releasedAt
+            releaseTimestamp = releasedAt,
+            isPremiere = episode.episode == 1
         )
     )
 }

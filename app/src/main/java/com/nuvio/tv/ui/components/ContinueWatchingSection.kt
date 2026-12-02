@@ -544,7 +544,8 @@ fun ContinueWatchingCard(
     val badgeText = remember(remainingText, nextUpBadgeText, effectiveNextUpLabel) {
         remainingText ?: nextUpBadgeText ?: effectiveNextUpLabel
     }
-    val hideAiredBadge = !showAiredBadge && nextUp != null && nextUp.hasAired && !nextUp.isReleaseAlert
+    val hideAiredBadge = !showAiredBadge && nextUp != null && nextUp.hasAired &&
+        !nextUp.isReleaseAlert && !nextUp.isPremiere
     val progressFraction = remember(progress) { progress?.progressPercentage ?: 0f }
     val imageModel = remember(item, effectiveEpisodeThumbnails, usePosterArtwork) {
         continueWatchingImageModel(item, effectiveEpisodeThumbnails, usePosterArtwork)

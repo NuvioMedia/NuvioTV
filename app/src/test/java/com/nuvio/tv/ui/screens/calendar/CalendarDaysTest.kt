@@ -137,6 +137,20 @@ class CalendarDaysTest {
     }
 
     @Test
+    fun `the first episode of a season is marked as a premiere`() {
+        val days = buildCalendarDays(
+            series = listOf(series("tt1", "Show", episode(1, "2026-12-01T12:00:00Z"), episode(2, "2026-12-08T12:00:00Z"))),
+            nowMs = now,
+            zone = utc,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        )
+
+        assertEquals(listOf(true, false), days.flatMap { it.items }.map { it.info.isPremiere })
+    }
+
+    @Test
     fun `month grid starts on the locale's first weekday and always has six weeks`() {
         val mondayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.MONDAY, today, emptyMap())
         val sundayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.SUNDAY, today, emptyMap())
