@@ -959,6 +959,7 @@
     <string name="sub_use_forced_subtitles_desc">Prefer forced subtitles when audio matches subtitle language; if unavailable, select nothing</string>
     <string name="sub_show_only_preferred_languages">Show Only Preferred Languages</string>
     <string name="sub_show_only_preferred_languages_desc">Hide all other subtitles languages from selection list</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Choose a preferred or secondary subtitle language first</string>
     <string name="sub_strip_sdh">Strip SDH subtitles</string>
     <string name="sub_strip_sdh_desc">Hide sound descriptions and speaker labels from text subtitles</string>
     <string name="sub_organization">Subtitle Organization</string>
@@ -2085,7 +2086,7 @@
     <string name="subtitle_dialog_title">Subtitles</string>
     <string name="subtitle_no_builtin">No built-in subtitles available</string>
     <string name="subtitle_loading_addon">Loading subtitles from addons\u2026</string>
-    <string name="subtitle_no_addon">No addon subtitles available</string>
+    <string name="subtitle_no_subtitles_found">No subtitles found</string>
     <string name="subtitle_text_color">Text Color</string>
     <string name="subtitle_outline_color">Outline Color</string>
     <string name="subtitle_reset_defaults">Reset Defaults</string>
@@ -2583,6 +2584,10 @@
     <string name="update_close">Close</string>
     <string name="update_open_settings">Open Settings</string>
     <string name="update_install">Install</string>
+    <string name="update_optimized_install_title">The app closes during this update</string>
+    <string name="update_optimized_install_message">With optimized installs on, the app closes while Android installs and optimizes the update, and it can\'t be opened until that finishes. This can take about a minute. This is normal: wait, then open the app again.</string>
+    <string name="update_optimized_install_message_reopens">With optimized installs on, the app closes while Android installs and optimizes the update, and it can\'t be opened until that finishes. This can take about a minute. This is normal: the app opens again by itself when it is done.</string>
+    <string name="update_use_system_installer">Use Android installer without optimization</string>
     <string name="update_ignore">Ignore</string>
 
     <!-- Update flow errors -->

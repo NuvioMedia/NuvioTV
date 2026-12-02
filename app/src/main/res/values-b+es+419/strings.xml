@@ -911,6 +911,8 @@
     <string name="dv7_mode_strip_dv_desc">Elimina la capa RPU de Dolby Vision de todas las transmisiones.</string>
     <string name="audio_dv5_to_dv81_title">Convertir DV5 a DV8.1</string>
     <string name="audio_dv5_to_dv81_sub">Identifica los streams Perfil 5 como Perfil 8.1 para una salida compatible con HDR10. Ayuda en dispositivos que no cuentan con un decodificador DV5 nativo.</string>
+    <string name="audio_zero_dovi_l5_title">Ignorar metadatos de las barras negras de Dolby Vision (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">Establece en cero los desplazamientos del área activa L5 de Dolby Vision durante la reproducción. Corrige las bandas oscuras o translúcidas en los bordes de las barras negras en archivos con metadatos L5 incorrectos.</string>
     <string name="audio_strip_hdr10plus_title">Eliminar metadatos HDR10+</string>
     <string name="audio_strip_hdr10plus_sub">Elimina los metadatos dinámicos HDR10+ de las transmisiones. Si la opción Convertir a DV8.1 también está habilitada, la eliminación se realiza después de la conversión.</string>
     <string name="audio_dv7_preserve_mapping_title">Conservar mapeo DV (DV7 a DV8.1)</string>
@@ -1125,6 +1127,7 @@
     <string name="layout_discover_location_in_sidebar_desc">Descubrir obtiene su propio elemento en el panel lateral.</string>
     <string name="layout_poster_labels">Mostrar Etiquetas de Pósteres</string>
     <string name="layout_poster_labels_sub">Mostrar los títulos debajo de los pósteres en filas, cuadrículas y en "ver todo".</string>
+    <string name="layout_modern_poster_labels_sub">Muestra el título y el año debajo de los pósteres en las filas de Inicio.</string>
     <string name="layout_addon_name">Mostrar Nombre del Addon</string>
     <string name="layout_addon_name_sub">Mostrar el nombre de la fuente debajo de los títulos del catálogo.</string>
     <string name="layout_catalog_type">Mostrar Tipo de Catálogo</string>
@@ -1919,6 +1922,8 @@
     <string name="settings_p2p_profile_fast_description">Usa más conexiones con pares para torrents difíciles o de alta tasa de bits</string>
     <string name="settings_p2p_cache_size_title">Tamaño de la caché de torrents</string>
     <string name="settings_p2p_cache_size_description">Datos de torrents descargados que se conservan en este dispositivo para reproducirlos más rápido</string>
+    <string name="settings_p2p_cache_memory_only">Solo en memoria</string>
+    <string name="settings_p2p_cache_memory_only_description">Los datos de Torrent se mantienen en la RAM y nunca se escriben en el almacenamiento. Si retrocedes, se vuelven a descargar.</string>
     <string name="settings_p2p_cache_none">Sin caché persistente</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -2080,7 +2085,6 @@
     <string name="subtitle_dialog_title">Subtítulos</string>
     <string name="subtitle_no_builtin">No hay subtítulos integrados disponibles</string>
     <string name="subtitle_loading_addon">Cargando subtítulos de los addons\u2026</string>
-    <string name="subtitle_no_addon">No hay subtítulos de addons disponibles</string>
     <string name="subtitle_text_color">Color del Texto</string>
     <string name="subtitle_outline_color">Color del Contorno</string>
     <string name="subtitle_reset_defaults">Restablecer Valores</string>

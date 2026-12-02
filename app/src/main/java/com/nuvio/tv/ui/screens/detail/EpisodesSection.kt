@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.core.util.formatRuntimeMinutes
+import com.nuvio.tv.ui.util.RtlKeyUtils
 import com.nuvio.tv.ui.util.isRtlLayout
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -544,8 +545,8 @@ fun EpisodesRow(
     windowResetKey: String? = null,
     ratingMedia: (Video) -> TrackingMediaReference? = { null },
     /**
-     * Called when the user presses Left on the first episode (direction = -1) or Right on the
-     * last episode (direction = 1). Return true if a season switch was triggered.
+     * Called when the user moves past the row's start (direction = -1) or end (direction = 1).
+     * Return true if a season switch was triggered.
      */
     onSeasonEdgeReached: (direction: Int) -> Boolean = { false },
     /**
@@ -642,6 +643,7 @@ fun EpisodesRow(
         anchorPlaced = true
     }
 
+    val endKey = RtlKeyUtils.endDpadKey(isRtlLayout())
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -654,13 +656,14 @@ fun EpisodesRow(
                     native.action == AndroidKeyEvent.ACTION_DOWN &&
                     native.repeatCount == 0
                 ) {
-                    val edgeEpisodeId = if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
+                    val towardEnd = native.keyCode == endKey
+                    val edgeEpisodeId = if (towardEnd) {
                         dedupedEpisodes.lastOrNull()?.id
                     } else {
                         dedupedEpisodes.firstOrNull()?.id
                     }
                     if (isInteractive && edgeEpisodeId != null && focusedEpisodeId == edgeEpisodeId) {
-                        val direction = if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                        val direction = if (towardEnd) 1 else -1
                         if (onSeasonEdgeReached(direction)) return@onPreviewKeyEvent true
                     }
                 }

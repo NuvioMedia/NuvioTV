@@ -1578,7 +1578,6 @@
     <string name="subtitle_dialog_title">Titulky</string>
     <string name="subtitle_no_builtin">Žádné vestavěné titulky nejsou k dispozici</string>
     <string name="subtitle_loading_addon">Načítání titulků z doplňků…</string>
-    <string name="subtitle_no_addon">Žádné titulky z doplňků nejsou k dispozici</string>
     <string name="subtitle_text_color">Barva textu</string>
     <string name="subtitle_outline_color">Barva obrysu</string>
     <string name="subtitle_reset_defaults">Obnovit výchozí</string>

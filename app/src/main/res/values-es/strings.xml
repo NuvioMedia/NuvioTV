@@ -1969,7 +1969,6 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="subtitle_dialog_title">Subtítulos</string>
     <string name="subtitle_no_builtin">No hay subtítulos incorporados disponibles</string>
     <string name="subtitle_loading_addon">Cargando subtítulos de complementos\u2026</string>
-    <string name="subtitle_no_addon">No hay subtítulos de complemento disponibles</string>
     <string name="subtitle_text_color">Color del texto</string>
     <string name="subtitle_outline_color">Color del contorno</string>
     <string name="subtitle_reset_defaults">Restablecer valores predeterminados</string>

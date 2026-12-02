@@ -415,15 +415,19 @@ object NewznabProtocol {
      * the title only articles may come; after it, the year, the episode or release tags.
      *
      * Series names often keep a prefix the metadata title drops (Marvels Daredevil); the episode
-     * number vouches for those, except an article before a one-word title (The Batman is not Batman),
-     * and the title must come before that number: after it comes the episode's own name
-     * (Supernoobs.S01E02.Super.Noob.Suits is not Suits).
+     * number vouches for those, and the title must come before that number: after it comes the
+     * episode's own name (Supernoobs.S01E02.Super.Noob.Suits is not Suits). A one-word title takes
+     * one such word at most, and never an article: a longer name is another show's that ends with
+     * it (The Batman is not Batman, Chief of War is not War). Numbers before it, such as an
+     * upload's part count ([1/2] "War.S01E02.mkv"), are not words of a name.
      * A movie may carry a subtitle before its year (Star Wars Episode IV A New Hope 1977), which the
      * year check then judges, so a sequel only passes if it came out within a year.
      */
     private fun isNamedAs(name: List<String>, title: List<String>, series: Boolean): Boolean =
         (0..name.size - title.size).any { i ->
             if (name.subList(i, i + title.size) != title) return@any false
+            if (series && title.size == 1 && name.subList(0, i).filterNot { word -> word.all(Char::isDigit) }
+                    .let { prefix -> prefix.size > 1 || prefix.size == 1 && prefix[0] in ARTICLES }) return@any false
             val before = name.subList(0, i)
             val leading = if (series) before.none { EPISODE_NUMBER.matches(it) } &&
                 (title.size > 1 || before.isEmpty() || before.any { it !in ARTICLES })
