@@ -170,7 +170,7 @@ class TmdbMetadataServiceTest {
             runtime = 42
         )
 
-        assertNull(episode.matchingAddonRelease(addonEpisode.released))
+        assertNull(episode.matchingAddonEpisode(addonEpisode.released, addonEpisode.title))
         assertEquals(addonEpisode, addonEpisode.withTmdbEpisodeMetadata(episode, useEpisodes = true, useSeasonPosters = false))
         val matchingAddonEpisode = addonEpisode.copy(released = "2026-10-25")
         val enriched = matchingAddonEpisode.withTmdbEpisodeMetadata(episode, useEpisodes = true, useSeasonPosters = false)
@@ -200,13 +200,61 @@ class TmdbMetadataServiceTest {
             runtimeMinutes = null
         )
 
-        assertEquals(episode, episode.matchingAddonRelease("2026-10-26T00:30:00Z"))
-        assertEquals(episode, episode.matchingAddonRelease("2026-10-24"))
-        assertNull(episode.matchingAddonRelease("2026-10-27"))
-        assertEquals(episode, episode.matchingAddonRelease(null))
-        assertEquals(episode, episode.matchingAddonRelease("unknown"))
+        assertEquals(episode, episode.matchingAddonEpisode("2026-10-26T00:30:00Z", addonTitle = null))
+        assertEquals(episode, episode.matchingAddonEpisode("2026-10-24", addonTitle = null))
+        assertNull(episode.matchingAddonEpisode("2026-10-27", addonTitle = null))
+        assertEquals(episode, episode.matchingAddonEpisode(null, addonTitle = null))
+        assertEquals(episode, episode.matchingAddonEpisode("unknown", addonTitle = null))
         val undatedEpisode = episode.copy(airDate = null)
-        assertEquals(undatedEpisode, undatedEpisode.matchingAddonRelease("2026-10-25"))
+        assertEquals(undatedEpisode, undatedEpisode.matchingAddonEpisode("2026-10-25", addonTitle = null))
+    }
+
+    @Test
+    fun `matching episode titles allow different digital and broadcast dates`() {
+        val episode = TmdbEpisodeEnrichment(
+            title = "The Café: Part Two",
+            overview = "TMDB episode summary",
+            thumbnail = "/tmdb-thumbnail.jpg",
+            airDate = "2026-10-25",
+            runtimeMinutes = 45
+        )
+        val addonEpisode = Video(
+            id = "tt1234567:2:4",
+            title = "The Cafe - Part Two",
+            released = "2026-10-08T07:00:00Z",
+            thumbnail = "/addon-thumbnail.jpg",
+            season = 2,
+            episode = 4,
+            overview = null
+        )
+
+        val enriched = addonEpisode.withTmdbEpisodeMetadata(episode, useEpisodes = true, useSeasonPosters = false)
+
+        assertEquals(addonEpisode.id, enriched.id)
+        assertEquals(addonEpisode.released, enriched.released)
+        assertEquals(episode.title, enriched.title)
+        assertEquals(episode.overview, enriched.overview)
+        assertEquals(episode.thumbnail, enriched.thumbnail)
+        assertEquals(episode.runtimeMinutes, enriched.runtime)
+    }
+
+    @Test
+    fun `wider date window requires a specific matching episode title`() {
+        val episode = TmdbEpisodeEnrichment(
+            title = "A New Beginning",
+            overview = null,
+            thumbnail = null,
+            airDate = "2026-10-25",
+            runtimeMinutes = null
+        )
+
+        assertEquals(episode, episode.matchingAddonEpisode("2026-11-24", "A New Beginning"))
+        assertNull(episode.matchingAddonEpisode("2026-11-25", "A New Beginning"))
+        assertNull(episode.matchingAddonEpisode("2026-11-01", "The Next Chapter"))
+        val numberedEpisode = episode.copy(title = "Episode 4")
+        assertNull(numberedEpisode.matchingAddonEpisode("2026-11-01", "Episode 4"))
+        val unnamedEpisode = episode.copy(title = "TBA")
+        assertNull(unnamedEpisode.matchingAddonEpisode("2026-11-01", "TBA"))
     }
 
     @Test
