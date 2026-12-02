@@ -255,6 +255,22 @@ class MetaRepositoryImpl @Inject constructor(
             addonMetaCache.remove(cacheKey)
         }
 
+        val addons = installedAddonsOrEmpty()
+
+        val requestedType = type.trim()
+        val inferredType = inferCanonicalType(requestedType, id)
+        val attemptedFailures = mutableListOf<MetaAttemptFailure>()
+        val attemptedAddonNames = linkedSetOf<String>()
+        val prioritizedCandidates = prioritizedMetaCandidates(addons, requestedType, inferredType, id)
+
+        val topCandidateAddon = prioritizedCandidates.firstOrNull()?.first
+        if (sourceAddonBaseUrl != null && topCandidateAddon != null &&
+            normalizedAddonKey(topCandidateAddon.baseUrl) == normalizedAddonKey(sourceAddonBaseUrl)
+        ) {
+            emit(NetworkResult.Error("Source addon sufficient", NetworkResult.SOURCE_SUFFICIENT_CODE))
+            return@flow
+        }
+
         inFlightAddonMeta[cacheKey]?.let { existingDeferred ->
             when (val lookupResult = existingDeferred.await()) {
                 is MetaLookupResult.Found -> {
@@ -262,8 +278,10 @@ class MetaRepositoryImpl @Inject constructor(
                     return@flow
                 }
                 is MetaLookupResult.SourceSufficient -> {
-                    emit(NetworkResult.Error("Source addon sufficient", NetworkResult.SOURCE_SUFFICIENT_CODE))
-                    return@flow
+                    if (sourceAddonBaseUrl != null) {
+                        emit(NetworkResult.Error("Source addon sufficient", NetworkResult.SOURCE_SUFFICIENT_CODE))
+                        return@flow
+                    }
                 }
                 is MetaLookupResult.NotFound -> {
                     // Fall through — the in-flight request failed, try ourselves
@@ -272,14 +290,6 @@ class MetaRepositoryImpl @Inject constructor(
         }
 
         emit(NetworkResult.Loading)
-
-        val addons = installedAddonsOrEmpty()
-
-        val requestedType = type.trim()
-        val inferredType = inferCanonicalType(requestedType, id)
-        val attemptedFailures = mutableListOf<MetaAttemptFailure>()
-        val attemptedAddonNames = linkedSetOf<String>()
-        val prioritizedCandidates = prioritizedMetaCandidates(addons, requestedType, inferredType, id)
 
         if (prioritizedCandidates.isEmpty()) {
             // Last resort: try addons that declare the raw type (legacy behavior).

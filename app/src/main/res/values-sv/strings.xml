@@ -746,7 +746,6 @@
     <string name="subtitle_dialog_title">Undertexter</string>
     <string name="subtitle_no_builtin">Inga inbyggda undertexter tillgängliga</string>
     <string name="subtitle_loading_addon">Laddar undertexter från tillägg\u2026</string>
-    <string name="subtitle_no_addon">Inga tilläggsundertexter tillgängliga</string>
     <string name="subtitle_text_color">Textfärg</string>
     <string name="subtitle_outline_color">Konturfärg</string>
     <string name="subtitle_reset_defaults">Återställ standardvärden</string>

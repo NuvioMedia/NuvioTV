@@ -296,6 +296,7 @@
     <string name="sub_use_forced_subtitles_desc">Preferuj wymuszone napisy, gdy dźwięk pasuje do języka napisów; jeśli są niedostępne, nie wybieraj niczego</string>
     <string name="sub_show_only_preferred_languages">Pokaż tylko preferowane języki</string>
     <string name="sub_show_only_preferred_languages_desc">Ukryj wszystkie inne języki napisów na liście wyboru</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Najpierw wybierz preferowany lub drugi język napisów</string>
     <string name="sub_strip_sdh">Usuń napisy SDH</string>
     <string name="sub_strip_sdh_desc">Ukryj opisy dźwięków i etykiety mówców z napisów tekstowych</string>
     <string name="sub_organization">Organizacja napisów</string>
@@ -445,6 +446,7 @@
     <string name="layout_show_discover_sub">Pokaż sekcję przeglądania gdy wyszukiwarka jest pusta.</string>
     <string name="layout_poster_labels">Pokaż etykiety plakatów</string>
     <string name="layout_poster_labels_sub">Pokaż tytuły pod plakatami w wierszach, siatce i widoku wszystkich.</string>
+    <string name="layout_modern_poster_labels_sub">Pokaż tytuł i rok pod plakatami w wierszach ekranu głównego.</string>
     <string name="layout_addon_name">Pokaż nazwę dodatku</string>
     <string name="layout_addon_name_sub">Pokaż nazwę źródła pod tytułami katalogów.</string>
     <string name="layout_catalog_type">Pokaż typ katalogu</string>
@@ -911,7 +913,7 @@
     <string name="subtitle_dialog_title">Napisy</string>
     <string name="subtitle_no_builtin">Brak wbudowanych napisów</string>
     <string name="subtitle_loading_addon">Ładowanie napisów z dodatków\u2026</string>
-    <string name="subtitle_no_addon">Brak napisów z dodatków</string>
+    <string name="subtitle_no_subtitles_found">Nie znaleziono napisów</string>
     <string name="subtitle_text_color">Kolor tekstu</string>
     <string name="subtitle_outline_color">Kolor obrysu</string>
     <string name="subtitle_reset_defaults">Przywróć domyślne</string>
@@ -1781,6 +1783,8 @@
     <string name="settings_p2p_profile_fast_description">Więcej połączeń z peerami dla trudnych lub wysokobitratowych torrentów</string>
     <string name="settings_p2p_cache_size_title">Rozmiar cache torrentów</string>
     <string name="settings_p2p_cache_size_description">Pobrane dane torrentów przechowywane na urządzeniu w celu szybszego ponownego odtwarzania</string>
+    <string name="settings_p2p_cache_memory_only">Tylko pamięć RAM</string>
+    <string name="settings_p2p_cache_memory_only_description">Dane torrenta zostają w pamięci RAM i nie są zapisywane w pamięci urządzenia. Przewinięcie do tyłu pobiera je ponownie.</string>
     <string name="settings_p2p_cache_none">Brak trwałego cache</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>

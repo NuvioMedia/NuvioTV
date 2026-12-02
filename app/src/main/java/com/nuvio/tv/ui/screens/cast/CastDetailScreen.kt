@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.cast
 
+import com.nuvio.tv.ui.util.isRtlLayout
+import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -103,6 +105,7 @@ import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import kotlinx.coroutines.launch
+import com.nuvio.tv.core.util.firstGraphemeOrNull
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -269,9 +272,11 @@ private fun CastDetailContent(
             )
         }
         // Accent goes on top of the plain background to provide the Cast theme coloring
+        // (mirrored in RTL so the accent stays on the start side, like the content)
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isRtlLayout()) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
                 .background(accentGradient)
         )
 
@@ -461,7 +466,7 @@ private fun HeroSection(
                     )
                 } else {
                     Text(
-                        text = person.name.firstOrNull()?.uppercase() ?: "?",
+                        text = person.name.firstGraphemeOrNull()?.uppercase() ?: "?",
                         style = MaterialTheme.typography.displayLarge,
                         color = NuvioTheme.colors.TextTertiary
                     )
@@ -637,7 +642,7 @@ private fun FilmographyFilterTabs(
                     text = when (filter) {
                         FilmographyFilter.ALL -> stringResource(R.string.cast_detail_filter_all)
                         FilmographyFilter.MOVIES -> stringResource(R.string.type_movies)
-                        FilmographyFilter.SERIES -> stringResource(R.string.type_series)
+                        FilmographyFilter.SERIES -> stringResource(R.string.type_series_plural)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.padding(
@@ -758,7 +763,12 @@ private fun CastDetailSkeleton(personName: String) {
             )
         }
         // Accent gradient provides skeleton color depth
-        Box(modifier = Modifier.fillMaxSize().background(accentGradient))
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isRtlLayout()) Modifier.graphicsLayer { scaleX = -1f } else Modifier)
+                .background(accentGradient)
+        )
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Hero skeleton

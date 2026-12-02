@@ -1148,7 +1148,6 @@
     <string name="subtitle_dialog_title">Субтитры</string>
     <string name="subtitle_no_builtin">Встроенные субтитры недоступны</string>
     <string name="subtitle_loading_addon">Загрузка субтитров из аддонов\u2026</string>
-    <string name="subtitle_no_addon">Субтитры аддонов недоступны</string>
     <string name="subtitle_text_color">Цвет текста</string>
     <string name="subtitle_outline_color">Цвет обводки</string>
     <string name="subtitle_reset_defaults">Сбросить настройки</string>
