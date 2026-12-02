@@ -20,12 +20,14 @@ internal fun calendarTargets(
     library: List<LibraryEntry>,
     progress: List<WatchProgress>,
     nowMs: Long,
+    isDropped: (String) -> Boolean = { false },
     limit: Int = CALENDAR_MAX_TARGETS
 ): List<CalendarTarget> {
     val targets = LinkedHashMap<String, CalendarTarget>()
     val recentCutoff = nowMs - CALENDAR_RECENT_PROGRESS_MS
     progress.asSequence()
         .filter { it.contentType.isEpisodic() && it.lastWatched >= recentCutoff && it.contentId.isTrackable() }
+        .filterNot { isDropped(it.contentId) }
         .sortedByDescending { it.lastWatched }
         .forEach { item ->
             targets.putIfAbsent(
@@ -35,6 +37,7 @@ internal fun calendarTargets(
         }
     library.asSequence()
         .filter { it.type.isEpisodic() && it.id.isTrackable() }
+        .filterNot { isDropped(it.id) }
         .sortedByDescending { it.listedAt }
         .forEach { entry ->
             targets.putIfAbsent(

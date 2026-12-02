@@ -29,6 +29,24 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `dropped series are left out from both progress and library`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-kept", listedAt = 10),
+                libraryEntry("tt-dropped-library", listedAt = 20)
+            ),
+            progress = listOf(
+                progress("tt-dropped-progress", lastWatched = now - day),
+                progress("tt-watching", lastWatched = now - 2 * day)
+            ),
+            nowMs = now,
+            isDropped = { it == "tt-dropped-library" || it == "tt-dropped-progress" }
+        )
+
+        assertEquals(listOf("tt-watching", "tt-kept"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `movies, media server items, blanks and old progress are ignored`() {
         val targets = calendarTargets(
             library = listOf(

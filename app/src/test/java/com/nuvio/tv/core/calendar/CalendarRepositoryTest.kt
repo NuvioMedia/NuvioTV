@@ -185,6 +185,7 @@ class CalendarRepositoryTest {
         }
         val watchProgressRepository = mockk<WatchProgressRepository> {
             every { allProgress } returns flowOf(emptyList())
+            every { isDroppedShow(any()) } returns false
         }
         return CalendarRepository(
             store = newStore(),

@@ -93,7 +93,7 @@ class CalendarRepository @Inject constructor(
         libraryRepository.libraryItems,
         watchProgressRepository.allProgress
     ) { library, progress ->
-        calendarTargets(library, progress, System.currentTimeMillis())
+        calendarTargets(library, progress, System.currentTimeMillis(), watchProgressRepository::isDroppedShow)
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
