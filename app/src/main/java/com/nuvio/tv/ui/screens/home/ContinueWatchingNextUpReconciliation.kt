@@ -11,7 +11,8 @@ internal fun reconcileConclusiveNextUpItems(
     resolvedItems: List<ContinueWatchingItem.NextUp>,
     conclusivelyProcessedContentIds: Set<String>,
     dismissedNextUpKeys: Set<String>,
-    completedSeedsByContent: Map<String, List<CompletedEpisodeSeed>>
+    completedSeedsByContent: Map<String, List<CompletedEpisodeSeed>>,
+    nextUpFromFurthestEpisode: Boolean
 ): List<ContinueWatchingItem> {
     val acceptedResolvedItems = resolvedItems
         .distinctBy { item -> item.info.contentId }
@@ -34,7 +35,8 @@ internal fun reconcileConclusiveNextUpItems(
                     progress.contentId !in conclusivelyProcessedContentIds ||
                     shouldTreatAsActiveInProgressForNextUpSuppression(
                         progress = progress,
-                        completedSeeds = completedSeedsByContent[progress.contentId].orEmpty()
+                        completedSeeds = completedSeedsByContent[progress.contentId].orEmpty(),
+                        nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
                     )
             }
         }
@@ -82,6 +84,7 @@ internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
     resolvedItems: List<ContinueWatchingItem.NextUp>,
     conclusivelyProcessedContentIds: Set<String>,
     completedSeedsByContent: Map<String, List<CompletedEpisodeSeed>>,
+    nextUpFromFurthestEpisode: Boolean,
     dismissedNextUpKeys: Set<String>,
     sortMode: ContinueWatchingSortMode,
     pipelineProfileId: Int,
@@ -115,7 +118,8 @@ internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
             resolvedItems = acceptedResolvedItems,
             conclusivelyProcessedContentIds = conclusivelyProcessedContentIds,
             dismissedNextUpKeys = dismissedNextUpKeys,
-            completedSeedsByContent = completedSeedsByContent
+            completedSeedsByContent = completedSeedsByContent,
+            nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
         )
         val sorted = sortContinueWatchingItems(reconciled, sortMode)
         val (main, upcoming) = splitUpcomingItems(sorted, sortMode)
