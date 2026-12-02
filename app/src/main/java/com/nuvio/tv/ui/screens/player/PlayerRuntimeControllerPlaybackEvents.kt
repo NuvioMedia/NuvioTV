@@ -1686,7 +1686,8 @@ fun PlayerRuntimeController.onEvent(
                 publishPartyPlayback(paused = playing)
             } else {
                 _exoPlayer?.let { player ->
-                    if (player.isPlaying) {
+                    val bufferingWithPlayIntent = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
+                    if (player.isPlaying || bufferingWithPlayIntent) {
                         userPausedManually = true
                         player.pause()
                         schedulePauseOverlay()
