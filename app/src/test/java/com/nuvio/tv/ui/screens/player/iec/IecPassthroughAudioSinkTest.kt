@@ -759,6 +759,36 @@ class IecPassthroughAudioSinkTest {
     }
 
     @Test
+    fun dtsHd_fallbackReplay_defersEndOfStreamUntilBackpressuredReplayDrains() {
+        val inner = RecordingSink()
+        val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -1))
+        val sink = IecPassthroughAudioSink(sink = inner, trackFactory = factory)
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+
+        // First call triggers fallback; inner rejects twice (once during fallback, once during playToEndOfStream).
+        inner.failNextBuffers = 2
+        val au1 = ByteArray(64) { 0x51 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(au1), 5_000L, 1))
+        assertFalse(sink.isIecActive)
+        assertTrue(inner.payloads.isEmpty())
+        assertTrue(sink.hasPendingData())
+
+        // EOS arrives while inner is still backpressuring: must NOT forward playToEndOfStream prematurely.
+        sink.playToEndOfStream()
+        assertFalse("EOS must wait until forwardReplay drains", inner.endOfStreamRequested)
+        assertTrue(sink.hasPendingData())
+
+        // Next isEnded() drains forwardReplay and only then forwards playToEndOfStream().
+        assertTrue(sink.isEnded())
+        assertTrue(inner.endOfStreamRequested)
+        assertFalse(sink.hasPendingData())
+        assertEquals(1, inner.payloads.size)
+        assertTrue(inner.payloads[0].contentEquals(au1))
+        assertEquals(5_000L, inner.payloadPts[0])
+    }
+
+    @Test
     fun trueHd_majorSync_isForwardedWhenIecWriteFails() {
         val inner = RecordingSink()
         val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -2))

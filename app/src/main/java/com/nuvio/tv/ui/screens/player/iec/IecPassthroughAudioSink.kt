@@ -37,6 +37,7 @@ internal class IecPassthroughAudioSink(
     private var reportedHeadFrames = NO_REPORTED_HEAD
     private val uncommitted = ArrayDeque<UncommittedAu>()
     private val forwardReplay = ArrayDeque<UncommittedAu>()
+    private var forwardEndOfStreamPending: Boolean = false
     private val sourcesOnFrame = ArrayDeque<Int>()
     private var sourcesSinceFrame: Int = 0
     private val dtsBurstPool = ArrayDeque<ByteArray>()
@@ -149,6 +150,7 @@ internal class IecPassthroughAudioSink(
         configuredOutputChannels = outputChannels
         releaseIec()
         forwardReplay.clear()
+        forwardEndOfStreamPending = false
         dtsCarrierOverride = null
         dtsCarrierKnown = false
         dtsCarrierLossless = false
@@ -328,6 +330,7 @@ internal class IecPassthroughAudioSink(
             }
         } else {
             forwardReplay.clear()
+            forwardEndOfStreamPending = false
             super.flush()
         }
     }
@@ -349,6 +352,7 @@ internal class IecPassthroughAudioSink(
             }
         } else {
             forwardReplay.clear()
+            forwardEndOfStreamPending = false
             super.handleDiscontinuity()
         }
     }
@@ -359,6 +363,7 @@ internal class IecPassthroughAudioSink(
         tunnelingRequested = false
         trackFactory.setReadyListener(null)
         forwardReplay.clear()
+        forwardEndOfStreamPending = false
         super.reset()
         LiveDirectAudioPlayback.setPassthroughLive(false)
     }
@@ -368,34 +373,56 @@ internal class IecPassthroughAudioSink(
         mode = Mode.FORWARD
         trackFactory.setReadyListener(null)
         forwardReplay.clear()
+        forwardEndOfStreamPending = false
         super.release()
         LiveDirectAudioPlayback.setPassthroughLive(false)
     }
 
     override fun playToEndOfStream() {
         if (!isIecActive) {
-            drainForwardReplay()
-            super.playToEndOfStream()
+            if (drainForwardReplay()) {
+                forwardEndOfStreamPending = false
+                super.playToEndOfStream()
+            } else {
+                forwardEndOfStreamPending = true
+            }
             return
         }
         leftover = ByteArray(0)
         drainPending()
         if (isIecActive) {
             handledEndOfStream = true
-        } else {
+        } else if (drainForwardReplay()) {
+            forwardEndOfStreamPending = false
             super.playToEndOfStream()
+        } else {
+            forwardEndOfStreamPending = true
         }
     }
 
     override fun isEnded(): Boolean {
-        if (!isIecActive) return super.isEnded()
+        if (!isIecActive) {
+            if (forwardEndOfStreamPending) {
+                if (!drainForwardReplay()) return false
+                forwardEndOfStreamPending = false
+                super.playToEndOfStream()
+            }
+            return super.isEnded()
+        }
         if (handledEndOfStream) drainPending(stallIsFatal = false)
-        if (!isIecActive) return super.isEnded()
+        if (!isIecActive) {
+            if (forwardEndOfStreamPending) {
+                if (!drainForwardReplay()) return false
+                forwardEndOfStreamPending = false
+                super.playToEndOfStream()
+            }
+            return super.isEnded()
+        }
         return handledEndOfStream && !hasPendingData()
     }
 
     override fun hasPendingData(): Boolean {
-        if (!isIecActive) return super.hasPendingData()
+        if (!isIecActive) return forwardReplay.isNotEmpty() || super.hasPendingData()
         val track = iecTrack ?: return false
         return pendingFrames.isNotEmpty() || leftover.isNotEmpty() ||
             synchronized(writeLock) { realEndFrames > track.playbackHeadFrames() }
@@ -1185,7 +1212,14 @@ internal class IecPassthroughAudioSink(
                     break
                 }
             }
-            if (endOfStreamRequested) super.playToEndOfStream()
+            if (endOfStreamRequested) {
+                if (handedOff) {
+                    forwardEndOfStreamPending = false
+                    super.playToEndOfStream()
+                } else {
+                    forwardEndOfStreamPending = true
+                }
+            }
             refreshPassthroughLive()
             return handedOff
         }
