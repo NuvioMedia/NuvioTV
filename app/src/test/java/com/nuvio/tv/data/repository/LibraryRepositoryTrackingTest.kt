@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
 import android.content.Context
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
@@ -49,12 +50,12 @@ class LibraryRepositoryTrackingTest {
         )
 
         assertEquals(listOf(simklTab), repository.listTabs.first())
-        assertEquals(listOf(traktTab, simklTab), repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + listOf(traktTab, simklTab), repository.membershipListTabs.first())
 
         sourceMode.value = LibrarySourceMode.TRAKT
 
         assertEquals(listOf(traktTab), repository.listTabs.first())
-        assertEquals(listOf(traktTab, simklTab), repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + listOf(traktTab, simklTab), repository.membershipListTabs.first())
     }
 
     @Test
@@ -187,7 +188,7 @@ class LibraryRepositoryTrackingTest {
         val source = MutableStateFlow(LibrarySourceMode.MDBLIST)
         val repository = repository(source, providers.toSet())
         assertEquals(listOf(tabs.last()), repository.listTabs.first())
-        assertEquals(tabs, repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + tabs, repository.membershipListTabs.first())
         repository.refreshNow()
         assertTrue(providers.take(2).all { it.refreshIntents.isEmpty() })
         assertEquals(listOf(TrackingRefreshIntent.USER_INITIATED), providers.last().refreshIntents)

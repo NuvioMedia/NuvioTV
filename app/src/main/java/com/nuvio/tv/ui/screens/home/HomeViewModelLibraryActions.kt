@@ -7,14 +7,12 @@ import com.nuvio.tv.core.tracking.mergeTrackingMembershipWithTabs
 import com.nuvio.tv.core.tracking.toggleTrackingMembershipSelection
 import com.nuvio.tv.data.repository.parseContentIds
 import com.nuvio.tv.domain.model.LibraryEntryInput
-import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.isSeriesLikeType
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,31 +21,8 @@ internal fun HomeViewModel.observeLibraryState() {
         libraryRepository.sourceMode
             .distinctUntilChanged()
             .collectLatest { sourceMode ->
-                if (sourceMode == LibrarySourceMode.LOCAL) {
-                    activePosterListPickerInput = null
-                    pendingPosterListPickerChanges = null
-                }
                 _uiState.update { state ->
-                    val resetPickerState = sourceMode == LibrarySourceMode.LOCAL
-                    val updatedState = state.copy(
-                        librarySourceMode = sourceMode,
-                        showPosterListPicker = if (resetPickerState) false else state.showPosterListPicker,
-                        posterListPickerPending = if (resetPickerState) false else state.posterListPickerPending,
-                        posterListPickerError = if (resetPickerState) null else state.posterListPickerError,
-                        posterListPickerTitle = if (resetPickerState) null else state.posterListPickerTitle,
-                        posterListPickerContentType = if (resetPickerState) null else state.posterListPickerContentType,
-                        posterListPickerRemovalConfirmations = if (resetPickerState) {
-                            emptyList()
-                        } else {
-                            state.posterListPickerRemovalConfirmations
-                        },
-                        posterListPickerMembership = if (resetPickerState) {
-                            emptyMap()
-                        } else {
-                            state.posterListPickerMembership
-                        }
-                    )
-                    if (updatedState == state) state else updatedState
+                    if (state.librarySourceMode == sourceMode) state else state.copy(librarySourceMode = sourceMode)
                 }
             }
     }
@@ -77,54 +52,7 @@ internal fun HomeViewModel.observeLibraryState() {
     }
 }
 
-fun HomeViewModel.refreshPosterLibraryStatus(item: MetaPreview) {
-    val statusKey = homeItemStatusKey(item.id, item.apiType)
-    viewModelScope.launch {
-        runCatching {
-            val isInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
-            _uiState.update { state ->
-                if (state.posterLibraryMembership[statusKey] == isInLibrary) state
-                else state.copy(
-                    posterLibraryMembership = state.posterLibraryMembership + (statusKey to isInLibrary)
-                )
-            }
-        }
-    }
-}
-
-fun HomeViewModel.togglePosterLibrary(item: MetaPreview, addonBaseUrl: String?) {
-    val statusKey = homeItemStatusKey(item.id, item.apiType)
-    if (statusKey in _uiState.value.posterLibraryPending) return
-
-    _uiState.update { state ->
-        state.copy(posterLibraryPending = state.posterLibraryPending + statusKey)
-    }
-
-    viewModelScope.launch {
-        runCatching {
-            libraryRepository.toggleDefault(item.toLibraryEntryInput(addonBaseUrl))
-        }.onFailure { error ->
-            Log.w(HomeViewModel.TAG, "Failed to toggle poster library for ${item.id}: ${error.message}")
-        }
-        runCatching {
-            val isNowInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
-            _uiState.update { state ->
-                state.copy(
-                    posterLibraryMembership = state.posterLibraryMembership + (statusKey to isNowInLibrary)
-                )
-            }
-        }
-        _uiState.update { state ->
-            state.copy(posterLibraryPending = state.posterLibraryPending - statusKey)
-        }
-    }
-}
-
 fun HomeViewModel.openPosterListPicker(item: MetaPreview, addonBaseUrl: String?) {
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) {
-        togglePosterLibrary(item, addonBaseUrl)
-        return
-    }
     val input = item.toLibraryEntryInput(addonBaseUrl)
     activePosterListPickerInput = input
 
@@ -188,7 +116,6 @@ fun HomeViewModel.togglePosterListPickerMembership(listKey: String) {
 
 fun HomeViewModel.savePosterListPickerMembership() {
     if (_uiState.value.posterListPickerPending) return
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) return
     val input = activePosterListPickerInput ?: return
     val changes = ListMembershipChanges(
         desiredMembership = _uiState.value.posterListPickerMembership
@@ -295,24 +222,16 @@ fun HomeViewModel.dismissPosterListPicker() {
 }
 
 private fun HomeViewModel.closePosterListPickerAfterSave(changes: ListMembershipChanges) {
-    val savedInput = activePosterListPickerInput
-    val anyListSelected = changes.desiredMembership.values.any { it }
     activePosterListPickerInput = null
     pendingPosterListPickerChanges = null
     _uiState.update { state ->
-        val updatedMembership = savedInput?.let { input ->
-            state.posterLibraryMembership + (
-                homeItemStatusKey(input.itemId, input.itemType) to anyListSelected
-            )
-        } ?: state.posterLibraryMembership
         state.copy(
             showPosterListPicker = false,
             posterListPickerPending = false,
             posterListPickerError = null,
             posterListPickerTitle = null,
             posterListPickerContentType = null,
-            posterListPickerRemovalConfirmations = emptyList(),
-            posterLibraryMembership = updatedMembership
+            posterListPickerRemovalConfirmations = emptyList()
         )
     }
 }

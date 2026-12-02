@@ -22,7 +22,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -39,41 +38,6 @@ class PosterOptionsControllerShowTest {
     @After
     fun tearDown() {
         unmockkStatic(Log::class)
-    }
-
-    @Test
-    fun `show with item already in library exposes isInLibrary = true on first state emit`() = runTest {
-        val controller = newController(
-            isInLibrary = true,
-            isWatched = false
-        )
-        controller.bind(backgroundScope)
-
-        controller.show(samplePreview(), addonBaseUrl = null)
-        runCurrent()
-
-        val state = controller.state.value
-        assertEquals(true, state.isInLibrary)
-        assertEquals(false, state.isWatched)
-        // Sanity: target was set so the dialog will actually render.
-        assertTrue("target should be non-null after show()", state.target != null)
-    }
-
-    @Test
-    fun `show with item not in library exposes isInLibrary = false`() = runTest {
-        val controller = newController(
-            isInLibrary = false,
-            isWatched = false
-        )
-        controller.bind(backgroundScope)
-
-        controller.show(samplePreview(), addonBaseUrl = null)
-        runCurrent()
-
-        val state = controller.state.value
-        assertEquals(false, state.isInLibrary)
-        assertEquals(false, state.isWatched)
-        assertTrue("target should be non-null after show()", state.target != null)
     }
 
     @Test
@@ -133,7 +97,7 @@ class PosterOptionsControllerShowTest {
     }
 
     @Test
-    fun `show with TMDB-rooted item resolves library state against canonical IMDB id`() = runTest {
+    fun `show with TMDB-rooted item uses the canonical IMDB id`() = runTest {
         val context = mockk<Context>(relaxed = true)
         val tmdbId = "tmdb:12345"
         val imdbId = "tt0987654"
@@ -170,7 +134,6 @@ class PosterOptionsControllerShowTest {
         runCurrent()
 
         val state = controller.state.value
-        assertEquals(true, state.isInLibrary)
         assertEquals(imdbId, state.target?.id)
     }
 

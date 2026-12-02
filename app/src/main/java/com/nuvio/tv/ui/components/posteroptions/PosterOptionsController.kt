@@ -9,7 +9,6 @@ import com.nuvio.tv.core.tracking.toggleTrackingMembershipSelection
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
 import com.nuvio.tv.data.repository.parseContentIds
 import com.nuvio.tv.domain.model.LibraryEntryInput
-import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.Video
@@ -25,7 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -68,22 +67,7 @@ class PosterOptionsController @Inject constructor(
         libraryRepository.sourceMode
             .distinctUntilChanged()
             .onEach { mode ->
-                _state.update { current ->
-                    val resetPicker = mode == LibrarySourceMode.LOCAL
-                    if (resetPicker) {
-                        current.copy(
-                            librarySourceMode = mode,
-                            listPickerActive = false,
-                            listPickerPending = false,
-                            listPickerError = null,
-                            listPickerTitle = null,
-                            listPickerContentType = null,
-                            listPickerMembership = emptyMap()
-                        )
-                    } else {
-                        current.copy(librarySourceMode = mode)
-                    }
-                }
+                _state.update { current -> current.copy(librarySourceMode = mode) }
             }
             .launchIn(scope)
 
@@ -105,31 +89,20 @@ class PosterOptionsController @Inject constructor(
         targetFlow
             .flatMapLatest { item ->
                 if (item == null) {
-                    flowOf(false to false)
+                    flowOf(false)
                 } else {
                     val isSeries = item.apiType.equals("series", ignoreCase = true) ||
                         item.apiType.equals("tv", ignoreCase = true) ||
                         item.apiType.equals("anime", ignoreCase = true)
                     if (isSeries) {
-                        combine(
-                            libraryRepository.isInLibrary(item.id, item.apiType),
-                            watchedSeriesStateHolder.fullyWatchedSeriesIds
-                        ) { lib, watchedIds -> lib to (item.id in watchedIds) }
+                        watchedSeriesStateHolder.fullyWatchedSeriesIds.map { watchedIds -> item.id in watchedIds }
                     } else {
-                        combine(
-                            libraryRepository.isInLibrary(item.id, item.apiType),
-                            watchProgressRepository.isWatched(item.id, videoId = item.imdbId)
-                        ) { lib, watched -> lib to watched }
+                        watchProgressRepository.isWatched(item.id, videoId = item.imdbId)
                     }
                 }
             }
-            .onEach { (isInLibrary, isWatched) ->
-                _state.update { current ->
-                    current.copy(
-                        isInLibrary = isInLibrary,
-                        isWatched = isWatched
-                    )
-                }
+            .onEach { isWatched ->
+                _state.update { current -> current.copy(isWatched = isWatched) }
             }
             .launchIn(scope)
     }
@@ -142,9 +115,6 @@ class PosterOptionsController @Inject constructor(
             val isSeries = canonical.apiType.equals("series", ignoreCase = true) ||
                 canonical.apiType.equals("tv", ignoreCase = true) ||
                 canonical.apiType.equals("anime", ignoreCase = true)
-            val initialIsInLibrary = runCatching {
-                libraryRepository.isInLibrary(canonical.id, canonical.apiType).first()
-            }.getOrDefault(false)
             val initialIsWatched = if (isSeries) {
                 canonical.id in watchedSeriesStateHolder.fullyWatchedSeriesIds.value
             } else {
@@ -158,9 +128,7 @@ class PosterOptionsController @Inject constructor(
                     target = canonical,
                     originalItemId = item.id,
                     addonBaseUrl = addonBaseUrl.orEmpty(),
-                    isInLibrary = initialIsInLibrary,
                     isWatched = initialIsWatched,
-                    isLibraryPending = false,
                     isWatchedPending = false
                 )
             }
@@ -196,34 +164,9 @@ class PosterOptionsController @Inject constructor(
         _state.update { it.copy(target = null) }
     }
 
-    fun toggleLibrary() {
-        val state = _state.value
-        if (state.target == null) return
-        if (state.isLibraryPending) return
-        val scope = this.scope ?: return
-
-        _state.update { it.copy(isLibraryPending = true) }
-        scope.launch {
-            val canonical = ensureCanonical() ?: return@launch
-            runCatching {
-                libraryRepository.toggleDefault(
-                    canonical.toLibraryEntryInput(state.addonBaseUrl.takeIf { it.isNotBlank() })
-                )
-            }.onFailure { error ->
-                Log.w(TAG, "Failed to toggle library for ${canonical.id}: ${error.message}")
-            }
-            _state.update { it.copy(isLibraryPending = false) }
-        }
-    }
-
     fun openListPicker() {
         val state = _state.value
         val item = state.target ?: return
-        if (state.librarySourceMode == LibrarySourceMode.LOCAL) {
-            toggleLibrary()
-            dismiss()
-            return
-        }
         val scope = this.scope ?: return
 
         _state.update { current ->
@@ -289,7 +232,6 @@ class PosterOptionsController @Inject constructor(
     fun saveListPicker() {
         val state = _state.value
         if (state.listPickerPending) return
-        if (state.librarySourceMode == LibrarySourceMode.LOCAL) return
         val input = activeListPickerInput ?: return
         val scope = this.scope ?: return
 

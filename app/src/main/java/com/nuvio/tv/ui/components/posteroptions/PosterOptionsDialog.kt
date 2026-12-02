@@ -39,26 +39,21 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalImpact
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
-import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
 import com.nuvio.tv.core.tracking.supportsMembershipFor
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.isSeriesLikeType
 import com.nuvio.tv.domain.model.localizedMembershipTitle
-import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.ui.components.NuvioDialog
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun PosterOptionsDialog(
     title: String,
-    isInLibrary: Boolean,
-    isLibraryPending: Boolean,
-    showManageLists: Boolean,
     isWatched: Boolean,
     isWatchedPending: Boolean,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
-    onToggleLibrary: () -> Unit,
+    onManageLists: () -> Unit,
     onToggleWatched: () -> Unit
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
@@ -86,25 +81,14 @@ fun PosterOptionsDialog(
         }
 
         Button(
-            onClick = onToggleLibrary,
-            enabled = !isLibraryPending,
+            onClick = onManageLists,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
         ) {
-            Text(
-                if (showManageLists) {
-                    stringResource(R.string.library_manage_lists)
-                } else {
-                    if (isInLibrary) {
-                        stringResource(R.string.hero_remove_from_library)
-                    } else {
-                        stringResource(R.string.hero_add_to_library)
-                    }
-                }
-            )
+            Text(stringResource(R.string.library_manage_lists))
         }
 
         Button(
@@ -235,9 +219,6 @@ fun PosterOptionsHost(
         val isSeries = isSeriesLikeType(target.apiType)
         PosterOptionsDialog(
             title = target.name,
-            isInLibrary = state.isInLibrary,
-            isLibraryPending = state.isLibraryPending,
-            showManageLists = state.librarySourceMode != LibrarySourceMode.LOCAL,
             isWatched = state.isWatched,
             isWatchedPending = state.isWatchedPending,
             onDismiss = { controller.dismiss() },
@@ -245,14 +226,7 @@ fun PosterOptionsHost(
                 onNavigateToDetail(target.id, target.apiType, state.addonBaseUrl)
                 controller.dismiss()
             },
-            onToggleLibrary = {
-                if (state.librarySourceMode != LibrarySourceMode.LOCAL) {
-                    controller.openListPicker()
-                } else {
-                    controller.toggleLibrary()
-                    controller.dismiss()
-                }
-            },
+            onManageLists = { controller.openListPicker() },
             onToggleWatched = {
                 if (isSeries) {
                     controller.toggleSeriesWatched()
@@ -265,18 +239,13 @@ fun PosterOptionsHost(
     }
 
     if (state.listPickerActive) {
-        val localTab = LibraryListTab(
-            key = LOCAL_LIBRARY_LIST_KEY,
-            title = stringResource(R.string.trakt_library_source_nuvio),
-            type = LibraryListTab.Type.WATCHLIST
-        )
         val contentType = state.listPickerContentType.orEmpty()
         val destinationTabs = state.libraryListTabs.filter { tab ->
             tab.supportsMembershipFor(contentType)
         }
         PosterListPickerDialog(
             title = state.listPickerTitle.orEmpty(),
-            tabs = listOf(localTab) + destinationTabs,
+            tabs = destinationTabs,
             membership = state.listPickerMembership,
             isPending = state.listPickerPending,
             error = state.listPickerError,
