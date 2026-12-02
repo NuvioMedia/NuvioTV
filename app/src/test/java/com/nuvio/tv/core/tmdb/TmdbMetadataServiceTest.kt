@@ -27,6 +27,7 @@ import com.nuvio.tv.data.remote.api.TmdbSeasonResponse
 import com.nuvio.tv.data.remote.api.TmdbTvContentRatingsResponse
 import com.nuvio.tv.data.remote.api.TmdbVideosResponse
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.Video
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -136,6 +137,76 @@ class TmdbMetadataServiceTest {
         )
 
         assertEquals("2012-2019", enrichment?.releaseInfo)
+    }
+
+    @Test
+    fun `same episode numbers do not match when the known air dates are years apart`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getTvSeasonDetails(42, 18, any(), any()) } returns Response.success(
+            TmdbSeasonResponse(
+                seasonNumber = 18,
+                episodes = listOf(
+                    TmdbEpisode(
+                        episodeNumber = 4,
+                        name = "The Pink Elephant In The Room",
+                        overview = "Summary of the different episode",
+                        airDate = "2026-10-25",
+                        stillPath = "/different-episode.jpg",
+                        runtime = 45
+                    )
+                )
+            )
+        )
+        val service = TmdbMetadataService(api)
+        val episode = service.fetchEpisodeEnrichment("42", listOf(18)).getValue(18 to 4)
+        val addonEpisode = Video(
+            id = "tt1721666:18:4",
+            title = "A Deal With the Devil",
+            released = "2023-09-11T07:00:00Z",
+            thumbnail = "/addon-thumbnail.jpg",
+            season = 18,
+            episode = 4,
+            overview = "Original episode summary",
+            runtime = 42
+        )
+
+        assertNull(episode.matchingAddonRelease(addonEpisode.released))
+        assertEquals(addonEpisode, addonEpisode.withTmdbEpisodeMetadata(episode, useEpisodes = true, useSeasonPosters = false))
+        val matchingAddonEpisode = addonEpisode.copy(released = "2026-10-25")
+        val enriched = matchingAddonEpisode.withTmdbEpisodeMetadata(episode, useEpisodes = true, useSeasonPosters = false)
+        assertEquals(addonEpisode.id, enriched.id)
+        assertEquals(episode.title, enriched.title)
+        assertEquals(episode.thumbnail, enriched.thumbnail)
+        assertEquals(episode.overview, enriched.overview)
+        assertEquals(episode.runtimeMinutes, enriched.runtime)
+        val seasonPosterOnly = episode.copy(seasonPoster = "/season-poster.jpg")
+        assertEquals(
+            addonEpisode.copy(seasonPoster = "/season-poster.jpg"),
+            addonEpisode.withTmdbEpisodeMetadata(seasonPosterOnly, useEpisodes = false, useSeasonPosters = true)
+        )
+        assertEquals(
+            addonEpisode.copy(seasonPoster = "/season-poster.jpg"),
+            addonEpisode.withTmdbEpisodeMetadata(seasonPosterOnly, useEpisodes = true, useSeasonPosters = true)
+        )
+    }
+
+    @Test
+    fun `adjacent or unavailable air dates keep episode enrichment`() {
+        val episode = TmdbEpisodeEnrichment(
+            title = "Episode",
+            overview = null,
+            thumbnail = null,
+            airDate = "2026-10-25",
+            runtimeMinutes = null
+        )
+
+        assertEquals(episode, episode.matchingAddonRelease("2026-10-26T00:30:00Z"))
+        assertEquals(episode, episode.matchingAddonRelease("2026-10-24"))
+        assertNull(episode.matchingAddonRelease("2026-10-27"))
+        assertEquals(episode, episode.matchingAddonRelease(null))
+        assertEquals(episode, episode.matchingAddonRelease("unknown"))
+        val undatedEpisode = episode.copy(airDate = null)
+        assertEquals(undatedEpisode, undatedEpisode.matchingAddonRelease("2026-10-25"))
     }
 
     @Test

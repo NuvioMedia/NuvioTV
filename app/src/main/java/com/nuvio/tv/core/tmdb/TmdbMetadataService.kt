@@ -2,6 +2,8 @@ package com.nuvio.tv.core.tmdb
 
 import android.util.Log
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
+import com.nuvio.tv.core.util.selectEpisodeReleaseValue
 import com.nuvio.tv.data.remote.api.TmdbAggregateCreditsResponse
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbCastMember
@@ -23,11 +25,14 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.PersonDetail
 import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.Video
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -1685,7 +1690,30 @@ data class TmdbEpisodeEnrichment(
     val airDate: String?,
     val runtimeMinutes: Int?,
     val seasonPoster: String? = null
-)
+) {
+    internal fun matchingAddonRelease(addonReleased: String?): TmdbEpisodeEnrichment? {
+        val addonDate = parseEpisodeReleaseLocalDate(addonReleased, ZoneOffset.UTC) ?: return this
+        val tmdbDate = parseEpisodeReleaseLocalDate(airDate, ZoneOffset.UTC) ?: return this
+        // Date-only listings and broadcast timestamps can land on adjacent calendar dates.
+        return takeIf { abs(addonDate.toEpochDay() - tmdbDate.toEpochDay()) <= 1 }
+    }
+}
+
+internal fun Video.withTmdbEpisodeMetadata(
+    tmdbEpisode: TmdbEpisodeEnrichment?,
+    useEpisodes: Boolean,
+    useSeasonPosters: Boolean,
+): Video {
+    val episode = if (useEpisodes) tmdbEpisode?.matchingAddonRelease(released) else null
+    return copy(
+        title = episode?.title ?: title,
+        overview = episode?.overview ?: overview,
+        released = selectEpisodeReleaseValue(released, episode?.airDate, useTmdbReleaseDates = false),
+        thumbnail = episode?.thumbnail ?: thumbnail,
+        runtime = episode?.runtimeMinutes ?: runtime,
+        seasonPoster = if (useSeasonPosters) tmdbEpisode?.seasonPoster ?: seasonPoster else seasonPoster
+    )
+}
 
 enum class TmdbEntityKind(val routeValue: String) {
     COMPANY("company"),
