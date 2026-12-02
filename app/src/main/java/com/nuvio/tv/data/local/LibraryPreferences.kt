@@ -15,6 +15,7 @@ import com.nuvio.tv.core.sync.library.LibrarySyncLocalStore
 import com.nuvio.tv.domain.model.LibraryDeltaApplyResult
 import com.nuvio.tv.domain.model.LibraryDeltaEvent
 import com.nuvio.tv.domain.model.LibrarySnapshotApplyResult
+import com.nuvio.tv.domain.model.LibraryStatusChange
 import com.nuvio.tv.domain.model.LibrarySyncKey
 import com.nuvio.tv.domain.model.LibrarySyncReducer
 import com.nuvio.tv.domain.model.LibrarySyncState
@@ -143,6 +144,31 @@ class LibraryPreferences @Inject constructor(
                 status = status,
                 statusUpdatedAt = maxOf(System.currentTimeMillis(), existing.statusUpdatedAt + 1L)
             )
+            if (updated != state) {
+                preferences.writeLibrarySyncState(updated)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    suspend fun applyStatusChanges(
+        changes: List<LibraryStatusChange>,
+        profileId: Int
+    ): Boolean {
+        if (changes.isEmpty()) return false
+        var changed = false
+        store(profileId).edit { preferences ->
+            val state = preferences.toLibrarySyncState()
+            val updated = changes.fold(state) { current, change ->
+                LibrarySyncReducer.setStatusLocal(
+                    state = current,
+                    contentId = change.contentId,
+                    contentType = change.contentType,
+                    status = change.status,
+                    statusUpdatedAt = change.statusUpdatedAt
+                )
+            }
             if (updated != state) {
                 preferences.writeLibrarySyncState(updated)
                 changed = true

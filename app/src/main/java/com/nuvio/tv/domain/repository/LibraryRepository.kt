@@ -4,6 +4,7 @@ import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
+import com.nuvio.tv.domain.model.LibraryStatusChange
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
 import com.nuvio.tv.domain.model.LibraryListPrivacy
@@ -55,4 +56,5 @@ interface LibraryRepository {
     suspend fun deletePersonalList(listId: String, source: LibrarySourceMode)
     suspend fun reorderPersonalLists(orderedListIds: List<String>, source: LibrarySourceMode)
     suspend fun refreshNow()
+    suspend fun applyAutomaticStatusChanges(profileId: Int, changes: List<LibraryStatusChange>)
 }

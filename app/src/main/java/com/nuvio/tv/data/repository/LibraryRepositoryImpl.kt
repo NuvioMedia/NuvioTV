@@ -31,6 +31,7 @@ import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
+import com.nuvio.tv.domain.model.LibraryStatusChange
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
 import com.nuvio.tv.domain.model.SavedLibraryItem
@@ -369,6 +370,10 @@ class LibraryRepositoryImpl @Inject constructor(
             else -> libraryPreferences.setItemStatus(item.itemId, item.itemType, status, profileId)
         }
         if (changed) triggerRemoteSync(profileId)
+    }
+
+    override suspend fun applyAutomaticStatusChanges(profileId: Int, changes: List<LibraryStatusChange>) {
+        if (libraryPreferences.applyStatusChanges(changes, profileId)) triggerRemoteSync(profileId)
     }
 
     override suspend fun createPersonalList(name: String, description: String?, privacy: LibraryListPrivacy, source: LibrarySourceMode) {
