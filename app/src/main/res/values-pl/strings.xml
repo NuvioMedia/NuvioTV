@@ -995,6 +995,28 @@
     <!-- LibraryScreen -->
     <string name="library_syncing">Synchronizowanie biblioteki Trakt\u2026</string>
     <string name="library_title">Biblioteka</string>
+    <string name="calendar_title">Kalendarz</string>
+    <string name="calendar_today">Dziś</string>
+    <string name="calendar_tomorrow">Jutro</string>
+    <string name="calendar_yesterday">Wczoraj</string>
+    <string name="calendar_updating">Aktualizowanie…</string>
+    <string name="calendar_empty_title">Brak nadchodzących odcinków</string>
+    <string name="calendar_empty_subtitle">Tutaj pojawiają się nowe odcinki seriali z biblioteki i tych, które oglądasz</string>
+    <string name="calendar_view_month">Miesiąc</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Poprzedni miesiąc</string>
+    <string name="calendar_next_month">Następny miesiąc</string>
+    <string name="calendar_day_empty">Brak emisji</string>
+    <string name="calendar_aired">Wyemitowany</string>
+    <string name="calendar_upcoming">Nadchodzący</string>
+    <string name="calendar_premiere">Premiera</string>
+    <string name="calendar_next_airing">Najbliższa emisja: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d odcinek</item>
+        <item quantity="few">%d odcinki</item>
+        <item quantity="many">%d odcinków</item>
+        <item quantity="other">%d odcinka</item>
+    </plurals>
     <string name="library_filter_list">Lista</string>
     <string name="library_filter_type">Typ</string>
     <string name="library_filter_sort">Sortuj</string>
@@ -1193,6 +1215,7 @@
     <string name="nav_discover">Odkrywaj</string>
     <string name="nav_search">Szukaj</string>
     <string name="nav_library">Biblioteka</string>
+    <string name="nav_calendar">Kalendarz</string>
     <string name="nav_addons">Dodatki</string>
     <string name="nav_settings">Ustawienia</string>
     <string name="settings_rounded_ui">Zaokrąglony interfejs</string>
