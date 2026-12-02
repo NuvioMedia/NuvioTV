@@ -756,7 +756,7 @@ fun SearchScreen(
             }
 
         if (showResultsLayout) {
-            when (uiState.homeLayout) {
+            when (uiState.searchLayout) {
                 HomeLayout.MODERN -> ModernSearchResults(
                     uiState = uiState,
                     effectiveCatalogRows = effectiveCatalogRows,
@@ -783,8 +783,8 @@ fun SearchScreen(
                     savedVerticalRowScrollOffset = viewModel.savedVerticalRowScrollOffset,
                     onSearchFocusRestored = handleSearchFocusRestored,
                     onNavigateToDetailWithSave = navigateToDetailWithSave,
-                    onItemFocus = viewModel::onDiscoverItemFocus,
-                    onPreloadAdjacentItem = viewModel::preloadAdjacentDiscoverItem,
+                    onItemFocus = viewModel::onSearchItemFocus,
+                    onPreloadAdjacentItem = viewModel::preloadAdjacentSearchItem,
                     onRequestTrailerPreview = { itemId, title, releaseInfo, apiType ->
                         viewModel.requestDiscoverTrailerPreview(itemId, title, releaseInfo, apiType)
                     },
@@ -822,7 +822,7 @@ fun SearchScreen(
                     onSearchFocusRestored = handleSearchFocusRestored,
                     onNavigateToDetailWithSave = navigateToDetailWithSave,
                     onNavigateToSeeAll = onNavigateToSeeAll,
-                    onItemFocus = viewModel::onDiscoverItemFocus,
+                    onItemFocus = viewModel::onSearchItemFocus,
                     onRequestTrailerPreview = { meta ->
                         viewModel.requestDiscoverTrailerPreview(
                             itemId = meta.id,
@@ -863,7 +863,7 @@ fun SearchScreen(
                     onSearchFocusRestored = handleSearchFocusRestored,
                     onNavigateToDetailWithSave = navigateToDetailWithSave,
                     onNavigateToSeeAll = onNavigateToSeeAll,
-                    onItemFocus = viewModel::onDiscoverItemFocus,
+                    onItemFocus = viewModel::onSearchItemFocus,
                     onItemLongPress = handleLongPress,
                     onActivePositionChanged = handleActivePositionChanged,
                     searchHeaderSpacerHeight = searchBarHeightDp,
@@ -1019,7 +1019,7 @@ fun SearchScreen(
         }
 
         // Keep SearchInputField in one permanent slot so IME input and focus survive result/layout swaps.
-        val isModernResults = showResultsLayout && uiState.homeLayout == HomeLayout.MODERN
+        val isModernResults = showResultsLayout && uiState.searchLayout == HomeLayout.MODERN
         val modernBarFraction by animateFloatAsState(
             targetValue = if (!isModernResults || modernSearchBarRevealed) 1f else 0f,
             animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast),

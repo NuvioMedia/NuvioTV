@@ -59,6 +59,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -379,11 +380,189 @@ class SearchDiscoverModernTest {
         runCurrent()
 
         assertEquals(HomeLayout.GRID, viewModel.uiState.value.homeLayout)
+        assertEquals(HomeLayout.GRID, viewModel.uiState.value.searchLayout)
         assertTrue(viewModel.uiState.value.classicFocusGradientEnabled)
+        assertTrue(viewModel.uiState.value.searchClassicFocusGradientEnabled)
 
         layoutFlow.value = HomeLayout.CLASSIC
         runCurrent()
         assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.homeLayout)
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.searchLayout)
+    }
+
+    @Test
+    fun `search per-layout toggles follow home when followHome is true and decouple when false`() = runTest(mainDispatcher) {
+        val followHomeFlow = MutableStateFlow(true)
+        val homeFullScreenFlow = MutableStateFlow(false)
+        val searchFullScreenFlow = MutableStateFlow(true)
+        val homeGradientFlow = MutableStateFlow(false)
+        val searchGradientFlow = MutableStateFlow(true)
+        val layoutPrefs = mockLayoutPreferences().also { prefs ->
+            every { prefs.searchLayoutFollowHome } returns followHomeFlow
+            every { prefs.modernHeroFullScreenBackdropEnabled } returns homeFullScreenFlow
+            every { prefs.searchModernHeroFullScreenBackdropEnabled } returns searchFullScreenFlow
+            every { prefs.classicFocusGradientEnabled } returns homeGradientFlow
+            every { prefs.searchClassicFocusGradientEnabled } returns searchGradientFlow
+        }
+        val viewModel = newViewModel(layoutPreferences = layoutPrefs)
+
+        viewModel.ensureSearchLayoutLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.modernHeroFullScreenBackdropEnabled)
+        assertFalse(viewModel.uiState.value.searchModernHeroFullScreenBackdropEnabled)
+        assertFalse(viewModel.uiState.value.classicFocusGradientEnabled)
+        assertFalse(viewModel.uiState.value.searchClassicFocusGradientEnabled)
+
+        followHomeFlow.value = false
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.modernHeroFullScreenBackdropEnabled)
+        assertTrue(viewModel.uiState.value.searchModernHeroFullScreenBackdropEnabled)
+        assertFalse(viewModel.uiState.value.classicFocusGradientEnabled)
+        assertTrue(viewModel.uiState.value.searchClassicFocusGradientEnabled)
+    }
+
+    @Test
+    fun `searchLayout follows custom searchLayout when followHome is false without altering discover`() = runTest(mainDispatcher) {
+        val homeLayoutFlow = MutableStateFlow(HomeLayout.MODERN)
+        val followHomeFlow = MutableStateFlow(false)
+        val searchLayoutFlow = MutableStateFlow(HomeLayout.CLASSIC)
+        val layoutPrefs = mockLayoutPreferences().also { prefs ->
+            every { prefs.selectedLayout } returns homeLayoutFlow
+            every { prefs.searchLayoutFollowHome } returns followHomeFlow
+            every { prefs.searchLayout } returns searchLayoutFlow
+        }
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        coEvery { tmdbService.ensureTmdbId("tt1112223", "movie") } returns "555"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "555", contentType = ContentType.MOVIE, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "Search Solo Classic",
+            description = "Descrizione search classic",
+            genres = listOf("Drama"),
+            backdrop = "https://img.test/search_c_backdrop.jpg",
+            logo = "https://img.test/search_c_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2024",
+            rating = null,
+            runtimeMinutes = 110,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = null,
+            status = null,
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = layoutPrefs,
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = false, language = "it")
+        )
+        viewModel.ensureSearchLayoutLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertEquals(HomeLayout.MODERN, viewModel.uiState.value.homeLayout)
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.searchLayout)
+        assertFalse(viewModel.uiState.value.heroEnrichmentEnabled)
+        assertTrue(viewModel.uiState.value.searchHeroEnrichmentEnabled)
+
+        val discoverItem = MetaPreview(
+            id = "tt9990001",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Discover Item",
+            poster = null,
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2024",
+            imdbRating = null,
+            genres = emptyList()
+        )
+        val searchItem = MetaPreview(
+            id = "tt1112223",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Search Item",
+            poster = null,
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2024",
+            imdbRating = null,
+            genres = emptyList()
+        )
+        viewModel._uiState.update { state ->
+            state.copy(
+                discoverResults = listOf(discoverItem),
+                catalogRows = listOf(
+                    CatalogRow(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        addonBaseUrl = "https://cinemeta.test",
+                        catalogId = "top",
+                        catalogName = "Movies",
+                        type = ContentType.MOVIE,
+                        items = listOf(searchItem)
+                    )
+                )
+            )
+        }
+
+        viewModel.onDiscoverItemFocus(discoverItem)
+        advanceTimeBy(300)
+        runCurrent()
+        coVerify(exactly = 0) { tmdbService.ensureTmdbId("tt9990001", "movie") }
+
+        viewModel.onSearchItemFocus(searchItem)
+        advanceTimeBy(300)
+        runCurrent()
+        viewModel.enrichedPreviews.first { "tt1112223" in it }
+        coVerify(exactly = 1) { tmdbService.ensureTmdbId("tt1112223", "movie") }
+        assertEquals("Search Solo Classic", viewModel.enrichedPreviews.value["tt1112223"]?.name)
+        assertEquals("Descrizione search classic", viewModel.uiState.value.catalogRows.first().items.first().description)
+
+        followHomeFlow.value = true
+        runCurrent()
+        assertEquals(HomeLayout.MODERN, viewModel.uiState.value.searchLayout)
+        assertFalse(viewModel.uiState.value.searchHeroEnrichmentEnabled)
+    }
+
+    @Test
+    fun `searchHeroEnrichmentEnabled respects MODERN searchLayout even when homeLayout is CLASSIC`() = runTest(mainDispatcher) {
+        val layoutPrefs = mockLayoutPreferences(
+            selectedLayout = HomeLayout.CLASSIC,
+            searchLayoutFollowHome = false,
+            searchLayout = HomeLayout.MODERN
+        )
+        val viewModel = newViewModel(
+            layoutPreferences = layoutPrefs,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = false)
+        )
+
+        viewModel.ensureSearchLayoutLoaded()
+        runCurrent()
+
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.homeLayout)
+        assertEquals(HomeLayout.MODERN, viewModel.uiState.value.searchLayout)
+        assertTrue(viewModel.uiState.value.heroEnrichmentEnabled)
+        assertFalse(viewModel.uiState.value.searchHeroEnrichmentEnabled)
     }
 
     @Test
@@ -918,19 +1097,26 @@ class SearchDiscoverModernTest {
 
     private fun mockLayoutPreferences(
         selectedLayout: HomeLayout = HomeLayout.MODERN,
+        searchLayoutFollowHome: Boolean = true,
+        searchLayout: HomeLayout = selectedLayout,
         classicFocusGradient: Boolean = false,
+        searchClassicFocusGradient: Boolean = classicFocusGradient,
         trailerEnabled: Boolean = false,
         trailerMuted: Boolean = true,
         target: FocusedPosterTrailerPlaybackTarget = FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
         landscapePosters: Boolean = false,
         modernLabels: Boolean = false,
         fullScreenHero: Boolean = false,
+        searchFullScreenHero: Boolean = fullScreenHero,
         continueInDetails: Boolean = false,
         preferExternalMetaAddonDetail: Boolean = false
     ): LayoutPreferenceDataStore {
         val prefs = mockk<LayoutPreferenceDataStore>()
         every { prefs.selectedLayout } returns flowOf(selectedLayout)
+        every { prefs.searchLayoutFollowHome } returns flowOf(searchLayoutFollowHome)
+        every { prefs.searchLayout } returns flowOf(searchLayout)
         every { prefs.classicFocusGradientEnabled } returns flowOf(classicFocusGradient)
+        every { prefs.searchClassicFocusGradientEnabled } returns flowOf(searchClassicFocusGradient)
         every { prefs.discoverLocation } returns flowOf(DiscoverLocation.IN_SIDEBAR)
         every { prefs.posterCardWidthDp } returns flowOf(126)
         every { prefs.posterLabelsEnabled } returns flowOf(true)
@@ -948,6 +1134,7 @@ class SearchDiscoverModernTest {
         every { prefs.alwaysShowLandscapeClearlogo } returns flowOf(false)
         every { prefs.modernPosterLabelsEnabled } returns flowOf(modernLabels)
         every { prefs.modernHeroFullScreenBackdropEnabled } returns flowOf(fullScreenHero)
+        every { prefs.searchModernHeroFullScreenBackdropEnabled } returns flowOf(searchFullScreenHero)
         every { prefs.heroDescriptionAutoScrollEnabled } returns flowOf(false)
         every { prefs.homeImdbRatingsVisibility } returns flowOf(HomeImdbRatingsVisibility.SHOW_ALL)
         every { prefs.showFullReleaseDate } returns flowOf(true)

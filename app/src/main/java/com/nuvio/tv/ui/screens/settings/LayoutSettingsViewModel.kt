@@ -44,6 +44,10 @@ import javax.inject.Inject
 
 data class LayoutSettingsUiState(
     val selectedLayout: HomeLayout = HomeLayout.MODERN,
+    val searchLayoutFollowHome: Boolean = true,
+    val searchLayout: HomeLayout = HomeLayout.MODERN,
+    val searchModernHeroFullScreenBackdropEnabled: Boolean = false,
+    val searchClassicFocusGradientEnabled: Boolean = false,
     val hasChosen: Boolean = false,
     val availableCatalogs: List<CatalogInfo> = emptyList(),
     val heroCatalogKeys: List<String> = emptyList(),
@@ -110,6 +114,10 @@ data class CatalogInfo(
 
 sealed class LayoutSettingsEvent {
     data class SelectLayout(val layout: HomeLayout) : LayoutSettingsEvent()
+    data class SetSearchLayoutFollowHome(val followHome: Boolean) : LayoutSettingsEvent()
+    data class SelectSearchLayout(val layout: HomeLayout) : LayoutSettingsEvent()
+    data class SetSearchModernHeroFullScreenBackdropEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetSearchClassicFocusGradientEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class ToggleHeroCatalog(val catalogKey: String) : LayoutSettingsEvent()
     data class SetSidebarCollapsed(val collapsed: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -215,6 +223,26 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.selectedLayout.distinctUntilChanged().collectLatest { layout ->
                 updateUiStateIfChanged { it.copy(selectedLayout = layout) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchLayoutFollowHome.distinctUntilChanged().collectLatest { followHome ->
+                updateUiStateIfChanged { it.copy(searchLayoutFollowHome = followHome) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchLayout.distinctUntilChanged().collectLatest { layout ->
+                updateUiStateIfChanged { it.copy(searchLayout = layout) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchModernHeroFullScreenBackdropEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(searchModernHeroFullScreenBackdropEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchClassicFocusGradientEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(searchClassicFocusGradientEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -488,6 +516,12 @@ class LayoutSettingsViewModel @Inject constructor(
     fun onEvent(event: LayoutSettingsEvent) {
         when (event) {
             is LayoutSettingsEvent.SelectLayout -> selectLayout(event.layout)
+            is LayoutSettingsEvent.SetSearchLayoutFollowHome -> setSearchLayoutFollowHome(event.followHome)
+            is LayoutSettingsEvent.SelectSearchLayout -> selectSearchLayout(event.layout)
+            is LayoutSettingsEvent.SetSearchModernHeroFullScreenBackdropEnabled ->
+                setSearchModernHeroFullScreenBackdropEnabled(event.enabled)
+            is LayoutSettingsEvent.SetSearchClassicFocusGradientEnabled ->
+                setSearchClassicFocusGradientEnabled(event.enabled)
             is LayoutSettingsEvent.ToggleHeroCatalog -> toggleHeroCatalog(event.catalogKey)
             is LayoutSettingsEvent.SetSidebarCollapsed -> setSidebarCollapsed(event.collapsed)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
@@ -622,6 +656,34 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.selectedLayout == layout && _uiState.value.hasChosen) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setLayout(layout)
+        }
+    }
+
+    private fun setSearchLayoutFollowHome(followHome: Boolean) {
+        if (_uiState.value.searchLayoutFollowHome == followHome) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSearchLayoutFollowHome(followHome)
+        }
+    }
+
+    private fun selectSearchLayout(layout: HomeLayout) {
+        if (_uiState.value.searchLayout == layout) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSearchLayout(layout)
+        }
+    }
+
+    private fun setSearchModernHeroFullScreenBackdropEnabled(enabled: Boolean) {
+        if (_uiState.value.searchModernHeroFullScreenBackdropEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSearchModernHeroFullScreenBackdropEnabled(enabled)
+        }
+    }
+
+    private fun setSearchClassicFocusGradientEnabled(enabled: Boolean) {
+        if (_uiState.value.searchClassicFocusGradientEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setSearchClassicFocusGradientEnabled(enabled)
         }
     }
 

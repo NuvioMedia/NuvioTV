@@ -47,6 +47,7 @@ class SettingsStructureTest {
         assertEquals(
             listOf(
                 LayoutSection.HOME_LAYOUT,
+                LayoutSection.SEARCH_LAYOUT,
                 LayoutSection.HOME_CONTENT,
                 LayoutSection.SIDEBAR,
                 LayoutSection.CONTINUE_WATCHING,

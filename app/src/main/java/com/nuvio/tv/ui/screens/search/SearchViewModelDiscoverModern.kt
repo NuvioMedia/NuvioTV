@@ -58,28 +58,63 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
     discoverModernObserverStarted = true
 
     viewModelScope.launch {
-        layoutPreferenceDataStore.selectedLayout
+        combine(
+            layoutPreferenceDataStore.selectedLayout,
+            layoutPreferenceDataStore.searchLayoutFollowHome,
+            layoutPreferenceDataStore.searchLayout
+        ) { homeLayout, followHome, customSearchLayout ->
+            homeLayout to if (followHome) homeLayout else customSearchLayout
+        }
             .distinctUntilChanged()
-            .collectLatest { layout ->
+            .collectLatest { (homeLayout, searchLayout) ->
                 val enrichedById = _enrichedPreviews.value
                 _uiState.update { state ->
-                    val syncMetadata = layout != HomeLayout.MODERN
+                    val syncMetadata = searchLayout != HomeLayout.MODERN
                     val updatedRows = if (syncMetadata && enrichedById.isNotEmpty()) {
                         state.catalogRows.map { it.applyEnrichedMap(enrichedById, includeMetadata = true) }
                     } else {
                         state.catalogRows
                     }
-                    state.copy(homeLayout = layout, catalogRows = updatedRows)
+                    state.copy(
+                        homeLayout = homeLayout,
+                        searchLayout = searchLayout,
+                        catalogRows = updatedRows
+                    )
                 }
                 updateDiscoverHeroEnrichmentEnabled()
             }
     }
 
     viewModelScope.launch {
-        layoutPreferenceDataStore.classicFocusGradientEnabled
+        combine(
+            layoutPreferenceDataStore.searchLayoutFollowHome,
+            layoutPreferenceDataStore.classicFocusGradientEnabled,
+            layoutPreferenceDataStore.searchClassicFocusGradientEnabled
+        ) { followHome, homeGradient, searchGradient ->
+            homeGradient to if (followHome) homeGradient else searchGradient
+        }
             .distinctUntilChanged()
-            .collectLatest { enabled ->
-                _uiState.update { it.copy(classicFocusGradientEnabled = enabled) }
+            .collectLatest { (homeGradient, searchGradient) ->
+                _uiState.update {
+                    it.copy(
+                        classicFocusGradientEnabled = homeGradient,
+                        searchClassicFocusGradientEnabled = searchGradient
+                    )
+                }
+            }
+    }
+
+    viewModelScope.launch {
+        combine(
+            layoutPreferenceDataStore.searchLayoutFollowHome,
+            layoutPreferenceDataStore.modernHeroFullScreenBackdropEnabled,
+            layoutPreferenceDataStore.searchModernHeroFullScreenBackdropEnabled
+        ) { followHome, homeFullScreen, searchFullScreen ->
+            if (followHome) homeFullScreen else searchFullScreen
+        }
+            .distinctUntilChanged()
+            .collectLatest { searchFullScreen ->
+                _uiState.update { it.copy(searchModernHeroFullScreenBackdropEnabled = searchFullScreen) }
             }
     }
 
@@ -196,16 +231,45 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
     }
 }
 
-private fun SearchViewModel.isTmdbEnrichmentEnabledForCurrentLayout(): Boolean =
+private fun SearchViewModel.isTmdbEnrichmentEnabledForLayout(layout: HomeLayout): Boolean =
     discoverTmdbSettings.enabled &&
-        (_uiState.value.homeLayout != HomeLayout.MODERN || discoverTmdbSettings.modernHomeEnabled)
+        (layout != HomeLayout.MODERN || discoverTmdbSettings.modernHomeEnabled)
+
+private fun SearchViewModel.isSearchCatalogFocus(itemId: String, isSearchResult: Boolean): Boolean {
+    if (isSearchResult) return true
+    val state = _uiState.value
+    return state.discoverResults.none { it.id == itemId } &&
+        state.pendingDiscoverResults.none { it.id == itemId } &&
+        state.catalogRows.any { row -> row.items.any { it.id == itemId } }
+}
+
+private fun SearchViewModel.isTmdbEnrichmentEnabledForItem(
+    itemId: String,
+    isSearchResult: Boolean
+): Boolean {
+    val state = _uiState.value
+    val layout = if (isSearchCatalogFocus(itemId, isSearchResult)) {
+        state.searchLayout
+    } else {
+        state.homeLayout
+    }
+    return isTmdbEnrichmentEnabledForLayout(layout)
+}
 
 private fun SearchViewModel.updateDiscoverHeroEnrichmentEnabled() {
-    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
-    val enrichEnabled = tmdbEnabled || discoverExternalMetaPrefetchEnabled
+    val state = _uiState.value
+    val discoverEnrichEnabled =
+        isTmdbEnrichmentEnabledForLayout(state.homeLayout) || discoverExternalMetaPrefetchEnabled
+    val searchEnrichEnabled =
+        isTmdbEnrichmentEnabledForLayout(state.searchLayout) || discoverExternalMetaPrefetchEnabled
     _uiState.update {
-        if (it.heroEnrichmentEnabled == enrichEnabled) it
-        else it.copy(heroEnrichmentEnabled = enrichEnabled)
+        if (it.heroEnrichmentEnabled == discoverEnrichEnabled &&
+            it.searchHeroEnrichmentEnabled == searchEnrichEnabled
+        ) it
+        else it.copy(
+            heroEnrichmentEnabled = discoverEnrichEnabled,
+            searchHeroEnrichmentEnabled = searchEnrichEnabled
+        )
     }
 }
 
@@ -220,10 +284,13 @@ internal fun SearchViewModel.resetDiscoverModernTransientState() {
     _enrichingItemId.value = null
 }
 
-internal fun SearchViewModel.onDiscoverItemFocusPipeline(item: MetaPreview) {
+internal fun SearchViewModel.onDiscoverItemFocusPipeline(
+    item: MetaPreview,
+    isSearchResult: Boolean = false
+) {
     if (item.id.isBlank() || item.id.startsWith("__placeholder_")) return
 
-    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
+    val tmdbEnabled = isTmdbEnrichmentEnabledForItem(item.id, isSearchResult)
     val mdbSettings = discoverMdbListSettings
     val mdbNeeded = mdbSettings != null &&
         mdbListRepository.isAvailable(mdbSettings) &&
@@ -264,7 +331,7 @@ internal fun SearchViewModel.onDiscoverItemFocusPipeline(item: MetaPreview) {
 
         try {
             withContext(Dispatchers.IO) {
-                enrichDiscoverItemInternal(item, fetchMdbList = true)
+                enrichDiscoverItemInternal(item, fetchMdbList = true, isSearchResult = isSearchResult)
                 watchProgressRepository.getAllEpisodeProgress(item.id.substringBefore(":")).first()
             }
         } finally {
@@ -282,7 +349,10 @@ internal fun SearchViewModel.onDiscoverItemFocusPipeline(item: MetaPreview) {
     }
 }
 
-internal fun SearchViewModel.preloadAdjacentDiscoverItemPipeline(item: MetaPreview) {
+internal fun SearchViewModel.preloadAdjacentDiscoverItemPipeline(
+    item: MetaPreview,
+    isSearchResult: Boolean = false
+) {
     if (item.id.isBlank() || item.id.startsWith("__placeholder_")) return
     if (item.id in discoverPrefetchedTmdbIds || item.id in discoverPrefetchedExternalMetaIds) return
     val mdbSettings = discoverMdbListSettings
@@ -303,7 +373,7 @@ internal fun SearchViewModel.preloadAdjacentDiscoverItemPipeline(item: MetaPrevi
         prefetchDiscoverDetailMeta(item)
         try {
             withContext(Dispatchers.IO) {
-                enrichDiscoverItemInternal(item, fetchMdbList = true)
+                enrichDiscoverItemInternal(item, fetchMdbList = true, isSearchResult = isSearchResult)
             }
         } finally {
             if (pendingDiscoverAdjacentItemId == item.id) {
@@ -315,9 +385,10 @@ internal fun SearchViewModel.preloadAdjacentDiscoverItemPipeline(item: MetaPrevi
 
 private suspend fun SearchViewModel.enrichDiscoverItemInternal(
     item: MetaPreview,
-    fetchMdbList: Boolean
+    fetchMdbList: Boolean,
+    isSearchResult: Boolean = false
 ) = coroutineScope {
-    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
+    val tmdbEnabled = isTmdbEnrichmentEnabledForItem(item.id, isSearchResult)
     val tmdbDeferred = if (tmdbEnabled && item.id !in discoverPrefetchedTmdbIds) {
         val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
         if (tmdbId != null) {
@@ -549,7 +620,7 @@ private fun SearchViewModel.updateDiscoverItem(
 
 private fun SearchViewModel.applySearchCatalogRowEnrichment(itemId: String, enriched: MetaPreview) {
     _uiState.update { state ->
-        val includeMetadata = state.homeLayout != HomeLayout.MODERN
+        val includeMetadata = state.searchLayout != HomeLayout.MODERN
         var changed = false
         val updatedRows = state.catalogRows.map { row ->
             val patched = row.patchEnrichedItem(itemId, enriched, includeMetadata)

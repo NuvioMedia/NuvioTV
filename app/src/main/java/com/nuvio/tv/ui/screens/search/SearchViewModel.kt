@@ -328,6 +328,10 @@ class SearchViewModel @Inject constructor(
 
     fun preloadAdjacentDiscoverItem(item: MetaPreview) = preloadAdjacentDiscoverItemPipeline(item)
 
+    fun onSearchItemFocus(item: MetaPreview) = onDiscoverItemFocusPipeline(item, isSearchResult = true)
+
+    fun preloadAdjacentSearchItem(item: MetaPreview) = preloadAdjacentDiscoverItemPipeline(item, isSearchResult = true)
+
     fun requestDiscoverTrailerPreview(
         itemId: String,
         title: String,
@@ -1007,7 +1011,7 @@ class SearchViewModel @Inject constructor(
     private fun updateCatalogRowsNow() {
         val enrichedById = _enrichedPreviews.value
         _uiState.update { state ->
-            val syncAllFields = state.homeLayout != com.nuvio.tv.domain.model.HomeLayout.MODERN
+            val syncAllFields = state.searchLayout != com.nuvio.tv.domain.model.HomeLayout.MODERN
             val orderedRows = catalogOrder.map { key ->
                 catalogsMap[key]
                     ?: state.catalogRows.find {

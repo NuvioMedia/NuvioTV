@@ -70,6 +70,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")
+    private val searchLayoutFollowHomeKey = booleanPreferencesKey("search_layout_follow_home")
+    private val searchLayoutKey = stringPreferencesKey("search_layout")
+    private val searchModernHeroFullScreenBackdropKey =
+        booleanPreferencesKey("search_modern_hero_full_screen_backdrop")
+    private val searchClassicFocusGradientEnabledKey =
+        booleanPreferencesKey("search_classic_focus_gradient_enabled")
     private val hasChosenKey = booleanPreferencesKey("has_chosen_layout")
     private val heroCatalogKey = stringPreferencesKey("hero_catalog_key")
     private val heroCatalogKeysKey = stringPreferencesKey("hero_catalog_keys")
@@ -161,13 +167,33 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun positiveOrDefault(value: Int?, defaultValue: Int): Int =
         value?.takeIf { it > 0 } ?: defaultValue
 
+    private fun parseHomeLayout(rawName: String?): HomeLayout =
+        rawName?.let { name ->
+            try {
+                HomeLayout.valueOf(name)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } ?: HomeLayout.MODERN
+
     val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.MODERN.name
-        try {
-            HomeLayout.valueOf(layoutName)
-        } catch (e: IllegalArgumentException) {
-            HomeLayout.MODERN
-        }
+        parseHomeLayout(prefs[layoutKey])
+    }
+
+    val searchLayoutFollowHome: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchLayoutFollowHomeKey] ?: true
+    }
+
+    val searchLayout: Flow<HomeLayout> = profileFlow { prefs ->
+        parseHomeLayout(prefs[searchLayoutKey] ?: prefs[layoutKey])
+    }
+
+    val searchModernHeroFullScreenBackdropEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchModernHeroFullScreenBackdropKey] ?: prefs[modernHeroFullScreenBackdropKey] ?: false
+    }
+
+    val searchClassicFocusGradientEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchClassicFocusGradientEnabledKey] ?: prefs[classicFocusGradientEnabledKey] ?: false
     }
 
     val continueWatchingEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -540,6 +566,43 @@ class LayoutPreferenceDataStore @Inject constructor(
                     FocusedPosterTrailerPlaybackTarget.HERO_MEDIA.name
             }
             prefs[hasChosenKey] = true
+        }
+    }
+
+    suspend fun setSearchLayoutFollowHome(followHome: Boolean) {
+        store().edit { prefs ->
+            prefs[searchLayoutFollowHomeKey] = followHome
+            if (!followHome) {
+                if (prefs[searchLayoutKey] == null) {
+                    prefs[searchLayoutKey] = parseHomeLayout(prefs[layoutKey]).name
+                }
+                if (prefs[searchModernHeroFullScreenBackdropKey] == null) {
+                    prefs[searchModernHeroFullScreenBackdropKey] =
+                        prefs[modernHeroFullScreenBackdropKey] ?: false
+                }
+                if (prefs[searchClassicFocusGradientEnabledKey] == null) {
+                    prefs[searchClassicFocusGradientEnabledKey] =
+                        prefs[classicFocusGradientEnabledKey] ?: false
+                }
+            }
+        }
+    }
+
+    suspend fun setSearchLayout(layout: HomeLayout) {
+        store().edit { prefs ->
+            prefs[searchLayoutKey] = layout.name
+        }
+    }
+
+    suspend fun setSearchModernHeroFullScreenBackdropEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[searchModernHeroFullScreenBackdropKey] = enabled
+        }
+    }
+
+    suspend fun setSearchClassicFocusGradientEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[searchClassicFocusGradientEnabledKey] = enabled
         }
     }
 

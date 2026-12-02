@@ -156,7 +156,10 @@ internal data class SearchModernMetrics(
 )
 
 @Composable
-internal fun rememberSearchModernMetrics(uiState: SearchUiState): SearchModernMetrics {
+internal fun rememberSearchModernMetrics(
+    uiState: SearchUiState,
+    fullScreenBackdrop: Boolean = uiState.modernHeroFullScreenBackdropEnabled
+): SearchModernMetrics {
     val localDensity = LocalDensity.current
     val localConfiguration = LocalConfiguration.current
     val screenWidth = localConfiguration.screenWidthDp.dp
@@ -164,7 +167,6 @@ internal fun rememberSearchModernMetrics(uiState: SearchUiState): SearchModernMe
 
     val useLandscapePosters = uiState.modernLandscapePostersEnabled
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
-    val fullScreenBackdrop = uiState.modernHeroFullScreenBackdropEnabled
     val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
     val effectiveAutoplayEnabled =
         uiState.focusedPosterBackdropTrailerEnabled &&

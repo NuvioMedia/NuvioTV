@@ -189,7 +189,10 @@ internal fun ModernSearchResults(
     searchBarRevealed: Boolean,
     onSearchBarRevealedChanged: (Boolean) -> Unit
 ) {
-    val metrics = rememberSearchModernMetrics(uiState)
+    val metrics = rememberSearchModernMetrics(
+        uiState = uiState,
+        fullScreenBackdrop = uiState.searchModernHeroFullScreenBackdropEnabled
+    )
     val context = LocalContext.current
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -506,7 +509,7 @@ internal fun ModernSearchResults(
     val currentEnrichedPreviewsState = rememberUpdatedState(enrichedPreviews.value)
     val currentEnrichingItemIdState = rememberUpdatedState(enrichingItemId.value)
     val currentFailedEnrichmentIdsState = rememberUpdatedState(failedEnrichmentIds.value)
-    val currentHeroEnrichmentEnabledState = rememberUpdatedState(uiState.heroEnrichmentEnabled)
+    val currentHeroEnrichmentEnabledState = rememberUpdatedState(uiState.searchHeroEnrichmentEnabled)
     val currentShowFullReleaseDateState = rememberUpdatedState(uiState.showFullReleaseDate)
     val currentTrailerPreviewUrlsState = rememberUpdatedState(trailerPreviewUrls)
     val currentTrailerPreviewAudioUrlsState = rememberUpdatedState(trailerPreviewAudioUrls)
@@ -1017,7 +1020,7 @@ internal fun ClassicSearchResults(
     }
 
     LaunchedEffect(
-        uiState.classicFocusGradientEnabled,
+        uiState.searchClassicFocusGradientEnabled,
         inputRowHasFocus,
         lastFocusedRowKey,
         focusedResultItemIndex.intValue,
@@ -1025,7 +1028,7 @@ internal fun ClassicSearchResults(
         uiState.focusedPosterBackdropExpandEnabled,
         globalLandscape
     ) {
-        if (!uiState.classicFocusGradientEnabled || inputRowHasFocus) {
+        if (!uiState.searchClassicFocusGradientEnabled || inputRowHasFocus) {
             focusedArtwork = null
             return@LaunchedEffect
         }
@@ -1134,7 +1137,7 @@ internal fun ClassicSearchResults(
     ) {
         ClassicFocusGradientBackdrop(
             artworkProvider = { focusedArtwork },
-            enabled = uiState.classicFocusGradientEnabled,
+            enabled = uiState.searchClassicFocusGradientEnabled,
             updatesPausedProvider = { isVerticalScrollingState.value },
             modifier = Modifier.fillMaxSize()
         )
@@ -1251,7 +1254,7 @@ internal fun ClassicSearchResults(
                         catalogRow.items.getOrNull(itemIndex)?.let { item ->
                             if (!isPlaceholder) {
                                 onItemFocus(item)
-                                if (uiState.classicFocusGradientEnabled) {
+                                if (uiState.searchClassicFocusGradientEnabled) {
                                     focusedArtwork = item.toClassicFocusArtwork(
                                         useBackdrop = uiState.focusedPosterBackdropExpandEnabled,
                                         useLandscape = globalLandscape
