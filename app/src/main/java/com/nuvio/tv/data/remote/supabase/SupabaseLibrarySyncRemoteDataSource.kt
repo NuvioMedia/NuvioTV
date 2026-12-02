@@ -7,6 +7,7 @@ import com.nuvio.tv.core.sync.library.LibrarySyncRemoteDataSource
 import com.nuvio.tv.core.sync.library.collectOffsetPages
 import com.nuvio.tv.core.sync.library.forEachMutationBatch
 import com.nuvio.tv.core.sync.putSyncOriginClientId
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.domain.model.LibraryDeltaEvent
 import com.nuvio.tv.domain.model.LibrarySyncKey
 import com.nuvio.tv.domain.model.PosterShape
@@ -143,6 +144,8 @@ private interface LibraryRemoteFields {
     val genres: List<String>
     val addonBaseUrl: String?
     val addedAt: Long
+    val status: String?
+    val statusUpdatedAt: Long?
 }
 
 @Serializable
@@ -161,7 +164,9 @@ private data class LibrarySnapshotDto(
     override val genres: List<String> = emptyList(),
     @SerialName("addon_base_url") override val addonBaseUrl: String? = null,
     @SerialName("added_at") override val addedAt: Long = 0L,
-    @SerialName("profile_id") val profileId: Int = 1
+    @SerialName("profile_id") val profileId: Int = 1,
+    override val status: String? = null,
+    @SerialName("status_updated_at") override val statusUpdatedAt: Long? = null
 ) : LibraryRemoteFields
 
 @Serializable
@@ -179,7 +184,9 @@ private data class LibraryDeltaDto(
     @SerialName("imdb_rating") override val imdbRating: Float? = null,
     override val genres: List<String> = emptyList(),
     @SerialName("addon_base_url") override val addonBaseUrl: String? = null,
-    @SerialName("added_at") override val addedAt: Long = 0L
+    @SerialName("added_at") override val addedAt: Long = 0L,
+    override val status: String? = null,
+    @SerialName("status_updated_at") override val statusUpdatedAt: Long? = null
 ) : LibraryRemoteFields
 
 @Serializable
@@ -195,7 +202,9 @@ private data class LibraryMutationDto(
     @SerialName("imdb_rating") val imdbRating: Float?,
     val genres: List<String>,
     @SerialName("addon_base_url") val addonBaseUrl: String?,
-    @SerialName("added_at") val addedAt: Long
+    @SerialName("added_at") val addedAt: Long,
+    val status: String?,
+    @SerialName("status_updated_at") val statusUpdatedAt: Long?
 )
 
 @Serializable
@@ -217,7 +226,9 @@ private fun LibraryRemoteFields.toSavedLibraryItem(): SavedLibraryItem {
         imdbRating = imdbRating,
         genres = genres,
         addonBaseUrl = addonBaseUrl,
-        addedAt = addedAt
+        addedAt = addedAt,
+        status = TrackingListStatus.fromWireValue(status),
+        statusUpdatedAt = statusUpdatedAt ?: 0L
     )
 }
 
@@ -234,7 +245,9 @@ private fun SavedLibraryItem.toMutationDto(): LibraryMutationDto {
         imdbRating = imdbRating,
         genres = genres,
         addonBaseUrl = addonBaseUrl,
-        addedAt = addedAt
+        addedAt = addedAt,
+        status = status?.wireValue,
+        statusUpdatedAt = status?.let { statusUpdatedAt }
     )
 }
 
