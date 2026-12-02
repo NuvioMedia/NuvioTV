@@ -81,6 +81,7 @@ internal class IecPassthroughAudioSink(
     private val writeLock = Any()
     private val fillerLedger = IecKeepAliveLedger()
     private var fillerFrame: ByteArray = ByteArray(0)
+    private var keepAliveWindow: IecKeepAliveWindow? = null
     private var fillerOffset: Int = 0
     private var fillerFramesWritten: Long = 0L
     private var realEndBytes: Long = 0L
@@ -119,7 +120,8 @@ internal class IecPassthroughAudioSink(
     /** The track plays on through pauses and seeks; see [keepAliveTick]. */
     val isKeepAliveActive: Boolean
         get() = keepAliveEnabled && iecTrack != null && trackStarted &&
-            (mode == Mode.TRUEHD || (mode == Mode.DTS_HD && fillerFrame.isNotEmpty()))
+            fillerFrame.isNotEmpty() && keepAliveWindow != null &&
+            (mode == Mode.TRUEHD || mode == Mode.DTS_HD)
 
     fun claimsHbr(format: Format): Boolean {
         return hbrIecEnabled && !iecFailedThisSession && isHbrPassthrough(format) && iecAvailable(format)
@@ -893,7 +895,6 @@ internal class IecPassthroughAudioSink(
                 }
                 if (written == 0) {
                     if (playing) {
-                        if (!capHeld) totalWriteStalls++
                         val now = nanoTime()
                         val headNow = synchronized(writeLock) { track.playbackHeadFrames() }
                         if (writeStallStartedNanos == WRITE_STALL_NOT_STARTED ||
@@ -903,6 +904,7 @@ internal class IecPassthroughAudioSink(
                             stallHeadFrames = headNow
                         }
                         val stalledFor = now - writeStallStartedNanos
+                        if (!capHeld && stalledFor >= WRITE_STALL_COUNT_NANOS) totalWriteStalls++
                         if (stallIsFatal && stalledFor >= WRITE_STALL_BUDGET_NANOS) {
                             return fallbackToWrappedSink("write_stall_ms=${stalledFor / 1_000_000L}")
                         }
@@ -926,7 +928,7 @@ internal class IecPassthroughAudioSink(
 
     private fun armKeepAlive(track: IecAudioTrack) {
         if (!keepAliveEnabled || fillerFrame.isNotEmpty()) return
-        fillerFrame = when (mode) {
+        val candidate = when (mode) {
             Mode.TRUEHD -> {
                 val frame = TrueHdMatPacker.paddingOnlyFrame()
                 if (track.payload == HbrPayload.MAT) frame else Iec61937Packer.packTrueHdInPlace(frame)
@@ -934,8 +936,29 @@ internal class IecPassthroughAudioSink(
             Mode.DTS_HD -> dtsSilenceBurst() ?: return
             Mode.FORWARD -> return
         }
+        val window = iecKeepAliveWindow(
+            bufferBytes = track.bufferSizeBytes,
+            frameSizeBytes = track.frameSizeBytes,
+            sampleRate = track.sampleRate,
+            fillerBytes = candidate.size
+        )
+        if (window == null) {
+            val bufferMs = if (track.frameSizeBytes > 0 && track.sampleRate > 0) {
+                track.bufferSizeBytes.toLong() / track.frameSizeBytes * 1000L / track.sampleRate
+            } else {
+                0L
+            }
+            onDiagnosticEvent?.invoke("iec_keepalive_skipped reason=small_buffer bufferMs=$bufferMs")
+            return
+        }
+        fillerFrame = candidate
+        keepAliveWindow = window
         fillerOffset = 0
-        onDiagnosticEvent?.invoke("iec_keepalive_armed mode=$mode payload=${track.payload} capMs=$KEEP_ALIVE_CAP_MS")
+        val capMs = window.capFrames * 1000L / track.sampleRate
+        val lowWaterMs = window.lowWaterFrames * 1000L / track.sampleRate
+        onDiagnosticEvent?.invoke(
+            "iec_keepalive_armed mode=$mode payload=${track.payload} capMs=$capMs lowWaterMs=$lowWaterMs"
+        )
         if (keepAliveThreadEnabled) startKeepAliveThread()
     }
 
@@ -1097,10 +1120,10 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun keepAliveCapFrames(track: IecAudioTrack): Long =
-        KEEP_ALIVE_CAP_MS * track.sampleRate / 1000L
+        keepAliveWindow?.capFrames ?: (KEEP_ALIVE_CAP_MS * track.sampleRate / 1000L)
 
     private fun keepAliveLowWaterFrames(track: IecAudioTrack): Long =
-        KEEP_ALIVE_LOW_WATER_MS * track.sampleRate / 1000L
+        keepAliveWindow?.lowWaterFrames ?: (KEEP_ALIVE_LOW_WATER_MS * track.sampleRate / 1000L)
 
     /**
      * The output went away under the track (HDMI hotplug, TV input switch). Opens a new IEC track and carries on
@@ -1313,6 +1336,7 @@ internal class IecPassthroughAudioSink(
                 trackStarted = false
                 fillerWriteCode = 0
                 fillerFrame = ByteArray(0)
+                keepAliveWindow = null
                 fillerFramesWritten = 0L
                 heldSinceNanos = NOT_HELD
                 heldTooLong = false
@@ -1361,6 +1385,7 @@ internal class IecPassthroughAudioSink(
         const val IEC_SAMPLE_RATE_44K1 = 176_400
         internal const val IEC_BUFFER_TARGET_MS = 1_000
         internal const val WRITE_STALL_BUDGET_NANOS = 500_000_000L
+        internal const val WRITE_STALL_COUNT_NANOS = 200_000_000L
         private const val WRITE_STALL_NOT_STARTED = Long.MIN_VALUE
         internal const val WRITE_ERROR_FALLBACK_REFUSED = -1_000
         internal const val WRITE_ERROR_DEAD_OBJECT = -6
@@ -1422,4 +1447,43 @@ internal class IecPassthroughAudioSink(
         }
 
     }
+}
+
+internal data class IecKeepAliveWindow(
+    val capFrames: Long,
+    val lowWaterFrames: Long
+)
+
+/**
+ * Computes keep-alive queue thresholds for a track buffer, or returns `null` when the buffer is too
+ * small to hold keep-alive cleanly without splitting burst frames or colliding with live playback.
+ *
+ * Guarantees for every non-null window:
+ * 1. `lowWaterFrames >= max(fillerFrames, 2 * tickFrames)` (survives tick jitter during pause)
+ * 2. `capFrames + fillerFrames <= bufferFrames` (a full burst fits when writing at the cap)
+ * 3. `capFrames - lowWaterFrames >= fillerFrames` (live playback stays above low-water)
+ */
+internal fun iecKeepAliveWindow(
+    bufferBytes: Int,
+    frameSizeBytes: Int,
+    sampleRate: Int,
+    fillerBytes: Int,
+    defaultCapMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_CAP_MS,
+    defaultLowWaterMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_LOW_WATER_MS,
+    tickMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_TICK_MS
+): IecKeepAliveWindow? {
+    if (bufferBytes <= 0 || frameSizeBytes <= 0 || sampleRate <= 0 || fillerBytes <= 0) return null
+    val bufferFrames = bufferBytes.toLong() / frameSizeBytes
+    val fillerFrames = fillerBytes.toLong() / frameSizeBytes
+    if (fillerFrames <= 0L) return null
+    val tickFrames = tickMs * sampleRate / 1000L
+    val minLowWater = maxOf(fillerFrames, tickFrames * 2L)
+    if (bufferFrames < minLowWater + fillerFrames * 2L) return null
+
+    val defaultCap = defaultCapMs * sampleRate / 1000L
+    val defaultLowWater = defaultLowWaterMs * sampleRate / 1000L
+    val defaultHeadroom = (defaultCap - defaultLowWater).coerceAtLeast(fillerFrames)
+    val cap = minOf(defaultCap, bufferFrames - fillerFrames)
+    val lowWater = minOf(defaultLowWater, (cap - defaultHeadroom).coerceAtLeast(minLowWater))
+    return IecKeepAliveWindow(capFrames = cap, lowWaterFrames = lowWater)
 }

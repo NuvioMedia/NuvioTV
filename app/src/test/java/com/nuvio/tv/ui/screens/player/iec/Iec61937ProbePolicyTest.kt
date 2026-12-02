@@ -98,6 +98,63 @@ class Iec61937ProbePolicyTest {
         assertEquals(IecOpenFailureImpact.NONE, iecOpenFailureImpact(176_400, 2))
     }
 
+    @Test
+    fun openFallback_retriesFullSizeBeforeSteppingDown() {
+        val tried = mutableListOf<Int>()
+        val sleeps = mutableListOf<Long>()
+        var attempts = 0
+        val result = openIecTrackWithFallback(
+            minBufferBytes = 61_440,
+            requestedBufferBytes = 3_072_000,
+            frameSizeBytes = 16,
+            sleep = { sleeps.add(it) }
+        ) { size ->
+            tried.add(size)
+            attempts++
+            if (attempts == 3) "track" else null
+        }
+        assertEquals("track" to 3_072_000, result)
+        assertEquals(listOf(3_072_000, 3_072_000, 3_072_000), tried)
+        assertEquals(listOf(FULL_SIZE_RETRY_MS, FULL_SIZE_RETRY_MS), sleeps)
+    }
+
+    @Test
+    fun openFallback_stepsDownAlignedWhenHalCapsBufferSize() {
+        val tried = mutableListOf<Int>()
+        val halCapBytes = 1_000_000
+        val result = openIecTrackWithFallback(
+            minBufferBytes = 61_440,
+            requestedBufferBytes = 2_822_400, // 176.4 kHz 8ch 1000 ms
+            frameSizeBytes = 16,
+            fullSizeAttempts = 4,
+            sleep = {}
+        ) { size ->
+            tried.add(size)
+            if (size <= halCapBytes) "track" else null
+        }
+        // Must land on 705_600 (~250 ms) instead of collapsing straight to min (61_440 = 20 ms).
+        assertEquals("track" to 705_600, result)
+        assertTrue("all stepped sizes must stay 16-byte frame aligned", tried.all { it % 16 == 0 })
+        assertEquals(listOf(2_822_400, 2_822_400, 2_822_400, 2_822_400, 1_411_200, 705_600), tried)
+    }
+
+    @Test
+    fun openFallback_fallsBackToMinWhenAllLargerSizesFail() {
+        val tried = mutableListOf<Int>()
+        val result = openIecTrackWithFallback(
+            minBufferBytes = 61_440,
+            requestedBufferBytes = 245_760,
+            frameSizeBytes = 16,
+            fullSizeAttempts = 2,
+            sleep = {}
+        ) { size ->
+            tried.add(size)
+            if (size == 61_440) "min" else null
+        }
+        assertEquals("min" to 61_440, result)
+        assertEquals(listOf(245_760, 245_760, 122_880, 61_440), tried)
+    }
+
     private fun format(mime: String): Format {
         return Format.Builder().setSampleMimeType(mime).build()
     }

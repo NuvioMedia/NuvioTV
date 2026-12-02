@@ -121,16 +121,17 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
         trueHd: Boolean
     ): IecAudioTrack? {
         val mask = channelMaskFor(channelCount)
+        val frameSizeBytes = channelCount * 2
         if (trueHd) {
             val mat = dolbyMatEncoding()
             if (mat != null) {
-                val track = createTrack(sampleRate, mask, mat, bufferSizeBytes, sessionId)
+                val track = createTrack(sampleRate, mask, frameSizeBytes, mat, bufferSizeBytes, sessionId)
                 if (track != null) {
                     Log.i(TAG, "opened DOLBY_MAT $sampleRate/$channelCount")
                     return PlatformIecAudioTrack(
                         track.first,
                         sampleRate,
-                        channelCount * 2,
+                        frameSizeBytes,
                         HbrPayload.MAT,
                         track.second
                     )
@@ -143,6 +144,7 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
             val track = createTrack(
                 sampleRate,
                 mask,
+                frameSizeBytes,
                 AudioFormat.ENCODING_IEC61937,
                 bufferSizeBytes,
                 sessionId
@@ -152,7 +154,7 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
                 return PlatformIecAudioTrack(
                     track.first,
                     sampleRate,
-                    channelCount * 2,
+                    frameSizeBytes,
                     HbrPayload.IEC_BURST,
                     track.second
                 )
@@ -177,18 +179,19 @@ internal class PlatformIecAudioTrackFactory : IecAudioTrackFactory {
     private fun createTrack(
         sampleRate: Int,
         channelMask: Int,
+        frameSizeBytes: Int,
         encoding: Int,
         bufferSizeBytes: Int,
         sessionId: Int
     ): Pair<AudioTrack, Int>? {
         val min = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
-        if (min <= 0) return null
-        val requested = maxOf(min, bufferSizeBytes)
-        if (requested > min) {
-            createTrackAtSize(sampleRate, channelMask, encoding, requested, sessionId)
-                ?.let { return it to requested }
+        return openIecTrackWithFallback(
+            minBufferBytes = min,
+            requestedBufferBytes = bufferSizeBytes,
+            frameSizeBytes = frameSizeBytes
+        ) { size ->
+            createTrackAtSize(sampleRate, channelMask, encoding, size, sessionId)
         }
-        return createTrackAtSize(sampleRate, channelMask, encoding, min, sessionId)?.let { it to min }
     }
 
     private fun createTrackAtSize(
@@ -539,6 +542,43 @@ private class PlatformIecAudioTrack(
 }
 
 private const val MIN_LATENCY_SAMPLE_MS = 500L
+
+internal const val FULL_SIZE_OPEN_ATTEMPTS = 4
+internal const val FULL_SIZE_RETRY_MS = 50L
+
+internal fun <T> openIecTrackWithFallback(
+    minBufferBytes: Int,
+    requestedBufferBytes: Int,
+    frameSizeBytes: Int,
+    fullSizeAttempts: Int = FULL_SIZE_OPEN_ATTEMPTS,
+    retryDelayMs: Long = FULL_SIZE_RETRY_MS,
+    sleep: (Long) -> Unit = Thread::sleep,
+    tryCreate: (Int) -> T?
+): Pair<T, Int>? {
+    if (minBufferBytes <= 0) return null
+    val alignment = frameSizeBytes.coerceAtLeast(1)
+    val requested = maxOf(minBufferBytes, requestedBufferBytes)
+    for (attempt in 0 until fullSizeAttempts.coerceAtLeast(1)) {
+        if (attempt > 0 && retryDelayMs > 0L) {
+            try {
+                sleep(retryDelayMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
+        tryCreate(requested)?.let { return it to requested }
+    }
+    if (requested > minBufferBytes) {
+        var candidate = (requested / 2 / alignment) * alignment
+        while (candidate > minBufferBytes) {
+            tryCreate(candidate)?.let { return it to candidate }
+            candidate = (candidate / 2 / alignment) * alignment
+        }
+        tryCreate(minBufferBytes)?.let { return it to minBufferBytes }
+    }
+    return null
+}
 
 internal enum class IecProbeAttemptAction { OPEN, DEFER, STOP_USABLE }
 

@@ -791,6 +791,108 @@ class IecKeepAliveTest {
         assertEquals(10_020_000L, posAfterNewFrame)
     }
 
+    @Test
+    fun keepAliveWindow_preservesInvariantsAndDisablesOnTooSmallBuffers() {
+        // 1000 ms buffer -> exact defaults (120 ms cap / 80 ms low-water).
+        val normal = iecKeepAliveWindow(
+            bufferBytes = 50 * FRAME,
+            frameSizeBytes = 16,
+            sampleRate = 192_000,
+            fillerBytes = FRAME
+        )!!
+        assertEquals(120L * 192, normal.capFrames)
+        assertEquals(80L * 192, normal.lowWaterFrames)
+
+        // 80 ms (4 MAT frames) -> scaled so a full frame fits at cap (60 ms) and live playback keeps 40 ms headroom above low-water (20 ms).
+        val tight80 = iecKeepAliveWindow(
+            bufferBytes = 4 * FRAME,
+            frameSizeBytes = 16,
+            sampleRate = 192_000,
+            fillerBytes = FRAME
+        )!!
+        assertEquals(60L * 192, tight80.capFrames)
+        assertEquals(20L * 192, tight80.lowWaterFrames)
+
+        // 60 ms (3 MAT frames) -> minimum viable TrueHD keep-alive buffer (40 ms cap / 20 ms low-water).
+        val tight60 = iecKeepAliveWindow(
+            bufferBytes = 3 * FRAME,
+            frameSizeBytes = 16,
+            sampleRate = 192_000,
+            fillerBytes = FRAME
+        )!!
+        assertEquals(40L * 192, tight60.capFrames)
+        assertEquals(20L * 192, tight60.lowWaterFrames)
+
+        // 40 ms (2 MAT frames) or 25 ms (1.25 MAT frames) -> too small for clean keep-alive -> disabled.
+        assertEquals(null, iecKeepAliveWindow(2 * FRAME, 16, 192_000, FRAME))
+        assertEquals(null, iecKeepAliveWindow(FRAME + FRAME / 4, 16, 192_000, FRAME))
+
+        // DTS-HD 512-sample core burst (10.67 ms = 32,768 bytes): 60 ms works, 30 ms disables.
+        val dtsFillerBytes = dtsFiller().size
+        val dts60 = iecKeepAliveWindow(3 * FRAME, 16, 192_000, dtsFillerBytes)!!
+        val dtsFillerFrames = dtsFillerBytes.toLong() / 16
+        assertTrue(dts60.lowWaterFrames >= 20L * 192)
+        assertTrue(dts60.capFrames - dts60.lowWaterFrames >= dtsFillerFrames)
+        assertTrue(dts60.capFrames + dtsFillerFrames <= (3L * FRAME) / 16)
+        assertEquals(null, iecKeepAliveWindow(30 * 192 * 16, 16, 192_000, dtsFillerBytes))
+    }
+
+    @Test
+    fun tightBuffer80ms_scalesKeepAliveSoLivePlaybackNeverInjectsFiller() {
+        val fillerSig = Iec61937Packer.packTrueHdInPlace(TrueHdMatPacker.paddingOnlyFrame())
+        val track = BoundedHeadTrack(capacityBytes = 4 * FRAME, fillerSignature = fillerSig)
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        assertTrue(sink.isKeepAliveActive)
+        assertTrue(events.any { it.contains("capMs=60 lowWaterMs=20") })
+
+        // Steady-state live playback: fill, advance 1 frame at a time, tick keep-alive every step.
+        var au = 0
+        repeat(10) {
+            while (au < 2_000 && offer(sink, au)) au++
+            sink.keepAliveTick()
+            track.advance(FRAME)
+            clock[0] += 20_000_000L
+        }
+        assertTrue("live playback on 80 ms buffer must not inject filler", track.fillerWrites == 0)
+        assertTrue("no partial filler splits", track.partialWrites == 0)
+
+        // Pause: once queue drains below 20 ms, keep-alive writes a whole 20 ms filler frame cleanly.
+        sink.pause()
+        track.playOut()
+        sink.keepAliveTick()
+        assertTrue("pause still keeps HDMI alive with whole filler frames", track.fillerWrites >= 1)
+        assertEquals(0, track.written % FRAME)
+    }
+
+    @Test
+    fun tinyBuffer40ms_disablesKeepAliveCleanlyInsteadOfInjectingFillerOrSplitting() {
+        val fillerSig = Iec61937Packer.packTrueHdInPlace(TrueHdMatPacker.paddingOnlyFrame())
+        val track = BoundedHeadTrack(capacityBytes = 2 * FRAME, fillerSignature = fillerSig)
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+
+        assertFalse("keep-alive must not arm on 40 ms (2-frame) buffer", sink.isKeepAliveActive)
+        assertTrue(events.any { it.startsWith("iec_keepalive_skipped reason=small_buffer") })
+
+        var au = 0
+        repeat(8) {
+            while (au < 2_000 && offer(sink, au)) au++
+            sink.keepAliveTick()
+            track.advance(FRAME)
+            clock[0] += 20_000_000L
+        }
+        assertEquals("zero filler injected during live playback", 0, track.fillerWrites)
+        sink.pause()
+        assertEquals("normal track pause used when keep-alive is off", 1, track.pauses)
+        sink.flush()
+        assertEquals("normal track flush used when keep-alive is off", 1, track.flushes)
+    }
+
     private fun plainDtsFormat(): Format = Format.Builder()
         .setSampleMimeType(MimeTypes.AUDIO_DTS)
         .setChannelCount(6)
@@ -922,6 +1024,50 @@ class IecKeepAliveTest {
         }
 
         override fun flush() = Unit
+        override fun release() = Unit
+        override fun playbackHeadFrames(): Long = (head / frameSizeBytes).toLong()
+        override fun setVolume(volume: Float) = Unit
+        override fun underrunCount(): Int = 0
+    }
+
+    private class BoundedHeadTrack(
+        private val capacityBytes: Int,
+        private val fillerSignature: ByteArray
+    ) : IecAudioTrack {
+        override val sampleRate: Int = 192_000
+        override val frameSizeBytes: Int = 16
+        override val payload: HbrPayload = HbrPayload.IEC_BURST
+        override val bufferSizeBytes: Int = capacityBytes
+        var written: Int = 0
+        var head: Int = 0
+        var pauses: Int = 0
+        var flushes: Int = 0
+        var fillerWrites: Int = 0
+        var partialWrites: Int = 0
+
+        override fun write(data: ByteArray, offset: Int, size: Int): Int {
+            val room = capacityBytes - (written - head)
+            if (room <= 0) return 0
+            val count = minOf(size, room)
+            if (count < size) partialWrites++
+            if (offset == 0 && count == fillerSignature.size && data.contentEquals(fillerSignature)) {
+                fillerWrites++
+            }
+            written += count
+            return count
+        }
+
+        fun advance(bytes: Int) {
+            head = minOf(written, head + bytes)
+        }
+
+        fun playOut() {
+            head = written
+        }
+
+        override fun play() = Unit
+        override fun pause() { pauses++ }
+        override fun flush() { flushes++ }
         override fun release() = Unit
         override fun playbackHeadFrames(): Long = (head / frameSizeBytes).toLong()
         override fun setVolume(volume: Float) = Unit
