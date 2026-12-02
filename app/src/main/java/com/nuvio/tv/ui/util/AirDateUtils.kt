@@ -50,6 +50,33 @@ internal fun computeAirDateBadgeText(
     }
 }
 
+internal fun computePremiereBadgeText(
+    context: Context,
+    releasedIso: String?,
+    airDateLabel: String?
+): String? {
+    if (releasedIso.isNullOrBlank()) {
+        return airDateLabel?.let { context.getString(R.string.cw_premiere_date, it) }
+    }
+    if (isEpisodeReleaseAired(releasedIso) == true) return context.getString(R.string.cw_premiere)
+
+    val releaseDate = parseEpisodeReleaseDate(releasedIso) ?: return null
+    val today = LocalDate.now(ZoneId.systemDefault())
+    val daysUntil = ChronoUnit.DAYS.between(today, releaseDate)
+
+    return when {
+        daysUntil < 0 -> context.getString(R.string.cw_premiere)
+        daysUntil == 0L -> context.getString(R.string.cw_premiere_today)
+        daysUntil == 1L -> context.getString(R.string.cw_premiere_tomorrow)
+        daysUntil in 2..7 -> context.resources.getQuantityString(
+            R.plurals.cw_premiere_in_days,
+            daysUntil.toInt(),
+            daysUntil.toInt()
+        )
+        else -> airDateLabel?.let { context.getString(R.string.cw_premiere_date, it) }
+    }
+}
+
 /**
  * Short version of [computeAirDateBadgeText] for compact card styles (wide/poster).
  * Returns "Today", "Tomorrow", "In X Days" instead of "Airs Today", etc.

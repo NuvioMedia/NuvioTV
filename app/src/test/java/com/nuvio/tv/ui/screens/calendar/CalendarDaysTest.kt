@@ -137,6 +137,35 @@ class CalendarDaysTest {
     }
 
     @Test
+    fun `the first episode of a series is a premiere and of a later season a new season`() {
+        val days = buildCalendarDays(
+            series = listOf(
+                series("tt1", "Show", episode(1, "2026-12-01T12:00:00Z"), episode(2, "2026-12-08T12:00:00Z")),
+                series(
+                    "tt2",
+                    "Returning",
+                    CalendarEpisode(videoId = "tt2:3:1", season = 3, episode = 1, released = "2026-11-29T12:00:00Z"),
+                    CalendarEpisode(videoId = "tt2:4:1", season = 4, episode = 1, released = "2026-12-20T12:00:00Z")
+                )
+            ),
+            nowMs = now,
+            zone = utc,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        )
+        val byVideo = days.flatMap { it.items }.associateBy { it.info.videoId }
+
+        assertTrue(byVideo.getValue("tt1:1:1").info.isPremiere)
+        assertFalse(byVideo.getValue("tt1:1:2").info.isPremiere)
+        assertFalse(byVideo.getValue("tt1:1:2").info.isNewSeasonRelease)
+        val airedSeason = byVideo.getValue("tt2:3:1").info
+        assertTrue(airedSeason.isNewSeasonRelease && airedSeason.isReleaseAlert && !airedSeason.isPremiere)
+        val upcomingSeason = byVideo.getValue("tt2:4:1").info
+        assertTrue(upcomingSeason.isNewSeasonRelease && !upcomingSeason.isReleaseAlert)
+    }
+
+    @Test
     fun `month grid starts on the locale's first weekday and always has six weeks`() {
         val mondayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.MONDAY, today, emptyMap())
         val sundayFirst = buildMonthGrid(YearMonth.of(2026, 12), DayOfWeek.SUNDAY, today, emptyMap())
