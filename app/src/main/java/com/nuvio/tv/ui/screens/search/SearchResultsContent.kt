@@ -90,8 +90,8 @@ import com.nuvio.tv.ui.screens.home.HeroCarouselRow
 import com.nuvio.tv.ui.screens.home.HeroTitleBlock
 import com.nuvio.tv.ui.screens.home.MODERN_HERO_FOCUS_DEBOUNCE_MS
 import com.nuvio.tv.ui.screens.home.MODERN_HERO_MEDIA_WIDTH_FRACTION
-import com.nuvio.tv.ui.screens.home.MODERN_ROW_HEADER_FOCUS_INSET
 import com.nuvio.tv.ui.screens.home.ModernCarouselRowBuildCache
+import com.nuvio.tv.ui.screens.home.rememberModernRowHeaderFocusInsetPx
 import com.nuvio.tv.ui.screens.home.ModernHomePresentationInput
 import com.nuvio.tv.ui.screens.home.ModernHomeRowsList
 import com.nuvio.tv.ui.screens.home.ModernHeroScene
@@ -420,8 +420,8 @@ internal fun ModernSearchResults(
         )
     }
 
-    val verticalRowBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, verticalRowListState) {
-        val topInsetPx = with(density) { MODERN_ROW_HEADER_FOCUS_INSET.toPx() }
+    val topInsetPx = rememberModernRowHeaderFocusInsetPx()
+    val verticalRowBringIntoViewSpec = remember(topInsetPx, defaultBringIntoViewSpec, verticalRowListState) {
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float> = defaultBringIntoViewSpec.scrollAnimationSpec

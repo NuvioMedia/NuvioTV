@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
@@ -97,6 +98,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Glow
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.Image
@@ -149,6 +151,33 @@ import kotlinx.coroutines.flow.debounce
 private const val MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS = 140L
 private const val POSTER_PREFETCH_DISTANCE = 1
 private const val NESTED_PREFETCH_COUNT = 2
+internal val MODERN_ROW_TITLE_BOTTOM_SPACING = 14.dp
+internal const val MODERN_ROW_HEADER_MEASUREMENT_SAMPLE = "Ag"
+
+/**
+ * Computes the exact vertical inset from the top of the modern rows viewport to the top of a row's
+ * cards so scrolled rows land with their title flush at the viewport top, matching Row 0 and Discover.
+ */
+@Composable
+internal fun rememberModernRowHeaderFocusInsetPx(
+    rowTitleBottom: Dp = MODERN_ROW_TITLE_BOTTOM_SPACING
+): Float {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val titleMediumStyle = MaterialTheme.typography.titleMedium
+    val rowTitleStyle = remember(titleMediumStyle) {
+        titleMediumStyle.copy(fontWeight = FontWeight.SemiBold)
+    }
+    val mergedStyle = LocalTextStyle.current.merge(rowTitleStyle)
+    return remember(mergedStyle, density, density.fontScale, rowTitleBottom, textMeasurer) {
+        val titleHeightPx = textMeasurer.measure(
+            text = MODERN_ROW_HEADER_MEASUREMENT_SAMPLE,
+            style = mergedStyle,
+            maxLines = 1
+        ).size.height
+        (titleHeightPx + with(density) { rowTitleBottom.roundToPx() }).toFloat()
+    }
+}
 
 internal val LocalVerticalRowsScrolling = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 

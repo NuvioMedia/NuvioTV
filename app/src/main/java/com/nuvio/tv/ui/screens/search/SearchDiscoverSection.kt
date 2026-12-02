@@ -110,6 +110,8 @@ import com.nuvio.tv.ui.screens.home.HeroTitleBlock
 import com.nuvio.tv.ui.screens.home.MODERN_HERO_FOCUS_DEBOUNCE_MS
 import com.nuvio.tv.ui.screens.home.MODERN_HERO_MEDIA_WIDTH_FRACTION
 import com.nuvio.tv.ui.screens.home.MODERN_HERO_TEXT_WIDTH_FRACTION
+import com.nuvio.tv.ui.screens.home.MODERN_ROW_HEADER_MEASUREMENT_SAMPLE
+import com.nuvio.tv.ui.screens.home.MODERN_ROW_TITLE_BOTTOM_SPACING
 import com.nuvio.tv.ui.screens.home.ModernCarouselItem
 import com.nuvio.tv.ui.screens.home.ModernHeroScene
 import com.nuvio.tv.ui.screens.home.ModernHeroSceneState
@@ -909,18 +911,18 @@ internal fun DiscoverSection(
             val headerReferenceStyle = MaterialTheme.typography.titleMedium.let { style ->
                 remember(style) { style.copy(fontWeight = FontWeight.SemiBold) }
             }
-            val bottomGapPx = with(localDensity) { 14.dp.roundToPx() }
+            val bottomGapPx = with(localDensity) { MODERN_ROW_TITLE_BOTTOM_SPACING.roundToPx() }
             // Keep the header slot's total layout height identical to Home's row title + 14.dp gap
             // so enlarging the pills never shifts the hero above or the posters below.
             Layout(
                 modifier = Modifier.fillMaxWidth(),
                 content = {
                     Text(
-                        text = " ",
+                        text = MODERN_ROW_HEADER_MEASUREMENT_SAMPLE,
                         style = headerReferenceStyle,
                         maxLines = 1,
                         modifier = Modifier
-                            .padding(bottom = 14.dp)
+                            .padding(bottom = MODERN_ROW_TITLE_BOTTOM_SPACING)
                             .clearAndSetSemantics {}
                             .drawWithContent {}
                     )
