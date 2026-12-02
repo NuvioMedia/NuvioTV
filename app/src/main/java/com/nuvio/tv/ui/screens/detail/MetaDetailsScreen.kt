@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
 import com.nuvio.tv.ui.navigation.DetailEntryEpisodeFocus
@@ -1202,7 +1203,8 @@ fun MetaDetailsScreen(
                     viewModel.onEvent(MetaDetailsEvent.OnPickerMembershipToggled(key))
                 },
                 onSave = { viewModel.onEvent(MetaDetailsEvent.OnPickerSave) },
-                onDismiss = { viewModel.onEvent(MetaDetailsEvent.OnPickerDismiss) }
+                onDismiss = { viewModel.onEvent(MetaDetailsEvent.OnPickerDismiss) },
+                preferredSourceId = uiState.librarySourceMode.providerId?.storageId
             )
         }
 
