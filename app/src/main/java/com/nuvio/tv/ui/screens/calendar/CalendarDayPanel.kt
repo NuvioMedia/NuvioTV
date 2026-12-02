@@ -56,6 +56,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.components.CwPremiereBadgeColor
 import com.nuvio.tv.ui.components.LightweightCard
 import com.nuvio.tv.ui.components.continueWatchingImageModel
 import com.nuvio.tv.ui.components.continueWatchingShouldBlur
@@ -287,9 +288,8 @@ private fun CalendarEpisodeRow(
 @Composable
 private fun StatusChip(info: NextUpInfo) {
     val context = LocalContext.current
-    val accent = NuvioTheme.focusRing.solidColor
     val (text, background, color) = when {
-        info.episode == 1 -> Triple(stringResource(R.string.calendar_premiere), accent.copy(alpha = 0.2f), accent)
+        info.episode == 1 -> Triple(stringResource(R.string.calendar_premiere), CwPremiereBadgeColor, Color.White)
         !info.hasAired -> Triple(
             computeAirDateBadgeTextShort(context, info.released, info.airDateLabel) ?: stringResource(R.string.calendar_upcoming),
             NuvioTheme.colors.SurfaceVariant,

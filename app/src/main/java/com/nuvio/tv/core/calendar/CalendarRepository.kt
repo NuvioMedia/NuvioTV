@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Year
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,6 +74,9 @@ class CalendarRepository @Inject constructor(
     private val loadMutex = Mutex()
     private val loaded = MutableStateFlow<Loaded?>(null)
     private val requests = Channel<Unit>(Channel.CONFLATED)
+    private val pendingLock = Any()
+    private var pendingAll = false
+    private val pendingIds = HashSet<String>()
     private val fetchPermits = Semaphore(CALENDAR_FETCH_CONCURRENCY)
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -89,34 +94,81 @@ class CalendarRepository @Inject constructor(
         }
     }.filterNotNull().distinctUntilChanged()
 
-    val targets: Flow<List<CalendarTarget>> = combine(
+    val premiereTargets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
-        watchProgressRepository.allProgress,
-        watchProgressRepository.watchedItems
-    ) { library, progress, watched ->
-        calendarTargets(library, progress, System.currentTimeMillis(), watchProgressRepository::isDroppedShow, watched)
+        watchProgressRepository.allProgress
+            .map { progress -> progress.mapTo(HashSet()) { it.contentId } }
+            .distinctUntilChanged()
+    ) { library, progressContentIds ->
+        calendarPremiereCandidates(
+            library = library,
+            progressContentIds = progressContentIds,
+            watchedEpisodes = watchProgressRepository.getWatchedShowEpisodes(),
+            siblings = watchProgressRepository.getShowIdSiblings(),
+            isDropped = watchProgressRepository::isDroppedShow,
+            currentYear = Year.now().value
+        )
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
-    val series: Flow<List<CalendarSeries>> = combine(
-        syncScope.flatMapLatest { current ->
-            flow {
-                ensureLoaded(current.key)
-                emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
-            }
-        },
-        targets
-    ) { snapshot, targets ->
+    val targets: Flow<List<CalendarTarget>> = combine(
+        libraryRepository.libraryItems,
+        watchProgressRepository.allProgress,
+        watchProgressRepository.watchedItems,
+        premiereTargets
+    ) { library, progress, watched, premieres ->
+        val followed = calendarTargets(
+            library,
+            progress,
+            System.currentTimeMillis(),
+            watchProgressRepository::isDroppedShow,
+            watched
+        )
+        val followedIds = followed.mapTo(HashSet()) { it.contentId }
+        followed + premieres.filter { it.contentId !in followedIds }
+    }.distinctUntilChanged()
+        .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
+
+    private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current ->
+        flow {
+            ensureLoaded(current.key)
+            emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
+        }
+    }
+
+    val series: Flow<List<CalendarSeries>> = combine(snapshots, targets) { snapshot, targets ->
         val byId = snapshot.series.associateBy { it.contentId }
         targets.mapNotNull { byId[it.contentId] }
+    }.distinctUntilChanged()
+
+    val premieres: Flow<List<CalendarSeries>> = combine(snapshots, premiereTargets) { snapshot, candidates ->
+        val byId = snapshot.series.associateBy { it.contentId }
+        candidates.mapNotNull { byId[it.contentId] }
+    }.distinctUntilChanged()
+
+    val premiereRefreshIds: Flow<Set<String>> = combine(snapshots, premiereTargets) { snapshot, candidates ->
+        val byId = snapshot.series.associateBy { it.contentId }
+        val nowMs = System.currentTimeMillis()
+        candidates.asSequence()
+            .filter { target ->
+                needsPremiereCheck(byId[target.contentId], nowMs) &&
+                    isCalendarDue(byId[target.contentId], snapshot.retries[target.contentId]?.retryAt, nowMs)
+            }
+            .mapTo(HashSet()) { it.contentId }
     }.distinctUntilChanged()
 
     init {
         scope.launch {
             for (request in requests) {
-                _isRefreshing.value = true
+                val only = synchronized(pendingLock) {
+                    val scoped = if (pendingAll) null else pendingIds.toSet()
+                    pendingAll = false
+                    pendingIds.clear()
+                    scoped
+                }
+                if (only != null && only.isEmpty()) continue
                 try {
-                    runRefresh()
+                    runRefresh(only)
                 } catch (error: CancellationException) {
                     currentCoroutineContext().ensureActive()
                     logFailure("Calendar refresh cancelled", error)
@@ -131,6 +183,7 @@ class CalendarRepository @Inject constructor(
     }
 
     fun refresh() {
+        synchronized(pendingLock) { pendingAll = true }
         requests.trySend(Unit)
     }
 
@@ -143,16 +196,32 @@ class CalendarRepository @Inject constructor(
         )
     }
 
-    private suspend fun runRefresh() {
+    fun refresh(only: Set<String>) {
+        if (only.isEmpty()) return
+        synchronized(pendingLock) { pendingIds += only }
+        requests.trySend(Unit)
+    }
+
+    private suspend fun runRefresh(only: Set<String>?) {
         val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
         var snapshot = ensureLoaded(current.key)
+        if (only != null) {
+            val scoped = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() }
+                ?.filter { it.contentId in only }
+                ?: return
+            val byId = snapshot.series.associateBy { it.contentId }
+            val nowMs = System.currentTimeMillis()
+            if (scoped.none { isCalendarDue(byId[it.contentId], snapshot.retries[it.contentId]?.retryAt, nowMs) }) return
+        }
+        _isRefreshing.value = true
         if (current.account) snapshot = pullRemote(current, snapshot)
 
         val tracked = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() } ?: return
         val startedAt = System.currentTimeMillis()
         val byId = snapshot.series.associateBy { it.contentId }
         val due = tracked.filter { target ->
-            isCalendarDue(byId[target.contentId], snapshot.retries[target.contentId]?.retryAt, startedAt)
+            (only == null || target.contentId in only) &&
+                isCalendarDue(byId[target.contentId], snapshot.retries[target.contentId]?.retryAt, startedAt)
         }
 
         for (batch in due.chunked(CALENDAR_FETCH_BATCH_SIZE)) {

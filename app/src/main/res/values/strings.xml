@@ -143,6 +143,14 @@
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_episode_short">New</string>
     <string name="cw_new_season">New Season</string>
+    <string name="cw_premiere">Premiere</string>
+    <string name="cw_premiere_date">Premieres %1$s</string>
+    <string name="cw_premiere_today">Premieres Today</string>
+    <string name="cw_premiere_tomorrow">Premieres Tomorrow</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premieres in %d Day</item>
+        <item quantity="other">Premieres in %d Days</item>
+    </plurals>
     <string name="cw_resume">Resume</string>
     <string name="cw_percent_watched">%1$d%% Watched</string>
     <string name="cw_hours_min_left">%1$dh %2$dm left</string>

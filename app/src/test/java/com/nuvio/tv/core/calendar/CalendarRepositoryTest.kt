@@ -199,6 +199,8 @@ class CalendarRepositoryTest {
             every { allProgress } returns flowOf(emptyList())
             every { watchedItems } returns flowOf(emptyList())
             every { isDroppedShow(any()) } returns false
+            coEvery { getWatchedShowEpisodes() } returns emptyMap()
+            coEvery { getShowIdSiblings() } returns emptyMap()
         }
         return CalendarRepository(
             store = newStore(),
