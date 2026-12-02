@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
@@ -446,17 +445,8 @@ private fun ThemeSwatchChip(
                     isFocused = nowFocused
                 }
             },
-        colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
-        ),
-        border = CardDefaults.border(
-            border = Border.None,
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = chipShape
-            )
-        ),
+        colors = settingsOptionCardColors(isSelected),
+        border = settingsOptionCardBorder(chipShape),
         shape = CardDefaults.shape(chipShape),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {

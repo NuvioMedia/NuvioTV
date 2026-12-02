@@ -173,10 +173,11 @@ private fun SubtitleFontOption(
                 role = Role.RadioButton
                 this.selected = selected
             },
-        colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        colors = settingsOptionCardColors(
+            isSelected = selected,
+            baseColor = NuvioTheme.colors.BackgroundCard
         ),
+        border = settingsOptionCardBorder(RoundedCornerShape(10.dp)),
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
         scale = CardDefaults.scale(focusedScale = 1f)
     ) {
@@ -230,8 +231,9 @@ private fun SubtitleFontActionCard(
         },
         colors = CardDefaults.colors(
             containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            focusedContainerColor = NuvioTheme.colors.BackgroundCard
         ),
+        border = settingsOptionCardBorder(RoundedCornerShape(10.dp)),
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
         scale = CardDefaults.scale(focusedScale = 1f)
     ) {

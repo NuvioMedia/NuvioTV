@@ -620,10 +620,11 @@ private fun StreamAutoPlayProviderSelectionDialog(
                         role = Role.RadioButton
                         this.selected = selected.isEmpty()
                     },
-                colors = CardDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    focusedContainerColor = NuvioTheme.colors.FocusBackground
+                colors = settingsOptionCardColors(
+                    isSelected = selected.isEmpty(),
+                    baseColor = NuvioTheme.colors.BackgroundCard
                 ),
+                border = settingsOptionCardBorder(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
                 shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
                 scale = CardDefaults.scale(focusedScale = 1f)
             ) {
@@ -682,10 +683,11 @@ private fun StreamAutoPlayProviderSelectionDialog(
                                     role = Role.Checkbox
                                     toggleableState = if (isSelected) ToggleableState.On else ToggleableState.Off
                                 },
-                            colors = CardDefaults.colors(
-                                containerColor = NuvioTheme.colors.BackgroundCard,
-                                focusedContainerColor = NuvioTheme.colors.FocusBackground
+                            colors = settingsOptionCardColors(
+                                isSelected = isSelected,
+                                baseColor = NuvioTheme.colors.BackgroundCard
                             ),
+                            border = settingsOptionCardBorder(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
                             shape = CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
                             scale = CardDefaults.scale(focusedScale = 1f)
                         ) {

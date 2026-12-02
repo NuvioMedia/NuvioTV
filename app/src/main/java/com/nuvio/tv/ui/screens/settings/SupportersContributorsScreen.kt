@@ -966,24 +966,8 @@ private fun RowScope.SupportersTabButton(
                 isFocused = state.isFocused
                 if (state.isFocused) onClick()
             },
-        colors = CardDefaults.colors(
-            containerColor = if (selected) NuvioTheme.colors.BackgroundCard else NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.BackgroundCard
-        ),
-        border = CardDefaults.border(
-            border = if (selected) {
-                Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.hairline, alpha = 0.8f),
-                    shape = RoundedCornerShape(999.dp)
-                )
-            } else {
-                Border.None
-            },
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = RoundedCornerShape(999.dp)
-            )
-        ),
+        colors = settingsOptionCardColors(selected),
+        border = settingsOptionCardBorder(RoundedCornerShape(999.dp)),
         shape = CardDefaults.shape(RoundedCornerShape(999.dp)),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {

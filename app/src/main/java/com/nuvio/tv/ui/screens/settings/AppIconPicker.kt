@@ -173,9 +173,9 @@ private fun AppIconOptionCard(
                 role = Role.RadioButton
                 this.selected = selected
             },
-        colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        colors = settingsOptionCardColors(
+            isSelected = selected,
+            baseColor = NuvioTheme.colors.BackgroundCard
         ),
         border = settingsOptionCardBorder(shape),
         shape = CardDefaults.shape(shape),
