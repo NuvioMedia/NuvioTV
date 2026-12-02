@@ -125,6 +125,18 @@ class CalendarRepositoryTest {
     }
 
     @Test
+    fun `expiring the calendar makes every series due again`() = runBlocking {
+        val repository = newRepository(libraryIds = listOf("tt1", "tt2"))
+        refreshAndWait(repository, 1)
+        fetched.clear()
+
+        repository.expireAll()
+        refreshAndWait(repository, 2)
+
+        assertEquals(setOf("tt1", "tt2"), fetched.toSet())
+    }
+
+    @Test
     fun `signed out profiles refresh locally without the server`() = runBlocking {
         authState.value = AuthState.SignedOut
         val repository = newRepository(libraryIds = listOf("tt1"))

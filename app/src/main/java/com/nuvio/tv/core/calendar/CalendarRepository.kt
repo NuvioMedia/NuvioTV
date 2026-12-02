@@ -133,6 +133,15 @@ class CalendarRepository @Inject constructor(
         requests.trySend(Unit)
     }
 
+    suspend fun expireAll() {
+        val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
+        val snapshot = ensureLoaded(current.key)
+        save(
+            current.key,
+            snapshot.copy(series = snapshot.series.map { it.copy(nextRefreshAt = 0L) }, retries = emptyMap())
+        )
+    }
+
     private suspend fun runRefresh() {
         val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
         var snapshot = ensureLoaded(current.key)

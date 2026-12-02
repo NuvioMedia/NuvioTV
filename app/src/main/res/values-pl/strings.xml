@@ -1839,7 +1839,7 @@
 
     <string name="advanced_clear_cw_cache">Wyczyść pamięć podręczną Kontynuuj oglądanie</string>
     <string name="advanced_clear_cw_cache_done">Pamięć podręczna wyczyszczona</string>
-    <string name="advanced_clear_cw_cache_subtitle">Usuń zapisane miniatury, tytuły i dane wzbogacania dla Kontynuuj oglądanie</string>
+    <string name="advanced_clear_cw_cache_subtitle">Usuń zapisane miniatury, tytuły i dane wzbogacania dla Kontynuuj oglądanie oraz sprawdź ponownie harmonogramy kalendarza</string>
     <string name="advanced_section_performance">Wydajność i nawigacja</string>
     <string name="advanced_section_diagnostics">Diagnostyka</string>
     <string name="advanced_section_cache">Pamięć podręczna</string>
