@@ -1086,9 +1086,14 @@ class SearchViewModel @Inject constructor(
             return
         }
 
+        val preferredKey = if (!previousState.discoverInitialized) {
+            previousState.selectedDiscoverCatalogKey ?: discoverSelectionDataStore.getSelectedCatalogKey()
+        } else {
+            previousState.selectedDiscoverCatalogKey
+        }
         val selectedCatalog = resolveDiscoverCatalog(
             catalogs = discoverCatalogs,
-            preferredKey = previousState.selectedDiscoverCatalogKey,
+            preferredKey = preferredKey,
             currentKey = previousState.selectedDiscoverCatalogKey
         )
         val selectedCatalogChanged = previousState.selectedDiscoverCatalogKey != selectedCatalog?.key
@@ -1116,6 +1121,7 @@ class SearchViewModel @Inject constructor(
                     discoverNextSkip = 0
                 )
             }
+            persistSelectedDiscoverCatalog(selectedCatalog)
             if (selectedCatalog != null) {
                 fetchDiscoverContent(reset = true)
             }
@@ -1151,6 +1157,7 @@ class SearchViewModel @Inject constructor(
                 discoverHasMore = true
             )
         }
+        persistSelectedDiscoverCatalog(selectedCatalog)
         fetchDiscoverContent(reset = true)
     }
 
@@ -1168,7 +1175,15 @@ class SearchViewModel @Inject constructor(
                 discoverHasMore = true
             )
         }
+        persistSelectedDiscoverCatalog(catalog)
         fetchDiscoverContent(reset = true)
+    }
+
+    private fun persistSelectedDiscoverCatalog(catalog: DiscoverCatalog?) {
+        val key = catalog?.key ?: return
+        viewModelScope.launch {
+            discoverSelectionDataStore.setSelectedCatalogKey(key)
+        }
     }
 
     private fun selectDiscoverGenre(genre: String?) {

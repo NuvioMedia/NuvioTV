@@ -1143,13 +1143,6 @@ open class MainActivity : ComponentActivity() {
                         buildList {
                             add(
                                 DrawerItem(
-                                    route = Screen.Search.route,
-                                    label = strNavSearch,
-                                    iconRes = R.raw.sidebar_search
-                                )
-                            )
-                            add(
-                                DrawerItem(
                                     route = Screen.Home.route,
                                     label = strNavHome,
                                     icon = Icons.Default.Home
@@ -1164,6 +1157,13 @@ open class MainActivity : ComponentActivity() {
                                     )
                                 )
                             }
+                            add(
+                                DrawerItem(
+                                    route = Screen.Search.route,
+                                    label = strNavSearch,
+                                    iconRes = R.raw.sidebar_search
+                                )
+                            )
                             add(
                                 DrawerItem(
                                     route = Screen.Library.route,
@@ -2493,6 +2493,12 @@ internal fun executeDrawerNavigation(
     }
 }
 
+internal fun shouldSaveDrawerState(currentRoute: String?): Boolean =
+    currentRoute != Screen.Discover.route
+
+internal fun shouldRestoreDrawerState(targetRoute: String): Boolean =
+    targetRoute != Screen.Discover.route
+
 /**
  * Navigates to a top-level drawer route, returning `true` when already on [targetRoute] and
  * generic content focus should be restored (Search handles its own bar reveal/focus).
@@ -2526,20 +2532,21 @@ private fun navigateToDrawerRoute(
         },
         performNavigate = { route ->
             try {
-                // Root-tab state restoration is deliberately disabled: restoring a saved
-                // NavBackStackEntry made the NavHost keep showing the previously visible tab
-                // (e.g. Home) after the second switch to Discover. Home is the start destination
-                // and is never popped, so it keeps its state anyway.
+                // Keep saved tab state across normal root tabs (Library, Search, Settings, etc.),
+                // while skipping state save/restore for Discover so revisiting Discover never
+                // restores a stale NavBackStackEntry over the previously visible tab.
+                val shouldSaveLeavingState =
+                    shouldSaveDrawerState(navController.currentDestination?.route ?: currentRoute)
                 fun navigateToTarget(restoreState: Boolean) {
                     navController.navigate(route) {
                         popUpTo(navController.graph.startDestinationId) {
-                            saveState = false
+                            saveState = shouldSaveLeavingState
                         }
                         launchSingleTop = true
                         this.restoreState = restoreState
                     }
                 }
-                navigateToTarget(restoreState = false)
+                navigateToTarget(restoreState = shouldRestoreDrawerState(route))
                 if (navController.currentDestination?.route != route) {
                     Log.w(
                         "NuvioNavigation",

@@ -8,6 +8,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -58,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1354,6 +1356,32 @@ private fun RecentSearchesSection(
     }
 }
 
+private const val FOCUS_RECOMPOSITION_GUARD_WINDOW_MS = 1500L
+
+/**
+ * Filters spurious empty `onValueChange` callbacks emitted by `OutlinedTextField` / IME
+ * during focus changes or unfocused recomposition so active search results are not wiped.
+ * Explicit Clear button clicks bypass `OutlinedTextField.onValueChange` and backspace deletes
+ * one character at a time (or fires `KEYCODE_DEL`), so user-initiated clears still succeed.
+ */
+internal fun shouldIgnoreFocusRecompositionEmptyQuery(
+    currentQuery: String,
+    incomingQuery: String,
+    isTextFieldFocused: Boolean,
+    lastFocusTransitionAtMs: Long,
+    lastDeleteKeyAtMs: Long,
+    nowMs: Long
+): Boolean {
+    if (incomingQuery.isNotEmpty()) return false
+    if (currentQuery.trim().length < MIN_SEARCH_QUERY_LENGTH) return false
+    val sawRecentDeleteKey =
+        lastDeleteKeyAtMs > 0L && (nowMs - lastDeleteKeyAtMs) in 0L..FOCUS_RECOMPOSITION_GUARD_WINDOW_MS
+    if (sawRecentDeleteKey) return false
+    val focusChangedRecently =
+        lastFocusTransitionAtMs > 0L && (nowMs - lastFocusTransitionAtMs) in 0L..FOCUS_RECOMPOSITION_GUARD_WINDOW_MS
+    return !isTextFieldFocused || focusChangedRecently
+}
+
 @Composable
 private fun SearchInputField(
     modifier: Modifier = Modifier,
@@ -1380,6 +1408,9 @@ private fun SearchInputField(
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
+    var isTextFieldFocused by remember { mutableStateOf(false) }
+    var lastTextFieldFocusTransitionAtMs by remember { mutableLongStateOf(0L) }
+    var lastDeleteKeyAtMs by remember { mutableLongStateOf(0L) }
     val isRtl = isRtlLayout()
     Row(
         modifier = modifier
@@ -1538,7 +1569,20 @@ private fun SearchInputField(
 
         OutlinedTextField(
             value = query,
-            onValueChange = onQueryChanged,
+            onValueChange = { nextQuery ->
+                val nowMs = SystemClock.uptimeMillis()
+                if (!shouldIgnoreFocusRecompositionEmptyQuery(
+                        currentQuery = query,
+                        incomingQuery = nextQuery,
+                        isTextFieldFocused = isTextFieldFocused,
+                        lastFocusTransitionAtMs = lastTextFieldFocusTransitionAtMs,
+                        lastDeleteKeyAtMs = lastDeleteKeyAtMs,
+                        nowMs = nowMs
+                    )
+                ) {
+                    onQueryChanged(nextQuery)
+                }
+            },
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(searchFocusRequester)
@@ -1546,10 +1590,22 @@ private fun SearchInputField(
                     canFocus = isScreenActive
                 }
                 .onFocusChanged { focusState ->
+                    if (focusState.isFocused != isTextFieldFocused) {
+                        isTextFieldFocused = focusState.isFocused
+                        lastTextFieldFocusTransitionAtMs = SystemClock.uptimeMillis()
+                    }
                     onSearchFieldFocusChanged(focusState.isFocused)
                 }
                 .onPreviewKeyEvent { keyEvent ->
                     when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DEL,
+                        KeyEvent.KEYCODE_FORWARD_DEL -> {
+                            if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                lastDeleteKeyAtMs = SystemClock.uptimeMillis()
+                            }
+                            false
+                        }
+
                         KeyEvent.KEYCODE_ENTER,
                         KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {

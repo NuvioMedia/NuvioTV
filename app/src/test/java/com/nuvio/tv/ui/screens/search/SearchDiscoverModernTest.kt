@@ -1125,7 +1125,10 @@ class SearchDiscoverModernTest {
         viewModel._uiState.update { it.copy(discoverResults = listOf(item)) }
         viewModel.onDiscoverItemFocus(item)
         advanceTimeBy(300)
-        advanceUntilIdle()
+        runCurrent()
+        viewModel.enrichedPreviews.first { "tt8889991" in it }
+        viewModel.enrichingItemId.first { it == null }
+        runCurrent()
         collectorJob.cancel()
 
         assertEquals(1, emissions.size)
@@ -1220,6 +1223,46 @@ class SearchDiscoverModernTest {
         coVerify(exactly = 1) { tmdbService.ensureTmdbId("tt8889992", "movie") }
     }
 
+    @Test
+    fun `ensureDiscoverLoaded restores persisted catalog and saves catalog and type switches`() = runTest(mainDispatcher) {
+        val addon = Addon(
+            id = "cinemeta",
+            name = "Cinemeta",
+            version = "1",
+            description = null,
+            logo = null,
+            baseUrl = "https://cinemeta.test",
+            catalogs = listOf(
+                CatalogDescriptor(type = ContentType.MOVIE, id = "top", name = "Popular Movies"),
+                CatalogDescriptor(type = ContentType.SERIES, id = "popular", name = "Popular Series")
+            ),
+            types = listOf(ContentType.MOVIE, ContentType.SERIES),
+            resources = emptyList()
+        )
+        val discoverStore = mockk<DiscoverSelectionDataStore>(relaxed = true)
+        coEvery { discoverStore.getSelectedCatalogKey() } returns "cinemeta_series_popular"
+
+        val viewModel = newViewModel(
+            layoutPreferences = mockLayoutPreferences(),
+            installedAddonsFlow = flowOf(listOf(addon)),
+            discoverSelectionDataStore = discoverStore
+        )
+
+        viewModel.ensureDiscoverModernLoaded()
+        advanceUntilIdle()
+
+        assertEquals("cinemeta_series_popular", viewModel.uiState.value.selectedDiscoverCatalogKey)
+        assertEquals("series", viewModel.uiState.value.selectedDiscoverType)
+
+        viewModel.onEvent(SearchEvent.SelectDiscoverCatalog("cinemeta_movie_top"))
+        advanceUntilIdle()
+        coVerify { discoverStore.setSelectedCatalogKey("cinemeta_movie_top") }
+
+        viewModel.onEvent(SearchEvent.SelectDiscoverType("series"))
+        advanceUntilIdle()
+        coVerify { discoverStore.setSelectedCatalogKey("cinemeta_series_popular") }
+    }
+
     private fun mockLayoutPreferences(
         selectedLayout: HomeLayout = HomeLayout.MODERN,
         searchLayoutFollowHome: Boolean = true,
@@ -1279,6 +1322,7 @@ class SearchDiscoverModernTest {
     private fun newViewModel(
         layoutPreferences: LayoutPreferenceDataStore,
         installedAddonsFlow: Flow<List<Addon>> = flowOf(emptyList()),
+        discoverSelectionDataStore: DiscoverSelectionDataStore = mockk(relaxed = true),
         metaRepository: MetaRepository? = null,
         tmdbService: TmdbService = mockk(relaxed = true),
         tmdbMetadataService: TmdbMetadataService = mockk(relaxed = true),
@@ -1314,7 +1358,7 @@ class SearchDiscoverModernTest {
             addonRepository = addonRepo,
             catalogRepository = catalogRepo,
             metaRepository = resolvedMetaRepo,
-            discoverSelectionDataStore = mockk<DiscoverSelectionDataStore>(relaxed = true),
+            discoverSelectionDataStore = discoverSelectionDataStore,
             layoutPreferenceDataStore = layoutPreferences,
             searchHistoryDataStore = history,
             watchProgressRepository = watchProgress,
