@@ -6,6 +6,7 @@ internal class IecPlaybackHeadTracker {
     private var baseline = 0L
     private var awaitingPlay = false
 
+    @Synchronized
     fun onFlush() {
         wrappedFrames = 0L
         lastRaw = 0L
@@ -13,6 +14,7 @@ internal class IecPlaybackHeadTracker {
         awaitingPlay = true
     }
 
+    @Synchronized
     fun onPlay(rawHead: Int) {
         if (!awaitingPlay) return
         baseline = unsigned(rawHead)
@@ -20,6 +22,7 @@ internal class IecPlaybackHeadTracker {
         awaitingPlay = false
     }
 
+    @Synchronized
     fun frames(rawHead: Int): Long {
         if (awaitingPlay) return 0L
         val raw = unsigned(rawHead)
@@ -33,6 +36,27 @@ internal class IecPlaybackHeadTracker {
         }
         lastRaw = raw
         return (wrappedFrames + raw - baseline).coerceAtLeast(0L)
+    }
+
+    /**
+     * Converts a raw [android.media.AudioTimestamp.framePosition] to the same post-flush,
+     * unwrapped frame space as [frames]. Returns null while awaiting play after flush or when
+     * the timestamp precedes the post-flush baseline.
+     */
+    @Synchronized
+    fun timestampFrames(rawFramePosition: Long): Long? {
+        if (awaitingPlay || rawFramePosition < 0L) return null
+        val unwrapped = if (rawFramePosition < (1L shl 32) && wrappedFrames > 0L) {
+            if (lastRaw < WRAP_TO && rawFramePosition >= WRAP_FROM) {
+                (wrappedFrames - (1L shl 32)) + rawFramePosition
+            } else {
+                wrappedFrames + rawFramePosition
+            }
+        } else {
+            rawFramePosition
+        }
+        val adjusted = unwrapped - baseline
+        return adjusted.takeIf { it >= 0L }
     }
 
     private fun unsigned(rawHead: Int): Long = rawHead.toLong() and 0xFFFFFFFFL

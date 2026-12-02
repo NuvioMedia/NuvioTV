@@ -26,6 +26,7 @@ internal class IecPassthroughAudioSink(
 ) : ForwardingAudioSink(sink) {
 
     private val matPacker = TrueHdMatPacker()
+    @Volatile
     private var iecTrack: IecAudioTrack? = null
     private var iecBufferSizeBytes: Int = 0
     private var iecOutputSampleRate: Int = IEC_SAMPLE_RATE
@@ -870,7 +871,7 @@ internal class IecPassthroughAudioSink(
                     if (playing) {
                         if (!capHeld) totalWriteStalls++
                         val now = nanoTime()
-                        val headNow = track.playbackHeadFrames()
+                        val headNow = synchronized(writeLock) { track.playbackHeadFrames() }
                         if (writeStallStartedNanos == WRITE_STALL_NOT_STARTED ||
                             (keepAlive && headNow != stallHeadFrames)
                         ) {
@@ -886,7 +887,7 @@ internal class IecPassthroughAudioSink(
                 }
                 writeStallStartedNanos = WRITE_STALL_NOT_STARTED
             }
-            completeContentFrame(track)
+            synchronized(writeLock) { completeContentFrame(track) }
         }
         return true
     }
@@ -1063,10 +1064,10 @@ internal class IecPassthroughAudioSink(
         capHeadMovedNanos = HEAD_NOT_MOVED
     }
 
-    private fun keepAliveState(): String {
+    private fun keepAliveState(): String = synchronized(writeLock) {
         val track = iecTrack ?: return "track=none"
         val queuedMs = (writtenFrames - track.playbackHeadFrames()) * 1000L / track.sampleRate
-        return "queuedMs=$queuedMs filler=$fillerFramesWritten"
+        "queuedMs=$queuedMs filler=$fillerFramesWritten"
     }
 
     private fun keepAliveCapFrames(track: IecAudioTrack): Long =
@@ -1103,8 +1104,10 @@ internal class IecPassthroughAudioSink(
             if (waited < IEC_REOPEN_OUTPUT_WAIT_NANOS) return false
             return fallbackToWrappedSink("$reason reopen=output_not_back_ms=${waited / 1_000_000L}")
         }
-        val lost = "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()} " +
-            "stalls=$totalWriteStalls"
+        val lost = synchronized(writeLock) {
+            "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()} " +
+                "stalls=$totalWriteStalls"
+        }
         val queued = ArrayList(uncommitted)
         val endOfStreamRequested = handledEndOfStream
         resetIecState(keepTrack = false)
@@ -1140,10 +1143,12 @@ internal class IecPassthroughAudioSink(
         val replays = ArrayList(uncommitted)
         val format = configuredFormat
         val endOfStreamRequested = handledEndOfStream
+        val snapshot = synchronized(writeLock) {
+            "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()}"
+        }
         android.util.Log.w(
             "IecPassthrough",
-            "IEC write failed; falling back to RAW reason=$reason head=${iecTrack?.playbackHeadFrames()} " +
-                "written=$writtenFrames ${keepAliveState()} stalls=$totalWriteStalls"
+            "IEC write failed; falling back to RAW reason=$reason $snapshot stalls=$totalWriteStalls"
         )
         onDiagnosticEvent?.invoke(
             "iec_fallback_to_raw reason=$reason mime=${format?.sampleMimeType} replay=${replays.size}"
@@ -1295,10 +1300,12 @@ internal class IecPassthroughAudioSink(
         if (underruns == lastHealthUnderruns && now - lastHealthNanos < HEALTH_INTERVAL_NANOS) return
         lastHealthNanos = now
         lastHealthUnderruns = underruns
-        val line = "iec_health mode=${if (dtsCore) "DTS" else mode} payload=${track.payload} underruns=$underruns " +
-            "head=${track.playbackHeadFrames()} written=$writtenFrames " +
-            "pending=${pendingFrames.size} stalls=$totalWriteStalls playing=$playing " +
-            "keepAlive=$isKeepAliveActive ${keepAliveState()}"
+        val line = synchronized(writeLock) {
+            "iec_health mode=${if (dtsCore) "DTS" else mode} payload=${track.payload} underruns=$underruns " +
+                "head=${track.playbackHeadFrames()} written=$writtenFrames " +
+                "pending=${pendingFrames.size} stalls=$totalWriteStalls playing=$playing " +
+                "keepAlive=$isKeepAliveActive ${keepAliveState()}"
+        }
         android.util.Log.i("IecPassthrough", line)
         onDiagnosticEvent?.invoke(line)
     }

@@ -499,11 +499,9 @@ private class PlatformIecAudioTrack(
     override fun playbackHeadFrames(): Long = headTracker.frames(track.playbackHeadPosition)
 
     override fun timestamp(): IecAudioTimestampSample? {
-        return if (track.getTimestamp(audioTimestamp)) {
-            IecAudioTimestampSample(audioTimestamp.framePosition, audioTimestamp.nanoTime)
-        } else {
-            null
-        }
+        if (!track.getTimestamp(audioTimestamp)) return null
+        val adjusted = headTracker.timestampFrames(audioTimestamp.framePosition) ?: return null
+        return IecAudioTimestampSample(adjusted, audioTimestamp.nanoTime)
     }
 
     override fun outputLatencyUs(): Long {

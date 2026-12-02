@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player.iec
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,5 +107,30 @@ class IecPlaybackHeadTrackerTest {
         tracker.onFlush()
         tracker.onPlay(0)
         assertEquals(96_000L, tracker.frames(96_000))
+    }
+
+    @Test
+    fun timestampFrames_subtractsNonZeroPostFlushBaselineAndRejectsPrePlayStamps() {
+        val tracker = IecPlaybackHeadTracker()
+        tracker.frames(4_000_000)
+        tracker.onFlush()
+        assertNull("awaiting play after flush: reject stale timestamp", tracker.timestampFrames(4_000_000L))
+        tracker.onPlay(4_000_000)
+        assertNull("timestamp before post-flush baseline is rejected", tracker.timestampFrames(3_999_000L))
+        assertEquals(0L, tracker.timestampFrames(4_000_000L))
+        assertEquals(192_000L, tracker.timestampFrames(4_192_000L))
+    }
+
+    @Test
+    fun timestampFrames_unwraps32BitWrapAndPreserves64BitPosition() {
+        val tracker = IecPlaybackHeadTracker()
+        tracker.frames(raw(0xFFFF_F000L))
+        tracker.frames(raw(0x1_0000_0100L))
+        // 32-bit wrapped timestamp right after wrap
+        assertEquals((1L shl 32) + 0x100L, tracker.timestampFrames(0x100L))
+        // 32-bit timestamp lagging slightly behind the wrap boundary stays in previous epoch
+        assertEquals(0xFFFF_F800L, tracker.timestampFrames(0xFFFF_F800L))
+        // 64-bit HAL timestamp is not double-unwrapped
+        assertEquals((1L shl 32) + 0x200L, tracker.timestampFrames((1L shl 32) + 0x200L))
     }
 }
