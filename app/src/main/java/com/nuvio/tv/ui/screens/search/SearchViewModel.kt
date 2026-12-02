@@ -98,6 +98,9 @@ class SearchViewModel @Inject constructor(
     internal val _trailerPreviewAudioUrls = MutableStateFlow<Map<String, String>>(emptyMap())
     val trailerPreviewAudioUrls: StateFlow<Map<String, String>> = _trailerPreviewAudioUrls.asStateFlow()
 
+    private val _openSearchBarTrigger = MutableStateFlow(0)
+    val openSearchBarTrigger: StateFlow<Int> = _openSearchBarTrigger.asStateFlow()
+
     internal var discoverModernObserverStarted: Boolean = false
     internal var discoverEnrichJob: Job? = null
     internal var discoverAdjacentPrefetchJob: Job? = null
@@ -132,6 +135,8 @@ class SearchViewModel @Inject constructor(
     var savedFocusRowKey: String? = null
     var savedFocusItemIndex: Int = -1
     var savedRowScrollPositions: Map<String, Pair<Int, Int>> = emptyMap()
+    var savedVerticalRowScrollIndex: Int = 0
+    var savedVerticalRowScrollOffset: Int = 0
     var hasSavedSearchFocus: Boolean = false
 
     private val _watchedMovieIds = MutableStateFlow<Set<String>>(emptySet())
@@ -161,7 +166,6 @@ class SearchViewModel @Inject constructor(
     private var lastCompletedRequestKey: String? = null
     private var hasRenderedFirstCatalog = false
     private var pendingCatalogResponses = 0
-    private var lastNonEmptyQuery: String = ""
     private var revealBatchAfterNextDiscoverFetch = false
     private var userSelectedDiscoverCatalog = false
     private var hideUnreleasedContent = false
@@ -293,6 +297,30 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    fun ensureSearchLayoutLoaded() {
+        ensureDiscoverModernObserversPipeline()
+    }
+
+    /** Clears an earlier search when Search is re-entered from top-level navigation. */
+    fun resetSearchSession() {
+        liveSearchJob?.cancel()
+        liveSearchJob = null
+        resetDiscoverModernTransientState()
+        savedFocusRowKey = null
+        savedFocusItemIndex = -1
+        savedRowScrollPositions = emptyMap()
+        savedVerticalRowScrollIndex = 0
+        savedVerticalRowScrollOffset = 0
+        hasSavedSearchFocus = false
+        performSearch("")
+    }
+
+    /** Clears an active search and requests the Search screen to show and focus its bar. */
+    fun requestResetAndOpenSearchBar() {
+        resetSearchSession()
+        _openSearchBarTrigger.update { it + 1 }
+    }
+
     fun ensureDiscoverModernLoaded() {
         ensureDiscoverModernObserversPipeline()
         ensureDiscoverLoaded()
@@ -371,15 +399,6 @@ class SearchViewModel @Inject constructor(
         if (query == _uiState.value.query) {
             return
         }
-        
-        // Detect if this is a recomposition artifact: transitioning to empty from the current
-        // non-empty query. This happens when focus changes and Compose recomposes the text field.
-        val isRecompositionArtifact = query.isEmpty() && query != _uiState.value.query && _uiState.value.query == lastNonEmptyQuery
-        
-        // Track non-empty queries for recomposition detection
-        if (query.isNotEmpty()) {
-            lastNonEmptyQuery = query
-        }
 
         _uiState.update {
             val trimmedInput = query.trim()
@@ -396,18 +415,8 @@ class SearchViewModel @Inject constructor(
                 // Keep whatever is on screen while a keystroke waits to run. Clearing here flashed
                 // the no-results state on every letter, because on a remote each letter outlasts the
                 // debounce. The screen renders skeleton rows for this window instead.
-                // For recomposition artifacts (empty query during focus change), preserve catalogRows.
-                catalogRows = when {
-                    isRecompositionArtifact -> it.catalogRows
-                    trimmedInput.length < MIN_SEARCH_QUERY_LENGTH -> emptyList()
-                    else -> it.catalogRows
-                }
+                catalogRows = if (trimmedInput.length < MIN_SEARCH_QUERY_LENGTH) emptyList() else it.catalogRows
             )
-        }
-
-        // Skip fetches for recomposition artifacts to avoid unnecessary network calls
-        if (isRecompositionArtifact) {
-            return
         }
 
         // Drop in-flight requests for the previous keystroke before scheduling the next run.
@@ -998,7 +1007,9 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun updateCatalogRowsNow() {
+        val enrichedById = _enrichedPreviews.value
         _uiState.update { state ->
+            val syncAllFields = state.homeLayout != com.nuvio.tv.domain.model.HomeLayout.MODERN
             val orderedRows = catalogOrder.map { key ->
                 catalogsMap[key]
                     ?: state.catalogRows.find {
@@ -1010,6 +1021,9 @@ class SearchViewModel @Inject constructor(
                 val isPlaceholder = row.isLoading &&
                     row.items.firstOrNull()?.id?.startsWith("__placeholder_") == true
                 isPlaceholder || row.items.isNotEmpty()
+            }.map { row ->
+                if (enrichedById.isEmpty()) row
+                else row.applyEnrichedMap(enrichedById, includeMetadata = syncAllFields)
             }
             val filteredRows = if (hideUnreleasedContent) {
                 val today = LocalDate.now()

@@ -738,3 +738,4 @@ private fun HeroMetaDivider(
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
 internal const val DISCOVER_HERO_TRAILER_OWNER = "discover_hero"
+internal const val SEARCH_HERO_TRAILER_OWNER = "search_hero"

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.ui.screens.home.DISCOVER_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
+import com.nuvio.tv.ui.screens.home.SEARCH_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.components.BackgroundTrailerLayer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
@@ -91,7 +92,12 @@ fun NuvioNavHost(
                 LocalBackgroundTrailerController.current?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }
-                PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                PlaybackNavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    hideBuiltInHeaders = hideBuiltInHeaders,
+                    discoverIsRoot = discoverIsRoot
+                )
             }
         }
     }
@@ -127,6 +133,7 @@ private fun PlaybackNavHost(
         val activeOwner = when {
             controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) -> HOME_HERO_TRAILER_OWNER
             controller.isRenderingFor(DISCOVER_HERO_TRAILER_OWNER) -> DISCOVER_HERO_TRAILER_OWNER
+            controller.isRenderingFor(SEARCH_HERO_TRAILER_OWNER) -> SEARCH_HERO_TRAILER_OWNER
             else -> null
         } ?: return false
         return controller.activeRequest?.bounds != null && !controller.isPinned(activeOwner)

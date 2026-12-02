@@ -1139,6 +1139,13 @@ open class MainActivity : ComponentActivity() {
                         buildList {
                             add(
                                 DrawerItem(
+                                    route = Screen.Search.route,
+                                    label = strNavSearch,
+                                    iconRes = R.raw.sidebar_search
+                                )
+                            )
+                            add(
+                                DrawerItem(
                                     route = Screen.Home.route,
                                     label = strNavHome,
                                     icon = Icons.Default.Home
@@ -1153,13 +1160,6 @@ open class MainActivity : ComponentActivity() {
                                     )
                                 )
                             }
-                            add(
-                                DrawerItem(
-                                    route = Screen.Search.route,
-                                    label = strNavSearch,
-                                    iconRes = R.raw.sidebar_search
-                                )
-                            )
                             add(
                                 DrawerItem(
                                     route = Screen.Library.route,
@@ -1507,7 +1507,7 @@ private fun LegacySidebarScaffold(
     activeProfileAvatarImageUrl: String?,
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
-    onNavigate: (String) -> Unit,
+    onNavigate: (String?) -> Unit,
     onExitApp: () -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -1695,14 +1695,14 @@ private fun LegacySidebarScaffold(
                                     expanded = isExpanded,
                                     onClick = {
                                         keyboardController?.hide()
-                                        onNavigate(item.route)
-                                        navigateToDrawerRoute(
+                                        val transferContentFocus = navigateToDrawerRoute(
                                             navController = navController,
                                             currentRoute = currentRoute,
-                                            targetRoute = item.route
+                                            targetRoute = item.route,
+                                            onNavigate = onNavigate
                                         )
                                         drawerState.setValue(DrawerValue.Closed)
-                                        pendingContentFocusTransfer = currentRoute == item.route
+                                        pendingContentFocusTransfer = transferContentFocus
                                     },
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
@@ -1917,7 +1917,7 @@ private fun ModernSidebarScaffold(
     activeProfileAvatarImageUrl: String?,
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit,
-    onNavigate: (String) -> Unit,
+    onNavigate: (String?) -> Unit,
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes
@@ -2189,7 +2189,8 @@ private fun ModernSidebarScaffold(
                 NuvioNavHost(
                     navController = navController,
                     startDestination = startDestination,
-                    hideBuiltInHeaders = hideBuiltInHeaders
+                    hideBuiltInHeaders = hideBuiltInHeaders,
+                    discoverIsRoot = Screen.Discover.route in rootRoutes
                 )
             }
         }
@@ -2277,16 +2278,16 @@ private fun ModernSidebarScaffold(
                         onDrawerItemFocused = { focusedDrawerIndex = it },
                         onDrawerItemClick = { targetRoute ->
                             keyboardController?.hide()
-                            onNavigate(targetRoute)
-                            navigateToDrawerRoute(
+                            val transferContentFocus = navigateToDrawerRoute(
                                 navController = navController,
                                 currentRoute = currentRoute,
-                                targetRoute = targetRoute
+                                targetRoute = targetRoute,
+                                onNavigate = onNavigate
                             )
                             pendingSidebarFocusRequest = false
                             isSidebarExpanded = false
                             sidebarCollapsePending = false
-                            pendingContentFocusTransfer = currentRoute == targetRoute
+                            pendingContentFocusTransfer = transferContentFocus
                         },
                         activeProfileName = activeProfileName,
                         activeProfileColorHex = activeProfileColorHex,
@@ -2440,36 +2441,116 @@ private fun CollapsedSidebarPill(
     }
 }
 
+internal enum class DrawerRouteResult {
+    NAVIGATED,
+    STAYED_HANDLED,
+    STAYED_FOCUS_CONTENT,
+    FAILED
+}
+
+internal fun executeDrawerNavigation(
+    liveRoute: String?,
+    fallbackRoute: String?,
+    targetRoute: String,
+    onNavigate: (String?) -> Unit,
+    onOpenSearchBar: () -> Unit,
+    onHomeReselect: () -> Unit,
+    performNavigate: (String) -> Unit
+): DrawerRouteResult {
+    val activeRoute = liveRoute ?: fallbackRoute
+    if (liveRoute != null && activeRoute == targetRoute) {
+        when (targetRoute) {
+            Screen.Home.route -> onHomeReselect()
+            Screen.Search.route -> onOpenSearchBar()
+        }
+        return if (targetRoute == Screen.Search.route) {
+            DrawerRouteResult.STAYED_HANDLED
+        } else {
+            DrawerRouteResult.STAYED_FOCUS_CONTENT
+        }
+    }
+    onNavigate(targetRoute)
+    return try {
+        performNavigate(targetRoute)
+        if (targetRoute == Screen.Search.route) {
+            onOpenSearchBar()
+        }
+        DrawerRouteResult.NAVIGATED
+    } catch (_: IllegalArgumentException) {
+        onNavigate(null)
+        DrawerRouteResult.FAILED
+    }
+}
+
+/**
+ * Navigates to a top-level drawer route, returning `true` when already on [targetRoute] and
+ * generic content focus should be restored (Search handles its own bar reveal/focus).
+ */
 private fun navigateToDrawerRoute(
     navController: NavHostController,
     currentRoute: String?,
-    targetRoute: String
-) {
-    if (currentRoute == targetRoute) {
-        if (targetRoute == Screen.Home.route) {
-            // Scroll Home to top by clearing saved focus/scroll state on the ViewModel.
-            val homeEntry = try {
-                navController.getBackStackEntry(Screen.Home.route)
-            } catch (_: IllegalArgumentException) {
-                // "home" not yet on the back stack (e.g. nav graph not fully initialized).
-                return
+    targetRoute: String,
+    onNavigate: (String?) -> Unit
+): Boolean {
+    val result = executeDrawerNavigation(
+        liveRoute = navController.currentDestination?.route,
+        fallbackRoute = currentRoute,
+        targetRoute = targetRoute,
+        onNavigate = onNavigate,
+        onOpenSearchBar = {
+            runCatching {
+                val searchEntry = navController.getBackStackEntry(Screen.Search.route)
+                if (searchEntry.viewModelStore.keys().isNotEmpty()) {
+                    androidx.lifecycle.ViewModelProvider(searchEntry)[com.nuvio.tv.ui.screens.search.SearchViewModel::class.java]
+                        .requestResetAndOpenSearchBar()
+                }
             }
-            val homeViewModel = androidx.lifecycle.ViewModelProvider(homeEntry)[com.nuvio.tv.ui.screens.home.HomeViewModel::class.java]
-            homeViewModel.requestScrollToTop()
-        }
-        return
-    }
-    try {
-        navController.navigate(targetRoute) {
-            popUpTo(navController.graph.startDestinationId) {
-                saveState = true
+        },
+        onHomeReselect = {
+            runCatching {
+                val homeEntry = navController.getBackStackEntry(Screen.Home.route)
+                androidx.lifecycle.ViewModelProvider(homeEntry)[com.nuvio.tv.ui.screens.home.HomeViewModel::class.java]
+                    .requestScrollToTop()
             }
-            launchSingleTop = true
-            restoreState = true
+        },
+        performNavigate = { route ->
+            try {
+                // Root-tab state restoration is deliberately disabled: restoring a saved
+                // NavBackStackEntry made the NavHost keep showing the previously visible tab
+                // (e.g. Home) after the second switch to Discover. Home is the start destination
+                // and is never popped, so it keeps its state anyway.
+                fun navigateToTarget(restoreState: Boolean) {
+                    navController.navigate(route) {
+                        popUpTo(navController.graph.startDestinationId) {
+                            saveState = false
+                        }
+                        launchSingleTop = true
+                        this.restoreState = restoreState
+                    }
+                }
+                navigateToTarget(restoreState = false)
+                if (navController.currentDestination?.route != route) {
+                    Log.w(
+                        "NuvioNavigation",
+                        "Navigation to $route did not change destination; retrying"
+                    )
+                    navigateToTarget(restoreState = false)
+                }
+                if (navController.currentDestination?.route != route) {
+                    Log.e("NuvioNavigation", "Navigation to $route failed: current=${navController.currentDestination?.route}")
+                }
+            } catch (e: IllegalArgumentException) {
+                Log.w("NuvioNavigation", "Route not found in nav graph: $route", e)
+                throw e
+            }
         }
-    } catch (e: IllegalArgumentException) {
-        Log.w("NuvioNavigation", "Route not found in nav graph: $targetRoute", e)
+    )
+    if (result == DrawerRouteResult.NAVIGATED &&
+        navController.currentDestination?.route != targetRoute
+    ) {
+        onNavigate(null)
     }
+    return result == DrawerRouteResult.STAYED_FOCUS_CONTENT
 }
 
 private fun isBlockedContentKey(key: Key): Boolean {

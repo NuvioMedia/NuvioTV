@@ -8,6 +8,7 @@ import com.nuvio.tv.core.tmdb.TmdbEnrichment
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
+import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.Meta
@@ -55,6 +56,32 @@ private data class DiscoverModernVisualPrefs(
 internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
     if (discoverModernObserverStarted) return
     discoverModernObserverStarted = true
+
+    viewModelScope.launch {
+        layoutPreferenceDataStore.selectedLayout
+            .distinctUntilChanged()
+            .collectLatest { layout ->
+                val enrichedById = _enrichedPreviews.value
+                _uiState.update { state ->
+                    val syncMetadata = layout != HomeLayout.MODERN
+                    val updatedRows = if (syncMetadata && enrichedById.isNotEmpty()) {
+                        state.catalogRows.map { it.applyEnrichedMap(enrichedById, includeMetadata = true) }
+                    } else {
+                        state.catalogRows
+                    }
+                    state.copy(homeLayout = layout, catalogRows = updatedRows)
+                }
+                updateDiscoverHeroEnrichmentEnabled()
+            }
+    }
+
+    viewModelScope.launch {
+        layoutPreferenceDataStore.classicFocusGradientEnabled
+            .distinctUntilChanged()
+            .collectLatest { enabled ->
+                _uiState.update { it.copy(classicFocusGradientEnabled = enabled) }
+            }
+    }
 
     val backdropPrefsFlow = combine(
         layoutPreferenceDataStore.focusedPosterBackdropExpandEnabled,
@@ -169,8 +196,12 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
     }
 }
 
+private fun SearchViewModel.isTmdbEnrichmentEnabledForCurrentLayout(): Boolean =
+    discoverTmdbSettings.enabled &&
+        (_uiState.value.homeLayout != HomeLayout.MODERN || discoverTmdbSettings.modernHomeEnabled)
+
 private fun SearchViewModel.updateDiscoverHeroEnrichmentEnabled() {
-    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
     val enrichEnabled = tmdbEnabled || discoverExternalMetaPrefetchEnabled
     _uiState.update {
         if (it.heroEnrichmentEnabled == enrichEnabled) it
@@ -192,7 +223,7 @@ internal fun SearchViewModel.resetDiscoverModernTransientState() {
 internal fun SearchViewModel.onDiscoverItemFocusPipeline(item: MetaPreview) {
     if (item.id.isBlank() || item.id.startsWith("__placeholder_")) return
 
-    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
     val mdbSettings = discoverMdbListSettings
     val mdbNeeded = mdbSettings != null &&
         mdbListRepository.isAvailable(mdbSettings) &&
@@ -279,7 +310,7 @@ private suspend fun SearchViewModel.enrichDiscoverItemInternal(
     item: MetaPreview,
     fetchMdbList: Boolean
 ) = coroutineScope {
-    val tmdbEnabled = discoverTmdbSettings.enabled && discoverTmdbSettings.modernHomeEnabled
+    val tmdbEnabled = isTmdbEnrichmentEnabledForCurrentLayout()
     val tmdbDeferred = if (tmdbEnabled && item.id !in discoverPrefetchedTmdbIds) {
         val tmdbId = runCatching { tmdbService.ensureTmdbId(item.id, item.apiType) }.getOrNull()
         if (tmdbId != null) {
@@ -511,7 +542,68 @@ private fun SearchViewModel.updateDiscoverItem(
     val current = findDiscoverItemById(itemId) ?: fallbackItem ?: return
     val merged = transform(current)
     addDiscoverEnrichedPreview(itemId, merged)
+    applySearchCatalogRowEnrichment(itemId, merged)
 }
+
+private fun SearchViewModel.applySearchCatalogRowEnrichment(itemId: String, enriched: MetaPreview) {
+    _uiState.update { state ->
+        val includeMetadata = state.homeLayout != HomeLayout.MODERN
+        var changed = false
+        val updatedRows = state.catalogRows.map { row ->
+            val patched = row.patchEnrichedItem(itemId, enriched, includeMetadata)
+            if (patched !== row) {
+                changed = true
+            }
+            patched
+        }
+        if (changed) state.copy(catalogRows = updatedRows) else state
+    }
+}
+
+internal fun com.nuvio.tv.domain.model.CatalogRow.applyEnrichedMap(
+    enrichedById: Map<String, MetaPreview>,
+    includeMetadata: Boolean
+): com.nuvio.tv.domain.model.CatalogRow {
+    var row = this
+    for (item in items) {
+        val enriched = enrichedById[item.id] ?: continue
+        row = row.patchEnrichedItem(item.id, enriched, includeMetadata)
+    }
+    return row
+}
+
+internal fun com.nuvio.tv.domain.model.CatalogRow.patchEnrichedItem(
+    itemId: String,
+    enriched: MetaPreview,
+    includeMetadata: Boolean = true
+): com.nuvio.tv.domain.model.CatalogRow {
+    val index = items.indexOfFirst { it.id == itemId }
+    if (index < 0) return this
+    val current = items[index]
+    val merged = if (includeMetadata) current.mergeEnrichedFields(enriched) else current.mergeRatingFields(enriched)
+    if (merged == current) return this
+    return copy(items = items.toMutableList().apply { set(index, merged) })
+}
+
+internal fun MetaPreview.mergeRatingFields(enriched: MetaPreview): MetaPreview = copy(
+    imdbRating = enriched.imdbRating ?: imdbRating,
+    mdbListRatings = enriched.mdbListRatings ?: mdbListRatings,
+    mdbListRatingOrder = if (enriched.mdbListRatingOrder.isNotEmpty()) enriched.mdbListRatingOrder else mdbListRatingOrder
+)
+
+internal fun MetaPreview.mergeEnrichedFields(enriched: MetaPreview): MetaPreview = mergeRatingFields(enriched).copy(
+    background = enriched.background ?: background,
+    logo = enriched.logo ?: logo,
+    description = enriched.description ?: description,
+    genres = if (enriched.genres.isNotEmpty()) enriched.genres else genres,
+    runtime = enriched.runtime ?: runtime,
+    status = enriched.status ?: status,
+    ageRating = enriched.ageRating ?: ageRating,
+    language = enriched.language ?: language,
+    country = enriched.country ?: country,
+    seasonCount = enriched.seasonCount ?: seasonCount,
+    trailerYtIds = if (enriched.trailerYtIds.isNotEmpty()) enriched.trailerYtIds else trailerYtIds
+)
 
 private fun SearchViewModel.addDiscoverEnrichedPreview(itemId: String, preview: MetaPreview) {
     _enrichedPreviews.update { current ->
@@ -536,6 +628,7 @@ private fun SearchViewModel.findDiscoverItemById(itemId: String): MetaPreview? {
     val state = _uiState.value
     return state.discoverResults.firstOrNull { it.id == itemId }
         ?: state.pendingDiscoverResults.firstOrNull { it.id == itemId }
+        ?: state.catalogRows.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == itemId }
 }
 
 internal fun SearchViewModel.requestDiscoverTrailerPreviewPipeline(

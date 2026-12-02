@@ -19,10 +19,12 @@ import com.nuvio.tv.data.trailer.TrailerPlaybackSource
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
+import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
+import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.PosterShape
@@ -358,7 +360,357 @@ class SearchDiscoverModernTest {
         assertEquals(8.1f, enriched?.imdbRating)
     }
 
+    @Test
+    fun `ensureSearchLayoutLoaded observes selectedLayout and classicFocusGradientEnabled`() = runTest(mainDispatcher) {
+        val layoutFlow = MutableStateFlow(HomeLayout.GRID)
+        val gradientFlow = MutableStateFlow(true)
+        val layoutPrefs = mockLayoutPreferences().also { prefs ->
+            every { prefs.selectedLayout } returns layoutFlow
+            every { prefs.classicFocusGradientEnabled } returns gradientFlow
+        }
+        val viewModel = newViewModel(layoutPreferences = layoutPrefs)
+
+        viewModel.ensureSearchLayoutLoaded()
+        runCurrent()
+
+        assertEquals(HomeLayout.GRID, viewModel.uiState.value.homeLayout)
+        assertTrue(viewModel.uiState.value.classicFocusGradientEnabled)
+
+        layoutFlow.value = HomeLayout.CLASSIC
+        runCurrent()
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.homeLayout)
+    }
+
+    @Test
+    fun `onDiscoverItemFocus enriches catalogRows search item and resolves catalog lookup`() = runTest(mainDispatcher) {
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        coEvery { tmdbService.ensureTmdbId("tt7654321", "series") } returns "99"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "99", contentType = ContentType.SERIES, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "Serie Search Arricchita",
+            description = "Trama da ricerca",
+            genres = listOf("Drama"),
+            backdrop = "https://img.test/search_backdrop.jpg",
+            logo = "https://img.test/search_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2025",
+            rating = null,
+            runtimeMinutes = 45,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = null,
+            status = null,
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = mockLayoutPreferences(),
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = true, language = "it")
+        )
+        viewModel.ensureSearchLayoutLoaded()
+        advanceTimeBy(200)
+
+        val searchItem = MetaPreview(
+            id = "tt7654321",
+            type = ContentType.SERIES,
+            rawType = "series",
+            name = "Original Search Series",
+            poster = "https://img.test/search_poster.jpg",
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2025",
+            imdbRating = 8.1f,
+            genres = emptyList(),
+            trailerYtIds = listOf("ytSearch123")
+        )
+        viewModel._uiState.update { state ->
+            state.copy(
+                catalogRows = listOf(
+                    CatalogRow(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        addonBaseUrl = "https://cinemeta.test",
+                        catalogId = "top",
+                        catalogName = "Series",
+                        type = ContentType.SERIES,
+                        items = listOf(searchItem)
+                    )
+                )
+            )
+        }
+
+        viewModel.onDiscoverItemFocus(searchItem)
+        advanceTimeBy(300)
+        runCurrent()
+        val enrichedMap = viewModel.enrichedPreviews.first { "tt7654321" in it }
+        viewModel.enrichingItemId.first { it == null }
+
+        val enriched = enrichedMap["tt7654321"]
+        assertEquals("Serie Search Arricchita", enriched?.name)
+        assertEquals("https://img.test/search_backdrop.jpg", enriched?.background)
+        assertEquals("https://img.test/search_logo.png", enriched?.logo)
+    }
+
+    @Test
+    fun `onDiscoverItemFocus enriches search item in CLASSIC layout even when modernHomeEnabled is false and syncs catalogRows`() = runTest(mainDispatcher) {
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        coEvery { tmdbService.ensureTmdbId("tt1112223", "movie") } returns "555"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "555", contentType = ContentType.MOVIE, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "Titolo Localizzato Classic",
+            description = "Descrizione completa Classic",
+            genres = listOf("Thriller", "Sci-Fi"),
+            backdrop = "https://img.test/classic_backdrop.jpg",
+            logo = "https://img.test/classic_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2024",
+            rating = null,
+            runtimeMinutes = 115,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = "VM14",
+            status = "Released",
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = mockLayoutPreferences(selectedLayout = HomeLayout.CLASSIC),
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = false, language = "it")
+        )
+        viewModel.ensureSearchLayoutLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        val searchItem = MetaPreview(
+            id = "tt1112223",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Original Classic Title",
+            poster = "https://img.test/classic_poster.jpg",
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2024",
+            imdbRating = null,
+            genres = emptyList()
+        )
+        viewModel._uiState.update { state ->
+            state.copy(
+                catalogRows = listOf(
+                    CatalogRow(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        addonBaseUrl = "https://cinemeta.test",
+                        catalogId = "top",
+                        catalogName = "Movies",
+                        type = ContentType.MOVIE,
+                        items = listOf(searchItem)
+                    )
+                )
+            )
+        }
+
+        viewModel.onDiscoverItemFocus(searchItem)
+        advanceTimeBy(300)
+        runCurrent()
+        viewModel.enrichedPreviews.first { "tt1112223" in it }
+        viewModel.enrichingItemId.first { it == null }
+
+        val updatedRowItem = viewModel.uiState.value.catalogRows.first().items.first()
+        assertEquals("Descrizione completa Classic", updatedRowItem.description)
+        assertEquals("https://img.test/classic_backdrop.jpg", updatedRowItem.background)
+        assertEquals("https://img.test/classic_logo.png", updatedRowItem.logo)
+        assertEquals(listOf("Thriller", "Sci-Fi"), updatedRowItem.genres)
+        assertEquals("115", updatedRowItem.runtime)
+        assertEquals("VM14", updatedRowItem.ageRating)
+        assertTrue(viewModel.uiState.value.heroEnrichmentEnabled)
+    }
+
+    @Test
+    fun `onDiscoverItemFocus fetches external meta without sourceAddonBaseUrl when search catalog item lacks description`() = runTest(mainDispatcher) {
+        val metaRepo = mockk<MetaRepository>(relaxed = true)
+        every {
+            metaRepo.getMetaFromAllAddons("movie", "tt4445556", "https://cinemeta.test")
+        } returns flowOf(NetworkResult.Error("Source addon sufficient", NetworkResult.SOURCE_SUFFICIENT_CODE))
+        every {
+            metaRepo.getMetaFromAllAddons("movie", "tt4445556", null)
+        } returns flowOf(
+            NetworkResult.Success(
+                com.nuvio.tv.domain.model.Meta(
+                    id = "tt4445556",
+                    type = ContentType.MOVIE,
+                    name = "Sparse Search Movie",
+                    poster = "https://img.test/sparse_poster.jpg",
+                    posterShape = PosterShape.POSTER,
+                    background = "https://img.test/sparse_backdrop.jpg",
+                    logo = "https://img.test/sparse_logo.png",
+                    description = "Descrizione da meta endpoint",
+                    releaseInfo = "2023",
+                    imdbRating = 8.4f,
+                    genres = listOf("Action"),
+                    runtime = "105 min",
+                    director = emptyList(),
+                    cast = emptyList(),
+                    videos = emptyList(),
+                    country = null,
+                    awards = null,
+                    language = "it",
+                    links = emptyList()
+                )
+            )
+        )
+
+        val layoutFlow = MutableStateFlow(HomeLayout.MODERN)
+        val layoutPrefs = mockLayoutPreferences(
+            selectedLayout = HomeLayout.MODERN,
+            preferExternalMetaAddonDetail = true
+        ).also { prefs ->
+            every { prefs.selectedLayout } returns layoutFlow
+        }
+
+        val viewModel = newViewModel(
+            layoutPreferences = layoutPrefs,
+            metaRepository = metaRepo,
+            tmdbSettings = TmdbSettings(enabled = false, modernHomeEnabled = false)
+        )
+        viewModel.ensureSearchLayoutLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        val sparseItem = MetaPreview(
+            id = "tt4445556",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Sparse Search Movie",
+            poster = "https://img.test/sparse_poster.jpg",
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2023",
+            imdbRating = null,
+            genres = emptyList(),
+            sourceAddonBaseUrl = "https://cinemeta.test"
+        )
+        viewModel._uiState.update { state ->
+            state.copy(
+                catalogRows = listOf(
+                    CatalogRow(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        addonBaseUrl = "https://cinemeta.test",
+                        catalogId = "top",
+                        catalogName = "Movies",
+                        type = ContentType.MOVIE,
+                        items = listOf(sparseItem)
+                    )
+                )
+            )
+        }
+
+        viewModel.onDiscoverItemFocus(sparseItem)
+        advanceTimeBy(300)
+        runCurrent()
+        val enrichedMap = viewModel.enrichedPreviews.first { "tt4445556" in it }
+        viewModel.enrichingItemId.first { it == null }
+
+        val enriched = enrichedMap["tt4445556"]
+        assertEquals("Descrizione da meta endpoint", enriched?.description)
+        assertEquals("https://img.test/sparse_backdrop.jpg", enriched?.background)
+        assertEquals("https://img.test/sparse_logo.png", enriched?.logo)
+        assertEquals(8.4f, enriched?.imdbRating)
+
+        layoutFlow.value = HomeLayout.CLASSIC
+        runCurrent()
+        val classicItem = viewModel.uiState.value.catalogRows.first().items.first()
+        assertEquals("Descrizione da meta endpoint", classicItem.description)
+        assertEquals("https://img.test/sparse_backdrop.jpg", classicItem.background)
+        assertEquals("https://img.test/sparse_logo.png", classicItem.logo)
+    }
+
+    @Test
+    fun `resetSearchSession clears query results suggestions and saved focus`() = runTest(mainDispatcher) {
+        val viewModel = newViewModel(layoutPreferences = mockLayoutPreferences())
+        viewModel.savedFocusRowKey = "cinemeta_movie_top"
+        viewModel.savedFocusItemIndex = 3
+        viewModel.savedRowScrollPositions = mapOf("cinemeta_movie_top" to (1 to 24))
+        viewModel.savedVerticalRowScrollIndex = 2
+        viewModel.savedVerticalRowScrollOffset = 40
+        viewModel.hasSavedSearchFocus = true
+        viewModel._uiState.update {
+            it.copy(
+                query = "batman",
+                submittedQuery = "batman",
+                suggestions = listOf("Batman Begins"),
+                isSearching = true,
+                error = "network",
+                catalogRows = listOf(
+                    CatalogRow(
+                        addonId = "cinemeta",
+                        addonName = "Cinemeta",
+                        addonBaseUrl = "https://cinemeta.test",
+                        catalogId = "top",
+                        catalogName = "Movies",
+                        type = ContentType.MOVIE,
+                        items = emptyList()
+                    )
+                )
+            )
+        }
+
+        viewModel.resetSearchSession()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("", state.query)
+        assertEquals("", state.submittedQuery)
+        assertEquals(emptyList<String>(), state.suggestions)
+        assertEquals(emptyList<CatalogRow>(), state.catalogRows)
+        assertEquals(false, state.isSearching)
+        assertNull(state.error)
+        assertNull(viewModel.savedFocusRowKey)
+        assertEquals(-1, viewModel.savedFocusItemIndex)
+        assertEquals(emptyMap<String, Pair<Int, Int>>(), viewModel.savedRowScrollPositions)
+        assertEquals(0, viewModel.savedVerticalRowScrollIndex)
+        assertEquals(0, viewModel.savedVerticalRowScrollOffset)
+        assertEquals(false, viewModel.hasSavedSearchFocus)
+
+        assertEquals(0, viewModel.openSearchBarTrigger.value)
+        viewModel.requestResetAndOpenSearchBar()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.openSearchBarTrigger.value)
+    }
+
     private fun mockLayoutPreferences(
+        selectedLayout: HomeLayout = HomeLayout.MODERN,
+        classicFocusGradient: Boolean = false,
         trailerEnabled: Boolean = false,
         trailerMuted: Boolean = true,
         target: FocusedPosterTrailerPlaybackTarget = FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
@@ -369,6 +721,8 @@ class SearchDiscoverModernTest {
         preferExternalMetaAddonDetail: Boolean = false
     ): LayoutPreferenceDataStore {
         val prefs = mockk<LayoutPreferenceDataStore>()
+        every { prefs.selectedLayout } returns flowOf(selectedLayout)
+        every { prefs.classicFocusGradientEnabled } returns flowOf(classicFocusGradient)
         every { prefs.discoverLocation } returns flowOf(DiscoverLocation.IN_SIDEBAR)
         every { prefs.posterCardWidthDp } returns flowOf(126)
         every { prefs.posterLabelsEnabled } returns flowOf(true)
