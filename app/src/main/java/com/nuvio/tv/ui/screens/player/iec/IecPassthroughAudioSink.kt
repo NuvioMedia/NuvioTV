@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player.iec
 
+import android.media.AudioDeviceInfo
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -53,6 +54,7 @@ internal class IecPassthroughAudioSink(
     private var handledEndOfStream: Boolean = false
     private var audioSessionId: Int = 0
     private var volume: Float = 1f
+    private var preferredDevice: AudioDeviceInfo? = null
     private var dtsChannelCount: Int = 8
     // Plain DTS on the own track: IEC 61937 bursts at the stream's own rate, stereo, as Kodi and VLC send it.
     private var dtsCore = false
@@ -454,6 +456,12 @@ internal class IecPassthroughAudioSink(
         }
     }
 
+    override fun setPreferredDevice(audioDeviceInfo: AudioDeviceInfo?) {
+        preferredDevice = audioDeviceInfo
+        iecTrack?.setPreferredDevice(audioDeviceInfo)
+        super.setPreferredDevice(audioDeviceInfo)
+    }
+
     override fun getAudioTrackBufferSizeUs(): Long {
         if (!isIecActive) return super.getAudioTrackBufferSizeUs()
         val track = iecTrack ?: return C.TIME_UNSET
@@ -550,6 +558,7 @@ internal class IecPassthroughAudioSink(
             trueHd = format.sampleMimeType == MimeTypes.AUDIO_TRUEHD
         ) ?: return false
         track.setVolume(volume)
+        preferredDevice?.let { track.setPreferredDevice(it) }
         iecTrack = track
         iecBufferSizeBytes = track.bufferSizeBytes
         iecOutputSampleRate = sampleRate
@@ -652,10 +661,10 @@ internal class IecPassthroughAudioSink(
         android.util.Log.i("IecPassthrough", line)
     }
 
-    private fun moveDtsCarrierIfNeeded(buffer: ByteBuffer): Boolean {
+    private fun moveDtsCarrierIfNeeded(buffer: ByteBuffer, maxTwoChannelBytes: Int): Boolean {
         val format = configuredFormat ?: return false
         if (dtsCarrierLossless || format.sampleMimeType?.startsWith("audio/vnd.dts.uhd") == true) return false
-        val wanted = Iec61937Packer.dtsHdCarrierChannels(buffer) ?: return false
+        val wanted = Iec61937Packer.dtsHdCarrierChannels(buffer, maxTwoChannelBytes) ?: return false
         if (wanted == 8) {
             dtsCarrierLossless = true
         } else if (dtsCarrierKnown) {
@@ -724,6 +733,7 @@ internal class IecPassthroughAudioSink(
             trueHd = false
         ) ?: return false
         track.setVolume(volume)
+        preferredDevice?.let { track.setPreferredDevice(it) }
         iecTrack = track
         iecBufferSizeBytes = track.bufferSizeBytes
         iecOutputSampleRate = sampleRate
@@ -759,22 +769,57 @@ internal class IecPassthroughAudioSink(
 
     private fun handleDtsHd(buffer: ByteBuffer, presentationTimeUs: Long): Boolean {
         if (dtsCore) return handleDtsCore(buffer)
-        if (moveDtsCarrierIfNeeded(buffer)) {
-            buffer.position(buffer.limit())
-            return true
-        }
         val position = buffer.position()
         val head = ByteArray(buffer.remaining().coerceAtMost(8))
         buffer.get(head)
         buffer.position(position)
+        val peekedSamples = peekDtsCoreSampleCount(head)
+        val maxTwoChannelBytes = Iec61937Packer.dtsHdMaxAccessUnitBytes(
+            Iec61937Packer.dtsHdIecPeriod(2, peekedSamples)
+        )
+        if (moveDtsCarrierIfNeeded(buffer, maxTwoChannelBytes)) {
+            buffer.position(buffer.limit())
+            return true
+        }
         val sampleCount = resolveDtsSampleCount(head, buffer, presentationTimeUs)
         noteDtsFillerLayout(buffer)
         val period = Iec61937Packer.dtsHdIecPeriod(dtsChannelCount, sampleCount)
+        val auSize = buffer.remaining()
         val burst = acquireDtsBurst(period shl 2)
-        Iec61937Packer.packDtsHdInto(buffer, period, burst)
-        pendingFrames.add(burst)
-        noteFrameQueued()
+        when (Iec61937Packer.packDtsHdCheckedInto(buffer, period, burst)) {
+            DtsHdPackResult.PACKED -> {
+                pendingFrames.add(burst)
+                noteFrameQueued()
+            }
+            DtsHdPackResult.PACKED_CORE_ONLY -> {
+                onDiagnosticEvent?.invoke("iec_dts_burst_core_strip size=$auSize period=$period")
+                pendingFrames.add(burst)
+                noteFrameQueued()
+            }
+            DtsHdPackResult.DROPPED_OVERFLOW -> {
+                recycleFrame(burst)
+                discardLastUncommittedSource()
+                onDiagnosticEvent?.invoke("iec_dts_burst_dropped size=$auSize period=$period")
+            }
+        }
         return true
+    }
+
+    private fun peekDtsCoreSampleCount(head: ByteArray): Int {
+        if (!hasDtsCoreSyncWord(head)) return 512
+        val parsed = try {
+            DtsUtil.parseDtsAudioSampleCount(head)
+        } catch (_: Exception) {
+            0
+        }
+        return if (parsed > 0) parsed else 512
+    }
+
+    private fun discardLastUncommittedSource() {
+        if (sourcesSinceFrame > 0 && uncommitted.isNotEmpty()) {
+            uncommitted.removeLast()
+            sourcesSinceFrame--
+        }
     }
 
     private fun noteDtsFillerLayout(buffer: ByteBuffer) {

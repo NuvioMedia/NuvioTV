@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player.iec
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTimestamp
 import android.media.AudioTrack
@@ -28,6 +29,7 @@ internal interface IecAudioTrack {
     fun release()
     fun playbackHeadFrames(): Long
     fun setVolume(volume: Float)
+    fun setPreferredDevice(device: AudioDeviceInfo?) = Unit
     fun underrunCount(): Int
     fun isPlayHeld(): Boolean = false
     fun outputLatencyUs(): Long = 0L
@@ -538,6 +540,10 @@ private class PlatformIecAudioTrack(
 
     override fun setVolume(volume: Float) {
         track.setVolume(volume.coerceIn(0f, 1f))
+    }
+
+    override fun setPreferredDevice(device: AudioDeviceInfo?) {
+        track.setPreferredDevice(device)
     }
 }
 

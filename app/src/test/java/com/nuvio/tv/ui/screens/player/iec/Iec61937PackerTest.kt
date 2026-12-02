@@ -156,4 +156,71 @@ class Iec61937PackerTest {
         }
         return out
     }
+
+    @Test
+    fun dtsCoreFrameSize_parsesSilentCoreFrame() {
+        val core = DtsSilence.frameFor(DtsSilence.CoreHeader(512, 9, 48_000, true))!!
+        assertEquals(DtsSilence.FRAME_BYTES, Iec61937Packer.dtsCoreFrameSize(ByteBuffer.wrap(core)))
+        assertEquals(0, Iec61937Packer.dtsCoreFrameSize(ByteBuffer.wrap(ByteArray(32) { 0x5A })))
+    }
+
+    @Test
+    fun dtsHdCarrierChannels_oversizedStraddlingFrameWithXchSyncStaysEightChannel() {
+        // Simulates peak-bitrate DTS-HD MA XLL straddling (8,320-byte AU containing EXSS + 0x5A5A5A5A).
+        val frame = ByteArray(8320)
+        // EXSS sync at offset 2012 with 10-byte header (wideSizeFields = 0, headerSize field = 9 -> 10 bytes).
+        val exss = 2012
+        frame[exss] = 0x64
+        frame[exss + 1] = 0x58
+        frame[exss + 2] = 0x20
+        frame[exss + 3] = 0x25
+        frame[exss + 5] = 0x00
+        frame[exss + 6] = (9 shl 5).toByte()
+        // Bogus XCH sync (0x5A5A5A5A) inside straddling XLL payload right after EXSS header.
+        for (i in 0 until 4) frame[exss + 10 + i] = 0x5A
+        val maxTwoCh = Iec61937Packer.dtsHdMaxAccessUnitBytes(Iec61937Packer.dtsHdIecPeriod(2, 512))
+        assertEquals(8172, maxTwoCh)
+        assertEquals(8, Iec61937Packer.dtsHdCarrierChannels(ByteBuffer.wrap(frame), maxTwoCh))
+    }
+
+    @Test
+    fun packDtsHdCheckedInto_stripsOverflowingFrameToCoreSubstream() {
+        val core = DtsSilence.frameFor(DtsSilence.CoreHeader(512, 9, 48_000, true))!!
+        val peak = ByteArray(35_000) { 0x33 }
+        System.arraycopy(core, 0, peak, 0, core.size)
+        val period = Iec61937Packer.dtsHdIecPeriod(8, 512)
+        val out = ByteArray(period shl 2)
+        val buf = ByteBuffer.wrap(peak)
+
+        val result = Iec61937Packer.packDtsHdCheckedInto(buf, period, out)
+        assertEquals(DtsHdPackResult.PACKED_CORE_ONLY, result)
+        assertEquals(0, buf.remaining())
+
+        val header = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(Iec61937Packer.PREAMBLE1, header.getShort(0))
+        assertEquals(Iec61937Packer.PREAMBLE2, header.getShort(2))
+        val pd = header.getShort(6).toInt() and 0xFFFF
+        val expectedWrapped = Iec61937Packer.DTSHD_START_CODE_SIZE + core.size
+        val expectedPd = ((expectedWrapped + 0x17) and 0xFFFFFFF0.toInt()) - 0x08
+        assertEquals(expectedPd, pd)
+        // Unswapped payload size at DATA_OFFSET + 10..11 must equal core.size (2012), not 35000.
+        val restored = out.copyOf()
+        pairwiseSwap(restored, Iec61937Packer.DATA_OFFSET, Iec61937Packer.DATA_OFFSET + 16)
+        val encodedSize = ((restored[Iec61937Packer.DATA_OFFSET + 10].toInt() and 0xFF) shl 8) or
+            (restored[Iec61937Packer.DATA_OFFSET + 11].toInt() and 0xFF)
+        assertEquals(core.size, encodedSize)
+    }
+
+    @Test
+    fun packDtsHdCheckedInto_dropsOverflowingFrameWithoutFittingCore() {
+        val peak = ByteArray(35_000) { 0x44 }
+        val period = Iec61937Packer.dtsHdIecPeriod(8, 512)
+        val out = ByteArray(period shl 2) { 0x7E.toByte() }
+        val buf = ByteBuffer.wrap(peak)
+
+        val result = Iec61937Packer.packDtsHdCheckedInto(buf, period, out)
+        assertEquals(DtsHdPackResult.DROPPED_OVERFLOW, result)
+        assertEquals(0, buf.remaining())
+        assertEquals(0x7E.toByte(), out[0])
+    }
 }

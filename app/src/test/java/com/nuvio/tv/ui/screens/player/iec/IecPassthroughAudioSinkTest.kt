@@ -1386,6 +1386,94 @@ class IecPassthroughAudioSinkTest {
         assertTrue(inner.endOfStreamRequested)
     }
 
+    @Test
+    fun dtsHd_oversizedStraddlingFrameWithXchSync_doesNotDowngradeToTwoChannels() {
+        val track = FakeIecAudioTrack(192_000, 16)
+        val factory = ReadyFactory(track)
+        val sink = IecPassthroughAudioSink(sink = RecordingSink(), trackFactory = factory)
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+
+        val core = DtsSilence.frameFor(DtsSilence.CoreHeader(512, 9, 48_000, true))!!
+        val straddling = ByteArray(8320)
+        System.arraycopy(core, 0, straddling, 0, core.size)
+        val exss = core.size
+        straddling[exss] = 0x64
+        straddling[exss + 1] = 0x58
+        straddling[exss + 2] = 0x20
+        straddling[exss + 3] = 0x25
+        straddling[exss + 6] = (9 shl 5).toByte()
+        for (i in 0 until 4) straddling[exss + 10 + i] = 0x5A
+
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(straddling), 0L, 1))
+        assertEquals("must stay on 8ch track without reopening", 1, factory.openCount)
+        assertEquals(8, factory.lastChannelCount)
+        assertEquals(Iec61937Packer.dtsHdIecPeriod(8, 512) shl 2, track.written)
+    }
+
+    @Test
+    fun dtsHd_twoChannelCarrier_promotesToEightChannelsWhenOversizedFrameArrives() {
+        val track = FakeIecAudioTrack(192_000, 16)
+        val factory = ReadyFactory(track)
+        val sink = IecPassthroughAudioSink(sink = RecordingSink(), trackFactory = factory)
+        val stereoDtsHd = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_DTS_HD)
+            .setChannelCount(2)
+            .setSampleRate(48_000)
+            .build()
+        sink.configure(stereoDtsHd, 0, null)
+        assertEquals(2, factory.lastChannelCount)
+        sink.play()
+
+        val core = DtsSilence.frameFor(DtsSilence.CoreHeader(512, 9, 48_000, true))!!
+        val bigMa = ByteArray(8320)
+        System.arraycopy(core, 0, bigMa, 0, core.size)
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(bigMa), 0L, 1))
+        assertEquals(2, factory.openCount)
+        assertEquals(8, factory.lastChannelCount)
+        assertEquals(Iec61937Packer.dtsHdIecPeriod(8, 512) shl 2, track.written)
+    }
+
+    @Test
+    fun dtsHd_peakOverflowOnEightChannel_stripsToCoreOrDropsCleanly() {
+        val track = FakeIecAudioTrack(192_000, 16)
+        val events = mutableListOf<String>()
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = ReadyFactory(track),
+            onDiagnosticEvent = { events.add(it) }
+        )
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+
+        val core = DtsSilence.frameFor(DtsSilence.CoreHeader(512, 9, 48_000, true))!!
+        val peakWithCore = ByteArray(35_000)
+        System.arraycopy(core, 0, peakWithCore, 0, core.size)
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(peakWithCore), 0L, 1))
+        val eightChBurst = Iec61937Packer.dtsHdIecPeriod(8, 512) shl 2
+        assertEquals(eightChBurst, track.written)
+        assertTrue(events.any { it.startsWith("iec_dts_burst_core_strip") })
+
+        val peakWithoutCore = ByteArray(35_000) { 0x44 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(peakWithoutCore), 10_667L, 1))
+        assertEquals("overflow without core must be dropped cleanly", eightChBurst, track.written)
+        assertTrue(events.any { it.startsWith("iec_dts_burst_dropped") })
+    }
+
+    @Test
+    fun preferredDevice_isForwardedToActiveIecTrack() {
+        var deviceCalls = 0
+        val track = object : FakeIecAudioTrack(192_000, 16) {
+            override fun setPreferredDevice(device: android.media.AudioDeviceInfo?) {
+                deviceCalls++
+            }
+        }
+        val sink = IecPassthroughAudioSink(sink = RecordingSink(), trackFactory = ReadyFactory(track))
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.setPreferredDevice(null)
+        assertEquals(1, deviceCalls)
+    }
+
     private class ReadyFactory(
         private val track: IecAudioTrack?,
         private val readyAt: (Int) -> Boolean = { it == 192_000 },
