@@ -584,6 +584,14 @@ class NewznabProtocolTest {
         assertEquals(kept(first), kept(first.copy(votes = 1806)))
         assertEquals(releases.size - 2, kept(first.copy(votes = 1807)).size)
         assertEquals(kept(second), kept(second.copy(votes = 9030)))
+        // Bare names posted months after the later episode aired are re-posts of either, and stay unless
+        // the later series has twice the votes.
+        val reposts = listOf("Dark.Matter.S02E01.1080p.WEB-DL.DD5.1" to "2026-11-20", "Dark.Matter.S02E01.1080p.BluRay.REMUX" to "2027-02-01")
+            .map { (name, posted) -> UsenetRelease(name, name, publishedAt = airDay(posted)) }
+        assertEquals(listOf("Dark.Matter.S02E01.1080p.BluRay.REMUX"), kept(first, reposts))
+        val betterKnown = first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 1824, newer)))
+        assertEquals(emptyList<String>(), kept(betterKnown, reposts))
+        assertEquals(listOf("Dark.Matter.S02E01.1080p.BluRay.REMUX"), kept(betterKnown.copy(votes = 913), reposts))
         // Episodes that aired within days of each other leave the day a name was posted out of it.
         assertEquals(releases.size - 2, kept(first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 903,
             newer.copy(aired = airDay("2016-07-02")))))).size)

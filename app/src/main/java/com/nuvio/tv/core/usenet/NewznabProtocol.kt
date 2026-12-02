@@ -406,12 +406,14 @@ object NewznabProtocol {
      * the names of both bare when neither is far better known (Dark.Matter.S02E01 is posted for
      * the 2015 series and for the 2024 one). The episode's name after its number tells, when it
      * gives only one of theirs. Without it, the day it was posted does, once the two episodes aired
-     * days apart: a release posted before an episode aired is not of it, and one posted after the
-     * later episode aired is taken for that one, so a later re-post of the earlier episode is lost.
-     * That last holds only when the later one is about as well known as [show], with at least
-     * 1/[LATER_NAMESAKE_VOTE_RATIO] of its votes: groups name a less known series with its year
-     * (Gossip.Girl.2021.S01E01), and the bare names posted since are re-posts of the better known
-     * one. Packs of several seasons stay bare.
+     * days apart: a release posted before an episode aired is not of it, and one posted in the
+     * [NEW_RELEASES_MS] after the later episode aired, while its new releases come out, is taken for
+     * that one, so a re-post of the earlier episode then is lost. That holds only when the later one
+     * is about as well known as [show], with at least 1/[LATER_NAMESAKE_VOTE_RATIO] of its votes:
+     * groups name a less known series with its year (Gossip.Girl.2021.S01E01), and the bare names
+     * posted since are re-posts of the better known one. Bare names posted later still are re-posts
+     * of either (a Blu-ray remux of the earlier episode, a year on), and are the later one's only
+     * when it has [BETTER_KNOWN_LATER_RATIO] times the votes of [show]. Packs of several seasons stay bare.
      */
     private fun bareName(release: UsenetRelease, show: UsenetSearchRequest, name: List<String>, marker: Int): SeriesName {
         val own = show.episodeFacts ?: return SeriesName.BARE
@@ -435,8 +437,9 @@ object NewznabProtocol {
         val another = namesakes.any { other ->
             val otherAired = other.episode?.aired ?: return@any false
             when {
-                otherAired - aired > AIR_DAY_MARGIN_MS -> posted >= otherAired - AIR_DAY_MARGIN_MS &&
-                    votes != null && other.votes.toLong() * LATER_NAMESAKE_VOTE_RATIO >= votes
+                otherAired - aired > AIR_DAY_MARGIN_MS -> posted >= otherAired - AIR_DAY_MARGIN_MS && votes != null &&
+                    (other.votes.toLong() >= votes.toLong() * BETTER_KNOWN_LATER_RATIO || posted < otherAired + NEW_RELEASES_MS &&
+                        other.votes.toLong() * LATER_NAMESAKE_VOTE_RATIO >= votes)
                 aired - otherAired > AIR_DAY_MARGIN_MS -> posted < aired - AIR_DAY_MARGIN_MS
                 else -> false
             }
@@ -586,6 +589,10 @@ object NewznabProtocol {
     const val NAMESAKE_VOTE_RATIO = 10
     /** How many times a later namesake's votes a series may have for bare names posted since its episode to be the namesake's. */
     private const val LATER_NAMESAKE_VOTE_RATIO = 2
+    /** How long after an episode aired its new releases come out; bare names posted later are re-posts. */
+    private const val NEW_RELEASES_MS = 90 * 24 * 60 * 60 * 1000L
+    /** How many times a series' votes a later namesake needs for re-posts since its episode to be its. */
+    private const val BETTER_KNOWN_LATER_RATIO = 2
     /** How far a release may be posted from the day its episode aired: time zones, and evening releases. */
     private const val AIR_DAY_MARGIN_MS = 2 * 24 * 60 * 60 * 1000L
     /** The name TMDB gives an episode it has no name for. */
