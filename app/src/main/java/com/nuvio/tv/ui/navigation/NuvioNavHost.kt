@@ -29,6 +29,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -1289,7 +1290,23 @@ private fun PlaybackNavHost(
         }
 
         rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
+            val discoverActivity =
+                androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
+            val discoverSessionOwner = LocalNavViewModelStoreOwner.current
+            val discoverViewModel: com.nuvio.tv.ui.screens.search.SearchViewModel =
+                if (discoverActivity != null && discoverSessionOwner != null) {
+                    remember(discoverSessionOwner.viewModelStore, discoverActivity) {
+                        androidx.lifecycle.ViewModelProvider(
+                            discoverSessionOwner.viewModelStore,
+                            discoverActivity.defaultViewModelProviderFactory,
+                            discoverActivity.defaultViewModelCreationExtras
+                        )[com.nuvio.tv.ui.screens.search.SearchViewModel::class.java]
+                    }
+                } else {
+                    androidx.hilt.navigation.compose.hiltViewModel()
+                }
             DiscoverScreen(
+                viewModel = discoverViewModel,
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()

@@ -1123,6 +1123,10 @@ open class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val sidebarRoutes = remember(rootRoutes) {
+                        rootRoutes + Screen.Discover.route
+                    }
+
                     val strNavHome = stringResource(R.string.nav_home)
                     val strNavDiscover = stringResource(R.string.nav_discover)
                     val strNavSearch = stringResource(R.string.nav_search)
@@ -1240,6 +1244,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = rootRoutes,
+                                        sidebarRoutes = sidebarRoutes,
                                         drawerItems = drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
@@ -1261,6 +1266,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = rootRoutes,
+                                        sidebarRoutes = sidebarRoutes,
                                         drawerItems = drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -1501,6 +1507,7 @@ private fun LegacySidebarScaffold(
     startDestination: String,
     currentRoute: String?,
     rootRoutes: Set<String>,
+    sidebarRoutes: Set<String>,
     drawerItems: List<DrawerItem>,
     selectedDrawerRoute: String?,
     sidebarCollapsed: Boolean,
@@ -1516,7 +1523,7 @@ private fun LegacySidebarScaffold(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val showSidebar = currentRoute in rootRoutes
+    val showSidebar = currentRoute in sidebarRoutes
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1788,7 +1795,7 @@ private fun LegacySidebarScaffold(
                     navController = navController,
                     startDestination = startDestination,
                     hideBuiltInHeaders = hideBuiltInHeaders,
-                    discoverIsRoot = Screen.Discover.route in rootRoutes
+                    discoverIsRoot = Screen.Discover.route in sidebarRoutes
                 )
             }
         }
@@ -1909,6 +1916,7 @@ private fun ModernSidebarScaffold(
     startDestination: String,
     currentRoute: String?,
     rootRoutes: Set<String>,
+    sidebarRoutes: Set<String>,
     drawerItems: List<DrawerItem>,
     selectedDrawerRoute: String?,
     selectedDrawerItem: DrawerItem,
@@ -1923,7 +1931,7 @@ private fun ModernSidebarScaffold(
     onNavigate: (String?) -> Unit,
     onExitApp: () -> Unit
 ) {
-    val showSidebar = currentRoute in rootRoutes
+    val showSidebar = currentRoute in sidebarRoutes
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth
     val openSidebarWidth = sidebarTokens.expandedWidth
@@ -2193,7 +2201,7 @@ private fun ModernSidebarScaffold(
                     navController = navController,
                     startDestination = startDestination,
                     hideBuiltInHeaders = hideBuiltInHeaders,
-                    discoverIsRoot = Screen.Discover.route in rootRoutes
+                    discoverIsRoot = Screen.Discover.route in sidebarRoutes
                 )
             }
         }
