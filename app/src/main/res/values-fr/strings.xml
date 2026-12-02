@@ -471,7 +471,7 @@
     <string name="licenses_attributions_exoplayer_title">AndroidX Media3 ExoPlayer 1.8.0</string>
     <string name="licenses_attributions_exoplayer_body">Utilisé comme moteur de lecture Android. Distribué sous licence Apache, version 2.0.</string>
     <string name="licenses_attributions_libmpv_title">libmpv / libmpv-android</string>
-    <string name="licenses_attributions_libmpv_body">Utilisé comme moteur de lecture Android. Le wrapper libmpv-android est distribué sous licence MIT&#160;; mpv/libmpv et les composants natifs intégrés conservent leurs conditions de licence d’origine.</string>
+    <string name="licenses_attributions_libmpv_body">Utilisé comme moteur de lecture Android. La surcouche libmpv-android est distribuée sous licence MIT&#160;; mpv/libmpv et les composants natifs intégrés conservent leurs conditions de licence d’origine.</string>
 
     <!-- SettingsScreen categories -->
     <string name="settings_experience">Expérience</string>
@@ -916,7 +916,7 @@
     <string name="audio_strip_hdr10plus_title">Supprimer les métadonnées HDR10+</string>
     <string name="audio_strip_hdr10plus_sub">Supprime les métadonnées dynamiques HDR10+ des flux. Si «&#160;Convertir en DV8.1&#160;» est aussi activé, la suppression a lieu après la conversion.</string>
     <string name="audio_dv7_preserve_mapping_title">Préserver le mappage DV (DV7 vers DV8.1)</string>
-    <string name="audio_dv7_preserve_mapping_sub">Conserve le tone mapping voulu par les créateurs, au prix d’un traitement légèrement plus lourd par image.</string>
+    <string name="audio_dv7_preserve_mapping_sub">Conserve le mappage tonal voulu par les créateurs, au prix d’un traitement légèrement plus lourd par image.</string>
     <string name="dv7_libdovi_mode_caption" translatable="false">Conversion mode (auto-selected, do not change unless instructed). Pick one to force it; None uses auto. Active only when DV7 Handling is Convert to DV8.1.</string>
     <string name="dv7_libdovi_mode_row_title" translatable="false">Conversion mode</string>
     <string name="dv7_libdovi_mode_none_title" translatable="false">None</string>
@@ -936,7 +936,7 @@
     <string name="audio_mpv_hwdec_title">Décodage matériel (mpv uniquement)</string>
     <string name="audio_mpv_hwdec_dialog_subtitle">Choisissez comment libmpv doit utiliser les décodeurs matériels.</string>
     <string name="audio_mpv_hwdec_legacy_direct_copy">Ancien mode (direct -&gt; copy)</string>
-    <string name="audio_mpv_hwdec_legacy_direct_copy_desc">Comportement par défaut précédent&#160;: essaie d’abord le décodage matériel direct, puis le copy-back.</string>
+    <string name="audio_mpv_hwdec_legacy_direct_copy_desc">Comportement par défaut précédent&#160;: essaie d’abord le décodage matériel direct, puis la recopie.</string>
     <string name="audio_mpv_hwdec_auto_safe">Auto (auto-safe)</string>
     <string name="audio_mpv_hwdec_auto_safe_desc">Mode automatique plus sûr, avec repli lorsque certains décodeurs matériels échouent.</string>
     <string name="audio_mpv_hwdec_hardware_copy">Matériel (copy) (mediacodec-copy)</string>
@@ -959,6 +959,7 @@
     <string name="sub_use_forced_subtitles_desc">Privilégier les sous-titres forcés lorsque l’audio correspond à la langue des sous-titres&#160;; s’ils sont indisponibles, ne rien sélectionner</string>
     <string name="sub_show_only_preferred_languages">Afficher uniquement les langues préférées</string>
     <string name="sub_show_only_preferred_languages_desc">Masquer toutes les autres langues de sous-titres dans la liste de sélection</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Choisissez d’abord une langue de sous-titres préférée ou secondaire</string>
     <string name="sub_strip_sdh">Retirer les annotations SDH</string>
     <string name="sub_strip_sdh_desc">Masquer les descriptions sonores et les indications de locuteur dans les sous-titres texte</string>
     <string name="sub_organization">Organisation des sous-titres</string>
@@ -1010,7 +1011,7 @@
     <string name="sub_libass_render_mode_sub">Manière dont les sous-titres ASS/SSA sont affichés sur la vidéo</string>
     <string name="sub_libass_render_mode_tunneled_sub">La lecture tunnelisée contourne la chaîne d’effets vidéo. La superposition est utilisée automatiquement.</string>
     <string name="sub_libass_render_mode_video_effect">Effet vidéo</string>
-    <string name="sub_libass_render_mode_video_effect_sub">Incruste les sous-titres directement dans chaque image vidéo. Synchronisation à l’image près sur tous les appareils. Le contenu HDR est converti en SDR par tone mapping.</string>
+    <string name="sub_libass_render_mode_video_effect_sub">Incruste les sous-titres directement dans chaque image vidéo. Synchronisation à l’image près sur tous les appareils. Le contenu HDR est converti en SDR par mappage tonal.</string>
     <string name="sub_libass_render_mode_overlay">Superposition</string>
     <string name="sub_libass_render_mode_overlay_sub">Affiche les sous-titres sur une couche de surface distincte. Préserve la sortie HDR. La synchronisation des sous-titres peut manquer de précision sur certains appareils.</string>
     <string name="sub_org_none">Aucune (ordre par défaut)</string>
@@ -1512,7 +1513,7 @@
     <string name="debrid_formatter_configure">Ouvrir l’éditeur web</string>
     <string name="debrid_formatter_reset_title">Réinitialiser la mise en forme</string>
     <string name="debrid_formatter_reset_subtitle">Rétablir la mise en forme par défaut des sources.</string>
-    <string name="debrid_formatter_qr_instruction">Scannez ce code QR avec votre téléphone pour configurer les paramètres des sources Debrid.</string>
+    <string name="debrid_formatter_qr_instruction">Scannez ce code QR avec votre téléphone pour configurer les paramètres des sources debrid.</string>
     <string name="settings_stream_badges_section">Style Fusion</string>
     <string name="settings_stream_size_badges_title">Badges de taille</string>
     <string name="settings_stream_size_badges_description">Afficher les badges de taille de fichier dans les résultats de flux et les panneaux de sources du lecteur.</string>
@@ -1896,11 +1897,11 @@
     <string name="stream_no_streams">Aucun flux trouvé</string>
     <string name="stream_no_streams_hint">Essayez d’installer d’autres addons pour trouver des flux</string>
     <string name="stream_finding_source">Recherche de la source du flux</string>
-    <string name="debrid_resolving_stream">Résolution du flux Debrid</string>
-    <string name="debrid_stale_stream">Ce résultat Debrid a expiré. Actualisation des flux.</string>
-    <string name="debrid_missing_api_key">Ajoutez une clé API Debrid dans les paramètres.</string>
+    <string name="debrid_resolving_stream">Résolution du flux debrid</string>
+    <string name="debrid_stale_stream">Ce résultat debrid a expiré. Actualisation des flux.</string>
+    <string name="debrid_missing_api_key">Ajoutez une clé API debrid dans les paramètres.</string>
     <string name="debrid_not_cached">Non mis en cache sur ce service.</string>
-    <string name="debrid_resolution_failed">Impossible de résoudre ce flux Debrid.</string>
+    <string name="debrid_resolution_failed">Impossible de résoudre ce flux debrid.</string>
     <string name="youtube_resolving_stream">Chargement de la vidéo YouTube</string>
     <string name="youtube_resolution_failed">Impossible de charger cette vidéo YouTube.</string>
     <string name="stream_type_torrent">Torrent</string>
@@ -2085,7 +2086,7 @@
     <string name="subtitle_dialog_title">Sous-titres</string>
     <string name="subtitle_no_builtin">Aucun sous-titre intégré disponible</string>
     <string name="subtitle_loading_addon">Chargement des sous-titres depuis les addons…</string>
-    <string name="subtitle_no_addon">Aucun sous-titre d’addon disponible</string>
+    <string name="subtitle_no_subtitles_found">Aucun sous-titre trouvé</string>
     <string name="subtitle_text_color">Couleur du texte</string>
     <string name="subtitle_outline_color">Couleur du contour</string>
     <string name="subtitle_reset_defaults">Rétablir les valeurs par défaut</string>
@@ -2358,7 +2359,7 @@
     <string name="server_options_connect_custom">Se connecter à un serveur personnalisé</string>
     <string name="server_options_change_custom">Se connecter à un autre serveur</string>
     <string name="server_options_use_official">Utiliser le serveur officiel</string>
-    <string name="custom_server_title">Connexion à un serveur personnalisé</string>
+    <string name="custom_server_title">Se connecter à un serveur personnalisé</string>
     <string name="custom_server_description">Saisissez l’URL du backend fournie par l’administrateur de votre serveur.</string>
     <string name="custom_server_url_placeholder">https://backend.example.com</string>
     <string name="custom_server_check">Vérifier le serveur</string>
@@ -2583,6 +2584,10 @@
     <string name="update_close">Fermer</string>
     <string name="update_open_settings">Ouvrir les paramètres</string>
     <string name="update_install">Installer</string>
+    <string name="update_optimized_install_title">L’application se ferme pendant cette mise à jour</string>
+    <string name="update_optimized_install_message">Lorsque l’optimisation des mises à jour est activée, l’application se ferme pendant qu’Android installe et optimise la mise à jour, et elle ne peut pas être ouverte tant que l’opération n’est pas terminée. Cela peut prendre environ une minute. C’est normal&#160;: patientez, puis rouvrez l’application.</string>
+    <string name="update_optimized_install_message_reopens">Lorsque l’optimisation des mises à jour est activée, l’application se ferme pendant qu’Android installe et optimise la mise à jour, et elle ne peut pas être ouverte tant que l’opération n’est pas terminée. Cela peut prendre environ une minute. C’est normal&#160;: l’application se rouvre d’elle-même une fois l’opération terminée.</string>
+    <string name="update_use_system_installer">Utiliser l’écran d’installation d’Android sans optimisation</string>
     <string name="update_ignore">Ignorer</string>
 
     <!-- Update flow errors -->
@@ -3233,7 +3238,7 @@
 
     <!-- Network settings: fast.com errors -->
     <string name="network_fast_error_script_path_missing">fast.com&#160;: chemin du script introuvable</string>
-    <string name="network_fast_error_token_missing">fast.com&#160;: jeton introuvable dans le bundle</string>
+    <string name="network_fast_error_token_missing">fast.com&#160;: jeton introuvable dans le paquet</string>
 
     <!-- Torrent service errors -->
     <string name="torrent_error_start_timeout">Le flux torrent n’a pas démarré dans un délai de %1$d s</string>
@@ -3350,7 +3355,7 @@
 
     <!-- Web config page: Direct Debrid formatter -->
     <string name="web_debrid_title">Paramètres Direct Debrid</string>
-    <string name="web_debrid_intro_title">Personnaliser les flux Debrid</string>
+    <string name="web_debrid_intro_title">Personnaliser les flux debrid</string>
     <string name="web_debrid_intro_copy">Ajustez les libellés, les filtres et le tri des flux utilisés pour les résultats Direct Debrid.</string>
     <string name="web_debrid_tab_formatter">Mise en forme</string>
     <string name="web_debrid_tab_rules">Filtres et tri</string>
@@ -3365,7 +3370,7 @@
     <string name="web_debrid_max_size_gb">Taille max. (Go)</string>
     <string name="web_debrid_restore_default">Rétablir les valeurs par défaut</string>
     <string name="web_debrid_save_settings">Enregistrer les paramètres</string>
-    <string name="web_debrid_status_load_error">Impossible de charger les paramètres Debrid</string>
+    <string name="web_debrid_status_load_error">Impossible de charger les paramètres debrid</string>
 
     <!-- Web config pages: shared save status -->
     <string name="web_status_saving">Enregistrement…</string>

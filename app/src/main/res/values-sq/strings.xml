@@ -1610,7 +1610,6 @@
     <string name="subtitle_dialog_title">Titrat</string>
     <string name="subtitle_no_builtin">Nuk ka titra të integruar të disponueshëm</string>
     <string name="subtitle_loading_addon">Duke ngarkuar titrat nga shtesat\u2026</string>
-    <string name="subtitle_no_addon">Nuk ka titra të disponueshëm nga shtesat</string>
     <string name="subtitle_text_color">Ngjyra e tekstit</string>
     <string name="subtitle_outline_color">Ngjyra e konturit</string>
     <string name="subtitle_reset_defaults">Rivendos parazgjedhjet</string>

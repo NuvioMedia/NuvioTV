@@ -1828,7 +1828,6 @@
     <string name="subtitle_dialog_title">字幕</string>
     <string name="subtitle_no_builtin">沒有可用的內建字幕</string>
     <string name="subtitle_loading_addon">正在從擴充套件載入字幕…</string>
-    <string name="subtitle_no_addon">沒有可用的擴充套件字幕</string>
     <string name="subtitle_text_color">文字顏色</string>
     <string name="subtitle_outline_color">外框顏色</string>
     <string name="subtitle_reset_defaults">重設為預設</string>

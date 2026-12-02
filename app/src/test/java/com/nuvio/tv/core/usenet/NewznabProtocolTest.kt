@@ -202,14 +202,15 @@ class NewznabProtocolTest {
 
     @Test fun `sort filters duplicates and is stable regardless of response order`() {
         val now = 1800000000000L
+        val gb = 1L shl 30
         val config = UsenetSourceConfiguration(indexers = listOf(indexer), maxResults = 2, minResolution = 720, maxSizeGb = 10, maxAgeDays = 30)
         val releases = listOf(
-            UsenetRelease("Good.1080p", "https://test/1", 4000, now, "one"),
-            UsenetRelease("Good.2160p", "https://test/2", 5000, now, "one"),
-            UsenetRelease("Bad.HDCAM.1080p", "https://test/3", 6000, now),
-            UsenetRelease("Old.2160p", "https://test/4", 4000, now - 40L * 86400000),
-            UsenetRelease("Huge.2160p", "https://test/5", 11L * 1024 * 1024 * 1024, now),
-            UsenetRelease("Locked.2160p", "https://test/6", 6000, now, passworded = true)
+            UsenetRelease("Good.1080p", "https://test/1", 4 * gb, now, "one"),
+            UsenetRelease("Good.2160p", "https://test/2", 5 * gb, now, "one"),
+            UsenetRelease("Bad.HDCAM.1080p", "https://test/3", 6 * gb, now),
+            UsenetRelease("Old.2160p", "https://test/4", 4 * gb, now - 40L * 86400000),
+            UsenetRelease("Huge.2160p", "https://test/5", 11 * gb, now),
+            UsenetRelease("Locked.2160p", "https://test/6", 6 * gb, now, passworded = true)
         )
         val sorted = NewznabProtocol.arrange(releases + releases.first(), config, now)
         assertEquals(listOf("Good.2160p", "Good.1080p"), sorted.map { it.title })
@@ -319,22 +320,63 @@ class NewznabProtocolTest {
     }
 
     @Test fun `sort modes distinguish resolution size date and user indexer priority`() {
+        val gb = 1L shl 30
         val preferred = indexer.copy(id = "preferred")
-        val config = UsenetSourceConfiguration(indexers = listOf(preferred, indexer))
+        val config = UsenetSourceConfiguration(indexers = listOf(preferred, indexer.copy(priority = 2)))
         val releases = listOf(
-            UsenetRelease("Sharp.2160p", "https://test/sharp", 4000, 1000, indexer.id),
-            UsenetRelease("Large.1080p", "https://test/large", 8000, 2000, indexer.id),
-            UsenetRelease("Recent.720p", "https://test/recent", 1000, 3000, indexer.id),
-            UsenetRelease("Preferred.1080p", "https://test/preferred", 2000, 1500, preferred.id)
+            UsenetRelease("Sharp.2160p", "https://test/sharp", 4 * gb, 1000, indexer.id),
+            UsenetRelease("Large.1080p", "https://test/large", 8 * gb, 2000, indexer.id),
+            UsenetRelease("Recent.720p", "https://test/recent", 1 * gb, 3000, indexer.id),
+            UsenetRelease("Preferred.1080p", "https://test/preferred", 2 * gb, 1500, preferred.id)
         )
-        fun first(sort: UsenetSort) = NewznabProtocol.arrange(releases, config.copy(sort = sort)).first().title
+        fun first(sort: UsenetSort, indexers: List<UsenetIndexer> = config.indexers) =
+            NewznabProtocol.arrange(releases, config.copy(sort = sort, indexers = indexers)).first().title
         assertEquals("Sharp.2160p", first(UsenetSort.QUALITY))
         assertEquals("Large.1080p", first(UsenetSort.LARGEST))
         assertEquals("Recent.720p", first(UsenetSort.SMALLEST))
         assertEquals("Recent.720p", first(UsenetSort.NEWEST))
         assertEquals("Preferred.1080p", first(UsenetSort.INDEXER))
-        assertEquals("Sharp.2160p", NewznabProtocol.arrange(releases,
-            config.copy(sort = UsenetSort.INDEXER, indexers = config.indexers.reversed())).first().title)
+        // Equal priorities tie whatever their list order: the best resolution leads.
+        assertEquals("Sharp.2160p", first(UsenetSort.INDEXER, listOf(preferred, indexer)))
+    }
+
+    @Test fun `indexers of equal priority mix their results by size within a resolution`() {
+        val gb = 1L shl 30
+        val slug = indexer.copy(id = "a")
+        val ninja = indexer.copy(id = "b")
+        val releases = listOf(
+            UsenetRelease("Film.2160p-A1", "https://a/1", 30 * gb, indexerId = slug.id),
+            UsenetRelease("Film.2160p-A2", "https://a/2", 10 * gb, indexerId = slug.id),
+            UsenetRelease("Film.2160p-B1", "https://b/1", 40 * gb, indexerId = ninja.id),
+            UsenetRelease("Film.2160p-B2", "https://b/2", 20 * gb, indexerId = ninja.id),
+            UsenetRelease("Film.1080p-A3", "https://a/3", 50 * gb, indexerId = slug.id)
+        )
+        val config = UsenetSourceConfiguration(indexers = listOf(slug, ninja))
+        val bySize = listOf("Film.2160p-B1", "Film.2160p-A1", "Film.2160p-B2", "Film.2160p-A2", "Film.1080p-A3")
+        assertEquals(bySize, NewznabProtocol.arrange(releases, config).map { it.title })
+        // Best resolution first keeps sorting by size even when the priorities differ.
+        assertEquals(bySize, NewznabProtocol.arrange(releases, config.copy(indexers = listOf(slug, ninja.copy(priority = 2)))).map { it.title })
+        // Indexer priority sorts by priority first, then as Best resolution first.
+        assertEquals(listOf("Film.2160p-A1", "Film.2160p-A2", "Film.1080p-A3", "Film.2160p-B1", "Film.2160p-B2"),
+            NewznabProtocol.arrange(releases, config.copy(sort = UsenetSort.INDEXER,
+                indexers = listOf(slug, ninja.copy(priority = 2)))).map { it.title })
+    }
+
+    @Test fun `sizes that look equal are ordered by indexer priority, not by a few bytes`() {
+        val gb = 1L shl 30
+        val first = indexer.copy(id = "first")
+        val second = indexer.copy(id = "second", priority = 2)
+        val config = UsenetSourceConfiguration(indexers = listOf(first, second))
+        // The same release, reported a few kilobytes larger by the lower priority.
+        val preferred = UsenetRelease("Film.2160p-GRP", "https://a/1", 25 * gb, indexerId = first.id)
+        val repeat = UsenetRelease("Film.2160p-GRP", "https://b/1", 25 * gb + 4096, indexerId = second.id)
+        val larger = UsenetRelease("Film.2160p-BIG", "https://b/2", 25 * gb + 20 * (1L shl 20), indexerId = second.id)
+        for (sort in listOf(UsenetSort.QUALITY, UsenetSort.LARGEST, UsenetSort.SMALLEST)) {
+            val arranged = NewznabProtocol.arrange(listOf(repeat, larger, preferred), config.copy(sort = sort))
+            assertTrue(sort.name, arranged.indexOf(preferred) < arranged.indexOf(repeat))
+        }
+        // A difference that shows (0.02 GB) still decides.
+        assertEquals(larger, NewznabProtocol.arrange(listOf(repeat, preferred, larger), config).first())
     }
 
     @Test fun `titles match release spellings without accents, apostrophes or ampersands`() {
@@ -381,6 +423,14 @@ class NewznabProtocolTest {
         assertTrue(episode("The Office", "The.Office.US.S01E01.720p"))
         assertTrue(episode("Doctor Who", "Doctor.Who.2005.S01E01.720p"))
         assertFalse(episode("Batman", "The.Batman.S01E01.720p"))
+        // A one-word title takes one word before it at most: a longer name is another show's.
+        assertFalse(episode("War", "Chief.of.War.S01E01.2160p.ATVP.WEB-DL"))
+        assertFalse(episode("War", "Juni.Taisen.Zodiac.War.S01E01.1080p.BluRay"))
+        assertFalse(episode("War", "[01/25] \"group-chief.of.war.s01e01.1080p.bluray.x264.r20\""))
+        assertTrue(episode("War", "War.2026.S01E01.2160p.WEB.H265"))
+        assertTrue(episode("War", "group-war.s01e01.1080p.web.h264"))
+        // An upload's part count is no word of its name.
+        assertTrue(episode("War", "[1/2] \"War 2026 S01E01 1080p AMZN WEB-DL.mkv\""))
         // After the episode number comes its own name, which is not the show's.
         assertFalse(episode("Suits", "Supernoobs.S01E01.Super.Noob.Suits.480p.WEB-DL"))
         assertTrue(episode("Suits", "Suits.S01E01.Pilot.1080p"))

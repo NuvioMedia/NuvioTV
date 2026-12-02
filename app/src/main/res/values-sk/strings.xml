@@ -1436,7 +1436,6 @@
     <string name="subtitle_dialog_title">Titulky</string>
     <string name="subtitle_no_builtin">Nie sú dostupné žiadne vstavané titulky</string>
     <string name="subtitle_loading_addon">Načítavajú sa titulky z doplnkov…</string>
-    <string name="subtitle_no_addon">Nie sú dostupné žiadne titulky z doplnkov</string>
     <string name="subtitle_text_color">Farba textu</string>
     <string name="subtitle_outline_color">Farba obrysu</string>
     <string name="subtitle_reset_defaults">Obnoviť predvolené</string>
