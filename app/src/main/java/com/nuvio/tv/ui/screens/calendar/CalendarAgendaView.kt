@@ -43,6 +43,7 @@ import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.screens.home.NextUpInfo
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -91,6 +92,7 @@ internal fun CalendarAgendaView(
         state = listState,
         modifier = modifier
             .fillMaxSize()
+            .dpadRepeatThrottle()
             .restoreFocus(focusMemory) { focusRequester }
             .onFocusChanged { if (it.hasFocus) contentHasFocus = true },
         contentPadding = PaddingValues(top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.xxl),

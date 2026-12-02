@@ -71,6 +71,7 @@ import com.nuvio.tv.ui.components.LightweightCard
 import com.nuvio.tv.ui.screens.home.NextUpInfo
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -148,6 +149,7 @@ internal fun CalendarMonthView(
     Row(
         modifier = modifier
             .fillMaxSize()
+            .dpadRepeatThrottle()
             .restoreFocus(focusMemory) { cellRequesters[currentSelectedDate] }
             .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xl),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xl)
