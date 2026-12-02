@@ -1197,6 +1197,14 @@ internal fun PlayerRuntimeController.initializePlayer(
                 prepare()
 
                 addListener(object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (player !== _exoPlayer || isReleasingPlayer) return
+                        if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED)) {
+                            val bufferingWithPlayIntent = player.isBufferingWithPlayIntent()
+                            _uiState.update { it.copy(isExoBufferingWithPlayIntent = bufferingWithPlayIntent) }
+                        }
+                    }
+
                     override fun onPositionDiscontinuity(
                         oldPosition: Player.PositionInfo,
                         newPosition: Player.PositionInfo,
@@ -2238,6 +2246,7 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
             showLoadingOverlay = state.loadingOverlayEnabled,
             isEpisodeAutoPlaySearching = false,
             showControls = false,
+            isExoBufferingWithPlayIntent = false,
             loadingMessage = preparingMessage,
             loadingIssueReportVisible = false,
             loadingIssueElapsedMs = 0L,

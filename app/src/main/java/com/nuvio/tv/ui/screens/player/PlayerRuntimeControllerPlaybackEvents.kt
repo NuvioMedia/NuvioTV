@@ -1650,6 +1650,9 @@ fun PlayerRuntimeController.hideControls() {
     _uiState.update { it.copy(showControls = false, showSeekOverlay = false, showMoreDialog = false) }
 }
 
+internal fun Player.isBufferingWithPlayIntent(): Boolean =
+    playbackState == Player.STATE_BUFFERING && playWhenReady
+
 fun PlayerRuntimeController.onEvent(
     event: PlayerEvent,
     showPlaybackControls: Boolean = true,
@@ -1658,14 +1661,24 @@ fun PlayerRuntimeController.onEvent(
         onUserInteraction()
     }
     when (event) {
-        PlayerEvent.OnPlayPause -> {
-            if (isPartyControlLocked) {
+        PlayerEvent.OnPlayPause, is PlayerEvent.OnSetPlaybackPaused -> {
+            val partyControlsLocked = isPartyControlLocked
+            val usingMpv = isUsingMpvEngine()
+            val player = _exoPlayer
+            val bufferingWithPlayIntent = player?.isBufferingWithPlayIntent() == true
+            val canPause = when {
+                partyControlsLocked -> hasActivePlayIntent()
+                usingMpv -> isPlaybackCurrentlyPlaying()
+                else -> player?.isPlaying == true || bufferingWithPlayIntent
+            }
+            if (event is PlayerEvent.OnSetPlaybackPaused && event.paused != canPause) return
+
+            if (partyControlsLocked) {
                 toggleOwnPlayback()
                 return
             }
-            if (isUsingMpvEngine()) {
-                val playing = isPlaybackCurrentlyPlaying()
-                if (playing) {
+            if (usingMpv) {
+                if (canPause) {
                     userPausedManually = true
                     setPlaybackPaused(true)
                     stopProgressUpdates()
@@ -1683,21 +1696,22 @@ fun PlayerRuntimeController.onEvent(
                     scheduleHideControls()
                     emitScrobbleStart()
                 }
-                publishPartyPlayback(paused = playing)
-            } else {
-                _exoPlayer?.let { player ->
-                    val bufferingWithPlayIntent = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
-                    if (player.isPlaying || bufferingWithPlayIntent) {
-                        userPausedManually = true
-                        player.pause()
-                        schedulePauseOverlay()
-                    } else {
-                        userPausedManually = false
-                        cancelPauseOverlay()
-                        player.play()
+                publishPartyPlayback(paused = canPause)
+            } else if (player != null) {
+                if (canPause) {
+                    userPausedManually = true
+                    player.pause()
+                    if (bufferingWithPlayIntent && hasRenderedFirstFrame) {
+                        emitPauseScrobbleForCurrentProgress()
+                        saveWatchProgress()
                     }
-                    publishPartyPlayback(paused = !player.playWhenReady)
+                    schedulePauseOverlay()
+                } else {
+                    userPausedManually = false
+                    cancelPauseOverlay()
+                    player.play()
                 }
+                publishPartyPlayback(paused = !player.playWhenReady)
             }
             if (showPlaybackControls) showControlsTemporarily()
         }
