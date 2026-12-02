@@ -921,8 +921,8 @@
 <string name="layout_preview_row_sub">Mostra un\'anteprima parziale della riga sottostante nel layout Home Moderno.</string>
 <string name="layout_hero_catalogs">Cataloghi Hero</string>
 <string name="layout_hero_catalogs_sub">Seleziona uno o più cataloghi per i contenuti hero.</string>
-<string name="layout_section_content">Contenuto Home</string>
-<string name="layout_section_content_desc">Controlla cosa appare nella home e nella ricerca.</string>
+<string name="layout_section_content">Contenuti e Cataloghi</string>
+<string name="layout_section_content_desc">Controlla etichette, valutazioni e metadati in Home, Ricerca e Discover.</string>
 <string name="layout_collapse_sidebar">Riduci barra laterale</string>
 <string name="layout_collapse_sidebar_sub">Nascondi la barra laterale per impostazione predefinita; mostrala quando è a fuoco.</string>
 <string name="layout_modern_sidebar">Barra laterale Moderna</string>

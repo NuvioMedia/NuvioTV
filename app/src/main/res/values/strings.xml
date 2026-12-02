@@ -1104,8 +1104,8 @@
     <string name="layout_preview_row_sub">Show a partial preview of the row below in Modern Home layout.</string>
     <string name="layout_hero_catalogs">Hero Catalogs</string>
     <string name="layout_hero_catalogs_sub">Select one or more catalogs for hero content.</string>
-    <string name="layout_section_content">Home Content</string>
-    <string name="layout_section_content_desc">Control what appears on home and search.</string>
+    <string name="layout_section_content">Content &amp; Catalogs</string>
+    <string name="layout_section_content_desc">Control labels, ratings, and metadata across Home, Search, and Discover.</string>
     <string name="layout_section_sidebar">Sidebar &amp; Navigation</string>
     <string name="layout_section_sidebar_desc">Sidebar style and where Discover appears.</string>
     <string name="layout_section_card_depth_desc">Edge light and sheen on image cards.</string>
