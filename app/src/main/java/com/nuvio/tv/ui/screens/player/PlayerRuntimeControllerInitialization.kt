@@ -92,6 +92,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import androidx.media3.common.Tracks
 
@@ -1104,7 +1105,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 playbackSpeedProvider = { _uiState.value.playbackSpeed },
                 initialForcePcm = hasTriedAudioPcmFallback || isBluetoothAudioOutput,
                 passthroughPolicy = surroundResolution.policy,
-                preferSoftwareAudioOnly = isBluetoothAudioOutput || preferFfmpegAudioActive,
+                // Only the user's own "prefer" setting should move video onto extension decoders.
+                preferSoftwareAudioOnly = isBluetoothAudioOutput || preferFfmpegAudioActive ||
+                    playerSettings.decoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER,
                 mapDv7ToHevc = mapDv7ToHevcEnabled,
                 isInBackgroundProvider = { isInBackground },
                 onPlaybackSpeedAwareAudioSinkCreated = { playbackSpeedAwareAudioSink = it },
@@ -2494,7 +2497,8 @@ private class SubtitleOffsetRenderersFactory(
     private val initialForcePcm: Boolean = false,
     /**
      * When true, [EXTENSION_RENDERER_MODE_PREFER] applies to audio only — video stays on the
-     * platform MediaCodec path so Bluetooth PCM policy does not force software video decode.
+     * platform MediaCodec path so an audio policy (Bluetooth PCM, FFmpeg audio, PCM fallback,
+     * forced passthrough) does not force software video decode.
      */
     private val preferSoftwareAudioOnly: Boolean = false,
     private val passthroughPolicy: AudioPassthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL,
@@ -2566,6 +2570,23 @@ private class SubtitleOffsetRenderersFactory(
         } else {
             TvAudioCapabilityPin.pinnedCapabilities(context)
         }
+        val rawPassthroughBufferBytes = AtomicInteger(0)
+        val bufferSizeProvider =
+            DefaultAudioSink.AudioTrackBufferSizeProvider { minBuffer, encoding, outputMode, pcmFrameSize, sampleRate, bitrate, maxSpeed ->
+                val resolved = cappedPassthroughBufferSizeProvider.getBufferSizeInBytes(
+                    minBuffer,
+                    encoding,
+                    outputMode,
+                    pcmFrameSize,
+                    sampleRate,
+                    bitrate,
+                    maxSpeed
+                )
+                rawPassthroughBufferBytes.set(
+                    if (outputMode == DefaultAudioSink.OUTPUT_MODE_PASSTHROUGH) resolved else 0
+                )
+                resolved
+            }
         val builder = when {
             bluetoothForcePcm -> {
                 DefaultAudioSink.Builder()
@@ -2584,7 +2605,7 @@ private class SubtitleOffsetRenderersFactory(
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
-            .setAudioTrackBufferSizeProvider(cappedPassthroughBufferSizeProvider)
+            .setAudioTrackBufferSizeProvider(bufferSizeProvider)
             .setAudioTrackProvider(object : DefaultAudioSink.AudioTrackProvider {
                 private val delegate = DefaultAudioSink.AudioTrackProvider.DEFAULT
                 override fun getAudioTrack(
@@ -2620,7 +2641,8 @@ private class SubtitleOffsetRenderersFactory(
             initialForcePcm = initialForcePcm,
             forcePcmForBluetooth = bluetoothForcePcm,
             passthroughPolicy = passthroughPolicy,
-            onDiagnosticEvent = onAudioDiagnosticEvent
+            onDiagnosticEvent = onAudioDiagnosticEvent,
+            rawPassthroughBufferBytesProvider = rawPassthroughBufferBytes::get
         )
         speedAwareSink = playbackSpeedAwareAudioSink
         playbackSpeedAwareAudioSink.setInitialPlaybackSpeed(playbackSpeedProvider())

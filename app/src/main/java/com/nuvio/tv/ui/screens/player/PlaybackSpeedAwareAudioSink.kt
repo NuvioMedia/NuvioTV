@@ -28,7 +28,8 @@ internal class PlaybackSpeedAwareAudioSink(
     initialForcePcm: Boolean = false,
     forcePcmForBluetooth: Boolean = false,
     passthroughPolicy: AudioPassthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL,
-    private val onDiagnosticEvent: ((String) -> Unit)? = null
+    private val onDiagnosticEvent: ((String) -> Unit)? = null,
+    private val rawPassthroughBufferBytesProvider: () -> Int = { 0 }
 ) : ForwardingAudioSink(sink) {
 
     // Set when the sink is built with forcePcm (error recovery). Don't clear on speed reset.
@@ -61,6 +62,8 @@ internal class PlaybackSpeedAwareAudioSink(
 
     private val passthroughPacer = PassthroughWaterLevelPacer(onDiagnosticEvent)
     private val iecSink: IecPassthroughAudioSink? = sink as? IecPassthroughAudioSink
+    private var lastKnownIecActive: Boolean = false
+    private var inFlightPartialBuffer: ByteBuffer? = null
 
     private var forwardAnchorPending: Boolean = false
     private var forwardUnsyncedChunks: Int = 0
@@ -126,6 +129,7 @@ internal class PlaybackSpeedAwareAudioSink(
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         currentInputFormat = inputFormat
+        inFlightPartialBuffer = null
         passthroughPacer.onFormat(inputFormat, nowMs())
         markPcmFallbackIfNeeded(inputFormat, playbackSpeed)
         currentTunnelAudioClass = tunnelAudioClass(inputFormat)
@@ -139,13 +143,22 @@ internal class PlaybackSpeedAwareAudioSink(
             inputFormat
         }
         super.configure(configuredFormat, specifiedBufferSize, outputChannels)
-        passthroughPacer.setIecPacked(iecSink?.isIecActive == true)
+        val iecActive = iecSink?.isIecActive == true
+        lastKnownIecActive = iecActive
+        passthroughPacer.setIecPacked(iecActive)
+        val rawBufferBytes = if (specifiedBufferSize > 0) {
+            specifiedBufferSize
+        } else {
+            rawPassthroughBufferBytesProvider()
+        }
+        passthroughPacer.setInitialFillBytes(if (iecActive) 0 else rawBufferBytes)
         armForwardAnchor(armedBy = "configure")
     }
 
     override fun play() {
         passthroughPacer.onPlay(nowMs())
         super.play()
+        syncIecFallbackIfNeeded()
     }
 
     override fun pause() {
@@ -154,23 +167,32 @@ internal class PlaybackSpeedAwareAudioSink(
     }
 
     override fun flush() {
+        inFlightPartialBuffer = null
         passthroughPacer.onTimelineReset(nowMs())
         super.flush()
         armForwardAnchor(armedBy = "flush")
     }
 
     override fun reset() {
+        inFlightPartialBuffer = null
+        lastKnownIecActive = false
         passthroughPacer.onReset()
         super.reset()
     }
 
     override fun playToEndOfStream() {
-        val iecWasActive = iecSink?.isIecActive == true
         super.playToEndOfStream()
-        noteIecFallbackIfFlipped(iecWasActive)
+        syncIecFallbackIfNeeded()
+    }
+
+    override fun isEnded(): Boolean {
+        val ended = super.isEnded()
+        syncIecFallbackIfNeeded()
+        return ended
     }
 
     override fun handleDiscontinuity() {
+        inFlightPartialBuffer = null
         passthroughPacer.onTimelineReset(nowMs())
         super.handleDiscontinuity()
     }
@@ -185,21 +207,33 @@ internal class PlaybackSpeedAwareAudioSink(
             evaluateForwardAnchor(buffer, presentationTimeUs)
         }
         val passthrough = passthroughPacer.appliesTo(currentInputFormat)
+        val continuingPartialBuffer = inFlightPartialBuffer === buffer
         if (passthrough &&
+            !continuingPartialBuffer &&
             !passthroughPacer.shouldAcceptBuffer(presentationTimeUs, nowMs(), playbackSpeed)
         ) {
             return false
         }
+        val remainingBefore = buffer.remaining()
         val encodedBytes = if (currentInputFormat?.sampleMimeType != MimeTypes.AUDIO_RAW) {
-            buffer.remaining()
+            remainingBefore
         } else {
             0
         }
-        val iecWasActive = iecSink?.isIecActive == true
         val handled = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        noteIecFallbackIfFlipped(iecWasActive)
-        if (handled && passthrough) {
-            passthroughPacer.onBufferAccepted(presentationTimeUs)
+        val consumedBytes = (remainingBefore - buffer.remaining()).coerceAtLeast(0)
+        syncIecFallbackIfNeeded()
+        if (handled) {
+            inFlightPartialBuffer = null
+        } else if (consumedBytes > 0 && buffer.hasRemaining()) {
+            inFlightPartialBuffer = buffer
+        }
+        if (passthrough) {
+            if (handled) {
+                passthroughPacer.onBufferAccepted(presentationTimeUs, consumedBytes)
+            } else if (consumedBytes > 0) {
+                passthroughPacer.onBytesConsumed(consumedBytes)
+            }
         }
         if (handled && encodedBytes > 0) {
             PlayerAudioBitrateMeter.record(encodedBytes, presentationTimeUs)
@@ -332,9 +366,12 @@ internal class PlaybackSpeedAwareAudioSink(
         return false
     }
 
-    private fun noteIecFallbackIfFlipped(iecWasActive: Boolean) {
-        if (iecWasActive && iecSink?.isIecActive == false) {
+    private fun syncIecFallbackIfNeeded() {
+        if (lastKnownIecActive && iecSink?.isIecActive == false) {
+            lastKnownIecActive = false
+            inFlightPartialBuffer = null
             passthroughPacer.setIecPacked(false)
+            passthroughPacer.setInitialFillBytes(rawPassthroughBufferBytesProvider())
             armForwardAnchor(armedBy = "fallback", forceResync = true)
         }
     }
