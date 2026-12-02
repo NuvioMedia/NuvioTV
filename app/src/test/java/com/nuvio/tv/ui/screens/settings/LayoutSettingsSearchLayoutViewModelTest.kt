@@ -36,12 +36,20 @@ class LayoutSettingsSearchLayoutViewModelTest {
         val searchLayoutFlow = MutableStateFlow(HomeLayout.MODERN)
         val searchFullScreenFlow = MutableStateFlow(false)
         val searchGradientFlow = MutableStateFlow(false)
+        val discoverFollowHomeFlow = MutableStateFlow(true)
+        val discoverLayoutFlow = MutableStateFlow(HomeLayout.MODERN)
+        val discoverFullScreenFlow = MutableStateFlow(false)
+        val discoverGradientFlow = MutableStateFlow(false)
         val layoutPrefs = mockk<LayoutPreferenceDataStore>(relaxed = true) {
             every { selectedLayout } returns flowOf(HomeLayout.MODERN)
             every { searchLayoutFollowHome } returns followHomeFlow
             every { searchLayout } returns searchLayoutFlow
             every { searchModernHeroFullScreenBackdropEnabled } returns searchFullScreenFlow
             every { searchClassicFocusGradientEnabled } returns searchGradientFlow
+            every { discoverLayoutFollowHome } returns discoverFollowHomeFlow
+            every { discoverLayout } returns discoverLayoutFlow
+            every { discoverModernHeroFullScreenBackdropEnabled } returns discoverFullScreenFlow
+            every { discoverClassicFocusGradientEnabled } returns discoverGradientFlow
             every { heroCatalogSelections } returns flowOf(emptyList())
             every { customPosterEnabledScreens } returns flowOf(emptySet())
         }
@@ -88,5 +96,29 @@ class LayoutSettingsSearchLayoutViewModelTest {
         runCurrent()
         coVerify(exactly = 1) { layoutPrefs.setSearchClassicFocusGradientEnabled(true) }
         assertTrue(viewModel.uiState.value.searchClassicFocusGradientEnabled)
+
+        viewModel.onEvent(LayoutSettingsEvent.SetDiscoverLayoutFollowHome(false))
+        discoverFollowHomeFlow.value = false
+        runCurrent()
+        coVerify(exactly = 1) { layoutPrefs.setDiscoverLayoutFollowHome(false) }
+        assertFalse(viewModel.uiState.value.discoverLayoutFollowHome)
+
+        viewModel.onEvent(LayoutSettingsEvent.SelectDiscoverLayout(HomeLayout.CLASSIC))
+        discoverLayoutFlow.value = HomeLayout.CLASSIC
+        runCurrent()
+        coVerify(exactly = 1) { layoutPrefs.setDiscoverLayout(HomeLayout.CLASSIC) }
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.discoverLayout)
+
+        viewModel.onEvent(LayoutSettingsEvent.SetDiscoverModernHeroFullScreenBackdropEnabled(true))
+        discoverFullScreenFlow.value = true
+        runCurrent()
+        coVerify(exactly = 1) { layoutPrefs.setDiscoverModernHeroFullScreenBackdropEnabled(true) }
+        assertTrue(viewModel.uiState.value.discoverModernHeroFullScreenBackdropEnabled)
+
+        viewModel.onEvent(LayoutSettingsEvent.SetDiscoverClassicFocusGradientEnabled(true))
+        discoverGradientFlow.value = true
+        runCurrent()
+        coVerify(exactly = 1) { layoutPrefs.setDiscoverClassicFocusGradientEnabled(true) }
+        assertTrue(viewModel.uiState.value.discoverClassicFocusGradientEnabled)
     }
 }

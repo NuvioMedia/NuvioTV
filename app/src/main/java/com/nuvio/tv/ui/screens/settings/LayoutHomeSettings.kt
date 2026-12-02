@@ -121,40 +121,93 @@ internal fun LayoutHomeLayoutSection(
 internal fun LayoutSearchLayoutSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
+) = LayoutScopedLayoutSection(
+    followHome = uiState.searchLayoutFollowHome,
+    onToggleFollowHome = {
+        onEvent(LayoutSettingsEvent.SetSearchLayoutFollowHome(!uiState.searchLayoutFollowHome))
+    },
+    layout = uiState.searchLayout,
+    onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectSearchLayout(layout)) },
+    fullScreenBackdropEnabled = uiState.searchModernHeroFullScreenBackdropEnabled,
+    onToggleFullScreenBackdrop = {
+        onEvent(
+            LayoutSettingsEvent.SetSearchModernHeroFullScreenBackdropEnabled(
+                !uiState.searchModernHeroFullScreenBackdropEnabled
+            )
+        )
+    },
+    classicFocusGradientEnabled = uiState.searchClassicFocusGradientEnabled,
+    classicFocusGradientSubtitle = stringResource(R.string.layout_search_classic_focus_gradient_sub),
+    onToggleClassicFocusGradient = {
+        onEvent(
+            LayoutSettingsEvent.SetSearchClassicFocusGradientEnabled(
+                !uiState.searchClassicFocusGradientEnabled
+            )
+        )
+    }
+)
+
+@Composable
+internal fun LayoutDiscoverLayoutSection(
+    uiState: LayoutSettingsUiState,
+    onEvent: (LayoutSettingsEvent) -> Unit
+) = LayoutScopedLayoutSection(
+    followHome = uiState.discoverLayoutFollowHome,
+    onToggleFollowHome = {
+        onEvent(LayoutSettingsEvent.SetDiscoverLayoutFollowHome(!uiState.discoverLayoutFollowHome))
+    },
+    layout = uiState.discoverLayout,
+    onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectDiscoverLayout(layout)) },
+    fullScreenBackdropEnabled = uiState.discoverModernHeroFullScreenBackdropEnabled,
+    onToggleFullScreenBackdrop = {
+        onEvent(
+            LayoutSettingsEvent.SetDiscoverModernHeroFullScreenBackdropEnabled(
+                !uiState.discoverModernHeroFullScreenBackdropEnabled
+            )
+        )
+    },
+    classicFocusGradientEnabled = uiState.discoverClassicFocusGradientEnabled,
+    classicFocusGradientSubtitle = stringResource(R.string.layout_discover_classic_focus_gradient_sub),
+    onToggleClassicFocusGradient = {
+        onEvent(
+            LayoutSettingsEvent.SetDiscoverClassicFocusGradientEnabled(
+                !uiState.discoverClassicFocusGradientEnabled
+            )
+        )
+    }
+)
+
+@Composable
+private fun LayoutScopedLayoutSection(
+    followHome: Boolean,
+    onToggleFollowHome: () -> Unit,
+    layout: HomeLayout,
+    onSelectLayout: (HomeLayout) -> Unit,
+    fullScreenBackdropEnabled: Boolean,
+    onToggleFullScreenBackdrop: () -> Unit,
+    classicFocusGradientEnabled: Boolean,
+    classicFocusGradientSubtitle: String,
+    onToggleClassicFocusGradient: () -> Unit
 ) {
     SettingsToggleRow(
         title = stringResource(R.string.layout_follow_home),
         subtitle = stringResource(R.string.layout_follow_home_sub),
-        checked = uiState.searchLayoutFollowHome,
-        onToggle = {
-            onEvent(LayoutSettingsEvent.SetSearchLayoutFollowHome(!uiState.searchLayoutFollowHome))
-        }
+        checked = followHome,
+        onToggle = onToggleFollowHome
     )
 
-    if (!uiState.searchLayoutFollowHome) {
+    if (!followHome) {
         LayoutOptionRow(
-            selectedLayout = uiState.searchLayout,
-            onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectSearchLayout(layout)) }
+            selectedLayout = layout,
+            onSelectLayout = onSelectLayout
         )
         LayoutPerLayoutToggles(
-            layout = uiState.searchLayout,
-            fullScreenBackdropEnabled = uiState.searchModernHeroFullScreenBackdropEnabled,
-            onToggleFullScreenBackdrop = {
-                onEvent(
-                    LayoutSettingsEvent.SetSearchModernHeroFullScreenBackdropEnabled(
-                        !uiState.searchModernHeroFullScreenBackdropEnabled
-                    )
-                )
-            },
-            classicFocusGradientEnabled = uiState.searchClassicFocusGradientEnabled,
-            classicFocusGradientSubtitle = stringResource(R.string.layout_search_classic_focus_gradient_sub),
-            onToggleClassicFocusGradient = {
-                onEvent(
-                    LayoutSettingsEvent.SetSearchClassicFocusGradientEnabled(
-                        !uiState.searchClassicFocusGradientEnabled
-                    )
-                )
-            }
+            layout = layout,
+            fullScreenBackdropEnabled = fullScreenBackdropEnabled,
+            onToggleFullScreenBackdrop = onToggleFullScreenBackdrop,
+            classicFocusGradientEnabled = classicFocusGradientEnabled,
+            classicFocusGradientSubtitle = classicFocusGradientSubtitle,
+            onToggleClassicFocusGradient = onToggleClassicFocusGradient
         )
     }
 }

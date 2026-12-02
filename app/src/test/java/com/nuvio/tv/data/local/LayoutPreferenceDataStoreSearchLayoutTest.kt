@@ -80,6 +80,42 @@ class LayoutPreferenceDataStoreSearchLayoutTest {
         assertEquals(HomeLayout.CLASSIC, harness.dataStore.searchLayout.first())
     }
 
+    @Test
+    fun `discover layout follows home by default snapshots when disabled and isolates per profile`() = runTest {
+        val harness = createHarness()
+
+        assertTrue(harness.dataStore.discoverLayoutFollowHome.first())
+        assertEquals(HomeLayout.MODERN, harness.dataStore.discoverLayout.first())
+
+        harness.dataStore.setLayout(HomeLayout.CLASSIC)
+        harness.dataStore.setModernHeroFullScreenBackdropEnabled(true)
+        harness.dataStore.setClassicFocusGradientEnabled(true)
+        assertEquals(HomeLayout.CLASSIC, harness.dataStore.discoverLayout.first())
+
+        harness.dataStore.setDiscoverLayoutFollowHome(false)
+        assertFalse(harness.dataStore.discoverLayoutFollowHome.first())
+        assertEquals(HomeLayout.CLASSIC, harness.dataStore.discoverLayout.first())
+        assertTrue(harness.dataStore.discoverModernHeroFullScreenBackdropEnabled.first())
+        assertTrue(harness.dataStore.discoverClassicFocusGradientEnabled.first())
+
+        harness.dataStore.setLayout(HomeLayout.GRID)
+        harness.dataStore.setDiscoverLayout(HomeLayout.MODERN)
+        harness.dataStore.setDiscoverModernHeroFullScreenBackdropEnabled(false)
+        harness.dataStore.setDiscoverClassicFocusGradientEnabled(false)
+        assertEquals(HomeLayout.GRID, harness.dataStore.selectedLayout.first())
+        assertEquals(HomeLayout.MODERN, harness.dataStore.discoverLayout.first())
+        assertFalse(harness.dataStore.discoverModernHeroFullScreenBackdropEnabled.first())
+        assertFalse(harness.dataStore.discoverClassicFocusGradientEnabled.first())
+
+        harness.activeProfileId.value = 2
+        assertTrue(harness.dataStore.discoverLayoutFollowHome.first())
+        assertEquals(HomeLayout.MODERN, harness.dataStore.discoverLayout.first())
+
+        harness.activeProfileId.value = 1
+        assertFalse(harness.dataStore.discoverLayoutFollowHome.first())
+        assertEquals(HomeLayout.MODERN, harness.dataStore.discoverLayout.first())
+    }
+
     private fun createHarness(): Harness {
         val stores = mutableMapOf<Int, InMemoryPreferencesDataStore>()
         val factory = mockk<ProfileDataStoreFactory> {

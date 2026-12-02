@@ -61,24 +61,41 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
         combine(
             layoutPreferenceDataStore.selectedLayout,
             layoutPreferenceDataStore.searchLayoutFollowHome,
-            layoutPreferenceDataStore.searchLayout
-        ) { homeLayout, followHome, customSearchLayout ->
-            homeLayout to if (followHome) homeLayout else customSearchLayout
+            layoutPreferenceDataStore.searchLayout,
+            layoutPreferenceDataStore.discoverLayoutFollowHome,
+            layoutPreferenceDataStore.discoverLayout
+        ) { homeLayout, searchFollowHome, customSearchLayout, discoverFollowHome, customDiscoverLayout ->
+            Triple(
+                homeLayout,
+                if (searchFollowHome) homeLayout else customSearchLayout,
+                if (discoverFollowHome) homeLayout else customDiscoverLayout
+            )
         }
             .distinctUntilChanged()
-            .collectLatest { (homeLayout, searchLayout) ->
+            .collectLatest { (homeLayout, searchLayout, discoverLayout) ->
                 val enrichedById = _enrichedPreviews.value
                 _uiState.update { state ->
-                    val syncMetadata = searchLayout != HomeLayout.MODERN
-                    val updatedRows = if (syncMetadata && enrichedById.isNotEmpty()) {
+                    val syncSearchMetadata = searchLayout != HomeLayout.MODERN
+                    val updatedRows = if (syncSearchMetadata && enrichedById.isNotEmpty()) {
                         state.catalogRows.map { it.applyEnrichedMap(enrichedById, includeMetadata = true) }
                     } else {
                         state.catalogRows
                     }
+                    val syncDiscoverMetadata = discoverLayout != HomeLayout.MODERN
+                    val updatedDiscoverResults = if (syncDiscoverMetadata && enrichedById.isNotEmpty()) {
+                        state.discoverResults.map { item ->
+                            val enriched = enrichedById[item.id] ?: return@map item
+                            item.mergeEnrichedFields(enriched)
+                        }
+                    } else {
+                        state.discoverResults
+                    }
                     state.copy(
                         homeLayout = homeLayout,
                         searchLayout = searchLayout,
-                        catalogRows = updatedRows
+                        discoverLayout = discoverLayout,
+                        catalogRows = updatedRows,
+                        discoverResults = updatedDiscoverResults
                     )
                 }
                 updateDiscoverHeroEnrichmentEnabled()
@@ -87,18 +104,25 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
 
     viewModelScope.launch {
         combine(
-            layoutPreferenceDataStore.searchLayoutFollowHome,
             layoutPreferenceDataStore.classicFocusGradientEnabled,
-            layoutPreferenceDataStore.searchClassicFocusGradientEnabled
-        ) { followHome, homeGradient, searchGradient ->
-            homeGradient to if (followHome) homeGradient else searchGradient
+            layoutPreferenceDataStore.searchLayoutFollowHome,
+            layoutPreferenceDataStore.searchClassicFocusGradientEnabled,
+            layoutPreferenceDataStore.discoverLayoutFollowHome,
+            layoutPreferenceDataStore.discoverClassicFocusGradientEnabled
+        ) { homeGradient, searchFollowHome, searchGradient, discoverFollowHome, discoverGradient ->
+            Triple(
+                homeGradient,
+                if (searchFollowHome) homeGradient else searchGradient,
+                if (discoverFollowHome) homeGradient else discoverGradient
+            )
         }
             .distinctUntilChanged()
-            .collectLatest { (homeGradient, searchGradient) ->
+            .collectLatest { (homeGradient, searchGradient, discoverGradient) ->
                 _uiState.update {
                     it.copy(
                         classicFocusGradientEnabled = homeGradient,
-                        searchClassicFocusGradientEnabled = searchGradient
+                        searchClassicFocusGradientEnabled = searchGradient,
+                        discoverClassicFocusGradientEnabled = discoverGradient
                     )
                 }
             }
@@ -106,15 +130,23 @@ internal fun SearchViewModel.ensureDiscoverModernObserversPipeline() {
 
     viewModelScope.launch {
         combine(
-            layoutPreferenceDataStore.searchLayoutFollowHome,
             layoutPreferenceDataStore.modernHeroFullScreenBackdropEnabled,
-            layoutPreferenceDataStore.searchModernHeroFullScreenBackdropEnabled
-        ) { followHome, homeFullScreen, searchFullScreen ->
-            if (followHome) homeFullScreen else searchFullScreen
+            layoutPreferenceDataStore.searchLayoutFollowHome,
+            layoutPreferenceDataStore.searchModernHeroFullScreenBackdropEnabled,
+            layoutPreferenceDataStore.discoverLayoutFollowHome,
+            layoutPreferenceDataStore.discoverModernHeroFullScreenBackdropEnabled
+        ) { homeFullScreen, searchFollowHome, searchFullScreen, discoverFollowHome, discoverFullScreen ->
+            (if (searchFollowHome) homeFullScreen else searchFullScreen) to
+                (if (discoverFollowHome) homeFullScreen else discoverFullScreen)
         }
             .distinctUntilChanged()
-            .collectLatest { searchFullScreen ->
-                _uiState.update { it.copy(searchModernHeroFullScreenBackdropEnabled = searchFullScreen) }
+            .collectLatest { (searchFullScreen, discoverFullScreen) ->
+                _uiState.update {
+                    it.copy(
+                        searchModernHeroFullScreenBackdropEnabled = searchFullScreen,
+                        discoverModernHeroFullScreenBackdropEnabled = discoverFullScreen
+                    )
+                }
             }
     }
 
@@ -251,7 +283,7 @@ private fun SearchViewModel.isTmdbEnrichmentEnabledForItem(
     val layout = if (isSearchCatalogFocus(itemId, isSearchResult)) {
         state.searchLayout
     } else {
-        state.homeLayout
+        state.discoverLayout
     }
     return isTmdbEnrichmentEnabledForLayout(layout)
 }
@@ -259,7 +291,7 @@ private fun SearchViewModel.isTmdbEnrichmentEnabledForItem(
 private fun SearchViewModel.updateDiscoverHeroEnrichmentEnabled() {
     val state = _uiState.value
     val discoverEnrichEnabled =
-        isTmdbEnrichmentEnabledForLayout(state.homeLayout) || discoverExternalMetaPrefetchEnabled
+        isTmdbEnrichmentEnabledForLayout(state.discoverLayout) || discoverExternalMetaPrefetchEnabled
     val searchEnrichEnabled =
         isTmdbEnrichmentEnabledForLayout(state.searchLayout) || discoverExternalMetaPrefetchEnabled
     _uiState.update {
@@ -616,6 +648,23 @@ private fun SearchViewModel.updateDiscoverItem(
     val merged = transform(current)
     addDiscoverEnrichedPreview(itemId, merged)
     applySearchCatalogRowEnrichment(itemId, merged)
+    applyDiscoverResultEnrichment(itemId, merged)
+}
+
+private fun SearchViewModel.applyDiscoverResultEnrichment(itemId: String, enriched: MetaPreview) {
+    _uiState.update { state ->
+        if (state.discoverLayout == HomeLayout.MODERN) return@update state
+        var changed = false
+        val updatedResults = state.discoverResults.map { item ->
+            if (item.id != itemId) item
+            else {
+                val merged = item.mergeEnrichedFields(enriched)
+                if (merged != item) changed = true
+                merged
+            }
+        }
+        if (changed) state.copy(discoverResults = updatedResults) else state
+    }
 }
 
 private fun SearchViewModel.applySearchCatalogRowEnrichment(itemId: String, enriched: MetaPreview) {

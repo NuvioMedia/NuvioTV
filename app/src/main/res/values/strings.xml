@@ -1094,6 +1094,8 @@
     <string name="layout_section_home_desc">Choose structure and hero source.</string>
     <string name="layout_section_search">Search Layout</string>
     <string name="layout_section_search_desc">Follow Home layout or choose a layout for search results.</string>
+    <string name="layout_section_discover">Discover Layout</string>
+    <string name="layout_section_discover_desc">Follow Home layout or choose a layout for Discover.</string>
     <string name="layout_follow_home">Follow Home Layout</string>
     <string name="layout_follow_home_sub">Use the same layout selected for Home.</string>
     <string name="layout_landscape_posters">Landscape Poster Mode</string>
@@ -1121,6 +1123,7 @@
     <string name="layout_classic_focus_gradient">Focused Item Gradient</string>
     <string name="layout_classic_focus_gradient_sub">Blend artwork colors into the right side of Classic home.</string>
     <string name="layout_search_classic_focus_gradient_sub">Blend artwork colors into the right side of Classic search.</string>
+    <string name="layout_discover_classic_focus_gradient_sub">Blend artwork colors into the right side of Classic discover.</string>
     <string name="layout_show_hero">Show Hero Section</string>
     <string name="layout_show_hero_sub">Display hero carousel at top of home.</string>
     <string name="layout_show_discover">Show/Hide Discover</string>

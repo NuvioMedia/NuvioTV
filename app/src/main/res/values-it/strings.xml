@@ -911,6 +911,8 @@
 <string name="layout_section_home_desc">Scegli la struttura e la sorgente hero.</string>
 <string name="layout_section_search">Layout Ricerca</string>
 <string name="layout_section_search_desc">Segui il layout Home o scegli un layout per i risultati di ricerca.</string>
+<string name="layout_section_discover">Layout Discover</string>
+<string name="layout_section_discover_desc">Segui il layout Home o scegli un layout per Discover.</string>
 <string name="layout_follow_home">Segui layout Home</string>
 <string name="layout_follow_home_sub">Usa lo stesso layout selezionato per la Home.</string>
 <string name="layout_landscape_posters">Locandine Orizzontali</string>
@@ -932,6 +934,7 @@
 <string name="layout_classic_focus_gradient">Sfumatura elemento selezionato</string>
 <string name="layout_classic_focus_gradient_sub">Sfuma i colori della locandina sul lato destro della Home Classica.</string>
 <string name="layout_search_classic_focus_gradient_sub">Sfuma i colori della locandina sul lato destro della Ricerca Classica.</string>
+<string name="layout_discover_classic_focus_gradient_sub">Sfuma i colori della locandina sul lato destro del Discover Classico.</string>
 <string name="layout_show_hero">Mostra sezione Hero</string>
 <string name="layout_show_hero_sub">Visualizza il carosello hero nella parte superiore della home.</string>
 <string name="layout_show_discover">Mostra Scopri nella ricerca</string>

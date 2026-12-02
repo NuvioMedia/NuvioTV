@@ -48,6 +48,10 @@ data class LayoutSettingsUiState(
     val searchLayout: HomeLayout = HomeLayout.MODERN,
     val searchModernHeroFullScreenBackdropEnabled: Boolean = false,
     val searchClassicFocusGradientEnabled: Boolean = false,
+    val discoverLayoutFollowHome: Boolean = true,
+    val discoverLayout: HomeLayout = HomeLayout.MODERN,
+    val discoverModernHeroFullScreenBackdropEnabled: Boolean = false,
+    val discoverClassicFocusGradientEnabled: Boolean = false,
     val hasChosen: Boolean = false,
     val availableCatalogs: List<CatalogInfo> = emptyList(),
     val heroCatalogKeys: List<String> = emptyList(),
@@ -118,6 +122,10 @@ sealed class LayoutSettingsEvent {
     data class SelectSearchLayout(val layout: HomeLayout) : LayoutSettingsEvent()
     data class SetSearchModernHeroFullScreenBackdropEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetSearchClassicFocusGradientEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDiscoverLayoutFollowHome(val followHome: Boolean) : LayoutSettingsEvent()
+    data class SelectDiscoverLayout(val layout: HomeLayout) : LayoutSettingsEvent()
+    data class SetDiscoverModernHeroFullScreenBackdropEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetDiscoverClassicFocusGradientEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class ToggleHeroCatalog(val catalogKey: String) : LayoutSettingsEvent()
     data class SetSidebarCollapsed(val collapsed: Boolean) : LayoutSettingsEvent()
     data class SetModernSidebarEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -243,6 +251,26 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.searchClassicFocusGradientEnabled.distinctUntilChanged().collectLatest { enabled ->
                 updateUiStateIfChanged { it.copy(searchClassicFocusGradientEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.discoverLayoutFollowHome.distinctUntilChanged().collectLatest { followHome ->
+                updateUiStateIfChanged { it.copy(discoverLayoutFollowHome = followHome) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.discoverLayout.distinctUntilChanged().collectLatest { layout ->
+                updateUiStateIfChanged { it.copy(discoverLayout = layout) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.discoverModernHeroFullScreenBackdropEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(discoverModernHeroFullScreenBackdropEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.discoverClassicFocusGradientEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(discoverClassicFocusGradientEnabled = enabled) }
             }
         }
         viewModelScope.launch {
@@ -522,6 +550,12 @@ class LayoutSettingsViewModel @Inject constructor(
                 setSearchModernHeroFullScreenBackdropEnabled(event.enabled)
             is LayoutSettingsEvent.SetSearchClassicFocusGradientEnabled ->
                 setSearchClassicFocusGradientEnabled(event.enabled)
+            is LayoutSettingsEvent.SetDiscoverLayoutFollowHome -> setDiscoverLayoutFollowHome(event.followHome)
+            is LayoutSettingsEvent.SelectDiscoverLayout -> selectDiscoverLayout(event.layout)
+            is LayoutSettingsEvent.SetDiscoverModernHeroFullScreenBackdropEnabled ->
+                setDiscoverModernHeroFullScreenBackdropEnabled(event.enabled)
+            is LayoutSettingsEvent.SetDiscoverClassicFocusGradientEnabled ->
+                setDiscoverClassicFocusGradientEnabled(event.enabled)
             is LayoutSettingsEvent.ToggleHeroCatalog -> toggleHeroCatalog(event.catalogKey)
             is LayoutSettingsEvent.SetSidebarCollapsed -> setSidebarCollapsed(event.collapsed)
             is LayoutSettingsEvent.SetModernSidebarEnabled -> setModernSidebarEnabled(event.enabled)
@@ -684,6 +718,34 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.searchClassicFocusGradientEnabled == enabled) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setSearchClassicFocusGradientEnabled(enabled)
+        }
+    }
+
+    private fun setDiscoverLayoutFollowHome(followHome: Boolean) {
+        if (_uiState.value.discoverLayoutFollowHome == followHome) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDiscoverLayoutFollowHome(followHome)
+        }
+    }
+
+    private fun selectDiscoverLayout(layout: HomeLayout) {
+        if (_uiState.value.discoverLayout == layout) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDiscoverLayout(layout)
+        }
+    }
+
+    private fun setDiscoverModernHeroFullScreenBackdropEnabled(enabled: Boolean) {
+        if (_uiState.value.discoverModernHeroFullScreenBackdropEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDiscoverModernHeroFullScreenBackdropEnabled(enabled)
+        }
+    }
+
+    private fun setDiscoverClassicFocusGradientEnabled(enabled: Boolean) {
+        if (_uiState.value.discoverClassicFocusGradientEnabled == enabled) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setDiscoverClassicFocusGradientEnabled(enabled)
         }
     }
 

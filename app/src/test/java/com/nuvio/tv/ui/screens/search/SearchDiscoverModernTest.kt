@@ -426,6 +426,131 @@ class SearchDiscoverModernTest {
     }
 
     @Test
+    fun `discoverLayout and discover per-layout toggles follow home when true and decouple when false`() = runTest(mainDispatcher) {
+        val homeLayoutFlow = MutableStateFlow(HomeLayout.GRID)
+        val discoverFollowHomeFlow = MutableStateFlow(true)
+        val discoverLayoutFlow = MutableStateFlow(HomeLayout.CLASSIC)
+        val homeFullScreenFlow = MutableStateFlow(false)
+        val discoverFullScreenFlow = MutableStateFlow(true)
+        val homeGradientFlow = MutableStateFlow(false)
+        val discoverGradientFlow = MutableStateFlow(true)
+        val layoutPrefs = mockLayoutPreferences().also { prefs ->
+            every { prefs.selectedLayout } returns homeLayoutFlow
+            every { prefs.discoverLayoutFollowHome } returns discoverFollowHomeFlow
+            every { prefs.discoverLayout } returns discoverLayoutFlow
+            every { prefs.modernHeroFullScreenBackdropEnabled } returns homeFullScreenFlow
+            every { prefs.discoverModernHeroFullScreenBackdropEnabled } returns discoverFullScreenFlow
+            every { prefs.classicFocusGradientEnabled } returns homeGradientFlow
+            every { prefs.discoverClassicFocusGradientEnabled } returns discoverGradientFlow
+        }
+        val viewModel = newViewModel(layoutPreferences = layoutPrefs)
+
+        viewModel.ensureDiscoverModernLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertEquals(HomeLayout.GRID, viewModel.uiState.value.discoverLayout)
+        assertFalse(viewModel.uiState.value.discoverModernHeroFullScreenBackdropEnabled)
+        assertFalse(viewModel.uiState.value.discoverClassicFocusGradientEnabled)
+
+        discoverFollowHomeFlow.value = false
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertEquals(HomeLayout.CLASSIC, viewModel.uiState.value.discoverLayout)
+        assertTrue(viewModel.uiState.value.discoverModernHeroFullScreenBackdropEnabled)
+        assertTrue(viewModel.uiState.value.discoverClassicFocusGradientEnabled)
+
+        discoverFollowHomeFlow.value = true
+        runCurrent()
+        assertEquals(HomeLayout.GRID, viewModel.uiState.value.discoverLayout)
+        assertFalse(viewModel.uiState.value.discoverModernHeroFullScreenBackdropEnabled)
+    }
+
+    @Test
+    fun `discover enrichment respects discoverLayout independently and patches discoverResults`() = runTest(mainDispatcher) {
+        val layoutPrefs = mockLayoutPreferences(
+            selectedLayout = HomeLayout.MODERN,
+            searchLayoutFollowHome = false,
+            searchLayout = HomeLayout.MODERN,
+            discoverLayoutFollowHome = false,
+            discoverLayout = HomeLayout.CLASSIC
+        )
+        val tmdbService = mockk<TmdbService>()
+        val tmdbMetadataService = mockk<TmdbMetadataService>()
+        coEvery { tmdbService.ensureTmdbId("tt3334445", "movie") } returns "777"
+        coEvery {
+            tmdbMetadataService.fetchEnrichment(tmdbId = "777", contentType = ContentType.MOVIE, language = "it")
+        } returns TmdbEnrichment(
+            localizedTitle = "Discover Classic Arricchito",
+            description = "Descrizione Discover Classic",
+            genres = listOf("Adventure"),
+            backdrop = "https://img.test/discover_c_backdrop.jpg",
+            logo = "https://img.test/discover_c_logo.png",
+            poster = null,
+            directorMembers = emptyList(),
+            writerMembers = emptyList(),
+            castMembers = emptyList(),
+            releaseInfo = "2024",
+            rating = null,
+            runtimeMinutes = 120,
+            director = emptyList(),
+            writer = emptyList(),
+            productionCompanies = emptyList(),
+            networks = emptyList(),
+            ageRating = null,
+            status = null,
+            countries = null,
+            language = null,
+            collectionId = null,
+            collectionName = null
+        )
+
+        val viewModel = newViewModel(
+            layoutPreferences = layoutPrefs,
+            tmdbService = tmdbService,
+            tmdbMetadataService = tmdbMetadataService,
+            tmdbSettings = TmdbSettings(enabled = true, modernHomeEnabled = false, language = "it")
+        )
+        viewModel.ensureDiscoverModernLoaded()
+        advanceTimeBy(200)
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.heroEnrichmentEnabled)
+        assertFalse(viewModel.uiState.value.searchHeroEnrichmentEnabled)
+
+        val discoverItem = MetaPreview(
+            id = "tt3334445",
+            type = ContentType.MOVIE,
+            rawType = "movie",
+            name = "Original Discover",
+            poster = null,
+            posterShape = PosterShape.POSTER,
+            background = null,
+            logo = null,
+            description = null,
+            releaseInfo = "2024",
+            imdbRating = null,
+            genres = emptyList()
+        )
+        viewModel._uiState.update { it.copy(discoverResults = listOf(discoverItem)) }
+
+        viewModel.onDiscoverItemFocus(discoverItem)
+        advanceTimeBy(300)
+        runCurrent()
+        viewModel.enrichedPreviews.first { "tt3334445" in it }
+        coVerify(exactly = 1) { tmdbService.ensureTmdbId("tt3334445", "movie") }
+        assertEquals(
+            "Descrizione Discover Classic",
+            viewModel.uiState.value.discoverResults.first().description
+        )
+        assertEquals(
+            "https://img.test/discover_c_backdrop.jpg",
+            viewModel.uiState.value.discoverResults.first().background
+        )
+    }
+
+    @Test
     fun `searchLayout follows custom searchLayout when followHome is false without altering discover`() = runTest(mainDispatcher) {
         val homeLayoutFlow = MutableStateFlow(HomeLayout.MODERN)
         val followHomeFlow = MutableStateFlow(false)
@@ -1099,8 +1224,11 @@ class SearchDiscoverModernTest {
         selectedLayout: HomeLayout = HomeLayout.MODERN,
         searchLayoutFollowHome: Boolean = true,
         searchLayout: HomeLayout = selectedLayout,
+        discoverLayoutFollowHome: Boolean = true,
+        discoverLayout: HomeLayout = selectedLayout,
         classicFocusGradient: Boolean = false,
         searchClassicFocusGradient: Boolean = classicFocusGradient,
+        discoverClassicFocusGradient: Boolean = classicFocusGradient,
         trailerEnabled: Boolean = false,
         trailerMuted: Boolean = true,
         target: FocusedPosterTrailerPlaybackTarget = FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
@@ -1108,6 +1236,7 @@ class SearchDiscoverModernTest {
         modernLabels: Boolean = false,
         fullScreenHero: Boolean = false,
         searchFullScreenHero: Boolean = fullScreenHero,
+        discoverFullScreenHero: Boolean = fullScreenHero,
         continueInDetails: Boolean = false,
         preferExternalMetaAddonDetail: Boolean = false
     ): LayoutPreferenceDataStore {
@@ -1115,8 +1244,11 @@ class SearchDiscoverModernTest {
         every { prefs.selectedLayout } returns flowOf(selectedLayout)
         every { prefs.searchLayoutFollowHome } returns flowOf(searchLayoutFollowHome)
         every { prefs.searchLayout } returns flowOf(searchLayout)
+        every { prefs.discoverLayoutFollowHome } returns flowOf(discoverLayoutFollowHome)
+        every { prefs.discoverLayout } returns flowOf(discoverLayout)
         every { prefs.classicFocusGradientEnabled } returns flowOf(classicFocusGradient)
         every { prefs.searchClassicFocusGradientEnabled } returns flowOf(searchClassicFocusGradient)
+        every { prefs.discoverClassicFocusGradientEnabled } returns flowOf(discoverClassicFocusGradient)
         every { prefs.discoverLocation } returns flowOf(DiscoverLocation.IN_SIDEBAR)
         every { prefs.posterCardWidthDp } returns flowOf(126)
         every { prefs.posterLabelsEnabled } returns flowOf(true)
@@ -1135,6 +1267,7 @@ class SearchDiscoverModernTest {
         every { prefs.modernPosterLabelsEnabled } returns flowOf(modernLabels)
         every { prefs.modernHeroFullScreenBackdropEnabled } returns flowOf(fullScreenHero)
         every { prefs.searchModernHeroFullScreenBackdropEnabled } returns flowOf(searchFullScreenHero)
+        every { prefs.discoverModernHeroFullScreenBackdropEnabled } returns flowOf(discoverFullScreenHero)
         every { prefs.heroDescriptionAutoScrollEnabled } returns flowOf(false)
         every { prefs.homeImdbRatingsVisibility } returns flowOf(HomeImdbRatingsVisibility.SHOW_ALL)
         every { prefs.showFullReleaseDate } returns flowOf(true)
