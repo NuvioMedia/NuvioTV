@@ -458,7 +458,7 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
         val trackTitle = buildAddonSubtitleTrackId(subtitle)
         AutoSyncSyncedSubtitle.clear() // AutoSync hook
         mpvAddonSubtitleSelectionJob = scope.launch {
-            val localPath = try {
+            val localPath = if (com.nuvio.tv.core.usenet.UsenetSidecar.isSubtitleUrl(subtitle.url)) subtitle.url else try {
                 val decodedBody = downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
                 val sanitized = SubtitleMojibakeSanitizer.sanitize(decodedBody).toString()
                 val cacheDir = java.io.File(context.cacheDir, "subtitles").also { it.mkdirs() }
@@ -466,6 +466,10 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
                 val file = java.io.File(cacheDir, "mpv_${subtitle.id.hashCode()}.$ext")
                 file.writeText(sanitized, Charsets.UTF_8)
                 file.absolutePath
+            } catch (e: com.nuvio.tv.core.player.SubtitleArchiveException) {
+                // mpv cannot open the archive either, so falling back to the URL would only fail again.
+                Log.w(PlayerRuntimeController.TAG, "Subtitle archive unusable for MPV: ${e.message}")
+                return@launch
             } catch (e: Exception) {
                 Log.w(PlayerRuntimeController.TAG, "Failed to cache normalized subtitle for MPV, falling back to URL", e)
                 subtitle.url
@@ -616,7 +620,9 @@ internal fun PlayerRuntimeController.attachAddonSubtitleViaMediaReload(subtitle:
             responseHeaders = currentStreamResponseHeaders,
             mimeTypeOverride = currentStreamMimeType,
             audioDelayUsProvider = audioDelayUs::get,
-            cacheKey = currentStreamCacheKey
+            cacheKey = currentStreamCacheKey,
+            bluray = currentStreamBluray,
+            clearKeys = currentClearKeys
         ),
         currentPosition
     )

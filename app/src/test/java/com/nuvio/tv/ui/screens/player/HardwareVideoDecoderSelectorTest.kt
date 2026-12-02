@@ -156,4 +156,251 @@ class HardwareVideoDecoderSelectorTest {
         assertFalse(isSoftwareVideoDecoderName("amstream_dves_hevc.sideband", softwareOnly))
         assertFalse(isSoftwareVideoDecoderName("OMX.MTK.VIDEO.DECODER.HEVC", softwareOnly))
     }
+
+    @Test
+    fun `real-surface startup gate is scoped strictly to c2 mtk decoders`() {
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.hevc.decoder"))
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.avc.decoder"))
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.vp9.decoder"))
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.av1.decoder"))
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.dolby.vision.decoder"))
+        assertTrue(requiresRealSurfaceForInitialCodec("c2.mtk.hevc.decoder.secure"))
+        assertTrue(requiresRealSurfaceForInitialCodec("C2.MTK.HEVC.DECODER"))
+
+        assertFalse(requiresRealSurfaceForInitialCodec("OMX.MTK.VIDEO.DECODER.AVC"))
+        assertFalse(requiresRealSurfaceForInitialCodec("OMX.MTK.VIDEO.DECODER.HEVC"))
+        assertFalse(requiresRealSurfaceForInitialCodec("OMX.Nvidia.h264.decode"))
+        assertFalse(requiresRealSurfaceForInitialCodec("c2.rtk.hevc.decoder"))
+        assertFalse(requiresRealSurfaceForInitialCodec("c2.amlogic.hevc.decoder"))
+        assertFalse(requiresRealSurfaceForInitialCodec("c2.qti.hevc.decoder"))
+        assertFalse(requiresRealSurfaceForInitialCodec("c2.android.hevc.decoder"))
+        assertFalse(requiresRealSurfaceForInitialCodec("OMX.google.h264.decoder"))
+        assertFalse(requiresRealSurfaceForInitialCodec("c2.mtk"))
+    }
+
+    @Test
+    fun `startup gate stays inactive until an off-display surface is actually blocked`() {
+        val timeouts = mutableListOf<Long>()
+        val gate = HardwareVideoStartupGate(
+            surfaceWaitTimeoutMs = 2_000L,
+            onSurfaceWaitTimeout = { timeouts.add(it) },
+        )
+        gate.onEnabled(hasCodec = false, tunneling = false)
+
+        // Non-c2.mtk decoders (or starts where displaySurface is already attached) never block an
+        // off-display surface, so isAwaitingRealSurface stays false and isReady passes through.
+        assertFalse(gate.isAwaitingRealSurface)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 1_000L))
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 10_000L))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 10_000L))
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertTrue(timeouts.isEmpty())
+
+        // If upstream Media3 itself disallows placeholder/detached surfaces (superAllowed = false),
+        // the gate does not claim ownership of readiness.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = false, nowMs = 11_000L))
+        assertFalse(gate.isAwaitingRealSurface)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 11_000L))
+    }
+
+    @Test
+    fun `startup gate blocks off-display surfaces and premature readiness until first codec init`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false, tunneling = false)
+
+        // Cold start before display surface: refuse placeholder/detached surfaces and hold READY.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 1_000L))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 1_500L))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 1_500L))
+
+        // Real surface arrived and initialized the codec: follow super readiness and allow parking.
+        gate.onCodecInitialized()
+        assertTrue(gate.hasInitializedCodec)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertTrue(gate.shouldAllowOffDisplaySurface(hasCodec = true, superAllowed = true, nowMs = 2_000L))
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = true, superAllowed = false, nowMs = 2_000L))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = true, nowMs = 2_000L))
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = true, nowMs = 2_000L))
+    }
+
+    @Test
+    fun `startup gate preserves upstream readiness if codec is released after startup`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false, tunneling = false)
+        gate.onCodecInitialized()
+
+        // Surface loss or background reclamation releases the codec mid-session. Do not recreate a
+        // new c2.mtk codec on a placeholder surface while backgrounded, and keep isAwaitingRealSurface
+        // false so a paused player does not enter STATE_BUFFERING.
+        assertFalse(
+            gate.shouldAllowOffDisplaySurface(
+                hasCodec = false,
+                superAllowed = true,
+                nowMs = 1_000L,
+                isInBackground = true,
+            ),
+        )
+        assertFalse(gate.isAwaitingRealSurface)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 1_000L, isInBackground = true))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 1_000L, isInBackground = true))
+    }
+
+    @Test
+    fun `startup gate keeps initialized state across non-tunneled re-enable when codec was released on disable`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false, tunneling = false)
+        gate.onCodecInitialized()
+
+        // Mid-session track reselection on a decoder that releases instead of flushing in
+        // onDisabled() calls onEnabled() with codec == null. Do not re-arm the gate and drop a
+        // paused backgrounded player into STATE_BUFFERING.
+        gate.onEnabled(hasCodec = false, tunneling = false)
+        assertTrue(gate.hasInitializedCodec)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertFalse(
+            gate.shouldAllowOffDisplaySurface(
+                hasCodec = false,
+                superAllowed = true,
+                nowMs = 5_000L,
+                isInBackground = true,
+            ),
+        )
+        assertFalse(gate.isAwaitingRealSurface)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 5_000L, isInBackground = true))
+
+        // Retained live codec across onDisabled -> onEnabled also keeps hasInitializedCodec true.
+        gate.onEnabled(hasCodec = true, tunneling = false)
+        assertTrue(gate.hasInitializedCodec)
+        assertFalse(gate.isAwaitingRealSurface)
+    }
+
+    @Test
+    fun `startup gate re-arms on tunneled-to-non-tunneled transition and on renderer reset`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false, tunneling = true)
+        gate.onCodecInitialized()
+
+        // Switching tunneling off causes MediaCodecVideoRenderer.onEnabled() to release the
+        // retained tunneled codec; re-arm the gate so the new non-tunneled c2.mtk codec waits for
+        // a real surface.
+        gate.onEnabled(hasCodec = false, tunneling = false)
+        assertFalse(gate.hasInitializedCodec)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 1_000L))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 1_000L))
+
+        gate.onCodecInitialized()
+        gate.onReset()
+        assertFalse(gate.hasInitializedCodec)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 2_000L))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 2_000L))
+    }
+
+    @Test
+    fun `startup gate falls back to upstream surface and readiness after foreground timeout`() {
+        val timeouts = mutableListOf<Long>()
+        val gate = HardwareVideoStartupGate(
+            surfaceWaitTimeoutMs = 2_000L,
+            onSurfaceWaitTimeout = { timeouts.add(it) },
+        )
+        gate.onEnabled(hasCodec = false, tunneling = false)
+
+        // Blocks up to the timeout window (e.g. a 1.5 s late surface still stays gated).
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 10_000L))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 11_500L))
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 11_999L))
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertTrue(timeouts.isEmpty())
+
+        // Once 2 s elapse in foreground without a surface, drop the gate and notify once.
+        assertTrue(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 12_000L))
+        assertTrue(gate.timedOutWaitingForSurface)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertEquals(listOf(2_000L), timeouts)
+
+        // Gate stays dropped (respecting superAllowed / superReady) without logging again.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = false, nowMs = 13_000L))
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 13_000L))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 13_000L))
+        assertEquals(listOf(2_000L), timeouts)
+
+        // Renderer reset re-arms the gate for the next playback, and expiry inside isReady() also
+        // clears isAwaitingRealSurface.
+        gate.onReset()
+        gate.onEnabled(hasCodec = false, tunneling = false)
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 20_000L))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertTrue(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 22_000L))
+        assertTrue(gate.timedOutWaitingForSurface)
+        assertFalse(gate.isAwaitingRealSurface)
+        assertEquals(listOf(2_000L, 2_000L), timeouts)
+    }
+
+    @Test
+    fun `startup gate pauses timeout while backgrounded and ignores slow network before ready`() {
+        val timeouts = mutableListOf<Long>()
+        val gate = HardwareVideoStartupGate(
+            surfaceWaitTimeoutMs = 2_000L,
+            onSurfaceWaitTimeout = { timeouts.add(it) },
+        )
+        gate.onEnabled(hasCodec = false, tunneling = false)
+
+        // Slow network (superReady = false for 10 s) must not start or expire the surface timer.
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 1_000L))
+        assertFalse(gate.isReady(superReady = false, tunneling = false, hasCodec = false, nowMs = 11_000L))
+        assertFalse(gate.isAwaitingRealSurface)
+        assertFalse(gate.timedOutWaitingForSurface)
+
+        // Start waiting in foreground, then leave for Home for 60 s: backgrounding resets the timer
+        // so returning gets a fresh 2 s window for SurfaceView to attach.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 12_000L, isInBackground = false))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 13_500L, isInBackground = true))
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 73_500L, isInBackground = true))
+        assertTrue(gate.isAwaitingRealSurface)
+        assertFalse(gate.timedOutWaitingForSurface)
+        assertTrue(timeouts.isEmpty())
+
+        // Returning to foreground starts a fresh 2 s window; surface attaches before timeout or
+        // falls back after 2 s.
+        assertFalse(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 74_000L, isInBackground = false))
+        assertFalse(gate.isReady(superReady = true, tunneling = false, hasCodec = false, nowMs = 75_500L, isInBackground = false))
+        assertTrue(timeouts.isEmpty())
+        assertTrue(gate.shouldAllowOffDisplaySurface(hasCodec = false, superAllowed = true, nowMs = 76_000L, isInBackground = false))
+        assertFalse(gate.isAwaitingRealSurface)
+        assertEquals(listOf(2_000L), timeouts)
+    }
+
+    @Test
+    fun `tunneled renderer keeps super readiness and surface behavior regardless of codec state`() {
+        val gate = HardwareVideoStartupGate()
+        gate.onEnabled(hasCodec = false, tunneling = true)
+
+        for (superReady in listOf(false, true)) {
+            for (hasCodec in listOf(false, true)) {
+                assertEquals(
+                    superReady,
+                    gate.isReady(superReady = superReady, tunneling = true, hasCodec = hasCodec, nowMs = 1_000L),
+                )
+                assertEquals(
+                    superReady,
+                    gate.shouldAllowOffDisplaySurface(
+                        hasCodec = hasCodec,
+                        superAllowed = superReady,
+                        tunneling = true,
+                        nowMs = 1_000L,
+                    ),
+                )
+                assertFalse(gate.isAwaitingRealSurface)
+            }
+        }
+    }
 }

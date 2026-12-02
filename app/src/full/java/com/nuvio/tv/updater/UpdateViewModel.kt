@@ -42,6 +42,11 @@ data class UpdateUiState(
     val autoInstallEnabled: Boolean = false,
     val autoInstallSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     val autoInstallNoticeEnabled: Boolean = true,
+    /** Updates the user installs carry dex metadata; off sends them through the system installer screen. */
+    val optimizeDuringInstall: Boolean = false,
+    val optimizeDuringInstallSupported: Boolean = ApkInstaller.supportsDexMetadata,
+    /** Asks before the first optimized install since the setting was turned on, as the app closes with nothing on screen. */
+    val showOptimizedInstallNotice: Boolean = false,
     /** Release installed automatically since the last launch, shown in the banner until dismissed. */
     val installedUpdate: AppUpdate? = null
 )
@@ -64,12 +69,14 @@ class UpdateViewModel @Inject constructor(
             val channel = updatePreferences.getOrInitializeUpdateChannel()
             val autoInstallEnabled = updatePreferences.autoInstallEnabled.first()
             val autoInstallNoticeEnabled = updatePreferences.autoInstallNoticeEnabled.first()
+            val optimizeDuringInstall = updatePreferences.optimizeDuringInstall.first()
             _uiState.update {
                 it.copy(
                     updateBannerEnabled = enabled,
                     updateChannel = channel,
                     autoInstallEnabled = autoInstallEnabled,
-                    autoInstallNoticeEnabled = autoInstallNoticeEnabled
+                    autoInstallNoticeEnabled = autoInstallNoticeEnabled,
+                    optimizeDuringInstall = optimizeDuringInstall
                 )
             }
             downloadStore.clearIfInstalled()
@@ -317,14 +324,48 @@ class UpdateViewModel @Inject constructor(
         }
 
         _uiState.update { it.copy(showUnknownSourcesDialog = false) }
+        // Without dex metadata a session install gains nothing over the system installer, whose screen stays up
+        // while the app is closed for the install and offers to open it again.
+        val useSystemInstaller = !ApkInstaller.supportsDexMetadata || !_uiState.value.optimizeDuringInstall
         viewModelScope.launch(Dispatchers.IO) {
+            if (useSystemInstaller) {
+                launchSystemInstaller(apkFile)
+                return@launch
+            }
+            if (!updatePreferences.optimizedInstallNoticeShown.first()) {
+                _uiState.update { it.copy(showOptimizedInstallNotice = true) }
+                return@launch
+            }
             runCatching { ApkInstaller.install(context, apkFile, background = false) }
                 .onFailure {
                     Log.w(TAG, "Session install failed, falling back to the system installer", it)
-                    runCatching { ApkInstaller.launchSystemInstaller(context, apkFile) }
-                        .onFailure { error -> Log.w(TAG, "System installer failed", error) }
+                    launchSystemInstaller(apkFile)
                 }
         }
+    }
+
+    fun confirmOptimizedInstall() {
+        _uiState.update { it.copy(showOptimizedInstallNotice = false) }
+        viewModelScope.launch {
+            updatePreferences.setOptimizedInstallNoticeShown()
+            installUpdateOrRequestPermission()
+        }
+    }
+
+    // Leaves the setting on, so the notice comes back with the next update.
+    fun installWithSystemInstaller() {
+        _uiState.update { it.copy(showOptimizedInstallNotice = false) }
+        val apkFile = _uiState.value.downloadedApkPath?.let(::File) ?: return
+        viewModelScope.launch(Dispatchers.IO) { launchSystemInstaller(apkFile) }
+    }
+
+    fun dismissOptimizedInstallNotice() {
+        _uiState.update { it.copy(showOptimizedInstallNotice = false) }
+    }
+
+    private fun launchSystemInstaller(apkFile: File) {
+        runCatching { ApkInstaller.launchSystemInstaller(context, apkFile) }
+            .onFailure { error -> Log.w(TAG, "System installer failed", error) }
     }
 
     // Shows the "updated" banner once after the idle job installed a release, then forgets it.
@@ -350,6 +391,11 @@ class UpdateViewModel @Inject constructor(
     fun setAutoInstallNoticeEnabled(enabled: Boolean) {
         _uiState.update { it.copy(autoInstallNoticeEnabled = enabled) }
         viewModelScope.launch { updatePreferences.setAutoInstallNoticeEnabled(enabled) }
+    }
+
+    fun setOptimizeDuringInstall(enabled: Boolean) {
+        _uiState.update { it.copy(optimizeDuringInstall = enabled) }
+        viewModelScope.launch { updatePreferences.setOptimizeDuringInstall(enabled) }
     }
 
     fun setAutoInstallEnabled(enabled: Boolean) {
