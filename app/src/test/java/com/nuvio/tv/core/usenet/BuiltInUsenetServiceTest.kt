@@ -650,6 +650,42 @@ class BuiltInUsenetServiceTest {
         assertEquals(3, titles().size)
     }
 
+    @Test fun `a series' bare names posted once only its namesake's episode was out are dropped`() = runTest {
+        val indexer = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        fun posted(title: String, day: String) = release(indexer, title)
+            .copy(publishedAt = java.time.LocalDate.parse(day).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+        coEvery { client.search(indexer, any(), any()) } returns listOf(posted("Dark.Matter.S02E01.1080p.BluRay-ROVERS", "2017-06-25"),
+            posted("Dark.Matter.S02E01.2160p.ATVP.WEB-DL", "2026-10-31"))
+        val tmdb = mockk<TmdbService>()
+        val tmdbApi = mockk<TmdbApi>()
+        // Two series of one name, as well known as each other, and a third TMDB barely knows.
+        coEvery { tmdb.ensureTmdbId(any(), any()) } returns "62425"
+        coEvery { tmdbApi.getTvDetails(62425, any(), any()) } returns Response.success(TmdbDetailsResponse(id = 62425, name = "Dark Matter",
+            firstAirDate = "2015-06-12", voteCount = 912, originCountry = listOf("CA"),
+            seasons = listOf(com.nuvio.tv.data.remote.api.TmdbSeasonSummary(2, 13, "2016-07-01"))))
+        coEvery { tmdbApi.getTvExternalIds(62425, any()) } returns
+            Response.success(com.nuvio.tv.data.remote.api.TmdbExternalIdsResponse(62425, "tt4159076", 292174))
+        coEvery { tmdbApi.searchTv(any(), "Dark Matter") } returns Response.success(com.nuvio.tv.data.remote.api.TmdbTvSearchResponse(listOf(
+            com.nuvio.tv.data.remote.api.TmdbTvSearchResult(196322, "Dark Matter", "Dark Matter", "2024-05-08", listOf("US"), 903),
+            com.nuvio.tv.data.remote.api.TmdbTvSearchResult(62425, "Dark Matter", "Dark Matter", "2015-06-12", listOf("CA"), 912),
+            com.nuvio.tv.data.remote.api.TmdbTvSearchResult(99, "Dark Matter", "Dark Matter", "2010-01-01", listOf("US"), 3))))
+        fun season(name: String, aired: String) = Response.success(com.nuvio.tv.data.remote.api.TmdbSeasonResponse(2,
+            listOf(com.nuvio.tv.data.remote.api.TmdbEpisode(episodeNumber = 1, name = name, airDate = aired))))
+        coEvery { tmdbApi.getTvSeasonDetails(62425, 2, any(), any()) } returns season("Welcome to Your New Home", "2016-07-01")
+        coEvery { tmdbApi.getTvSeasonDetails(196322, 2, any(), any()) } returns season("A Quiet Life", "2026-08-27")
+        val service = BuiltInUsenetService(client, tmdb, tmdbApi)
+        suspend fun titles() = service.search(config, "series", "tt4159076:2:1", null, null).toList()
+            .mapNotNull { it.group }.last().streams.map { it.title }.toSet()
+        assertEquals(setOf("Dark.Matter.S02E01.1080p.BluRay-ROVERS"), titles())
+        coVerify(exactly = 0) { tmdbApi.getTvSeasonDetails(99, any(), any(), any()) }
+        // Without the namesake's episode, the day a name was posted tells nothing.
+        coEvery { tmdbApi.getTvSeasonDetails(196322, 2, any(), any()) } throws java.io.IOException("offline")
+        assertEquals(2, titles().size)
+    }
+
     @Test fun `a series' list never waits for its metadata and is arranged again when it comes`() = runTest {
         val indexer = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api")
         val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
