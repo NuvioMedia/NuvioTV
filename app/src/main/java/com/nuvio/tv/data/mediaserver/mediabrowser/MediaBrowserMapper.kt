@@ -159,8 +159,13 @@ internal class MediaBrowserMapper(
                 media = ServerMediaFacts(
                     resolution = video?.let { ServerMediaFacts.lines(it.width, it.height) },
                     videoCodec = ServerMediaFacts.codecLabel(video?.codec),
-                    labels = listOfNotNull(video?.displayTitle) +
-                        audios.flatMap { listOfNotNull(it.displayTitle, it.codec, it.language) },
+                    // DisplayTitle starts with the track's title, its owner's free text, when it has one; what that
+                    // title already says is left out of the rest, so the format comes from the standard fields too.
+                    labels = listOfNotNull(ServerMediaFacts.withoutTitle(video?.displayTitle, video?.title)) +
+                        audios.flatMap {
+                            listOfNotNull(ServerMediaFacts.withoutTitle(it.displayTitle, it.title), it.codec, it.profile,
+                                it.channelLayout, it.language)
+                        },
                     bitrateKbps = source.bitrate?.takeIf { it > 0 }?.div(1000)
                 )
             )

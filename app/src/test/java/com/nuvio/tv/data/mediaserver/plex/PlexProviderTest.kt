@@ -200,6 +200,20 @@ class PlexProviderTest {
     }
 
     @Test
+    fun leavesTrackTitlesOutOfTheFormatterLabels() = runTest {
+        // A track's title is its owner's free text, which Plex also puts in front of extendedDisplayTitle.
+        val commentary = "{\"id\":103,\"streamType\":2,\"codec\":\"ac3\",\"languageCode\":\"eng\"," +
+            "\"title\":\"Commentary with Stan Lee\",\"displayTitle\":\"English (AC3 Stereo)\"," +
+            "\"extendedDisplayTitle\":\"Commentary with Stan Lee (English AC3 Stereo)\"},"
+        val (plex, _) = provider { ok(movieItem.replace("\"Stream\":[", "\"Stream\":[$commentary")) }
+
+        val labels = plex.candidates(session, "10").single().media.labels
+
+        assertTrue(labels.toString(), labels.none { "Stan" in it || "Commentary" in it })
+        assertTrue(labels.toString(), "English AC3 Stereo" in labels)
+    }
+
+    @Test
     fun namesDtsByItsUsualName() = runTest {
         val (plex, _) = provider { ok(movieItem.replace("\"audioCodec\":\"truehd\",\"audioChannels\":8", "\"audioCodec\":\"dca\",\"audioChannels\":6")) }
 

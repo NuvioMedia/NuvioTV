@@ -75,6 +75,21 @@ class MediaBrowserMapperTest {
     }
 
     @Test
+    fun leavesTrackTitlesOutOfTheFormatterLabels() {
+        // DisplayTitle starts with the track's own title, free text its owner sets.
+        val source = json.decodeFromString(MediaSource.serializer(), """
+            {"Id": "ms3", "Path": "/media/movie.mkv",
+             "MediaStreams": [{"Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080,
+                 "Title": "Extended commentary cut", "DisplayTitle": "Extended commentary cut - 1080p H264 SDR"},
+               {"Type": "Audio", "Codec": "ac3", "Language": "eng", "Title": "Commentary with Stan Lee",
+                 "ChannelLayout": "stereo", "DisplayTitle": "Commentary with Stan Lee - English - Dolby Digital - Stereo"}]}
+        """)
+        val labels = mapper.candidates(movie.copy(mediaSources = listOf(source))).single().media.labels
+
+        assertEquals(listOf("1080p H264 SDR", "English - Dolby Digital - Stereo", "ac3", "stereo", "eng"), labels)
+    }
+
+    @Test
     fun skipsVersionsThatCannotPlay() {
         val withNotices = movie.copy(
             mediaSources = movie.mediaSources + json.decodeFromString(

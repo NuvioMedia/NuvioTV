@@ -233,8 +233,10 @@ Debrid sources use; the web editor there works without a Debrid account. The
 template fields are read from the release name (title, year, episode,
 resolution, quality, HDR/Dolby Vision, audio, channels, languages, edition,
 release group), plus its size, age (`{stream.age}`), bitrate
-(`{stream.bitrate}`), quality tier (`{stream.tier}`) and indexer. A template
-that renders nothing keeps the usual text.
+(`{stream.bitrate}`), quality tier (`{stream.tier}`) and indexer, with
+`{stream.type}` `usenet`. The default templates show the service alone for these
+results, without Debrid's "Instant" and "Ready". A template that renders
+nothing keeps the usual text.
 A season pack is labelled `SEASON PACK` and its size reads "(whole season)" (or
 "(whole pack)" for several seasons): the episode that plays is one file of it.
 For a single-season pack the season's episode count on TMDB, asked once per

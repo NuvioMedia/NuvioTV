@@ -74,9 +74,22 @@ class ServerResultValuesTest {
     @Test fun `the default templates show a server result`() {
         val (name, description) = formatter.render(DebridSettings(), values(candidate("Movie Title (2024).mkv",
             ServerMediaFacts(resolution = 2160, labels = listOf("English - Dolby TrueHD + Dolby Atmos - 7.1")))))
-        assertEquals("4K Jellyfin Instant", name)
-        assertTrue(description, description.lines().any { it == "Ready (Jellyfin)" })
+        // "Instant" and "Ready" belong to a debrid cache: a server result shows its service alone.
+        assertEquals("4K Jellyfin", name)
+        assertTrue(description, description.lines().any { it == "Jellyfin" })
         assertTrue(description, description.lines().any { "TrueHD" in it && "7.1" in it })
+    }
+
+    @Test fun `a track's own title is left out of the server's words`() {
+        assertEquals("English - AC3", ServerMediaFacts.withoutTitle("Commentary with Stan Lee - English - AC3", "Commentary with Stan Lee"))
+        assertEquals("English AC3 Stereo", ServerMediaFacts.withoutTitle("Commentary (English AC3 Stereo)", "Commentary"))
+        assertEquals("English (TRUEHD 7.1)", ServerMediaFacts.withoutTitle("English (TRUEHD 7.1)", null))
+        assertNull(ServerMediaFacts.withoutTitle("Director's commentary", "Director's commentary"))
+        // What is left names no service and no edition.
+        val values = values(candidate("Movie Title (2024).mkv", ServerMediaFacts(labels = listOfNotNull(
+            ServerMediaFacts.withoutTitle("Extended commentary with Stan Lee - English - AC3", "Extended commentary with Stan Lee")))))
+        assertNull(values["stream.network"])
+        assertNull(values["stream.edition"])
     }
 
     @Test fun `picture sizes and resolution labels give standard lines`() {

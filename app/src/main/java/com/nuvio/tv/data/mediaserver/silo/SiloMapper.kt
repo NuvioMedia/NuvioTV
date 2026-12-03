@@ -179,7 +179,10 @@ internal class SiloMapper(address: String, private val connectionId: String) {
                     resolution = ServerMediaFacts.lines(version.resolution),
                     videoCodec = ServerMediaFacts.codecLabel(version.codecVideo),
                     labels = listOfNotNull(version.videoLabel()) +
-                        version.audioTracks.flatMap { listOfNotNull(it.label(), it.profile, it.title, it.language) },
+                        version.audioTracks.flatMap { track ->
+                            // A track's title is its owner's free text: label() falls back to it when nothing else is known.
+                            listOfNotNull(track.label().takeUnless { it == track.title }, track.profile, track.language)
+                        },
                     bitrateKbps = version.bitrate?.takeIf { it > 0 }
                 )
             )

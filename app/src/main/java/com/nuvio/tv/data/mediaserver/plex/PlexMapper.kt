@@ -171,7 +171,9 @@ internal class PlexMapper(private val address: String, private val connectionId:
                     videoCodec = ServerMediaFacts.codecLabel(media.videoCodec),
                     labels = part.streams.filter { it.streamType == STREAM_VIDEO || it.streamType == STREAM_AUDIO }
                         .flatMap { stream ->
-                            listOfNotNull(stream.displayTitle, stream.extendedDisplayTitle, stream.title, stream.languageCode,
+                            // A track's title is its owner's free text; Plex also puts it in front of extendedDisplayTitle.
+                            listOfNotNull(ServerMediaFacts.withoutTitle(stream.displayTitle, stream.title),
+                                ServerMediaFacts.withoutTitle(stream.extendedDisplayTitle, stream.title), stream.languageCode,
                                 stream.codec?.takeIf { stream.streamType == STREAM_AUDIO }?.let(::audioCodecLabel))
                         } + listOfNotNull(media.audioCodec?.let(::audioCodecLabel), media.audioChannels?.let(::channelLabel)),
                     bitrateKbps = media.bitrate?.takeIf { it > 0 }

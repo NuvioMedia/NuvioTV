@@ -154,9 +154,10 @@ data class ServerCandidate(
 )
 
 /**
- * What a server knows of a version's streams, for the stream formatter. [labels] are the server's own words for the
- * video and audio ("4K DoVi/HDR10 (HEVC Main 10)", "English - Dolby TrueHD + Dolby Atmos - 7.1", "eng"), read the
- * way a release name's tags are, so a renamed file still shows its formats. [resolution] is in lines, 2160 for 4K.
+ * What a server knows of a version's streams, for the stream formatter. [labels] are the server's own standard words
+ * for the video and audio ("4K DoVi/HDR10 (HEVC Main 10)", "English - Dolby TrueHD + Dolby Atmos - 7.1", "eng"), read
+ * the way a release name's tags are, so a renamed file still shows its formats; the titles a server's owner gives the
+ * tracks are left out ([withoutTitle]). [resolution] is in lines, 2160 for 4K.
  */
 data class ServerMediaFacts(
     val resolution: Int? = null,
@@ -183,6 +184,21 @@ data class ServerMediaFacts(
             label.equals("sd", ignoreCase = true) -> 480
             else -> LINES.find(label)?.groupValues?.get(1)?.toInt()
         }
+
+        /**
+         * A server's description of a stream without the stream's own title. The title is free text its owner sets
+         * ("Commentary with Stan Lee", "Extended commentary"), which servers put in front of their standard words:
+         * "Commentary with Stan Lee - English - AC3", "Commentary (English AC3 Stereo)". Read as tags, it would name a
+         * service or an edition the file does not have. Null when nothing else is left.
+         */
+        fun withoutTitle(display: String?, title: String?): String? {
+            val text = display?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val own = title?.trim()?.takeIf { it.isNotEmpty() } ?: return text
+            return text.replace(own, " ", ignoreCase = true).replace(SPACES, " ")
+                .trim(' ', '-', '(', ')', ',', '·', '•').takeIf { it.isNotEmpty() }
+        }
+
+        private val SPACES = Regex("\\s+")
 
         /** A video codec under the labels release names give: hevc and h265 are HEVC, h264 is AVC. */
         fun codecLabel(codec: String?): String? = when (codec?.trim()?.lowercase()) {

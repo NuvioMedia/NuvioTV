@@ -85,12 +85,13 @@ class UsenetResultValuesTest {
         assertEquals(listOf("DV"), v["stream.visualTags"])
     }
 
-    @Test fun `the debrid default templates show a release`() {
+    @Test fun `the default templates show a release with its service alone`() {
         val title = "Movie.Name.2021.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos-FraMeSToR"
         val (name, description) = formatter.render(DebridSettings(), values(title, size = 50L shl 30))
-        assertEquals("4K Usenet Instant", name)
+        // "Instant" and "Ready" belong to a debrid cache.
+        assertEquals("4K Usenet", name)
         assertEquals(listOf("Movie Name (2021)", "BluRay REMUX DV | HDR10 HEVC", "TrueHD | Atmos | 7.1", "50 GB FraMeSToR A",
-            "Ready (Usenet)", title), description.lines())
-        assertEquals("Not Ready (Usenet)", formatter.render(DebridSettings(), values(title, failed = true)).second.lines()[4])
+            "Usenet", title), description.lines())
+        assertEquals("Usenet", formatter.render(DebridSettings(), values(title, failed = true)).second.lines()[4])
     }
 }

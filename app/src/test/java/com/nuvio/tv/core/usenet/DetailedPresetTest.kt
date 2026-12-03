@@ -4,6 +4,7 @@ import com.nuvio.tv.core.debrid.DebridStreamFormatter
 import com.nuvio.tv.core.debrid.DebridStreamFormatterDefaults
 import com.nuvio.tv.core.debrid.DebridStreamTemplateEngine
 import com.nuvio.tv.domain.model.DebridSettings
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,5 +36,11 @@ class DetailedPresetTest {
             ageDays = 12, bitrate = null, tier = null)
         assertTrue(description, description.lines().any { "S01E01" in it })
         assertTrue(description, description.lines().any { "📺 Amazon" in it })
+    }
+
+    @Test fun `a result the name says nothing about renders no name and keeps its usual one`() {
+        // Without resolution, quality, picture tags or tier the arrow has nothing to lead.
+        assertEquals("", render("a1b2c3d4e5f6a7b8", ageDays = 3, bitrate = null, tier = null).first)
+        assertEquals("▶ BluRay", render("Movie.Title.2024.BluRay-GRP", ageDays = 3, bitrate = null, tier = null).first)
     }
 }

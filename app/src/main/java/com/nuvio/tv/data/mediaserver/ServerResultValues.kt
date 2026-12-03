@@ -1,13 +1,13 @@
 package com.nuvio.tv.data.mediaserver
 
-import com.nuvio.tv.core.usenet.UsenetRelease
-import com.nuvio.tv.core.usenet.UsenetResultValues
+import com.nuvio.tv.core.debrid.DebridTemplateBytes
+import com.nuvio.tv.core.streams.ReleaseNameValues
 import java.util.Locale
 
 /**
  * The fields a media server's version gives the stream formatter, under the names and labels a debrid stream uses, so
- * the same templates show both. The file name is read like a release name, together with the server's own words for
- * the streams; the resolution, codec and bitrate the server measured take over from the name's.
+ * the same templates show both. The file name is read like a release name, together with the server's own standard
+ * words for the streams; the resolution, codec and bitrate the server measured take over from the name's.
  */
 internal object ServerResultValues {
     /** [service] is the kind of server (Plex, Jellyfin…), [server] its name and [source] the group its results show under. */
@@ -15,13 +15,17 @@ internal object ServerResultValues {
         languageEmoji: (String) -> String): Map<String, Any?> {
         val media = candidate.media
         val name = candidate.filename?.takeIf { it.isNotBlank() } ?: candidate.title
-        val values = UsenetResultValues.of(UsenetRelease(name, nzbUrl = "", size = candidate.sizeBytes ?: 0),
-            episodeSize = null, failed = false, languageEmoji = languageEmoji, labels = media.labels.joinToString(" "))
+        val values = ReleaseNameValues.of(name, languageEmoji, labels = media.labels.joinToString(" "))
         val measured = listOfNotNull(
             media.resolution?.let { "stream.resolution" to "${it}p" },
             media.videoCodec?.let { "stream.encode" to it }
         )
         return values + measured + mapOf(
+            "stream.size" to candidate.sizeBytes?.takeIf { it > 0 }?.let(::DebridTemplateBytes),
+            "stream.folderSize" to null,
+            "stream.indexer" to null,
+            "stream.age" to null,
+            "stream.tier" to null,
             "stream.bitrate" to media.bitrateKbps?.takeIf { it > 0 }?.let(::bitrate),
             "stream.filename" to candidate.filename,
             "stream.type" to "server",
