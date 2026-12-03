@@ -43,6 +43,11 @@ internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
                     season = video.season, episode = video.episode, overview = video.overview, available = video.available)
             }
         }
+    }.let { shuffled ->
+        val premiereOverlay = LibraryPremiereOverlay()
+        combine(shuffled, libraryPremiereCardsFlow()) { state, premieres ->
+            premiereOverlay.apply(state, premieres, continueWatchingSortMode)
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 }
 
