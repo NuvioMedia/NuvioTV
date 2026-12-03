@@ -2454,7 +2454,6 @@ private fun CollapsedSidebarPill(
 
 internal enum class DrawerRouteResult {
     NAVIGATED,
-    STAYED_HANDLED,
     STAYED_FOCUS_CONTENT,
     FAILED
 }
@@ -2518,6 +2517,9 @@ private fun navigateToDrawerRoute(
                     }
                 }
                 navigateToTarget(restoreState = true)
+                // Workaround for navigation-compose 2.8.8: restoring a saved tab from Home can
+                // update currentDestination without adding the entry to currentBackStack, leaving
+                // Home frozen on screen. Remove once navigation-compose is upgraded.
                 if (navController.currentDestination?.route != route ||
                     navController.currentBackStack.value.lastOrNull()?.destination?.route != route
                 ) {

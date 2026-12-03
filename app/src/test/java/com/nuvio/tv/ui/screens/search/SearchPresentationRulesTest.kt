@@ -128,60 +128,6 @@ class SearchPresentationRulesTest {
         )
     }
 
-    @Test
-    fun `search history shows when field or history is focused with non-empty query unless submitting`() {
-        assertTrue(
-            shouldShowSearchHistory(
-                trimmedQuery = "batman",
-                hasRecentSearches = true,
-                isSearchFieldFocused = true,
-                isRecentSearchSectionFocused = false,
-                hasPendingSubmit = false,
-                isSearching = false
-            )
-        )
-        assertTrue(
-            shouldShowSearchHistory(
-                trimmedQuery = "batman",
-                hasRecentSearches = true,
-                isSearchFieldFocused = false,
-                isRecentSearchSectionFocused = true,
-                hasPendingSubmit = false,
-                isSearching = false
-            )
-        )
-        assertFalse(
-            shouldShowSearchHistory(
-                trimmedQuery = "batman",
-                hasRecentSearches = true,
-                isSearchFieldFocused = false,
-                isRecentSearchSectionFocused = false,
-                hasPendingSubmit = false,
-                isSearching = false
-            )
-        )
-        assertFalse(
-            shouldShowSearchHistory(
-                trimmedQuery = "batman",
-                hasRecentSearches = true,
-                isSearchFieldFocused = true,
-                isRecentSearchSectionFocused = false,
-                hasPendingSubmit = true,
-                isSearching = false
-            )
-        )
-        assertTrue(
-            shouldShowSearchHistory(
-                trimmedQuery = "",
-                hasRecentSearches = true,
-                isSearchFieldFocused = false,
-                isRecentSearchSectionFocused = false,
-                hasPendingSubmit = false,
-                isSearching = false
-            )
-        )
-    }
-
     private fun discoverCatalog(key: String, type: String) = DiscoverCatalog(
         key = key,
         addonId = "addon",

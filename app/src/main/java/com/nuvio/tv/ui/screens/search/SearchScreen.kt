@@ -147,7 +147,6 @@ fun SearchScreen(
     onOpenDiscover: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val openSearchBarTrigger by viewModel.openSearchBarTrigger.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
     val watchedSeriesIds by viewModel.watchedSeriesIds.collectAsState()
     val enrichingItemId = viewModel.enrichingItemId.collectAsStateWithLifecycle()
@@ -173,7 +172,6 @@ fun SearchScreen(
     val recentClearHistoryFocusRequester = remember { FocusRequester() }
     val recentFirstSearchFocusRequester = remember { FocusRequester() }
     val discoverButtonFocusRequester = remember { FocusRequester() }
-    var isSearchFieldFocused by remember { mutableStateOf(false) }
     // Track the whole input row, including voice and Discover.
     var inputRowHasFocus by remember { mutableStateOf(false) }
     var isRecentSearchSectionFocused by remember { mutableStateOf(false) }
@@ -191,10 +189,8 @@ fun SearchScreen(
     var discoverFocusedItemIndex by rememberSaveable { mutableStateOf(0) }
     var restoreDiscoverFocus by rememberSaveable { mutableStateOf(false) }
     var pendingDiscoverRestoreOnResume by rememberSaveable { mutableStateOf(false) }
-    var lastHandledOpenSearchBarTrigger by rememberSaveable { mutableIntStateOf(0) }
-    val hasPendingOpenSearchBar = openSearchBarTrigger > lastHandledOpenSearchBarTrigger
     val restoringSearchFocus = remember {
-        mutableStateOf(!hasPendingOpenSearchBar && viewModel.hasSavedSearchFocus)
+        mutableStateOf(viewModel.hasSavedSearchFocus)
     }
     val didRestoreSearchFocus = remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -410,24 +406,9 @@ fun SearchScreen(
             trimmedQuery.length >= MIN_SEARCH_QUERY_LENGTH &&
             trimmedQuery != trimmedSubmittedQuery
     }
-    val showRecentSearches = remember(
-        trimmedQuery,
-        uiState.recentSearches,
-        isSearchFieldFocused,
-        isRecentSearchSectionFocused,
-        pendingFocusMoveToResultsQuery,
-        uiState.isSearching
-    ) {
-        shouldShowSearchHistory(
-            trimmedQuery = trimmedQuery,
-            hasRecentSearches = uiState.recentSearches.isNotEmpty(),
-            isSearchFieldFocused = isSearchFieldFocused,
-            isRecentSearchSectionFocused = isRecentSearchSectionFocused,
-            hasPendingSubmit = pendingFocusMoveToResultsQuery != null,
-            isSearching = uiState.isSearching
-        )
+    val showRecentSearches = remember(trimmedQuery, uiState.recentSearches) {
+        trimmedQuery.isEmpty() && uiState.recentSearches.isNotEmpty()
     }
-    val showingHistoryOverlay = showRecentSearches && trimmedQuery.isNotEmpty()
     val canMoveToResults = remember(
         isDiscoverMode,
         uiState.discoverResults,
@@ -551,7 +532,6 @@ fun SearchScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (hasPendingOpenSearchBar) return@LaunchedEffect
         if (viewModel.hasSavedSearchFocus) return@LaunchedEffect
         if (pendingDiscoverRestoreOnResume || restoreDiscoverFocus) return@LaunchedEffect
         focusInitialInputReliably()
@@ -637,56 +617,22 @@ fun SearchScreen(
         var searchBarHeightPx by remember { mutableIntStateOf(initialSearchBarHeightPx) }
         val searchBarHeightDp = with(density) { searchBarHeightPx.toDp() }
         var modernSearchBarRevealed by rememberSaveable {
-            mutableStateOf(hasPendingOpenSearchBar || !restoringSearchFocus.value)
+            mutableStateOf(!restoringSearchFocus.value)
         }
         var verticalHeaderIndex by remember { mutableIntStateOf(0) }
         var verticalHeaderOffsetPx by remember { mutableIntStateOf(0) }
-
-        LaunchedEffect(openSearchBarTrigger) {
-            if (openSearchBarTrigger < lastHandledOpenSearchBarTrigger) {
-                lastHandledOpenSearchBarTrigger = openSearchBarTrigger
-                return@LaunchedEffect
-            }
-            if (openSearchBarTrigger <= lastHandledOpenSearchBarTrigger) return@LaunchedEffect
-            lastHandledOpenSearchBarTrigger = openSearchBarTrigger
-            isScreenActive = true
-            modernSearchBarRevealed = true
-            verticalHeaderIndex = 0
-            verticalHeaderOffsetPx = 0
-            restoringSearchFocus.value = false
-            didRestoreSearchFocus.value = false
-            pendingDiscoverRestoreOnResume = false
-            restoreDiscoverFocus = false
-            backToFieldLatched = false
-            focusResults = false
-            pendingFocusMoveToResultsQuery = null
-            pendingFocusMoveSawSearching = false
-            pendingFocusMoveHadExistingSearchRows = false
-            lastFocusedRowKey = null
-            focusedResultItemIndex.intValue = 0
-            lastRowScrollPositions = emptyMap()
-            lastVerticalScrollIndex = 0
-            lastVerticalScrollOffset = 0
-            viewModel.resetSearchSession()
-            emptyListState.scrollToItem(0)
-            focusInitialInputReliably()
-        }
 
         val isWaitingFirstResults = remember(hasPendingUnsubmittedQuery, uiState.isSearching, visibleCatalogRows) {
             (hasPendingUnsubmittedQuery || uiState.isSearching) && visibleCatalogRows.isEmpty()
         }
         val showResultsLayout = remember(
-            hasPendingOpenSearchBar,
-            showingHistoryOverlay,
             isDiscoverMode,
             trimmedSubmittedQuery,
             hasPendingUnsubmittedQuery,
             visibleCatalogRows,
             isWaitingFirstResults
         ) {
-            !hasPendingOpenSearchBar &&
-                !showingHistoryOverlay &&
-                !isDiscoverMode &&
+            !isDiscoverMode &&
                 (trimmedSubmittedQuery.length >= MIN_SEARCH_QUERY_LENGTH || hasPendingUnsubmittedQuery) &&
                 (visibleCatalogRows.isNotEmpty() || isWaitingFirstResults)
         }
@@ -847,7 +793,7 @@ fun SearchScreen(
                         verticalHeaderIndex = idx
                         verticalHeaderOffsetPx = off
                     },
-                    scrollToTopTrigger = openSearchBarTrigger
+                    scrollToTopTrigger = 0
                 )
 
                 HomeLayout.GRID -> GridSearchResults(
@@ -880,7 +826,7 @@ fun SearchScreen(
                         verticalHeaderIndex = idx
                         verticalHeaderOffsetPx = off
                     },
-                    scrollToTopTrigger = openSearchBarTrigger
+                    scrollToTopTrigger = 0
                 )
             }
         } else {
@@ -1037,15 +983,13 @@ fun SearchScreen(
             label = "modernSearchBarFraction"
         )
         val spacingLgPx = with(density) { NuvioTheme.spacing.lg.toPx() }
-        val headerVisible = hasPendingOpenSearchBar || if (isModernResults) modernSearchBarRevealed else verticalHeaderIndex == 0
+        val headerVisible = if (isModernResults) modernSearchBarRevealed else verticalHeaderIndex == 0
         val headerTranslationY = when {
-            hasPendingOpenSearchBar -> 0f
             isModernResults -> -(1f - modernBarFraction) * with(density) { 72.dp.toPx() }
             verticalHeaderIndex == 0 -> -verticalHeaderOffsetPx.toFloat()
             else -> -(searchBarHeightPx.toFloat() + spacingLgPx)
         }
         val headerAlpha = when {
-            hasPendingOpenSearchBar -> 1f
             isModernResults -> modernBarFraction
             verticalHeaderIndex == 0 -> 1f
             else -> 0f
@@ -1072,11 +1016,10 @@ fun SearchScreen(
                     .onSizeChanged { searchBarHeightPx = it.height }
                     .onFocusChanged { inputRowHasFocus = it.hasFocus },
                 query = uiState.query,
-                canMoveToResults = canMoveToResults && !showingHistoryOverlay,
+                canMoveToResults = canMoveToResults,
                 voiceFocusRequester = if (isVoiceSearchAvailable) voiceFocusRequester else null,
                 searchFocusRequester = searchFocusRequester,
                 onSearchFieldFocusChanged = { focused ->
-                    isSearchFieldFocused = focused
                     if (focused) lastInputWasVoice = false
                 },
                 onVoiceFocusChanged = { focused -> if (focused) lastInputWasVoice = true },
@@ -1369,20 +1312,6 @@ private fun RecentSearchesSection(
             }
         }
     }
-}
-
-internal fun shouldShowSearchHistory(
-    trimmedQuery: String,
-    hasRecentSearches: Boolean,
-    isSearchFieldFocused: Boolean,
-    isRecentSearchSectionFocused: Boolean,
-    hasPendingSubmit: Boolean,
-    isSearching: Boolean
-): Boolean {
-    if (!hasRecentSearches) return false
-    if (trimmedQuery.isEmpty()) return true
-    if (hasPendingSubmit || isSearching) return false
-    return isSearchFieldFocused || isRecentSearchSectionFocused
 }
 
 private const val FOCUS_RECOMPOSITION_GUARD_WINDOW_MS = 1500L

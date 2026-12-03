@@ -1010,11 +1010,6 @@ class SearchDiscoverModernTest {
         assertEquals(0, viewModel.savedVerticalRowScrollIndex)
         assertEquals(0, viewModel.savedVerticalRowScrollOffset)
         assertEquals(false, viewModel.hasSavedSearchFocus)
-
-        assertEquals(0, viewModel.openSearchBarTrigger.value)
-        viewModel.requestResetAndOpenSearchBar()
-        advanceUntilIdle()
-        assertEquals(1, viewModel.openSearchBarTrigger.value)
     }
 
     @Test

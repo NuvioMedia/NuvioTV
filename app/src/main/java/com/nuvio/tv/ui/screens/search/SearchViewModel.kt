@@ -98,9 +98,6 @@ class SearchViewModel @Inject constructor(
     internal val _trailerPreviewAudioUrls = MutableStateFlow<Map<String, String>>(emptyMap())
     val trailerPreviewAudioUrls: StateFlow<Map<String, String>> = _trailerPreviewAudioUrls.asStateFlow()
 
-    private val _openSearchBarTrigger = MutableStateFlow(0)
-    val openSearchBarTrigger: StateFlow<Int> = _openSearchBarTrigger.asStateFlow()
-
     internal var discoverModernObserverStarted: Boolean = false
     internal var discoverEnrichJob: Job? = null
     internal var discoverAdjacentPrefetchJob: Job? = null
@@ -311,12 +308,6 @@ class SearchViewModel @Inject constructor(
         savedVerticalRowScrollOffset = 0
         hasSavedSearchFocus = false
         performSearch("")
-    }
-
-    /** Clears an active search and requests the Search screen to show and focus its bar. */
-    fun requestResetAndOpenSearchBar() {
-        resetSearchSession()
-        _openSearchBarTrigger.update { it + 1 }
     }
 
     fun ensureDiscoverModernLoaded() {
