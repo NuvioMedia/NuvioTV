@@ -2518,7 +2518,9 @@ private fun navigateToDrawerRoute(
                     }
                 }
                 navigateToTarget(restoreState = true)
-                if (navController.currentDestination?.route != route) {
+                if (navController.currentDestination?.route != route ||
+                    navController.currentBackStack.value.lastOrNull()?.destination?.route != route
+                ) {
                     Log.w(
                         "NuvioNavigation",
                         "Navigation to $route did not change destination; retrying"
