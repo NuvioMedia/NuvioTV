@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -100,5 +101,39 @@ class GainAudioProcessorTest {
         } finally {
             Locale.setDefault(saved)
         }
+    }
+
+    @Test
+    fun `lowering to 0 dB releases limiter even on loud audio and becomes bit-exact`() {
+        val p = processor(channels = 2, gainDb = 10)
+        // Drive the limiter hard with peaks above -1 dBFS (~29,196).
+        p.run16(ShortArray(2 * 4_800) { 31_000 })
+
+        // Lower to 0 dB mid-playback (no flush) while loud peaks continue above -1 dBFS.
+        p.setGainDb(0)
+        repeat(15) {
+            p.run16(ShortArray(2 * 4_800) { 31_000 })
+        }
+
+        // Once settled at unity, samples above -1 dBFS must pass through bit-exact without limiting.
+        val probe = shortArrayOf(31_000, -32_000, 32_767, -32_768, 29_500, 0)
+        assertArrayEquals(probe, p.run16(probe))
+    }
+
+    @Test
+    fun `re-enabling gain after 0 dB bypass glides smoothly again`() {
+        val p = processor(channels = 1, gainDb = 6)
+        p.run16(ShortArray(4_800) { 1_000 })
+        p.setGainDb(0)
+        repeat(15) { p.run16(ShortArray(4_800) { 1_000 }) }
+        val unityProbe = shortArrayOf(31_500, -31_500)
+        assertArrayEquals(unityProbe, p.run16(unityProbe))
+
+        p.setGainDb(6)
+        val ramped = p.run16(ShortArray(9_600) { 1_000 })
+        var maxStep = 0
+        for (i in 1 until ramped.size) maxStep = maxOf(maxStep, abs(ramped[i] - ramped[i - 1]))
+        assertTrue("step $maxStep", maxStep < 20)
+        assertTrue("${ramped.last()}", abs(ramped.last() - 1_995) <= 5)
     }
 }

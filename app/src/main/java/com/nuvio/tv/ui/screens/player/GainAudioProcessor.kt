@@ -26,12 +26,12 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
     private var targetScale: Float = 1f
 
     private var frame = FloatArray(0)
-    private var currentScale = 1f
-    private var gainSmoothCoef = 0f
-    private var limiterGain = 1f
+    private var currentScale = 1.0
+    private var gainSmoothCoef = 0.0
+    private var limiterGain = 1.0
     private var limiterHold = 0
     private var limiterHoldFrames = 0
-    private var limiterReleaseCoef = 0f
+    private var limiterReleaseCoef = 0.0
 
     fun setGainDb(db: Int) {
         val clampedDb = db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
@@ -59,12 +59,12 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
         val format = inputAudioFormat
         if (format.channelCount <= 0 || format.sampleRate <= 0) return
         if (frame.size != format.channelCount) frame = FloatArray(format.channelCount)
-        val rate = format.sampleRate.toFloat()
-        gainSmoothCoef = exp(-1f / (GAIN_SMOOTH_SECONDS * rate))
-        limiterReleaseCoef = exp(-1f / (LIMITER_RELEASE_SECONDS * rate))
+        val rate = format.sampleRate.toDouble()
+        gainSmoothCoef = exp(-1.0 / (GAIN_SMOOTH_SECONDS * rate))
+        limiterReleaseCoef = exp(-1.0 / (LIMITER_RELEASE_SECONDS * rate))
         limiterHoldFrames = (LIMITER_HOLD_SECONDS * rate).toInt()
-        currentScale = targetScale
-        limiterGain = 1f
+        currentScale = targetScale.toDouble()
+        limiterGain = 1.0
         limiterHold = 0
     }
 
@@ -80,7 +80,7 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
         outputBuffer.order(ByteOrder.nativeOrder())
         val target = targetScale
 
-        if (frame.isNotEmpty()) {
+        if (frame.isNotEmpty() && !isUnityBypass(target)) {
             when (inputAudioFormat.encoding) {
                 C.ENCODING_PCM_16BIT -> processPcm16(inputBuffer, outputBuffer, target)
                 C.ENCODING_PCM_FLOAT -> processPcmFloat(inputBuffer, outputBuffer, target)
@@ -90,6 +90,16 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
             outputBuffer.put(inputBuffer)
         }
         outputBuffer.flip()
+    }
+
+    private fun isUnityBypass(target: Float): Boolean {
+        if (target != 1f || limiterHold > 0) return false
+        if (abs(currentScale - 1.0) > UNITY_EPSILON || abs(limiterGain - 1.0) > UNITY_EPSILON) {
+            return false
+        }
+        currentScale = 1.0
+        limiterGain = 1.0
+        return true
     }
 
     private fun processPcm16(inputBuffer: ByteBuffer, outputBuffer: ByteBuffer, target: Float) {
@@ -115,25 +125,28 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun processFrame(samples: FloatArray, target: Float) {
-        currentScale = target + gainSmoothCoef * (currentScale - target)
-        val scale = currentScale
+        val targetDouble = target.toDouble()
+        currentScale = targetDouble + gainSmoothCoef * (currentScale - targetDouble)
+        val scale = currentScale.toFloat()
         var peak = 0f
         for (c in samples.indices) {
             val v = samples[c].let { if (it.isFinite()) it * scale else 0f }
             samples[c] = v
             peak = max(peak, abs(v))
         }
-        val needed = if (peak > LIMITER_CEILING) LIMITER_CEILING / peak else 1f
+        val ceiling = if (target == 1f && currentScale <= 1.0 + UNITY_EPSILON) 1.0 else LIMITER_CEILING.toDouble()
+        val peakDouble = peak.toDouble()
+        val needed = if (peakDouble > ceiling) ceiling / peakDouble else 1.0
         if (needed < limiterGain) {
             limiterGain = needed
             limiterHold = limiterHoldFrames
         } else if (limiterHold > 0) {
             limiterHold--
         } else {
-            limiterGain = 1f + limiterReleaseCoef * (limiterGain - 1f)
-            if (limiterGain * peak > LIMITER_CEILING) limiterGain = needed
+            limiterGain = 1.0 + limiterReleaseCoef * (limiterGain - 1.0)
+            if (limiterGain * peakDouble > ceiling) limiterGain = needed
         }
-        val g = limiterGain
+        val g = limiterGain.toFloat()
         for (c in samples.indices) samples[c] = (samples[c] * g).coerceIn(-1f, 1f)
     }
 
@@ -144,9 +157,10 @@ internal class GainAudioProcessor : BaseAudioProcessor() {
 
     internal companion object {
         const val LIMITER_CEILING = 0.891f
+        private const val UNITY_EPSILON = 1e-4
         private const val PCM16_SCALE = 32768f
-        private const val GAIN_SMOOTH_SECONDS = 0.02f
-        private const val LIMITER_HOLD_SECONDS = 0.025f
-        private const val LIMITER_RELEASE_SECONDS = 0.1f
+        private const val GAIN_SMOOTH_SECONDS = 0.02
+        private const val LIMITER_HOLD_SECONDS = 0.025
+        private const val LIMITER_RELEASE_SECONDS = 0.1
     }
 }
