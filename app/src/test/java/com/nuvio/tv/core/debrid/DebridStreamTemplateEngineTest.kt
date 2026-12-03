@@ -72,4 +72,18 @@ class DebridStreamTemplateEngineTest {
 
         assertEquals("remux", output)
     }
+
+    @Test
+    fun `renders conditions nested in a branch, with single quotes inside double quotes`() {
+        val template = "{stream.type::=usenet::or::stream.type::=server[\"{service.shortName}\"||" +
+            "\"{service.cached::istrue['Ready'||'Not Ready']}{service.shortName::exists[' ({service.shortName})'||'']}\"]}"
+        fun render(type: String, cached: Boolean?, service: String?) = engine.render(template,
+            mapOf("stream.type" to type, "service.cached" to cached, "service.shortName" to service))
+
+        assertEquals("Ready (RD)", render("Debrid", cached = true, service = "RD"))
+        assertEquals("Not Ready (RD)", render("Debrid", cached = false, service = "RD"))
+        assertEquals("Not Ready", render("p2p", cached = null, service = null))
+        assertEquals("Usenet", render("usenet", cached = false, service = "Usenet"))
+        assertEquals("Plex", render("server", cached = true, service = "Plex"))
+    }
 }
