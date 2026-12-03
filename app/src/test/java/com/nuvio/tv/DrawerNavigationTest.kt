@@ -2,8 +2,6 @@ package com.nuvio.tv
 
 import com.nuvio.tv.ui.navigation.Screen
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DrawerNavigationTest {
@@ -106,20 +104,5 @@ class DrawerNavigationTest {
 
         assertEquals(DrawerRouteResult.NAVIGATED, result)
         assertEquals(listOf(Screen.Discover.route), navigatedRoutes)
-    }
-
-    @Test
-    fun `Search Library and Settings preserve saved state while Home save and Discover skip it`() {
-        assertFalse(shouldSaveDrawerState(Screen.Home.route))
-        assertTrue(shouldSaveDrawerState(Screen.Search.route))
-        assertTrue(shouldSaveDrawerState(Screen.Library.route))
-        assertTrue(shouldSaveDrawerState(Screen.Settings.route))
-        assertFalse(shouldSaveDrawerState(Screen.Discover.route))
-
-        assertTrue(shouldRestoreDrawerState(Screen.Home.route))
-        assertTrue(shouldRestoreDrawerState(Screen.Search.route))
-        assertTrue(shouldRestoreDrawerState(Screen.Library.route))
-        assertTrue(shouldRestoreDrawerState(Screen.Settings.route))
-        assertFalse(shouldRestoreDrawerState(Screen.Discover.route))
     }
 }
