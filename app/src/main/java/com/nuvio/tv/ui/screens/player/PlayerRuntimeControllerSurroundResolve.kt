@@ -76,17 +76,12 @@ internal fun resolveSurroundForRoute(
         )
     }
     val surroundTargetChannels = surroundResolution.inferredChannelTarget
-    val surroundDownmixEnabled = inputs.effectiveDownmixEnabled || surroundTargetChannels != null
-    val surroundAudioOutputChannels = when {
-        surroundTargetChannels == null -> inputs.effectiveAudioOutputChannels
-        inputs.effectiveDownmixEnabled &&
-            inputs.effectiveAudioOutputChannels.channelCount <= surroundTargetChannels ->
-            inputs.effectiveAudioOutputChannels
-        else -> surroundTargetToOutputChannels(
-            surroundTargetChannels,
-            inputs.effectiveAudioOutputChannels
-        )
-    }
+    val (surroundDownmixEnabled, surroundAudioOutputChannels) = resolveSurroundDownmix(
+        effectiveDownmixEnabled = inputs.effectiveDownmixEnabled,
+        effectiveAudioOutputChannels = inputs.effectiveAudioOutputChannels,
+        manualChannelTargetChannels = selectedChannels,
+        inferredChannelTarget = surroundTargetChannels
+    )
     val wantsEac3 = manualMode &&
         playerSettings.deniedCodecHandling == DeniedCodecHandling.TRANSCODE_EAC3
     val eac3Target = wantsEac3 && Eac3TranscodingSupport.available && !eac3DisabledForRoute
@@ -170,6 +165,33 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
         }
     }
     return true
+}
+
+internal fun resolveSurroundDownmix(
+    effectiveDownmixEnabled: Boolean,
+    effectiveAudioOutputChannels: AudioOutputChannels,
+    manualChannelTargetChannels: Int?,
+    inferredChannelTarget: Int?
+): Pair<Boolean, AudioOutputChannels> {
+    // Only auto-enable FFmpeg downmix for multichannel folding (e.g. 7.1 -> 5.1 on a 6ch route)
+    // or when the user explicitly opted into downmix or a Decode Channel Target. Leaving 2ch
+    // auto-inferred routes untouched keeps stereo TV loudness and balance identical to Android's mixer.
+    val autoMultichannelFold = inferredChannelTarget != null && inferredChannelTarget >= 6
+    val downmixEnabled = effectiveDownmixEnabled || manualChannelTargetChannels != null || autoMultichannelFold
+    if (!downmixEnabled) {
+        return false to effectiveAudioOutputChannels
+    }
+    val outputChannels = when {
+        inferredChannelTarget == null -> effectiveAudioOutputChannels
+        effectiveDownmixEnabled &&
+            effectiveAudioOutputChannels.channelCount <= inferredChannelTarget ->
+            effectiveAudioOutputChannels
+        else -> surroundTargetToOutputChannels(
+            inferredChannelTarget,
+            effectiveAudioOutputChannels
+        )
+    }
+    return true to outputChannels
 }
 
 internal fun surroundResolveNeedsReselect(
