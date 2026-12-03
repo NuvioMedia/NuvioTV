@@ -2464,21 +2464,15 @@ internal fun executeDrawerNavigation(
     fallbackRoute: String?,
     targetRoute: String,
     onNavigate: (String?) -> Unit,
-    onOpenSearchBar: () -> Unit,
     onHomeReselect: () -> Unit,
     performNavigate: (String) -> Unit
 ): DrawerRouteResult {
     val activeRoute = liveRoute ?: fallbackRoute
     if (liveRoute != null && activeRoute == targetRoute) {
-        when (targetRoute) {
-            Screen.Home.route -> onHomeReselect()
-            Screen.Search.route -> onOpenSearchBar()
+        if (targetRoute == Screen.Home.route) {
+            onHomeReselect()
         }
-        return if (targetRoute == Screen.Search.route) {
-            DrawerRouteResult.STAYED_HANDLED
-        } else {
-            DrawerRouteResult.STAYED_FOCUS_CONTENT
-        }
+        return DrawerRouteResult.STAYED_FOCUS_CONTENT
     }
     onNavigate(targetRoute)
     return try {
@@ -2505,15 +2499,6 @@ private fun navigateToDrawerRoute(
         fallbackRoute = currentRoute,
         targetRoute = targetRoute,
         onNavigate = onNavigate,
-        onOpenSearchBar = {
-            runCatching {
-                val searchEntry = navController.getBackStackEntry(Screen.Search.route)
-                if (searchEntry.viewModelStore.keys().isNotEmpty()) {
-                    androidx.lifecycle.ViewModelProvider(searchEntry)[com.nuvio.tv.ui.screens.search.SearchViewModel::class.java]
-                        .requestResetAndOpenSearchBar()
-                }
-            }
-        },
         onHomeReselect = {
             runCatching {
                 val homeEntry = navController.getBackStackEntry(Screen.Home.route)

@@ -412,11 +412,22 @@ fun SearchScreen(
     }
     val showRecentSearches = remember(
         trimmedQuery,
-        uiState.recentSearches
+        uiState.recentSearches,
+        isSearchFieldFocused,
+        isRecentSearchSectionFocused,
+        pendingFocusMoveToResultsQuery,
+        uiState.isSearching
     ) {
-        trimmedQuery.isEmpty() &&
-            uiState.recentSearches.isNotEmpty()
+        shouldShowSearchHistory(
+            trimmedQuery = trimmedQuery,
+            hasRecentSearches = uiState.recentSearches.isNotEmpty(),
+            isSearchFieldFocused = isSearchFieldFocused,
+            isRecentSearchSectionFocused = isRecentSearchSectionFocused,
+            hasPendingSubmit = pendingFocusMoveToResultsQuery != null,
+            isSearching = uiState.isSearching
+        )
     }
+    val showingHistoryOverlay = showRecentSearches && trimmedQuery.isNotEmpty()
     val canMoveToResults = remember(
         isDiscoverMode,
         uiState.discoverResults,
@@ -666,6 +677,7 @@ fun SearchScreen(
         }
         val showResultsLayout = remember(
             hasPendingOpenSearchBar,
+            showingHistoryOverlay,
             isDiscoverMode,
             trimmedSubmittedQuery,
             hasPendingUnsubmittedQuery,
@@ -673,6 +685,7 @@ fun SearchScreen(
             isWaitingFirstResults
         ) {
             !hasPendingOpenSearchBar &&
+                !showingHistoryOverlay &&
                 !isDiscoverMode &&
                 (trimmedSubmittedQuery.length >= MIN_SEARCH_QUERY_LENGTH || hasPendingUnsubmittedQuery) &&
                 (visibleCatalogRows.isNotEmpty() || isWaitingFirstResults)
@@ -951,43 +964,45 @@ fun SearchScreen(
                     }
                 } else {
                     when {
+                        showRecentSearches -> {
+                            item(key = "recent_searches") {
+                                RecentSearchesSection(
+                                    recentSearches = uiState.recentSearches,
+                                    onSearchSelected = submitRecentSearch,
+                                    onClearHistory = {
+                                        viewModel.onEvent(SearchEvent.ClearRecentSearches)
+                                    },
+                                    onRemoveSearch = { query ->
+                                        viewModel.onEvent(SearchEvent.RemoveRecentSearch(query))
+                                    },
+                                    onSectionFocusChanged = { focused ->
+                                        isRecentSearchSectionFocused = focused
+                                    },
+                                    clearHistoryFocusRequester = recentClearHistoryFocusRequester,
+                                    firstSearchFocusRequester = recentFirstSearchFocusRequester,
+                                    upFocusRequester = if (emptyListState.firstVisibleItemIndex == 0) {
+                                        lastInputFocusRequester
+                                    } else {
+                                        null
+                                    },
+                                    onNavigateUpToInput = scrollToInputFromHistory,
+                                    emptyHistoryFocusRequester = searchFocusRequester,
+                                    modifier = Modifier.padding(horizontal = 52.dp)
+                                )
+                            }
+                        }
+
                         trimmedSubmittedQuery.length < MIN_SEARCH_QUERY_LENGTH && !hasPendingUnsubmittedQuery -> {
                             item {
-                                if (showRecentSearches) {
-                                    RecentSearchesSection(
-                                        recentSearches = uiState.recentSearches,
-                                        onSearchSelected = submitRecentSearch,
-                                        onClearHistory = {
-                                            viewModel.onEvent(SearchEvent.ClearRecentSearches)
-                                        },
-                                        onRemoveSearch = { query ->
-                                            viewModel.onEvent(SearchEvent.RemoveRecentSearch(query))
-                                        },
-                                        onSectionFocusChanged = { focused ->
-                                            isRecentSearchSectionFocused = focused
-                                        },
-                                        clearHistoryFocusRequester = recentClearHistoryFocusRequester,
-                                        firstSearchFocusRequester = recentFirstSearchFocusRequester,
-                                        upFocusRequester = if (emptyListState.firstVisibleItemIndex == 0) {
-                                            lastInputFocusRequester
-                                        } else {
-                                            null
-                                        },
-                                        onNavigateUpToInput = scrollToInputFromHistory,
-                                        emptyHistoryFocusRequester = searchFocusRequester,
-                                        modifier = Modifier.padding(horizontal = 52.dp)
-                                    )
-                                } else {
-                                    EmptyScreenState(
-                                        title = stringResource(R.string.search_start_title),
-                                        subtitle = if (uiState.discoverLocation == DiscoverLocation.OFF) {
-                                            stringResource(R.string.search_start_subtitle_no_discover)
-                                        } else {
-                                            stringResource(R.string.search_start_subtitle)
-                                        },
-                                        icon = Icons.Default.Search
-                                    )
-                                }
+                                EmptyScreenState(
+                                    title = stringResource(R.string.search_start_title),
+                                    subtitle = if (uiState.discoverLocation == DiscoverLocation.OFF) {
+                                        stringResource(R.string.search_start_subtitle_no_discover)
+                                    } else {
+                                        stringResource(R.string.search_start_subtitle)
+                                    },
+                                    icon = Icons.Default.Search
+                                )
                             }
                         }
 
@@ -1057,7 +1072,7 @@ fun SearchScreen(
                     .onSizeChanged { searchBarHeightPx = it.height }
                     .onFocusChanged { inputRowHasFocus = it.hasFocus },
                 query = uiState.query,
-                canMoveToResults = canMoveToResults,
+                canMoveToResults = canMoveToResults && !showingHistoryOverlay,
                 voiceFocusRequester = if (isVoiceSearchAvailable) voiceFocusRequester else null,
                 searchFocusRequester = searchFocusRequester,
                 onSearchFieldFocusChanged = { focused ->
@@ -1354,6 +1369,20 @@ private fun RecentSearchesSection(
             }
         }
     }
+}
+
+internal fun shouldShowSearchHistory(
+    trimmedQuery: String,
+    hasRecentSearches: Boolean,
+    isSearchFieldFocused: Boolean,
+    isRecentSearchSectionFocused: Boolean,
+    hasPendingSubmit: Boolean,
+    isSearching: Boolean
+): Boolean {
+    if (!hasRecentSearches) return false
+    if (trimmedQuery.isEmpty()) return true
+    if (hasPendingSubmit || isSearching) return false
+    return isSearchFieldFocused || isRecentSearchSectionFocused
 }
 
 private const val FOCUS_RECOMPOSITION_GUARD_WINDOW_MS = 1500L
