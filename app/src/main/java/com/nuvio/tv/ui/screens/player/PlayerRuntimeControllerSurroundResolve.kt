@@ -17,7 +17,8 @@ internal data class SurroundResolveInputs(
     val softwareDecodersAvailable: Boolean,
     val forceOpticalActive: Boolean,
     val effectiveDownmixEnabled: Boolean,
-    val effectiveAudioOutputChannels: AudioOutputChannels
+    val effectiveAudioOutputChannels: AudioOutputChannels,
+    val livePcmProcessingActive: Boolean = false
 )
 
 internal data class SurroundResolveResult(
@@ -69,7 +70,9 @@ internal fun resolveSurroundForRoute(
             routeIsHdmiArc = SurroundFormatResolver.routeKeyIsHdmiArc(currentRouteKey),
             softwareDecodersAvailable = inputs.softwareDecodersAvailable,
             forceOpticalActive = inputs.forceOpticalActive,
-            learnedDeniedGroups = learnedDeniedGroups
+            learnedDeniedGroups = learnedDeniedGroups,
+            pcmProcessingWanted = inputs.effectiveDownmixEnabled || inputs.livePcmProcessingActive,
+            livePcmProcessingActive = inputs.livePcmProcessingActive
         )
     }
     val surroundTargetChannels = surroundResolution.inferredChannelTarget
@@ -106,16 +109,21 @@ internal fun resolveSurroundForRoute(
     )
 }
 
-internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: String) {
-    if (_exoPlayer == null || isUsingMpvEngine()) return
-    val inputs = surroundResolveInputs ?: return
-    if (inputs.isBluetooth || currentAudioOutputRoute?.isBluetooth == true) return
+internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: String): Boolean {
+    if (_exoPlayer == null || isUsingMpvEngine()) return false
+    val inputs = surroundResolveInputs ?: return false
+    if (inputs.isBluetooth || currentAudioOutputRoute?.isBluetooth == true) return false
     val settings = currentPlayerSettingsForReport
     val routeKey = currentAudioOutputRoute?.key ?: inputs.routeKey
+    val livePcmProcessingActive =
+        nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled()
     val surround = resolveSurroundForRoute(
         context = context,
         playerSettings = settings,
-        inputs = inputs.copy(routeKey = routeKey),
+        inputs = inputs.copy(
+            routeKey = routeKey,
+            livePcmProcessingActive = livePcmProcessingActive
+        ),
         retryEac3AtFiveOne = eac3Retry.shouldLimitToFiveOne(currentStreamUrl, routeKey),
         eac3DisabledForRoute = eac3Retry.isEac3OpenFailedForRoute(routeKey)
     )
@@ -151,7 +159,7 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
             "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
             "channelTarget=${surround.targetChannels}"
     )
-    if (!changed) return
+    if (!changed) return false
     val wasPlaying = hasActivePlayIntent() && !userPausedManually
     playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
     _exoPlayer?.let { player ->
@@ -161,6 +169,7 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
             player.pause()
         }
     }
+    return true
 }
 
 internal fun surroundResolveNeedsReselect(

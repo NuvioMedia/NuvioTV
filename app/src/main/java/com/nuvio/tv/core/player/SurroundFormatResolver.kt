@@ -52,7 +52,9 @@ object SurroundFormatResolver {
         routeIsHdmiArc: Boolean,
         softwareDecodersAvailable: Boolean,
         forceOpticalActive: Boolean,
-        learnedDeniedGroups: Set<AudioPassthroughPolicy.Group>
+        learnedDeniedGroups: Set<AudioPassthroughPolicy.Group>,
+        pcmProcessingWanted: Boolean = false,
+        livePcmProcessingActive: Boolean = false
     ): Resolution {
         if (routeIsBluetooth) return Resolution.INERT
 
@@ -99,8 +101,9 @@ object SurroundFormatResolver {
         val anythingDenied = groupRepresentativeMimes.any { policy.deniesPassthrough(it) }
 
         val transcodePreferred = when {
-            !anythingDenied || manualChannelTargetChannels == 2 -> false
+            !anythingDenied || manualChannelTargetChannels == 2 || livePcmProcessingActive -> false
             manualMode -> manualTranscodePreferred
+            pcmProcessingWanted -> false
             maxPcmChannels != null && maxPcmChannels > 2 -> false
             maxPcmChannels == 2 -> direct?.ac3 ?: autoOnArc
             maxPcmChannels == null && routeIsHdmiArc -> direct?.ac3 == true

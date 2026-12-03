@@ -236,9 +236,11 @@ internal fun PlayerRuntimeController.applyAudioAmplification(db: Int) {
     val isActiveNow = gainAudioProcessor.isGainEnabled()
 
     if (wasActive != isActiveNow && !isUsingMpvEngine()) {
-        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
-        _exoPlayer?.let { player ->
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+        if (!applySurroundResolutionInPlace("audio_amplification")) {
+            playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
+            _exoPlayer?.let { player ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+            }
         }
     }
 
@@ -260,9 +262,11 @@ internal fun PlayerRuntimeController.applyNightMode(mode: NightMode) {
     nightModeAudioProcessor.setMode(mode)
 
     if (wasActive != nightModeAudioProcessor.isNightModeEnabled()) {
-        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
-        _exoPlayer?.let { player ->
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+        if (!applySurroundResolutionInPlace("night_mode")) {
+            playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
+            _exoPlayer?.let { player ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+            }
         }
     }
 }

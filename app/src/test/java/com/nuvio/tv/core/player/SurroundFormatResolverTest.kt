@@ -31,7 +31,9 @@ class SurroundFormatResolverTest {
         routeIsHdmiArc: Boolean = false,
         softwareDecodersAvailable: Boolean = true,
         forceOpticalActive: Boolean = false,
-        learnedDeniedGroups: Set<Group> = emptySet()
+        learnedDeniedGroups: Set<Group> = emptySet(),
+        pcmProcessingWanted: Boolean = false,
+        livePcmProcessingActive: Boolean = false
     ): Resolution = SurroundFormatResolver.resolve(
         manualMode = manualMode,
         allowAc3 = allowAc3,
@@ -47,7 +49,9 @@ class SurroundFormatResolverTest {
         routeIsHdmiArc = routeIsHdmiArc,
         softwareDecodersAvailable = softwareDecodersAvailable,
         forceOpticalActive = forceOpticalActive,
-        learnedDeniedGroups = learnedDeniedGroups
+        learnedDeniedGroups = learnedDeniedGroups,
+        pcmProcessingWanted = pcmProcessingWanted,
+        livePcmProcessingActive = livePcmProcessingActive
     )
 
     private fun planned(r: Resolution): Set<String> = DeniedTranscodePlanner.effectiveTranscodeMimes(
@@ -428,5 +432,62 @@ class SurroundFormatResolverTest {
         )
         assertFalse(r.transcodePreferred)
         assertEquals(2, r.inferredChannelTarget)
+    }
+
+    @Test
+    fun auto_pcmProcessingWanted_disablesAc3TranscodeOnTwoChannelAndArc() {
+        val twoCh = resolve(
+            direct = allClaimed.copy(trueHd = false, dts = false, dtsHd = false),
+            rawMaxPcmChannels = 2,
+            pcmProcessingWanted = true
+        )
+        assertFalse(twoCh.transcodePreferred)
+        assertTrue(planned(twoCh).isEmpty())
+        // Native passthrough policy for claimed formats remains untouched.
+        assertFalse(twoCh.policy.deniesPassthrough(MimeTypes.AUDIO_AC3))
+        assertFalse(twoCh.policy.deniesPassthrough(MimeTypes.AUDIO_E_AC3))
+
+        val arc = resolve(
+            direct = tvReportOverArc,
+            rawMaxPcmChannels = 6,
+            routeIsHdmiArc = true,
+            pcmProcessingWanted = true
+        )
+        assertFalse(arc.transcodePreferred)
+        assertTrue(planned(arc).isEmpty())
+    }
+
+    @Test
+    fun livePcmProcessingActive_disablesTranscodingInBothAutoAndManual_withoutTouchingPolicy() {
+        val auto = resolve(
+            direct = tvReportOverArc,
+            rawMaxPcmChannels = 6,
+            routeIsHdmiArc = true,
+            livePcmProcessingActive = true
+        )
+        assertFalse(auto.transcodePreferred)
+        assertTrue(planned(auto).isEmpty())
+        assertFalse(auto.policy.deniesPassthrough(MimeTypes.AUDIO_AC3))
+
+        val manual = resolve(
+            manualMode = true,
+            allowDts = false,
+            manualTranscodePreferred = true,
+            livePcmProcessingActive = true
+        )
+        assertFalse(manual.transcodePreferred)
+        assertTrue(planned(manual).isEmpty())
+        assertTrue(manual.policy.deniesPassthrough(MimeTypes.AUDIO_DTS))
+        assertFalse(manual.policy.deniesPassthrough(MimeTypes.AUDIO_AC3))
+
+        // Explicit Downmix alone (not live night mode/amplification) respects Manual transcode choice.
+        val manualDownmixOnly = resolve(
+            manualMode = true,
+            allowDts = false,
+            manualTranscodePreferred = true,
+            pcmProcessingWanted = true,
+            livePcmProcessingActive = false
+        )
+        assertTrue(manualDownmixOnly.transcodePreferred)
     }
 }

@@ -998,7 +998,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 softwareDecodersAvailable = softwareDecodersAvailable,
                 forceOpticalActive = isForcePassthroughActive,
                 effectiveDownmixEnabled = effectiveDownmixEnabled,
-                effectiveAudioOutputChannels = effectiveAudioOutputChannels
+                effectiveAudioOutputChannels = effectiveAudioOutputChannels,
+                livePcmProcessingActive =
+                    nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled()
             )
             surroundResolveInputs = surroundInputs
             val surround = resolveSurroundForRoute(
