@@ -21,6 +21,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.security.MessageDigest
 import java.text.DateFormat
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Date
@@ -32,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.coroutineScope
@@ -662,11 +665,41 @@ class BuiltInUsenetService @Inject constructor(
         }
     }
 
-    /** The other series TMDB gives [title], its own [id] left out; null when TMDB did not answer. */
-    private suspend fun namesakes(title: String, id: Int?): List<UsenetNamesake>? = try {
-        tmdbApi.searchTv(BuildConfig.TMDB_API_KEY, title).body()?.results?.filter {
-            it.id != id && (NewznabProtocol.sameName(it.name, title) || NewznabProtocol.sameName(it.originalName, title))
-        }?.map { UsenetNamesake(it.firstAirDate?.take(4)?.toIntOrNull(), it.originCountry.orEmpty().toSet(), it.voteCount ?: 0) }
+    /** The other series of a series' name, and the series' searched episode when they have one to tell it from. */
+    private class Namesakes(val others: List<UsenetNamesake>, val episode: UsenetEpisodeFacts?)
+
+    /**
+     * The other series TMDB gives [title], its own [id] left out; null when TMDB did not answer.
+     * Episode [season]x[episode] of the known ones is looked up with the series' own, briefly:
+     * their air days and names tell whose a release name without a year is.
+     */
+    private suspend fun namesakes(title: String, id: Int?, season: Int?, episode: Int?): Namesakes? = coroutineScope {
+        val found = try {
+            tmdbApi.searchTv(BuildConfig.TMDB_API_KEY, title).body()?.results?.filter {
+                it.id != id && (NewznabProtocol.sameName(it.name, title) || NewznabProtocol.sameName(it.originalName, title))
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null } ?: return@coroutineScope null
+        val known = found.filter { (it.voteCount ?: 0) >= NewznabProtocol.MIN_NAMESAKE_VOTES }
+            .sortedByDescending { it.voteCount ?: 0 }.take(MAX_NAMESAKE_EPISODES).map { it.id }
+        val episodes = if (id == null || season == null || episode == null || known.isEmpty()) emptyMap()
+            else withTimeoutOrNull(NAMESAKE_EPISODE_WAIT_MS) {
+                (known + id).map { show -> async { show to episodeFacts(show, season, episode) } }.awaitAll().toMap()
+            }.orEmpty()
+        Namesakes(found.map {
+            UsenetNamesake(it.firstAirDate?.take(4)?.toIntOrNull(), it.originCountry.orEmpty().toSet(), it.voteCount ?: 0, episodes[it.id])
+        }, episodes[id])
+    }
+
+    /** Episode [season]x[episode] of series [id]; null when it has none or TMDB did not answer. */
+    private suspend fun episodeFacts(id: Int, season: Int, episode: Int): UsenetEpisodeFacts? = try {
+        tmdbApi.getTvSeasonDetails(id, season, BuildConfig.TMDB_API_KEY).body()?.episodes
+            ?.firstOrNull { it.episodeNumber == episode }?.let { found ->
+                val aired = found.airDate?.let { day ->
+                    runCatching { LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+                }
+                UsenetEpisodeFacts(aired, found.name?.takeIf { it.isNotBlank() })
+            }
     } catch (e: CancellationException) { throw e }
     catch (_: Exception) { null }
 
@@ -688,7 +721,9 @@ class BuiltInUsenetService @Inject constructor(
         catch (_: Exception) { null }
         val title = movie?.title ?: details?.title ?: details?.name
         // A series' other series of its name, asked for alongside its TVDB id.
-        val namesakes = if (!request.series || title == null) null else async { namesakes(title, id?.toIntOrNull()) }
+        val namesakes = if (!request.series || title == null) null else async {
+            namesakes(title, id?.toIntOrNull(), request.season, request.episode)
+        }
         val tvdb = if (!request.series) null else try {
             id?.toIntOrNull()?.let { tmdbApi.getTvExternalIds(it, BuildConfig.TMDB_API_KEY).body()?.tvdbId?.toString() }
         } catch (e: CancellationException) { throw e }
@@ -702,11 +737,12 @@ class BuiltInUsenetService @Inject constructor(
             (alternative.mapNotNull { it.title } + translated.mapNotNull { it.data?.title }).filter { it.isNotBlank() }.distinct()
         }
         fun yearOf(date: String?) = date?.take(4)?.toIntOrNull()
+        val namesakesFound = namesakes?.await()
         request.copy(imdbId = imdb, tmdbId = id, tvdbId = tvdb, title = title, originalTitle = original,
             otherTitles = others, year = yearOf(movie?.releaseDate ?: details?.releaseDate ?: details?.firstAirDate),
             seasonYear = yearOf(details?.seasons?.firstOrNull { it.seasonNumber == request.season }?.airDate),
             lastYear = yearOf(details?.lastAirDate), countries = details?.originCountry.orEmpty().toSet(),
-            namesakes = namesakes?.await(), votes = details?.voteCount)
+            namesakes = namesakesFound?.others, votes = details?.voteCount, episodeFacts = namesakesFound?.episode)
     }
 
     /**
@@ -867,6 +903,10 @@ class BuiltInUsenetService @Inject constructor(
          * how long a series' list may change once its metadata comes.
          */
         private const val ID_CHECK_WAIT_MS = 3_000L
+        /** How many of a series' namesakes, the best known first, have their episode looked up. */
+        private const val MAX_NAMESAKE_EPISODES = 3
+        /** How long a series' metadata waits for its namesakes' episodes, within [ID_CHECK_WAIT_MS]. */
+        private const val NAMESAKE_EPISODE_WAIT_MS = 1_500L
         /** How long a search waits for every indexer before it shows what came. */
         const val COMPLETE_RESULTS_WAIT_MS = 5_000L
         private const val BLURAY_COLOR = "#0B5ED7"
