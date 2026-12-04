@@ -29,6 +29,39 @@ class FrameRateUtilsHlsProbeTest {
         assertFalse(FrameRateUtils.isHlsSource("https://x/a/793125", mimeType = "video/mp2t"))
     }
 
+    @Test
+    fun `isHlsSource detects inline data uri playlists`() {
+        val dataUri = "data:application/vnd.apple.mpegurl;name=stream.m3u8-inline;base64," +
+            "I0VYVE0zVQ==" // "#EXTM3U" in base64
+        assertTrue(FrameRateUtils.isHlsSource(dataUri))
+        assertTrue(
+            FrameRateUtils.isHlsSource(
+                "data:application/octet-stream;base64,AAAA",
+                mimeType = "application/x-mpegURL"
+            )
+        )
+        assertFalse(FrameRateUtils.isHlsSource("data:image/png;base64,iVBOR"))
+    }
+
+    @Test
+    fun `decodeInlineHlsPlaylist decodes base64 m3u8`() {
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
+        val encoded = java.util.Base64.getEncoder().encodeToString(playlist.toByteArray())
+        val dataUri = "data:application/vnd.apple.mpegurl;name=x.m3u8-inline;base64,$encoded"
+        assertEquals(playlist, FrameRateUtils.decodeInlineHlsPlaylist(dataUri))
+    }
+
+    @Test
+    fun `decodeInlineHlsPlaylist rejects non playlist payloads`() {
+        val encoded = java.util.Base64.getEncoder().encodeToString("not a playlist".toByteArray())
+        assertNull(
+            FrameRateUtils.decodeInlineHlsPlaylist("data:text/plain;base64,$encoded")
+        )
+        assertNull(FrameRateUtils.decodeInlineHlsPlaylist("data:text/plain,hello"))
+        assertNull(FrameRateUtils.decodeInlineHlsPlaylist("data:;base64,"))
+        assertNull(FrameRateUtils.decodeInlineHlsPlaylist("https://x/a.m3u8"))
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Playlist parsing
     // ─────────────────────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import io.github.anilbeesetti.nextlib.mediainfo.MediaInfoBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.decodeBase64
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -815,6 +816,17 @@ object FrameRateUtils {
         // memory-backed; use the player's extractor/decoded-format AFR path.
         if (com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(sourceUrl)) return null
         val scheme = parseUriScheme(sourceUrl)
+        if (scheme == "data") {
+            // Addon-embedded inline HLS playlists (data:...;base64,<m3u8>) cannot be fetched
+            // over HTTP; decode the playlist and probe its absolute media segment URLs.
+            return detectFrameRateFromHlsPlaylist(
+                context = context,
+                playlistUrl = sourceUrl,
+                headers = headers,
+                playlistFile = null,
+                isCancelled = isCancelled
+            )
+        }
         if (scheme != "http" && scheme != "https") return null
         if (isLiveStreamUrl(sourceUrl)) return null
 
@@ -1609,7 +1621,30 @@ object FrameRateUtils {
             if (it.endsWith(".m3u8") || it.endsWith(".m3u")) return true
         }
         val normalized = sourceUrl.substringBefore('?').lowercase(Locale.ROOT)
+        if (normalized.startsWith("data:")) {
+            val meta = normalized.substringBefore(',')
+            return meta.contains("mpegurl") || meta.contains(".m3u8")
+        }
         return normalized.endsWith(".m3u8") || normalized.endsWith(".m3u")
+    }
+
+    /**
+     * Decodes an inline `data:` URI carrying an HLS playlist, e.g. addon-embedded
+     * `data:application/vnd.apple.mpegurl;...;base64,<m3u8>`. Returns the playlist text only
+     * when the payload actually is an #EXTM3U playlist.
+     */
+    internal fun decodeInlineHlsPlaylist(dataUri: String): String? {
+        if (!dataUri.startsWith("data:", ignoreCase = true)) return null
+        val comma = dataUri.indexOf(',')
+        if (comma <= "data:".length || comma >= dataUri.lastIndex) return null
+        val meta = dataUri.substring("data:".length, comma)
+        if (!meta.split(';').any { it.equals("base64", ignoreCase = true) }) return null
+        val payload = dataUri.substring(comma + 1)
+        // base64 inflates ~4/3 over the raw playlist; cap the payload up front.
+        if (payload.length.toLong() > HLS_PLAYLIST_MAX_BYTES * 2) return null
+        val bytes = payload.decodeBase64()?.toByteArray() ?: return null
+        val text = String(bytes, Charsets.UTF_8)
+        return text.takeIf { it.trimStart().startsWith("#EXTM3U") }
     }
 
     private fun fileStartsWithHlsPlaylist(file: java.io.File): Boolean {
@@ -1842,9 +1877,12 @@ object FrameRateUtils {
         var playlistText = playlistFile?.let(::readPlaylistTextIfPlaylist)
         var currentUrl = playlistUrl
         if (playlistText == null) {
-            playlistText = fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
-                ?.toString(Charsets.UTF_8)
-                ?: return null
+            playlistText = if (parseUriScheme(playlistUrl) == "data") {
+                decodeInlineHlsPlaylist(playlistUrl)
+            } else {
+                fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
+                    ?.toString(Charsets.UTF_8)
+            } ?: return null
         }
         if (!playlistText.trimStart().startsWith("#EXTM3U")) return null
 
@@ -1863,6 +1901,8 @@ object FrameRateUtils {
         for (segment in media.segments.asSequence().take(HLS_MAX_SEGMENTS_TO_PROBE)) {
             if (isCancelled()) return null
             val segmentUrl = resolvePlaylistUri(currentUrl, segment.uri)
+            val segmentScheme = parseUriScheme(segmentUrl)
+            if (segmentScheme != "http" && segmentScheme != "https") continue
             detectFrameRateFromHlsSegment(
                 context = context,
                 segmentUrl = segmentUrl,
