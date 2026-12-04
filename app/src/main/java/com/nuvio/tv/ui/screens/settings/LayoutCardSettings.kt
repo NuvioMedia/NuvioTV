@@ -63,6 +63,7 @@ import com.nuvio.tv.core.poster.CustomPosterScreen
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
+import com.nuvio.tv.domain.model.ContinueWatchingClickAction
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
 import com.nuvio.tv.domain.model.DEFAULT_CARD_DEPTH_EDGE_COVERAGE
 import com.nuvio.tv.domain.model.DEFAULT_CARD_DEPTH_EDGE_STRENGTH
@@ -81,6 +82,7 @@ internal fun LayoutContinueWatchingSection(
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
     var showSortModeDialog by rememberSaveable { mutableStateOf(false) }
+    var showClickActionDialog by rememberSaveable { mutableStateOf(false) }
 
     SettingsToggleRow(
         title = stringResource(R.string.layout_cw_enabled),
@@ -114,18 +116,24 @@ internal fun LayoutContinueWatchingSection(
         }
 
         val episodeThumbnailsApply = uiState.continueWatchingCardStyle != ContinueWatchingCardStyle.POSTER
-        if (episodeThumbnailsApply) {
+        SettingsToggleRow(
+            title = stringResource(
+                if (episodeThumbnailsApply) R.string.layout_use_episode_thumbnails_cw else R.string.layout_use_episode_thumbnails_calendar
+            ),
+            subtitle = stringResource(
+                if (episodeThumbnailsApply) R.string.layout_use_episode_thumbnails_cw_sub else R.string.layout_use_episode_thumbnails_calendar_sub
+            ),
+            checked = uiState.useEpisodeThumbnailsInCw,
+            onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) }
+        )
+        if (uiState.useEpisodeThumbnailsInCw) {
             SettingsToggleRow(
-                title = stringResource(R.string.layout_use_episode_thumbnails_cw),
-                subtitle = stringResource(R.string.layout_use_episode_thumbnails_cw_sub),
-                checked = uiState.useEpisodeThumbnailsInCw,
-                onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) }
-            )
-        }
-        if (episodeThumbnailsApply && uiState.useEpisodeThumbnailsInCw) {
-            SettingsToggleRow(
-                title = stringResource(R.string.layout_blur_cw_next_up),
-                subtitle = stringResource(R.string.layout_blur_cw_next_up_sub),
+                title = stringResource(
+                    if (episodeThumbnailsApply) R.string.layout_blur_cw_next_up else R.string.layout_blur_calendar
+                ),
+                subtitle = stringResource(
+                    if (episodeThumbnailsApply) R.string.layout_blur_cw_next_up_sub else R.string.layout_blur_calendar_sub
+                ),
                 checked = uiState.blurContinueWatchingNextUp,
                 onToggle = { onEvent(LayoutSettingsEvent.SetBlurContinueWatchingNextUp(!uiState.blurContinueWatchingNextUp)) }
             )
@@ -143,6 +151,16 @@ internal fun LayoutContinueWatchingSection(
             onToggle = { onEvent(LayoutSettingsEvent.SetShowUnairedNextUp(!uiState.showUnairedNextUp)) }
         )
         SettingsActionRow(
+            title = stringResource(R.string.layout_cw_click_action),
+            subtitle = stringResource(R.string.layout_cw_click_action_sub),
+            value = when (uiState.continueWatchingClickAction) {
+                ContinueWatchingClickAction.STREAM -> stringResource(R.string.layout_cw_click_stream)
+                ContinueWatchingClickAction.DETAILS -> stringResource(R.string.layout_cw_click_details)
+                ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> stringResource(R.string.layout_cw_click_details_upcoming)
+            },
+            onClick = { showClickActionDialog = true }
+        )
+        SettingsActionRow(
             title = stringResource(R.string.layout_cw_sort_mode),
             subtitle = stringResource(R.string.layout_cw_sort_mode_sub),
             value = when (uiState.continueWatchingSortMode) {
@@ -151,6 +169,17 @@ internal fun LayoutContinueWatchingSection(
                 ContinueWatchingSortMode.SPLIT_UPCOMING -> stringResource(R.string.layout_cw_sort_split_upcoming)
             },
             onClick = { showSortModeDialog = true }
+        )
+    }
+
+    if (showClickActionDialog) {
+        ContinueWatchingClickActionDialog(
+            currentAction = uiState.continueWatchingClickAction,
+            onActionSelected = { action ->
+                onEvent(LayoutSettingsEvent.SetContinueWatchingClickAction(action))
+                showClickActionDialog = false
+            },
+            onDismiss = { showClickActionDialog = false }
         )
     }
 
@@ -229,6 +258,14 @@ internal fun LayoutFocusedPosterSection(
                 checked = uiState.focusedPosterBackdropTrailerMuted,
                 onToggle = {
                     onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropTrailerMuted(!uiState.focusedPosterBackdropTrailerMuted))
+                }
+            )
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_trailer_continue_in_details),
+                subtitle = stringResource(R.string.layout_trailer_continue_in_details_sub),
+                checked = uiState.focusedPosterTrailerContinueInDetails,
+                onToggle = {
+                    onEvent(LayoutSettingsEvent.SetFocusedPosterTrailerContinueInDetails(!uiState.focusedPosterTrailerContinueInDetails))
                 }
             )
             if (isModern) {
@@ -477,6 +514,41 @@ private fun CwStyleCard(
 }
 
 @Composable
+private fun ContinueWatchingClickActionDialog(
+    currentAction: ContinueWatchingClickAction,
+    onActionSelected: (ContinueWatchingClickAction) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            ContinueWatchingClickAction.STREAM,
+            stringResource(R.string.layout_cw_click_stream),
+            stringResource(R.string.layout_cw_click_stream_desc)
+        ),
+        SettingsPickerOption(
+            ContinueWatchingClickAction.DETAILS,
+            stringResource(R.string.layout_cw_click_details),
+            stringResource(R.string.layout_cw_click_details_desc)
+        ),
+        SettingsPickerOption(
+            ContinueWatchingClickAction.DETAILS_FOR_UPCOMING,
+            stringResource(R.string.layout_cw_click_details_upcoming),
+            stringResource(R.string.layout_cw_click_details_upcoming_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.layout_cw_click_action),
+        options = options,
+        selectedValue = currentAction,
+        onOptionSelected = onActionSelected,
+        onDismiss = onDismiss,
+        width = 420.dp,
+        maxHeight = 320.dp
+    )
+}
+
+@Composable
 private fun ContinueWatchingSortModeDialog(
     currentMode: ContinueWatchingSortMode,
     onModeSelected: (ContinueWatchingSortMode) -> Unit,
@@ -548,6 +620,15 @@ private fun ModernTrailerPlaybackTargetRow(
                 selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
                 onClick = {
                     onTargetSelected(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA)
+                }
+            )
+        }
+        item(key = "trailer_target_hero_media_no_expand") {
+            SettingsChoiceChip(
+                label = stringResource(R.string.layout_trailer_hero_media_no_expand),
+                selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND,
+                onClick = {
+                    onTargetSelected(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND)
                 }
             )
         }

@@ -375,6 +375,8 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         endDetectionArmed = true
     }
     if (!_uiState.value.error.isNullOrBlank()) return
+    // The end of a disc extra is not the episode's.
+    if (isPlayingDiscExtra()) return
 
     val state = _uiState.value
     if (state.nextEpisode == null || nextEpisodeVideo == null) {
@@ -527,6 +529,8 @@ private fun SkipInterval.autoSkipKey(): String =
 
 internal fun PlayerRuntimeController.tryShowParentalGuide() {
     val state = _uiState.value
+    if (!state.isPlaying || state.playbackEnded) return
+    if (isUsingMpvEngine() && (!hasRenderedFirstFrame || state.isBuffering)) return
     if (!state.parentalGuideHasShown && state.parentalWarnings.isNotEmpty() && !playbackStartedForParentalGuide) {
         playbackStartedForParentalGuide = true
         _uiState.update { it.copy(showParentalGuide = true, parentalGuideHasShown = true) }

@@ -5,6 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import coil3.memory.MemoryCache
+import com.nuvio.tv.core.image.CustomPosterFallbackInterceptor
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.CollectionFolder
@@ -14,6 +16,7 @@ import com.nuvio.tv.domain.model.stableKey
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.computeAirDateBadgeText
+import com.nuvio.tv.ui.util.computePremiereBadgeText
 import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.R
@@ -282,6 +285,28 @@ internal fun ModernCarouselItem.catalogCardRequestMetrics(
     return base.copy(width = maxOf(base.width, expandedWidth))
 }
 
+internal fun ModernCarouselItem.cardImageFallbackUrl(landscapeCustomPoster: Boolean): String? =
+    if (landscapeCustomPoster) {
+        metaPreview?.background ?: heroPreview.backdrop ?: metaPreview?.rawPosterUrl
+    } else {
+        metaPreview?.rawPosterUrl
+    }
+
+internal fun cardImageMemoryCacheKey(
+    url: String,
+    widthPx: Int,
+    heightPx: Int,
+    fallbackUrl: String?,
+    revalidationKey: Int = 0
+): MemoryCache.Key {
+    val key = "${url}_${widthPx}x${heightPx}_v$revalidationKey"
+    return if (!fallbackUrl.isNullOrBlank() && fallbackUrl != url) {
+        MemoryCache.Key(key, mapOf(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to fallbackUrl))
+    } else {
+        MemoryCache.Key(key)
+    }
+}
+
 
 internal fun buildContinueWatchingItem(
     item: ContinueWatchingItem,
@@ -305,7 +330,10 @@ internal fun buildContinueWatchingItem(
             )
         }
         is ContinueWatchingItem.NextUp -> {
-            if (item.info.isReleaseAlert) {
+            if (item.info.isPremiere) {
+                computePremiereBadgeText(context, item.info.released, item.info.airDateLabel)
+                    ?: context.getString(R.string.cw_premiere)
+            } else if (item.info.isReleaseAlert) {
                 if (item.info.isNewSeasonRelease) {
                     context.getString(R.string.cw_new_season)
                 } else {
@@ -585,13 +613,10 @@ internal fun buildCollectionFolderItem(
     )
 }
 
+// One key per show, like the shuffle key: when its card moves to another episode it stays the
+// same row item, so focus stays on it instead of passing to the next card.
 internal fun continueWatchingItemKey(item: ContinueWatchingItem): String {
-    return item.shuffleFocusKey ?: when (item) {
-        is ContinueWatchingItem.InProgress ->
-            "cw_inprogress_${item.progress.contentId}_${item.progress.season ?: -1}_${item.progress.episode ?: -1}"
-        is ContinueWatchingItem.NextUp ->
-            "cw_nextup_${item.info.contentId}_${item.info.season}_${item.info.episode}"
-    }
+    return item.shuffleFocusKey ?: "cw_${item.contentId()}"
 }
 
 internal fun catalogRowKey(row: CatalogRow): String {

@@ -47,7 +47,8 @@ internal class DolbyVisionExtractorsFactory(
     private val delegate: ExtractorsFactory,
     private val config: DolbyVisionConversionConfig,
     private val stripDvRpu: Boolean = false,
-    private val stripHdr10PlusSei: Boolean = false
+    private val stripHdr10PlusSei: Boolean = false,
+    private val zeroDoviLevel5: Boolean = false
 ) : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> =
@@ -73,12 +74,13 @@ internal class DolbyVisionExtractorsFactory(
                     config = if (config.active) config else DolbyVisionConversionConfig(active = false),
                     stripRpuOnly = stripDvRpu && !config.active,
                     stripHdr10PlusSei = stripHdr10PlusSei,
+                    zeroDoviLevel5 = zeroDoviLevel5,
                 )
             )
         }
-        if (!config.active && !stripDvRpu && !stripHdr10PlusSei) return extractor
+        if (!config.active && !stripDvRpu && !stripHdr10PlusSei && !zeroDoviLevel5) return extractor
         val nalFormat = nalFormatFor(extractor) ?: return extractor
-        return DolbyVisionExtractor(extractor, config, nalFormat, stripDvRpu, stripHdr10PlusSei)
+        return DolbyVisionExtractor(extractor, config, nalFormat, stripDvRpu, stripHdr10PlusSei, zeroDoviLevel5)
     }
 
     internal fun nalFormatFor(extractor: Extractor): NalFormat? {
@@ -191,13 +193,16 @@ private class DolbyVisionExtractor(
     private val config: DolbyVisionConversionConfig,
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
-    private val stripHdr10PlusSei: Boolean = false
+    private val stripHdr10PlusSei: Boolean = false,
+    private val zeroDoviLevel5: Boolean = false
 ) : Extractor {
 
     private var wrappedOutput: DolbyVisionExtractorOutput? = null
 
     override fun init(output: ExtractorOutput) {
-        val wrapped = DolbyVisionExtractorOutput(output, config, nalFormat, stripDvRpu, stripHdr10PlusSei)
+        val wrapped = DolbyVisionExtractorOutput(
+            output, config, nalFormat, stripDvRpu, stripHdr10PlusSei, zeroDoviLevel5
+        )
         wrappedOutput = wrapped
         delegate.init(wrapped)
     }
@@ -227,7 +232,8 @@ private class DolbyVisionExtractorOutput(
     private val config: DolbyVisionConversionConfig,
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
-    private val stripHdr10PlusSei: Boolean = false
+    private val stripHdr10PlusSei: Boolean = false,
+    private val zeroDoviLevel5: Boolean = false
 ) : ExtractorOutput {
 
     private val videoTracks = mutableMapOf<Int, NativeOptimizedVideoTrackOutput>()
@@ -244,7 +250,8 @@ private class DolbyVisionExtractorOutput(
                 config = config,
                 nalFormat = nalFormat,
                 stripDvRpu = stripDvRpu,
-                stripHdr10PlusSei = stripHdr10PlusSei
+                stripHdr10PlusSei = stripHdr10PlusSei,
+                zeroDoviLevel5 = zeroDoviLevel5
             ).also { videoTracks[id] = it }
         } else {
             track
@@ -262,7 +269,8 @@ internal class NativeOptimizedVideoTrackOutput(
     private val config: DolbyVisionConversionConfig,
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
-    private val stripHdr10PlusSei: Boolean = false
+    private val stripHdr10PlusSei: Boolean = false,
+    private val zeroDoviLevel5: Boolean = false
 ) : TrackOutput {
 
     private var pendingBuf = ByteArray(0)
@@ -280,6 +288,7 @@ internal class NativeOptimizedVideoTrackOutput(
     private var rewriteSamples = false
     private var shouldStripDovi = false
     private var shouldStripHdr10Plus = false
+    private var shouldZeroL5 = false
     private var profile: Int? = null
     private var codecs: String? = null
     private var nalLengthFieldLength = 4
@@ -334,8 +343,15 @@ internal class NativeOptimizedVideoTrackOutput(
         val codecsToUse = strippedCodecs ?: if (converting) rewriteDvCodecString(format.codecs) else format.codecs
 
         var outFormat = format
+        if (converting) {
+            DolbyVisionConversionStats.recordSourceProfile(profile)
+            DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile))
+        }
         if (codecsToUse != null && codecsToUse != format.codecs) {
             outFormat = format.buildUpon().setCodecs(codecsToUse).build()
+            if (converting && strippedCodecs == null) {
+                DolbyVisionConversionStats.recordCodecStringRewrite()
+            }
         }
         if (stripDvRpu && strippedCodecs != null) {
             outFormat = outFormat.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).build()
@@ -351,7 +367,23 @@ internal class NativeOptimizedVideoTrackOutput(
         // drops/corrupts slices, which shows up as macroblocking.
         shouldStripHdr10Plus = stripHdr10PlusSei && hevcLike
 
-        shouldProcess = rewriteSamples || shouldStripDovi || shouldStripHdr10Plus
+        // L5 zeroing only makes sense on HEVC Dolby Vision (dvhe/dvh1 codec string or DV
+        // mime), never on AVC-based DV (dvav/dva1) and never when the RPU is being dropped.
+        val lowerCodecs = format.codecs?.trim()?.lowercase()
+        val isNonHevcDv = lowerCodecs != null && (
+            lowerCodecs.startsWith("dav1.") ||
+                lowerCodecs.startsWith("av01.") ||
+                lowerCodecs.startsWith("dvav.") ||
+                lowerCodecs.startsWith("dva1.")
+            )
+        val isDvHevc = !isNonHevcDv && (
+            lowerCodecs?.startsWith("dvhe.") == true ||
+                lowerCodecs?.startsWith("dvh1.") == true ||
+                format.sampleMimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
+            )
+        shouldZeroL5 = zeroDoviLevel5 && isDvHevc && !shouldStripDovi
+
+        shouldProcess = rewriteSamples || shouldStripDovi || shouldStripHdr10Plus || shouldZeroL5
         formatDecided = true
         codecs = outFormat.codecs
         delegate.format(outFormat)
@@ -452,7 +484,8 @@ internal class NativeOptimizedVideoTrackOutput(
             doviMode = mode,
             doviProfile = profile ?: -1,
             stripDoviRpu = shouldStripDovi,
-            stripHdr10Plus = shouldStripHdr10Plus
+            stripHdr10Plus = shouldStripHdr10Plus,
+            zeroDoviLevel5 = shouldZeroL5
         )
 
         val useRewritten = written > 0
