@@ -105,7 +105,7 @@ class WeTrakrScrobbleServiceTest {
 
         service.scrobble(
             sync.currentScope(), TrackingScrobbleAction.STOP,
-            movie.copy(progressPercent = 90.0, creditsStartPercent = 93.7)
+            movie.copy(progressPercent = 90.0, contentEndPercent = 93.7)
         )
 
         assertEquals(mapOf("min_progress" to "93"), harness.engine.requests.single().query)

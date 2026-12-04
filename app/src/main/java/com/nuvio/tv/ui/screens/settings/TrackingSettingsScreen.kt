@@ -34,6 +34,8 @@ import com.nuvio.tv.data.local.MoreLikeThisSourcePreference
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressSource
 import com.nuvio.tv.data.simkl.SIMKL_WATCHED_THRESHOLD_MAX_PERCENT
+import com.nuvio.tv.data.wetrakr.WETRAKR_MAX_WATCHED_PERCENT
+import com.nuvio.tv.data.wetrakr.WETRAKR_MIN_WATCHED_PERCENT
 import com.nuvio.tv.data.simkl.SIMKL_WATCHED_THRESHOLD_MIN_PERCENT
 import com.nuvio.tv.data.simkl.SimklAnimeIdPreference
 import com.nuvio.tv.data.simkl.SimklRewatchMode
@@ -95,7 +97,6 @@ fun TrackingSettingsContent(
     val continueWatchingFocusRequester = remember { FocusRequester() }
     val weTrakrContinueWatchingFocusRequester = remember { FocusRequester() }
     val weTrakrLocalUploadFocusRequester = remember { FocusRequester() }
-    val weTrakrWatchedPercentFocusRequester = remember { FocusRequester() }
     val moreLikeThisFocusRequester = remember { FocusRequester() }
     val ratingsFocusRequester = remember { FocusRequester() }
 
@@ -107,7 +108,6 @@ fun TrackingSettingsContent(
     var showWatchProgressDialog by remember { mutableStateOf(false) }
     var showDaysCapDialog by remember { mutableStateOf(false) }
     var daysCapForWeTrakr by remember { mutableStateOf(false) }
-    var showWatchedPercentDialog by remember { mutableStateOf(false) }
     var showMoreLikeThisSourceDialog by remember { mutableStateOf(false) }
     var showRatingSourceDialog by remember { mutableStateOf(false) }
     var showAnimeIdDialog by remember { mutableStateOf(false) }
@@ -119,7 +119,6 @@ fun TrackingSettingsContent(
         showLibrarySourceDialog ||
         showWatchProgressDialog ||
         showDaysCapDialog ||
-        showWatchedPercentDialog ||
         showMoreLikeThisSourceDialog ||
         showRatingSourceDialog ||
         showAnimeIdDialog ||
@@ -164,7 +163,6 @@ fun TrackingSettingsContent(
                 TrackingFocusTarget.CONTINUE_WATCHING -> continueWatchingFocusRequester.requestFocus()
                 TrackingFocusTarget.WETRAKR_CONTINUE_WATCHING -> weTrakrContinueWatchingFocusRequester.requestFocus()
                 TrackingFocusTarget.WETRAKR_LOCAL_UPLOAD -> weTrakrLocalUploadFocusRequester.requestFocus()
-                TrackingFocusTarget.WETRAKR_WATCHED_PERCENT -> weTrakrWatchedPercentFocusRequester.requestFocus()
                 TrackingFocusTarget.MORE_LIKE_THIS -> moreLikeThisFocusRequester.requestFocus()
                 TrackingFocusTarget.RATINGS -> ratingsFocusRequester.requestFocus()
             }
@@ -266,11 +264,7 @@ fun TrackingSettingsContent(
         weTrakrWatchedPercent = weTrakrWatchedPercent,
         weTrakrShowRating = weTrakrShowRating,
         onWeTrakrRatingChanged = weTrakrViewModel::onShowRatingChanged,
-        weTrakrWatchedPercentFocusRequester = weTrakrWatchedPercentFocusRequester,
-        onWeTrakrWatchedPercentClick = {
-            restoreFocusTarget = TrackingFocusTarget.WETRAKR_WATCHED_PERCENT
-            showWatchedPercentDialog = true
-        },
+        onWeTrakrWatchedPercentChange = weTrakrViewModel::onWatchedPercentSelected,
         onWeTrakrLocalUploadClick = {
             restoreFocusTarget = TrackingFocusTarget.WETRAKR_LOCAL_UPLOAD
             weTrakrViewModel.onLocalUploadOpened()
@@ -500,25 +494,6 @@ fun TrackingSettingsContent(
         )
     }
 
-    if (showWatchedPercentDialog) {
-        val options = remember { (50..100 step 5).toList() }
-        SettingsSingleChoiceDialog(
-            title = stringResource(R.string.wetrakr_watched_percent_title),
-            subtitle = stringResource(R.string.wetrakr_watched_percent_subtitle),
-            options = options.map { percent ->
-                SettingsPickerOption(percent, weTrakrWatchedPercentLabel(percent))
-            },
-            selectedValue = weTrakrWatchedPercent,
-            onOptionSelected = { percent ->
-                weTrakrViewModel.onWatchedPercentSelected(percent)
-                showWatchedPercentDialog = false
-            },
-            onDismiss = { showWatchedPercentDialog = false },
-            width = 620.dp,
-            maxHeight = 420.dp
-        )
-    }
-
     if (showMoreLikeThisSourceDialog) {
         SettingsSingleChoiceDialog(
             title = stringResource(R.string.trakt_more_like_this_source_dialog_title),
@@ -680,8 +655,7 @@ internal fun TrackingSettingsOverview(
     weTrakrWatchedPercent: Int = TraktSettingsDataStore.DEFAULT_WETRAKR_WATCHED_PERCENT,
     weTrakrShowRating: Boolean = true,
     onWeTrakrRatingChanged: (Boolean) -> Unit = {},
-    weTrakrWatchedPercentFocusRequester: FocusRequester = remember { FocusRequester() },
-    onWeTrakrWatchedPercentClick: () -> Unit = {},
+    onWeTrakrWatchedPercentChange: (Int) -> Unit = {},
     onWeTrakrLocalUploadClick: () -> Unit = {},
     weTrakrShowComments: Boolean = false,
     onWeTrakrCommentsChanged: (Boolean) -> Unit = {},
@@ -943,13 +917,20 @@ internal fun TrackingSettingsOverview(
                                     .focusRequester(weTrakrContinueWatchingFocusRequester)
                                     .testTag(TrackingSettingsTestTags.WETRAKR_CONTINUE_WATCHING)
                             )
-                            SettingsActionRow(
-                                title = stringResource(R.string.wetrakr_watched_percent_title),
-                                subtitle = stringResource(R.string.wetrakr_watched_percent_row_subtitle),
-                                value = weTrakrWatchedPercentLabel(weTrakrWatchedPercent),
-                                onClick = onWeTrakrWatchedPercentClick,
+                            SliderSettingsItem(
+                                title = stringResource(R.string.settings_tracking_completion_title),
+                                subtitle = stringResource(R.string.settings_tracking_completion_subtitle),
+                                value = weTrakrWatchedPercent,
+                                valueText = stringResource(
+                                    R.string.settings_tracking_completion_value,
+                                    weTrakrWatchedPercent.toString()
+                                ),
+                                minValue = WETRAKR_MIN_WATCHED_PERCENT,
+                                maxValue = WETRAKR_MAX_WATCHED_PERCENT,
+                                step = 1,
+                                showStepper = false,
+                                onValueChange = onWeTrakrWatchedPercentChange,
                                 modifier = Modifier
-                                    .focusRequester(weTrakrWatchedPercentFocusRequester)
                                     .testTag(TrackingSettingsTestTags.WETRAKR_WATCHED_PERCENT)
                             )
                             SettingsActionRow(
@@ -1185,7 +1166,6 @@ private enum class TrackingFocusTarget {
     CONTINUE_WATCHING,
     WETRAKR_CONTINUE_WATCHING,
     WETRAKR_LOCAL_UPLOAD,
-    WETRAKR_WATCHED_PERCENT,
     MORE_LIKE_THIS,
     RATINGS
 }
@@ -1212,10 +1192,3 @@ internal object TrackingSettingsTestTags {
     const val RATINGS = "tracking_source_ratings"
 }
 
-@Composable
-private fun weTrakrWatchedPercentLabel(percent: Int): String =
-    if (percent == TraktSettingsDataStore.DEFAULT_WETRAKR_WATCHED_PERCENT) {
-        stringResource(R.string.wetrakr_watched_percent_default, percent)
-    } else {
-        stringResource(R.string.wetrakr_watched_percent_value, percent)
-    }

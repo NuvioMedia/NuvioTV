@@ -27,6 +27,10 @@ class WeTrakrTrackingProgressProvider @Inject constructor(
     layout: LayoutPreferenceDataStore
 ) : TrackingProgressProvider {
     override val providerId = TrackingProviderId.WETRAKR
+
+    override suspend fun completionThresholdPercent(contentEndPercent: Double?): Double =
+        sync.minProgressFor(contentEndPercent).toDouble()
+
     override val isAuthenticated = combine(auth.state, profiles.activeProfileId) { authorization, profileId ->
         authorization.isAuthenticated && authorization.scope.profileId == profileId
     }.distinctUntilChanged()

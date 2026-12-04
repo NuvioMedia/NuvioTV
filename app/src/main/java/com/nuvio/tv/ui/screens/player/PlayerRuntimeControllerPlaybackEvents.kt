@@ -1212,7 +1212,6 @@ internal fun PlayerRuntimeController.emitScrobbleStart() {
             event = TrackingScrobbleEvent(
                 item,
                 progressPercent.toDouble(),
-                creditsStartPercent = currentCreditsStartPercent(),
                 hasPlaybackSession = true,
                 playbackId = scrobblePlaybackId
             )
@@ -1312,7 +1311,6 @@ internal fun PlayerRuntimeController.emitScrobbleStop(progressPercent: Float? = 
         return
     }
 
-    val creditsPercent = currentCreditsStartPercent()
     // A playback that never had a session of its own finishes a viewing the trackers counted already,
     // so only the ones that take sessionless reports hear its stop (see `isSessionlessStop`).
     val sessionless = isSessionlessStop(
@@ -1330,7 +1328,6 @@ internal fun PlayerRuntimeController.emitScrobbleStop(progressPercent: Float? = 
             event = TrackingScrobbleEvent(
                 item,
                 percent.toDouble(),
-                creditsStartPercent = creditsPercent,
                 contentEndPercent = currentContentEndPercent(),
                 sessionless = sessionless,
                 hasPlaybackSession = hasOpenedScrobbleSessionForCurrentItem,
@@ -1446,14 +1443,12 @@ internal fun PlayerRuntimeController.emitSeekScrobbleRestart(progressPercent: Fl
     if (isShortPlaceholderStream()) return
     val item = currentScrobbleItem ?: return
     if (!hasRequestedScrobbleStartForCurrentItem) return
-    val creditsPercent = currentCreditsStartPercent()
     scope.launch {
         trackingScrobbleCoordinator.scrobbleSeek(
             action = TrackingScrobbleAction.STOP,
             event = TrackingScrobbleEvent(
                 item,
                 progressPercent.toDouble(),
-                creditsStartPercent = creditsPercent,
                 contentEndPercent = currentContentEndPercent(),
                 hasPlaybackSession = hasOpenedScrobbleSessionForCurrentItem,
                 playbackId = scrobblePlaybackId
@@ -1465,7 +1460,6 @@ internal fun PlayerRuntimeController.emitSeekScrobbleRestart(progressPercent: Fl
                 event = TrackingScrobbleEvent(
                     item,
                     currentPlaybackProgressPercent().toDouble(),
-                    creditsStartPercent = creditsPercent,
                     contentEndPercent = currentContentEndPercent(),
                     hasPlaybackSession = hasOpenedScrobbleSessionForCurrentItem,
                     playbackId = scrobblePlaybackId

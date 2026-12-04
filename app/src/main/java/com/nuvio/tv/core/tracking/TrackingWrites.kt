@@ -71,7 +71,6 @@ data class TrackingHistoryItem(
 data class TrackingScrobbleEvent(
     val media: TrackingMediaReference,
     val progressPercent: Double,
-    val creditsStartPercent: Double? = null,
     /**
      * Where the content ends for the tracker, in percent of its duration, when IntroDB knows the
      * credits: the marker read a fixed few seconds early, the way the player reads it.

@@ -45,8 +45,8 @@ class WeTrakrSyncRepository(
     val watchedPercent: Int
         get() = weTrakrWatchedPercent(watchedPercentSetting.value)
 
-    fun minProgressFor(creditsStartPercent: Double?): Int =
-        weTrakrMinProgress(watchedPercent, creditsStartPercent)
+    fun minProgressFor(contentEndPercent: Double?): Int =
+        weTrakrMinProgress(watchedPercent, contentEndPercent)
 
     init {
         coroutineScope.launch {
