@@ -641,15 +641,17 @@ object FrameRateUtils {
     fun detectFrameRateFromExtractor(
         context: Context,
         sourceUrl: String,
-        headers: Map<String, String> = emptyMap()
+        headers: Map<String, String> = emptyMap(),
+        isCancelled: () -> Boolean = NEVER_CANCELLED
     ): FrameRateDetection? {
         if (isResolveProxyUrl(sourceUrl)) {
             val embeddedResolveUrl = extractEmbeddedResolveUrl(sourceUrl)
             if (!embeddedResolveUrl.isNullOrBlank()) {
-                detectFrameRateWithExtractor(context, embeddedResolveUrl, headers)?.let { return it }
+                detectFrameRateWithExtractor(context, embeddedResolveUrl, headers, isCancelled = isCancelled)
+                    ?.let { return it }
             }
         }
-        return detectFrameRateWithExtractor(context, sourceUrl, headers)
+        return detectFrameRateWithExtractor(context, sourceUrl, headers, isCancelled = isCancelled)
     }
 
     internal fun isMp4Source(
@@ -1400,15 +1402,18 @@ object FrameRateUtils {
     internal fun detectFrameRateFromLocalFile(
         context: Context,
         file: java.io.File,
-        allowTimestampSampling: Boolean = true
+        allowTimestampSampling: Boolean = true,
+        isCancelled: () -> Boolean = NEVER_CANCELLED
     ): FrameRateDetection? {
+        if (isCancelled()) return null
         detectFrameRateWithNextLibFromLocalFile(context, file)?.let { return it }
 
         return detectFrameRateWithExtractor(
             context = context,
             sourceUrl = file.absolutePath,
             headers = emptyMap(),
-            allowTimestampSampling = allowTimestampSampling
+            allowTimestampSampling = allowTimestampSampling,
+            isCancelled = isCancelled
         )
     }
 
@@ -1497,7 +1502,8 @@ object FrameRateUtils {
         context: Context,
         sourceUrl: String,
         headers: Map<String, String>,
-        allowTimestampSampling: Boolean = true
+        allowTimestampSampling: Boolean = true,
+        isCancelled: () -> Boolean = NEVER_CANCELLED
     ): FrameRateDetection? {
         val safeHeaders = headers
         val extractor = MediaExtractor()
@@ -1555,6 +1561,7 @@ object FrameRateUtils {
             val targetSamples = 350 + ignoreSamples
 
             while (timestamps.size < targetSamples) {
+                if (isCancelled()) return null
                 val ts = extractor.sampleTime
                 if (ts < 0) break
                 timestamps.add(ts)
@@ -1794,30 +1801,61 @@ object FrameRateUtils {
         }
     }
 
-    internal fun parseHlsMasterVariantUri(playlist: String): String? {
+    internal data class HlsMasterVariant(
+        val uri: String,
+        val bandwidth: Long,
+        val frameRate: Float?,
+        val width: Int?,
+        val height: Int?
+    )
+
+    internal fun parseHlsMasterVariant(playlist: String): HlsMasterVariant? {
         var bestBandwidth = -1L
-        var bestUri: String? = null
+        var best: HlsMasterVariant? = null
         var pendingBandwidth = -1L
+        var pendingFrameRate: Float? = null
+        var pendingWidth: Int? = null
+        var pendingHeight: Int? = null
         var hasPendingVariant = false
         for (rawLine in playlist.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
             if (line.startsWith("#EXT-X-STREAM-INF")) {
-                pendingBandwidth = Regex("BANDWIDTH=(\\d+)")
+                pendingBandwidth = Regex("(?<![A-Z-])BANDWIDTH=(\\d+)")
                     .find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
+                pendingFrameRate = Regex("FRAME-RATE=([0-9]+(?:\\.[0-9]+)?)")
+                    .find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                val resolution = Regex("RESOLUTION=(\\d+)x(\\d+)")
+                    .find(line)?.groupValues
+                pendingWidth = resolution?.getOrNull(1)?.toIntOrNull()
+                pendingHeight = resolution?.getOrNull(2)?.toIntOrNull()
                 hasPendingVariant = true
             } else if (line.startsWith("#")) {
                 continue
             } else if (hasPendingVariant) {
-                if (pendingBandwidth > bestBandwidth || bestUri == null) {
+                val candidate = HlsMasterVariant(
+                    uri = line,
+                    bandwidth = pendingBandwidth,
+                    frameRate = pendingFrameRate,
+                    width = pendingWidth,
+                    height = pendingHeight
+                )
+                if (pendingBandwidth > bestBandwidth || best == null) {
                     bestBandwidth = pendingBandwidth
-                    bestUri = line
+                    best = candidate
                 }
                 hasPendingVariant = false
                 pendingBandwidth = -1L
+                pendingFrameRate = null
+                pendingWidth = null
+                pendingHeight = null
             }
         }
-        return bestUri
+        return best
+    }
+
+    internal fun parseHlsMasterVariantUri(playlist: String): String? {
+        return parseHlsMasterVariant(playlist)?.uri
     }
 
     internal fun parseHlsMediaPlaylist(playlist: String): HlsMediaPlaylist? {
@@ -1941,8 +1979,18 @@ object FrameRateUtils {
         // to two hops before giving up.
         var masterHops = 0
         while (isHlsMasterPlaylist(playlistText) && masterHops < 2) {
-            val variantUri = parseHlsMasterVariantUri(playlistText) ?: return null
-            currentUrl = resolvePlaylistUri(currentUrl, variantUri)
+            val variant = parseHlsMasterVariant(playlistText) ?: return null
+            // Declared variant attributes are authoritative enough to skip the segment probe;
+            // they also carry the resolution the segment measurement cannot provide.
+            variant.frameRate?.takeIf(::isValidVideoFrameRate)?.let { declared ->
+                return FrameRateDetection(
+                    raw = declared,
+                    snapped = snapToStandardRate(declared),
+                    videoWidth = variant.width?.takeIf { it > 0 },
+                    videoHeight = variant.height?.takeIf { it > 0 }
+                )
+            }
+            currentUrl = resolvePlaylistUri(currentUrl, variant.uri)
             playlistText = fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
                 ?.toString(Charsets.UTF_8)
                 ?: return null
@@ -2117,7 +2165,8 @@ object FrameRateUtils {
             return detectFrameRateFromLocalFile(
                 context = context,
                 file = probeFile,
-                allowTimestampSampling = true
+                allowTimestampSampling = true,
+                isCancelled = isCancelled
             )
         } finally {
             runCatching { probeFile.delete() }
@@ -2293,7 +2342,10 @@ object FrameRateUtils {
             val streamType = data[i].toInt() and 0xFF
             val pid = ((data[i + 1].toInt() and 0x1F) shl 8) or
                 (data[i + 2].toInt() and 0xFF)
-            if (streamType == 0x02 || streamType == 0x1B || streamType == 0x24 || streamType == 0xEA) {
+            // 0xDB: H.264 under SAMPLE-AES encryption (PMT stream_type per H.222.0)
+            if (streamType == 0x02 || streamType == 0x1B || streamType == 0x24 ||
+                streamType == 0xEA || streamType == 0xDB
+            ) {
                 return pid
             }
             val esInfoLength = ((data[i + 3].toInt() and 0x0F) shl 8) or
@@ -2317,12 +2369,13 @@ object FrameRateUtils {
         if (ptsDtsFlags < 2) return null
         val ptsStart = payload + 9
         if (ptsStart + 5 > end) return null
-        val pts = ((data[ptsStart].toInt() and 0x0E) shl 29) or
-            ((data[ptsStart + 1].toInt() and 0xFF) shl 22) or
-            ((data[ptsStart + 2].toInt() and 0xFE) shl 14) or
-            ((data[ptsStart + 3].toInt() and 0xFF) shl 7) or
-            ((data[ptsStart + 4].toInt() and 0xFE) shr 1)
-        return pts.toLong()
+        // PTS is a 33-bit value; each term must be widened to Long before shifting or bits
+        // above 31 overflow the Int sign and corrupt timestamps past 2^31.
+        return (((data[ptsStart].toInt() and 0x0E).toLong()) shl 29) or
+            ((data[ptsStart + 1].toInt() and 0xFF).toLong() shl 22) or
+            ((data[ptsStart + 2].toInt() and 0xFE).toLong() shl 14) or
+            ((data[ptsStart + 3].toInt() and 0xFF).toLong() shl 7) or
+            ((data[ptsStart + 4].toInt() and 0xFE).toLong() shr 1)
     }
 
     /**

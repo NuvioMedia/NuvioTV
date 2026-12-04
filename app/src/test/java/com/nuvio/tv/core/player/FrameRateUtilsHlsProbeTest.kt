@@ -270,15 +270,15 @@ class FrameRateUtilsHlsProbeTest {
         )
     }
 
-    private fun pmtSection(pcrPid: Int, videoPid: Int, audioPid: Int): ByteArray {
+    private fun pmtSection(pcrPid: Int, videoPid: Int, audioPid: Int, videoStreamType: Int = 0x1B): ByteArray {
         // 9 fixed bytes + 2 streams * 5 + crc 4 = 23 = 0x17
         return byteArrayOf(
             0x02, 0xB0.toByte(), 0x17,
             0x00, 0x01, 0xC1.toByte(), 0x00, 0x00,
             (0xE0 or ((pcrPid shr 8) and 0x1F)).toByte(), (pcrPid and 0xFF).toByte(),
             0xF0.toByte(), 0x00,
-            // video stream: H.264
-            0x1B, (0xE0 or ((videoPid shr 8) and 0x1F)).toByte(), (videoPid and 0xFF).toByte(),
+            // video stream
+            videoStreamType.toByte(), (0xE0 or ((videoPid shr 8) and 0x1F)).toByte(), (videoPid and 0xFF).toByte(),
             0xF0.toByte(), 0x00,
             // audio stream: AAC ADTS
             0x0F, (0xE0 or ((audioPid shr 8) and 0x1F)).toByte(), (audioPid and 0xFF).toByte(),
@@ -306,12 +306,17 @@ class FrameRateUtilsHlsProbeTest {
         return tsPacket(videoPid, pusi = true, pes)
     }
 
-    private fun buildTsSegment(videoFrameCount: Int, ptsStep90k: Long): ByteArray {
+    private fun buildTsSegment(
+        videoFrameCount: Int,
+        ptsStep90k: Long,
+        ptsStart90k: Long = 900_000L,
+        videoStreamType: Int = 0x1B
+    ): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         // PAT (pid 0) -> PMT pid 0x100 ; PMT -> video pid 0x101, audio pid 0x102
         out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
-        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102)))
-        var pts = 900_000L // arbitrary start offset
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102, videoStreamType)))
+        var pts = ptsStart90k
         repeat(videoFrameCount) {
             out.write(pesPacketWithPts(0x101, pts))
             pts += ptsStep90k
@@ -346,6 +351,64 @@ class FrameRateUtilsHlsProbeTest {
     fun `measureFrameRateFromTransportStream returns null for non-TS data`() {
         assertNull(FrameRateUtils.measureFrameRateFromTransportStream(ByteArray(4096) { 0xAB.toByte() }))
         assertNull(FrameRateUtils.measureFrameRateFromTransportStream("#EXTM3U\n".toByteArray()))
+    }
+
+    @Test
+    fun `measureFrameRateFromTransportStream handles PTS above 2^31`() {
+        // 33-bit PTS crossing the Int sign boundary must not wrap negative.
+        val segment = buildTsSegment(
+            videoFrameCount = 60,
+            ptsStep90k = 3600,
+            ptsStart90k = 4_000_000_000L
+        )
+        val detection = FrameRateUtils.measureFrameRateFromTransportStream(segment)
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `measureFrameRateFromTransportStream accepts SAMPLE-AES stream type 0xDB`() {
+        val segment = buildTsSegment(
+            videoFrameCount = 60,
+            ptsStep90k = 3600,
+            videoStreamType = 0xDB
+        )
+        val detection = FrameRateUtils.measureFrameRateFromTransportStream(segment)
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `parseHlsMasterVariant reads frame rate and resolution attributes`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080,FRAME-RATE=23.976
+            low.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=20000000,RESOLUTION=3840x2160,FRAME-RATE=24
+            high.m3u8
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val variant = FrameRateUtils.parseHlsMasterVariant(playlist)
+        assertNotNull(variant)
+        assertEquals("high.m3u8", variant!!.uri)
+        assertEquals(24f, variant.frameRate!!, 0.001f)
+        assertEquals(3840, variant.width)
+        assertEquals(2160, variant.height)
+    }
+
+    @Test
+    fun `parseHlsMasterVariant ignores AVERAGE-BANDWIDTH when picking bandwidth`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1000000,BANDWIDTH=5000000
+            a.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=3000000
+            b.m3u8
+        """.trimIndent()
+        val variant = FrameRateUtils.parseHlsMasterVariant(playlist)
+        assertNotNull(variant)
+        assertEquals("a.m3u8", variant!!.uri)
+        assertEquals(5_000_000L, variant.bandwidth)
     }
 
     // ─────────────────────────────────────────────────────────────────────────
