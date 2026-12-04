@@ -38,6 +38,14 @@ object FrameRateUtils {
     private val NEXTLIB_HTTP_SCHEMES = setOf("http", "https")
     private val LIVE_STREAM_EXTENSIONS = listOf(".mpd", ".ism/manifest")
     private const val MKV_EXTENSION = ".mkv"
+    private const val HLS_PLAYLIST_MAX_BYTES = 4L * 1024 * 1024
+    private const val HLS_SEGMENT_PROBE_MAX_BYTES = 2L * 1024 * 1024 + 512L * 1024
+    private const val HLS_INIT_SEGMENT_MAX_BYTES = 1024L * 1024
+    private const val HLS_MAX_SEGMENTS_TO_PROBE = 3
+    private const val HLS_MIN_PES_SAMPLES = 40
+    private const val HLS_MAX_PES_SAMPLES = 400
+    private const val TS_PACKET_SIZE = 188
+    private const val TS_SYNC_BYTE = 0x47
     private const val SWITCH_POLL_INTERVAL_MS = 60L
     private const val SWITCH_REQUIRED_STABLE_POLLS = 2
     private const val RESOLUTION_MATCH_MIN_SHORT_SIDE = 720
@@ -838,6 +846,19 @@ object FrameRateUtils {
             val isMp4Detected = isMp4Source(targetUrl, mimeType, filename) || hasFtypAtom(tempFile)
             val isMkvDetected = isMkvSource(targetUrl, mimeType, filename) || hasEbmlHeader(tempFile)
 
+            // HLS playlists carry no container metadata the file probes can read; resolve the
+            // playlist to a media segment and measure its timestamps instead. On failure fall
+            // through to the regular file probes in case the mime hint was wrong.
+            if (isHlsSource(targetUrl, mimeType, filename) || fileStartsWithHlsPlaylist(tempFile)) {
+                detectFrameRateFromHlsPlaylist(
+                    context = context,
+                    playlistUrl = targetUrl,
+                    headers = headers,
+                    playlistFile = tempFile,
+                    isCancelled = isCancelled
+                )?.let { return it }
+            }
+
             if (headResult.success && tempFile.length() > 0) {
                 // For MP4/MKV files where moov/header is in the first 4MB, probe immediately.
                 // If moov is not in the first 4MB (Legacy MP4), skip local probing to save ~4.5s wasted parsing stall.
@@ -1547,6 +1568,634 @@ object FrameRateUtils {
             } catch (_: Exception) {
             }
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // HLS frame-rate probing
+    //
+    // m3u8 playlists expose no frame rate and the playlist bytes themselves are not media.
+    // Resolve master -> media playlist -> first clear segment, then measure the frame rate
+    // from the segment: MPEG-TS via PES PTS timestamps (works even for SAMPLE-AES, whose PES
+    // headers stay cleartext), fMP4 via the local NextLib/MediaExtractor probes.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    internal data class HlsMediaSegment(
+        val uri: String,
+        val byteRangeStart: Long?,
+        val byteRangeLength: Long?,
+        val sequenceNumber: Long,
+        val keyMethod: String?,
+        val keyUri: String?,
+        val keyIv: String?
+    ) {
+        val aes128Encrypted: Boolean get() = keyMethod == "AES-128"
+    }
+
+    internal data class HlsMediaPlaylist(
+        val segments: List<HlsMediaSegment>,
+        val initUri: String?
+    )
+
+    internal fun isHlsSource(
+        sourceUrl: String,
+        mimeType: String? = null,
+        filename: String? = null
+    ): Boolean {
+        if (!mimeType.isNullOrBlank()) {
+            val normalized = mimeType.lowercase(Locale.ROOT)
+            if (normalized.contains("mpegurl") || normalized.contains("m3u8")) return true
+        }
+        filename?.lowercase(Locale.ROOT)?.let {
+            if (it.endsWith(".m3u8") || it.endsWith(".m3u")) return true
+        }
+        val normalized = sourceUrl.substringBefore('?').lowercase(Locale.ROOT)
+        return normalized.endsWith(".m3u8") || normalized.endsWith(".m3u")
+    }
+
+    private fun fileStartsWithHlsPlaylist(file: java.io.File): Boolean {
+        if (!file.exists() || file.length() < 7L) return false
+        return runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val bytes = ByteArray(32)
+                val read = raf.read(bytes)
+                if (read <= 0) return false
+                String(bytes, 0, read, Charsets.UTF_8).trimStart().startsWith("#EXTM3U")
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun readPlaylistTextIfPlaylist(file: java.io.File): String? {
+        if (!file.exists() || file.length() <= 0L) return null
+        return runCatching {
+            val length = file.length().coerceAtMost(HLS_PLAYLIST_MAX_BYTES)
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val bytes = ByteArray(length.toInt())
+                raf.readFully(bytes)
+                String(bytes, Charsets.UTF_8).takeIf {
+                    it.trimStart().startsWith("#EXTM3U")
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun fetchHttpGetBytes(
+        url: String,
+        headers: Map<String, String>,
+        maxBytes: Long,
+        isCancelled: () -> Boolean = NEVER_CANCELLED
+    ): ByteArray? {
+        if (isCancelled()) return null
+        val requestBuilder = okhttp3.Request.Builder().url(url)
+        if (headers.none { it.key.equals("User-Agent", ignoreCase = true) }) {
+            requestBuilder.header("User-Agent", com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
+        }
+        headers.forEach { (k, v) ->
+            if (v.isNotBlank() && !k.equals("Range", ignoreCase = true)) {
+                requestBuilder.header(k, v)
+            }
+        }
+        val call = probeHttpClient.newCall(requestBuilder.build())
+        return try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "fetchHttpGetBytes server returned ${response.code} for $url")
+                    return null
+                }
+                val body = response.body ?: return null
+                body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (total < maxBytes) {
+                        if (isCancelled()) {
+                            call.cancel()
+                            return null
+                        }
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), maxBytes - total).toInt())
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        total += read
+                    }
+                    out.toByteArray()
+                }
+            }
+        } catch (e: Exception) {
+            call.cancel()
+            Log.w(TAG, "fetchHttpGetBytes failed for $url: ${e.message}")
+            null
+        }
+    }
+
+    internal fun resolvePlaylistUri(base: String, ref: String): String {
+        if (ref.startsWith("http://", ignoreCase = true) ||
+            ref.startsWith("https://", ignoreCase = true)
+        ) {
+            return ref
+        }
+        return try {
+            val resolved = java.net.URI(base).resolve(ref).toString()
+            if (resolved.isNotBlank()) resolved else fallbackResolvePlaylistUri(base, ref)
+        } catch (_: Exception) {
+            fallbackResolvePlaylistUri(base, ref)
+        }
+    }
+
+    private fun fallbackResolvePlaylistUri(base: String, ref: String): String {
+        return when {
+            ref.startsWith("//") -> {
+                val scheme = base.substringBefore("://", missingDelimiterValue = "https")
+                "$scheme:$ref"
+            }
+            ref.startsWith('/') -> {
+                val schemeEnd = base.indexOf("://")
+                if (schemeEnd > 0) base.substring(0, schemeEnd + 3) +
+                    base.substring(schemeEnd + 3).substringBefore('/') + ref
+                else ref
+            }
+            else -> base.substringBeforeLast('/', missingDelimiterValue = "")
+                .substringBefore('?') + "/" + ref
+        }
+    }
+
+    internal fun isHlsMasterPlaylist(playlist: String): Boolean {
+        return playlist.lineSequence().any {
+            it.trimStart().startsWith("#EXT-X-STREAM-INF") ||
+                it.trimStart().startsWith("#EXT-X-I-FRAME-STREAM-INF")
+        }
+    }
+
+    internal fun parseHlsMasterVariantUri(playlist: String): String? {
+        var bestBandwidth = -1L
+        var bestUri: String? = null
+        var pendingBandwidth = -1L
+        var hasPendingVariant = false
+        for (rawLine in playlist.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("#EXT-X-STREAM-INF")) {
+                pendingBandwidth = Regex("BANDWIDTH=(\\d+)")
+                    .find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
+                hasPendingVariant = true
+            } else if (line.startsWith("#")) {
+                continue
+            } else if (hasPendingVariant) {
+                if (pendingBandwidth > bestBandwidth || bestUri == null) {
+                    bestBandwidth = pendingBandwidth
+                    bestUri = line
+                }
+                hasPendingVariant = false
+                pendingBandwidth = -1L
+            }
+        }
+        return bestUri
+    }
+
+    internal fun parseHlsMediaPlaylist(playlist: String): HlsMediaPlaylist? {
+        if (!playlist.trimStart().startsWith("#EXTM3U")) return null
+        var initUri: String? = null
+        var mediaSequence = 0L
+        var segmentIndex = 0L
+        var keyMethod: String? = null
+        var keyUri: String? = null
+        var keyIv: String? = null
+        var pendingByteRange: Pair<Long, Long>? = null
+        val segments = ArrayList<HlsMediaSegment>()
+        val uriAttribute = Regex("URI=\"([^\"]+)\"")
+        val ivAttribute = Regex("IV=0x([0-9a-fA-F]+)")
+        val byteRangePattern = Regex("(\\d+)(?:@(\\d+))?")
+        val keyMethodPattern = Regex("METHOD=([A-Za-z0-9-]+)")
+        val mediaSequencePattern = Regex("MEDIA-SEQUENCE:(\\d+)")
+
+        for (rawLine in playlist.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            when {
+                line.startsWith("#EXT-X-I-FRAMES-ONLY") -> return null
+                line.startsWith("#EXT-X-MEDIA-SEQUENCE") -> {
+                    mediaSequence = mediaSequencePattern.find(line)
+                        ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: mediaSequence
+                }
+                line.startsWith("#EXT-X-MAP") -> {
+                    if (initUri == null && !line.contains("BYTERANGE")) {
+                        initUri = uriAttribute.find(line)?.groupValues?.getOrNull(1)
+                    }
+                }
+                line.startsWith("#EXT-X-KEY") -> {
+                    val method = keyMethodPattern.find(line)
+                        ?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT)
+                    if (method == null) continue
+                    keyMethod = method
+                    if (method == "NONE") {
+                        keyUri = null
+                        keyIv = null
+                    } else {
+                        keyUri = uriAttribute.find(line)?.groupValues?.getOrNull(1)
+                        keyIv = ivAttribute.find(line)?.groupValues?.getOrNull(1)
+                    }
+                }
+                line.startsWith("#EXT-X-BYTERANGE") -> {
+                    val spec = line.substringAfter(':').trim()
+                    val match = byteRangePattern.find(spec)
+                    if (match != null) {
+                        val length = match.groupValues[1].toLongOrNull()
+                        val offset = match.groupValues.getOrNull(2)?.toLongOrNull()
+                        pendingByteRange = if (length != null && length > 0 && offset != null) {
+                            length to offset
+                        } else {
+                            // Relative or missing offsets cannot be fetched reliably.
+                            -1L to -1L
+                        }
+                    }
+                }
+                line.startsWith("#") -> Unit
+                else -> {
+                    val range = pendingByteRange
+                    pendingByteRange = null
+                    if (range != null && range.first < 0) {
+                        segmentIndex++
+                        continue
+                    }
+                    segments += HlsMediaSegment(
+                        uri = line,
+                        byteRangeStart = range?.second,
+                        byteRangeLength = range?.first?.takeIf { it > 0 },
+                        sequenceNumber = mediaSequence + segmentIndex,
+                        keyMethod = keyMethod,
+                        keyUri = keyUri,
+                        keyIv = keyIv
+                    )
+                    segmentIndex++
+                }
+            }
+        }
+        if (segments.isEmpty()) return null
+        return HlsMediaPlaylist(segments = segments, initUri = initUri)
+    }
+
+    private fun detectFrameRateFromHlsPlaylist(
+        context: Context,
+        playlistUrl: String,
+        headers: Map<String, String>,
+        playlistFile: java.io.File?,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        var playlistText = playlistFile?.let(::readPlaylistTextIfPlaylist)
+        var currentUrl = playlistUrl
+        if (playlistText == null) {
+            playlistText = fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
+                ?.toString(Charsets.UTF_8)
+                ?: return null
+        }
+        if (!playlistText.trimStart().startsWith("#EXTM3U")) return null
+
+        if (isHlsMasterPlaylist(playlistText)) {
+            val variantUri = parseHlsMasterVariantUri(playlistText) ?: return null
+            currentUrl = resolvePlaylistUri(currentUrl, variantUri)
+            playlistText = fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
+                ?.toString(Charsets.UTF_8)
+                ?: return null
+            if (!playlistText.trimStart().startsWith("#EXTM3U")) return null
+        }
+
+        val media = parseHlsMediaPlaylist(playlistText) ?: return null
+        val initUrl = media.initUri?.let { resolvePlaylistUri(currentUrl, it) }
+
+        for (segment in media.segments.asSequence().take(HLS_MAX_SEGMENTS_TO_PROBE)) {
+            if (isCancelled()) return null
+            val segmentUrl = resolvePlaylistUri(currentUrl, segment.uri)
+            detectFrameRateFromHlsSegment(
+                context = context,
+                segmentUrl = segmentUrl,
+                headers = headers,
+                byteRangeStart = segment.byteRangeStart,
+                byteRangeLength = segment.byteRangeLength,
+                sequenceNumber = segment.sequenceNumber,
+                keyMethod = segment.keyMethod,
+                keyUri = segment.keyUri?.let { resolvePlaylistUri(currentUrl, it) },
+                keyIv = segment.keyIv,
+                initUrl = initUrl,
+                isCancelled = isCancelled
+            )?.let { return it }
+        }
+        return null
+    }
+
+    private fun detectFrameRateFromHlsSegment(
+        context: Context,
+        segmentUrl: String,
+        headers: Map<String, String>,
+        byteRangeStart: Long?,
+        byteRangeLength: Long?,
+        sequenceNumber: Long,
+        keyMethod: String?,
+        keyUri: String?,
+        keyIv: String?,
+        initUrl: String?,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        val segmentFile = try {
+            java.io.File.createTempFile("afr_hls_seg_", ".tmp", context.cacheDir)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to create temp file for HLS AFR probe: ${e.message}")
+            return null
+        }
+        try {
+            val maxBytes = if (byteRangeLength != null && byteRangeLength > 0) {
+                byteRangeLength.coerceAtMost(HLS_SEGMENT_PROBE_MAX_BYTES)
+            } else {
+                HLS_SEGMENT_PROBE_MAX_BYTES
+            }
+            val rangeHeader = when {
+                byteRangeLength != null && byteRangeLength > 0 && byteRangeStart != null ->
+                    "bytes=$byteRangeStart-${byteRangeStart + byteRangeLength - 1}"
+                byteRangeLength != null -> return null
+                else -> "bytes=0-${maxBytes - 1}"
+            }
+            val result = fetchHttpRangeToFile(
+                url = segmentUrl,
+                headers = headers,
+                rangeHeader = rangeHeader,
+                maxBytes = maxBytes,
+                targetFile = segmentFile,
+                fileOffset = 0L,
+                isCancelled = isCancelled
+            )
+            if (!result.success || segmentFile.length() <= 0L) return null
+            // A byte-range request the server ignored (HTTP 200) would hand back the file start,
+            // which is only correct when the wanted range starts at 0.
+            if (byteRangeLength != null && !result.rangeSatisfied &&
+                (byteRangeStart ?: 0L) != 0L
+            ) {
+                return null
+            }
+
+            var data = segmentFile.readBytes()
+            if (data.isEmpty()) return null
+
+            if (keyMethod == "AES-128") {
+                if (byteRangeLength != null) return null
+                data = decryptHlsAes128Segment(
+                    data = data,
+                    keyUri = keyUri,
+                    keyIv = keyIv,
+                    sequenceNumber = sequenceNumber,
+                    headers = headers,
+                    isCancelled = isCancelled
+                ) ?: return null
+            }
+
+            if (tsSyncOffset(data) != null) {
+                return measureFrameRateFromTransportStream(data)
+            }
+
+            if (looksLikeFragmentedMp4(data)) {
+                return probeHlsFmp4Segment(
+                    context = context,
+                    segmentData = data,
+                    initUrl = initUrl,
+                    headers = headers,
+                    isCancelled = isCancelled
+                )
+            }
+            return null
+        } catch (e: Exception) {
+            Log.w(TAG, "HLS AFR segment probe failed: ${e.message}")
+            return null
+        } finally {
+            runCatching { segmentFile.delete() }
+        }
+    }
+
+    private fun probeHlsFmp4Segment(
+        context: Context,
+        segmentData: ByteArray,
+        initUrl: String?,
+        headers: Map<String, String>,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        val probeFile = try {
+            java.io.File.createTempFile("afr_hls_fmp4_", ".mp4", context.cacheDir)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to create temp file for HLS fMP4 AFR probe: ${e.message}")
+            return null
+        }
+        try {
+            if (!initUrl.isNullOrBlank() && !isCancelled()) {
+                val initBytes = fetchHttpGetBytes(
+                    url = initUrl,
+                    headers = headers,
+                    maxBytes = HLS_INIT_SEGMENT_MAX_BYTES,
+                    isCancelled = isCancelled
+                )
+                if (initBytes != null && initBytes.isNotEmpty()) {
+                    probeFile.writeBytes(initBytes)
+                }
+            }
+            probeFile.appendBytes(segmentData)
+            return detectFrameRateFromLocalFile(
+                context = context,
+                file = probeFile,
+                allowTimestampSampling = true
+            )
+        } finally {
+            runCatching { probeFile.delete() }
+        }
+    }
+
+    /**
+     * Decrypts an AES-128 (full-file) HLS segment. The IV comes from the playlist's EXT-X-KEY
+     * IV attribute, or defaults to the segment's media sequence number as a 128-bit big-endian
+     * value per RFC 8216.
+     */
+    private fun decryptHlsAes128Segment(
+        data: ByteArray,
+        keyUri: String?,
+        keyIv: String?,
+        sequenceNumber: Long,
+        headers: Map<String, String>,
+        isCancelled: () -> Boolean
+    ): ByteArray? {
+        if (keyUri.isNullOrBlank() || isCancelled()) return null
+        val usable = data.size - (data.size % 16)
+        if (usable <= 0) return null
+        val keyBytes = fetchHttpGetBytes(keyUri, headers, 64L, isCancelled)
+            ?.takeIf { it.size == 16 || it.size == 24 || it.size == 32 }
+            ?: return null
+        val iv = hlsAes128Iv(keyIv, sequenceNumber) ?: return null
+        return runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/CBC/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(keyBytes, "AES"),
+                javax.crypto.spec.IvParameterSpec(iv)
+            )
+            cipher.doFinal(data, 0, usable)
+        }.getOrNull()
+    }
+
+    internal fun hlsAes128Iv(keyIv: String?, sequenceNumber: Long): ByteArray? {
+        if (!keyIv.isNullOrBlank()) {
+            val hex = keyIv.removePrefix("0x").removePrefix("0X")
+            if (hex.length == 32) {
+                return runCatching {
+                    ByteArray(16) { i ->
+                        hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                    }
+                }.getOrNull()
+            }
+            return null
+        }
+        val iv = ByteArray(16)
+        var value = sequenceNumber
+        for (i in 15 downTo 8) {
+            iv[i] = (value and 0xFF).toByte()
+            value = value ushr 8
+        }
+        return iv
+    }
+
+    private fun looksLikeFragmentedMp4(data: ByteArray): Boolean {
+        if (data.size < 8) return false
+        val type = String(data, 4, 4, Charsets.US_ASCII)
+        return type == "styp" || type == "ftyp" || type == "moof" || type == "free" || type == "skip"
+    }
+
+    private fun tsSyncOffset(data: ByteArray): Int? {
+        val limit = minOf(TS_PACKET_SIZE, data.size)
+        for (candidate in 0 until limit) {
+            var ok = true
+            for (packet in 0 until 3) {
+                val index = candidate + packet * TS_PACKET_SIZE
+                if (index >= data.size || (data[index].toInt() and 0xFF) != TS_SYNC_BYTE) {
+                    ok = false
+                    break
+                }
+            }
+            if (ok) return candidate
+        }
+        return null
+    }
+
+    /**
+     * Measures the frame rate of an MPEG-TS segment from video PES PTS timestamps.
+     * Encoders emit one PES per frame, so PES count over the PTS span gives the frame rate.
+     * PES headers stay cleartext even under SAMPLE-AES encryption.
+     */
+    internal fun measureFrameRateFromTransportStream(data: ByteArray): FrameRateDetection? {
+        val start = tsSyncOffset(data) ?: return null
+        var pmtPid = -1
+        var videoPid = -1
+        val ptsList = ArrayList<Long>(HLS_MAX_PES_SAMPLES)
+
+        var offset = start
+        while (offset + TS_PACKET_SIZE <= data.size && ptsList.size < HLS_MAX_PES_SAMPLES) {
+            val packetStart = offset
+            offset += TS_PACKET_SIZE
+            if ((data[packetStart].toInt() and 0xFF) != TS_SYNC_BYTE) break
+            val pusi = (data[packetStart + 1].toInt() and 0x40) != 0
+            val pid = ((data[packetStart + 1].toInt() and 0x1F) shl 8) or
+                (data[packetStart + 2].toInt() and 0xFF)
+            val adaptation = (data[packetStart + 3].toInt() shr 4) and 0x3
+            if (adaptation == 0 || adaptation == 2) continue
+            var payload = packetStart + 4
+            if (adaptation == 3) {
+                val adaptationLength = data[payload].toInt() and 0xFF
+                payload += 1 + adaptationLength
+            }
+            val packetEnd = packetStart + TS_PACKET_SIZE
+            if (payload >= packetEnd) continue
+
+            when {
+                pid == 0 && pusi -> {
+                    pmtPid = parseTsPatPmtPid(data, payload, packetEnd) ?: pmtPid
+                }
+                pid == pmtPid && pmtPid >= 0 && pusi -> {
+                    videoPid = parseTsPmtVideoPid(data, payload, packetEnd) ?: videoPid
+                }
+                pid == videoPid && videoPid >= 0 && pusi -> {
+                    parseTsPesPts(data, payload, packetEnd)?.let { ptsList.add(it) }
+                }
+            }
+        }
+
+        if (ptsList.size < HLS_MIN_PES_SAMPLES) return null
+        val ptsTimestampsUs = ptsList.map { it * 1_000_000L / 90_000L }
+        val averageFrameDurationUs =
+            averageSampleDurationUs(ptsTimestampsUs, skipFirst = 2, skipLast = 4) ?: return null
+        val measured = 1_000_000f / averageFrameDurationUs
+        if (!isValidVideoFrameRate(measured)) return null
+        return FrameRateDetection(
+            raw = measured,
+            snapped = snapProbeRateByFrameDuration(measured, averageFrameDurationUs)
+        )
+    }
+
+    private fun tsSectionBounds(data: ByteArray, payload: Int, end: Int): Pair<Int, Int>? {
+        val section = payload + 1 + (data[payload].toInt() and 0xFF)
+        if (section + 3 > end) return null
+        val sectionLength = ((data[section + 1].toInt() and 0x0F) shl 8) or
+            (data[section + 2].toInt() and 0xFF)
+        val sectionEnd = section + 3 + sectionLength - 4
+        if (sectionEnd > end) return null
+        return section to sectionEnd
+    }
+
+    private fun parseTsPatPmtPid(data: ByteArray, payload: Int, end: Int): Int? {
+        val (section, sectionEnd) = tsSectionBounds(data, payload, end) ?: return null
+        if ((data[section].toInt() and 0xFF) != 0x00) return null
+        var i = section + 8
+        while (i + 4 <= sectionEnd) {
+            val programNumber = ((data[i].toInt() and 0xFF) shl 8) or
+                (data[i + 1].toInt() and 0xFF)
+            if (programNumber != 0) {
+                return ((data[i + 2].toInt() and 0x1F) shl 8) or
+                    (data[i + 3].toInt() and 0xFF)
+            }
+            i += 4
+        }
+        return null
+    }
+
+    private fun parseTsPmtVideoPid(data: ByteArray, payload: Int, end: Int): Int? {
+        val (section, sectionEnd) = tsSectionBounds(data, payload, end) ?: return null
+        if ((data[section].toInt() and 0xFF) != 0x02 || section + 12 > sectionEnd) return null
+        val programInfoLength = ((data[section + 10].toInt() and 0x0F) shl 8) or
+            (data[section + 11].toInt() and 0xFF)
+        var i = section + 12 + programInfoLength
+        while (i + 5 <= sectionEnd) {
+            val streamType = data[i].toInt() and 0xFF
+            val pid = ((data[i + 1].toInt() and 0x1F) shl 8) or
+                (data[i + 2].toInt() and 0xFF)
+            if (streamType == 0x02 || streamType == 0x1B || streamType == 0x24 || streamType == 0xEA) {
+                return pid
+            }
+            val esInfoLength = ((data[i + 3].toInt() and 0x0F) shl 8) or
+                (data[i + 4].toInt() and 0xFF)
+            i += 5 + esInfoLength
+        }
+        return null
+    }
+
+    private fun parseTsPesPts(data: ByteArray, payload: Int, end: Int): Long? {
+        if (payload + 14 > end) return null
+        if (data[payload].toInt() != 0 ||
+            data[payload + 1].toInt() != 0 ||
+            data[payload + 2].toInt() != 1
+        ) {
+            return null
+        }
+        val streamId = data[payload + 3].toInt() and 0xFF
+        if (streamId !in 0xE0..0xEF) return null
+        val ptsDtsFlags = (data[payload + 7].toInt() shr 6) and 0x3
+        if (ptsDtsFlags < 2) return null
+        val ptsStart = payload + 9
+        if (ptsStart + 5 > end) return null
+        val pts = ((data[ptsStart].toInt() and 0x0E) shl 29) or
+            ((data[ptsStart + 1].toInt() and 0xFF) shl 22) or
+            ((data[ptsStart + 2].toInt() and 0xFE) shl 14) or
+            ((data[ptsStart + 3].toInt() and 0xFF) shl 7) or
+            ((data[ptsStart + 4].toInt() and 0xFE) shr 1)
+        return pts.toLong()
     }
 
     /**
