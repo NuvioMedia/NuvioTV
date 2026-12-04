@@ -2960,7 +2960,9 @@ private fun PlayerControlsOverlay(
                         Text(
                             text = episodeInfo,
                             modifier = Modifier.reportRightEdge("episode", titleRights),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                textDirection = (localizedEpisodeTitle ?: seasonEpisodeCode).contentTextDirection()
+                            ),
                             color = Color.White.copy(alpha = 0.9f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

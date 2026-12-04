@@ -129,6 +129,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.SmoothDownscaleTransformation
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 private const val EPISODE_CARD_CONTENT_TYPE = "episode_card"
 private const val EPISODE_SCROLL_REPEAT_THROTTLE_MS = 80L
@@ -1157,16 +1158,19 @@ private fun EpisodeCard(
                     )
                 }
 
+                val episodeName = episode.title.localizeEpisodeTitle(context)
                 FocusMarqueeText(
-                    text = episode.title.localizeEpisodeTitle(context),
+                    text = episodeName,
                     focused = isFocused && !suppressMarquee,
-                    style = titleStyle,
+                    modifier = Modifier.align(episodeName.contentTextDirection().toAbsoluteAlignment()),
+                    style = titleStyle.copy(textDirection = episodeName.contentTextDirection()),
                     color = textPrimary,
                 )
 
                 if (description.isNotBlank()) {
                     Text(
                         text = description,
+                        modifier = Modifier.align(description.contentTextDirection().toAbsoluteAlignment()),
                         style = descriptionStyle.copy(textDirection = description.contentTextDirection()),
                         maxLines = cardMetrics.descriptionMaxLines,
                         overflow = TextOverflow.Ellipsis
