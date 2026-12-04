@@ -143,6 +143,14 @@
   <string name="cw_new_episode">Νέο επεισόδιο</string>
   <string name="cw_new_episode_short">Νέο</string>
   <string name="cw_new_season">Νέα σεζόν</string>
+  <string name="cw_premiere">Πρεμιέρα</string>
+  <string name="cw_premiere_date">Πρεμιέρα %1$s</string>
+  <string name="cw_premiere_today">Πρεμιέρα σήμερα</string>
+  <string name="cw_premiere_tomorrow">Πρεμιέρα αύριο</string>
+  <plurals name="cw_premiere_in_days">
+    <item quantity="one">Πρεμιέρα σε %d ημέρα</item>
+    <item quantity="other">Πρεμιέρα σε %d ημέρες</item>
+  </plurals>
   <string name="cw_resume">Συνέχεια</string>
   <string name="cw_percent_watched">%1$d%% προβλήθηκε</string>
   <string name="cw_hours_min_left">%1$d ώρ. %2$d λεπ. απομένουν</string>
@@ -544,7 +552,7 @@
   <string name="advanced_compose_highlighter">Επισήμανση Compose</string>
   <string name="advanced_compose_highlighter_subtitle">Αναβόσβημα περιγραμμάτων γύρω από στοιχεία UI που επανασυντίθενται για αποσφαλμάτωση απόδοσης.</string>
   <string name="advanced_clear_cw_cache">Καθαρισμός προσωρινής μνήμης Συνέχεια παρακολούθησης</string>
-  <string name="advanced_clear_cw_cache_subtitle">Αφαίρεση αποθηκευμένων μικρογραφιών, τίτλων και δεδομένων εμπλουτισμού για τη Συνέχεια παρακολούθησης</string>
+  <string name="advanced_clear_cw_cache_subtitle">Αφαίρεση αποθηκευμένων μικρογραφιών, τίτλων και δεδομένων εμπλουτισμού για τη Συνέχεια παρακολούθησης και νέος έλεγχος των προγραμμάτων του ημερολογίου</string>
   <string name="advanced_clear_cw_cache_done">Η προσωρινή μνήμη καθαρίστηκε</string>
   <string name="advanced_remember_last_profile">Απομνημόνευση τελευταίου προφίλ</string>
   <string name="advanced_remember_last_profile_subtitle">Απομνημόνευση του τελευταίου επιλεγμένου προφίλ κατά την εκκίνηση</string>
@@ -854,6 +862,7 @@
   <string name="sub_org_none_desc">Εμφάνιση υποτίτλων με την προεπιλεγμένη σειρά αποτελεσμάτων πρόσθετου.</string>
   <string name="sub_org_by_lang_desc">Ομαδοποίηση υποτίτλων ανά γλώσσα.</string>
   <string name="sub_org_by_addon_desc">Ομαδοποίηση υποτίτλων ανά πηγή πρόσθετου.</string>
+  <string name="sub_show_only_preferred_languages_needs_language">Επιλέξτε πρώτα μια προτιμώμενη ή δευτερεύουσα γλώσσα υποτίτλων</string>
   <string name="sub_strip_sdh">Αφαίρεση υποτίτλων SDH</string>
   <string name="sub_strip_sdh_desc">Απόκρυψη περιγραφών ήχου και ετικετών ομιλητών από τους υποτίτλους κειμένου</string>
   <!-- PlaybackAutoPlaySettings -->
@@ -963,6 +972,7 @@
   <string name="layout_discover_location_in_sidebar_desc">Η Ανακάλυψη έχει δικό της στοιχείο στο πλαϊνό πάνελ.</string>
   <string name="layout_poster_labels">Εμφάνιση ετικετών αφισών</string>
   <string name="layout_poster_labels_sub">Εμφάνιση τίτλων κάτω από τις αφίσες σε σειρές, πλέγμα και «Προβολή όλων».</string>
+  <string name="layout_modern_poster_labels_sub">Εμφάνιση τίτλου και έτους κάτω από τις αφίσες στις σειρές της Αρχικής.</string>
   <string name="layout_addon_name">Εμφάνιση ονόματος πρόσθετου</string>
   <string name="layout_addon_name_sub">Εμφάνιση ονόματος πηγής κάτω από τους τίτλους καταλόγων.</string>
   <string name="layout_catalog_type">Εμφάνιση τύπου καταλόγου</string>
@@ -985,6 +995,8 @@
   <string name="layout_cw_enabled_sub">Εμφάνιση της σειράς Συνέχεια παρακολούθησης στην αρχική οθόνη.</string>
   <string name="layout_use_episode_thumbnails_cw">Χρήση μικρογραφιών επεισοδίων στη Συνέχεια παρακολούθησης</string>
   <string name="layout_use_episode_thumbnails_cw_sub">Χρήση μικρογραφιών επεισοδίων ως προεπιλεγμένη εικόνα. Όταν είναι ανενεργό, χρησιμοποιείται backdrop.</string>
+  <string name="layout_use_episode_thumbnails_calendar">Χρήση μικρογραφιών επεισοδίων στο Ημερολόγιο</string>
+  <string name="layout_use_episode_thumbnails_calendar_sub">Οι κάρτες αφισών δεν εμφανίζουν μικρογραφίες επεισοδίων, οπότε αυτό ισχύει μόνο για το ημερολόγιο επεισοδίων. Όταν είναι ανενεργό, χρησιμοποιείται backdrop.</string>
   <string name="layout_season_posters">Αφίσες σεζόν</string>
   <string name="layout_season_posters_sub">Εμφάνιση των σεζόν ως αφισών αντί για καρτέλες κειμένου, όταν υπάρχουν.</string>
   <string name="layout_blur_unwatched">Θόλωμα μη προβληθέντων επεισοδίων</string>
@@ -999,6 +1011,8 @@
   <string name="layout_episode_options_overlay_blur_desc">Χρήση διάταξης πλήρους οθόνης με θολωμένη εικόνα επεισοδίου.</string>
   <string name="layout_blur_cw_next_up">Θόλωμα μη προβληθέντων στο Συνέχεια παρακολούθησης</string>
   <string name="layout_blur_cw_next_up_sub">Θόλωμα μικρογραφιών επόμενου επεισοδίου στο Συνέχεια παρακολούθησης για αποφυγή spoilers.</string>
+  <string name="layout_blur_calendar">Θόλωμα μη προβληθέντων στο Ημερολόγιο</string>
+  <string name="layout_blur_calendar_sub">Οι κάρτες αφισών δεν εμφανίζουν μικρογραφίες επεισοδίων, οπότε αυτό ισχύει μόνο για το ημερολόγιο επεισοδίων.</string>
   <string name="layout_next_up_furthest_episode">Επόμενο από το πιο προχωρημένο επεισόδιο</string>
   <string name="layout_next_up_furthest_episode_sub">Εμφάνιση επόμενου επεισοδίου με βάση το πιο προχωρημένο προβληθέν επεισόδιο. Απενεργοποιήστε το για επαναπροβολές ώστε να χρησιμοποιείται το πιο πρόσφατα προβληθέν επεισόδιο.</string>
   <string name="layout_show_unaired_next_up">Εμφάνιση μη προβληθέντων επόμενων επεισοδίων</string>
@@ -1299,6 +1313,8 @@
   <string name="debrid_formatter_configure">Άνοιγμα επεξεργαστή web</string>
   <string name="debrid_formatter_reset_title">Επαναφορά μορφοποίησης</string>
   <string name="debrid_formatter_reset_subtitle">Επαναφορά προεπιλεγμένης μορφοποίησης πηγών.</string>
+  <string name="debrid_format_server_results">Χρήση για διακομιστές πολυμέσων</string>
+  <string name="debrid_format_server_results_description">Εμφάνιση των αποτελεσμάτων των διακομιστών πολυμέσων με αυτά τα πρότυπα αντί για τις συνηθισμένες λεπτομέρειές τους.</string>
   <string name="debrid_formatter_qr_instruction">Σαρώστε αυτόν τον κωδικό QR στο τηλέφωνό σας για να ρυθμίσετε τις πηγές Debrid.</string>
   <!-- Anime-Skip -->
   <string name="animeskip_title">Anime Skip</string>
@@ -1749,6 +1765,8 @@
   <string name="settings_p2p_profile_fast_description">Χρησιμοποιεί περισσότερες συνδέσεις με λήπτες για δύσκολα torrent ή torrent υψηλού ρυθμού μετάδοσης</string>
   <string name="settings_p2p_cache_size_title">Μέγεθος προσωρινής μνήμης torrent</string>
   <string name="settings_p2p_cache_size_description">Ληφθέντα δεδομένα torrent που διατηρούνται σε αυτή τη συσκευή για ταχύτερη επανάληψη</string>
+  <string name="settings_p2p_cache_memory_only">Μόνο στη μνήμη</string>
+  <string name="settings_p2p_cache_memory_only_description">Τα δεδομένα torrent παραμένουν στη μνήμη RAM και δεν εγγράφονται ποτέ στον χώρο αποθήκευσης. Αν μετακινηθείτε προς τα πίσω, γίνεται ξανά λήψη τους.</string>
   <string name="settings_p2p_cache_none">Χωρίς μόνιμη προσωρινή μνήμη</string>
   <string name="settings_p2p_cache_2_gb">2 GB</string>
   <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -1894,6 +1912,7 @@
   <string name="subtitle_dialog_title">Υπότιτλοι</string>
   <string name="subtitle_no_builtin">Δεν υπάρχουν ενσωματωμένοι υπότιτλοι</string>
   <string name="subtitle_loading_addon">Φόρτωση υποτίτλων από πρόσθετα…</string>
+  <string name="subtitle_no_subtitles_found">Δεν βρέθηκαν υπότιτλοι</string>
   <string name="subtitle_text_color">Χρώμα κειμένου</string>
   <string name="subtitle_outline_color">Χρώμα περιγράμματος</string>
   <string name="subtitle_reset_defaults">Επαναφορά προεπιλογών</string>
@@ -1988,6 +2007,26 @@
   <!-- LibraryScreen -->
   <string name="library_syncing">Συγχρονισμός βιβλιοθήκης Trakt…</string>
   <string name="library_title">Βιβλιοθήκη</string>
+  <string name="calendar_title">Ημερολόγιο</string>
+  <string name="calendar_today">Σήμερα</string>
+  <string name="calendar_tomorrow">Αύριο</string>
+  <string name="calendar_yesterday">Χθες</string>
+  <string name="calendar_updating">Ενημέρωση…</string>
+  <string name="calendar_empty_title">Δεν υπάρχουν επερχόμενα επεισόδια</string>
+  <string name="calendar_empty_subtitle">Τα νέα επεισόδια των σειρών της βιβλιοθήκης σας και όσων παρακολουθείτε εμφανίζονται εδώ</string>
+  <string name="calendar_view_month">Μήνας</string>
+  <string name="calendar_view_agenda">Ατζέντα</string>
+  <string name="calendar_previous_month">Προηγούμενος μήνας</string>
+  <string name="calendar_next_month">Επόμενος μήνας</string>
+  <string name="calendar_day_empty">Καμία προβολή</string>
+  <string name="calendar_aired">Προβλήθηκε</string>
+  <string name="calendar_upcoming">Επερχόμενο</string>
+  <string name="calendar_premiere">Πρεμιέρα</string>
+  <string name="calendar_next_airing">Επόμενο: %1$s</string>
+  <plurals name="calendar_episode_count">
+    <item quantity="one">%d επεισόδιο</item>
+    <item quantity="other">%d επεισόδια</item>
+  </plurals>
   <string name="library_filter_list">Λίστα</string>
   <string name="library_filter_type">Τύπος</string>
   <string name="library_filter_sort">Ταξινόμηση</string>
@@ -2167,8 +2206,8 @@
   <string name="custom_server_error_invalid_url">Εισάγετε έγκυρο URL Backend HTTP ή HTTPS.</string>
   <string name="custom_server_error_official_active">Το api.nuvio.tv είναι ο επίσημος διακομιστής και είναι ήδη επιλεγμένος.</string>
   <string name="custom_server_error_official_available">Το api.nuvio.tv είναι ο επίσημος διακομιστής. Κλείστε αυτό το παράθυρο διαλόγου και επιλέξτε «Χρήση επίσημου διακομιστή» για να επιστρέψετε.</string>
-  <string name="custom_server_error_connection">Δεν ήταν δυνατή η πρόσβαση στο endpoint ανακάλυψης. Ελέγξτε το URL και τη διαθεσιμότητα του διακομιστή.</string>
-  <string name="custom_server_error_http">Το endpoint ανακάλυψης επέστρεψε HTTP %1$d.</string>
+  <string name="custom_server_error_connection">Δεν ήταν δυνατή η πρόσβαση στο τελικό σημείο ανακάλυψης. Ελέγξτε το URL και τη διαθεσιμότητα του διακομιστή.</string>
+  <string name="custom_server_error_http">Το τελικό σημείο ανακάλυψης επέστρεψε HTTP %1$d.</string>
   <string name="custom_server_error_response_too_large">Το έγγραφο ανακάλυψης είναι μεγαλύτερο από το επιτρεπόμενο.</string>
   <string name="custom_server_error_invalid_document">Ο διακομιστής επέστρεψε μη έγκυρο έγγραφο ανακάλυψης.</string>
   <string name="custom_server_error_version">Αυτή η έκδοση εγγράφου ανακάλυψης δεν υποστηρίζεται.</string>
@@ -2332,6 +2371,7 @@
   <string name="nav_discover">Ανακάλυψη</string>
   <string name="nav_search">Αναζήτηση</string>
   <string name="nav_library">Βιβλιοθήκη</string>
+  <string name="nav_calendar">Ημερολόγιο</string>
   <string name="nav_addons">Πρόσθετα</string>
   <string name="nav_movies">Ταινίες</string>
   <string name="nav_series">Σειρές</string>
@@ -2349,6 +2389,10 @@
   <string name="update_close">Κλείσιμο</string>
   <string name="update_open_settings">Άνοιγμα Ρυθμίσεων</string>
   <string name="update_install">Εγκατάσταση</string>
+  <string name="update_optimized_install_title">Η εφαρμογή κλείνει κατά την ενημέρωση</string>
+  <string name="update_optimized_install_message">Με τη βελτιστοποίηση κατά την εγκατάσταση ενεργή, η εφαρμογή κλείνει όσο το Android εγκαθιστά και βελτιστοποιεί την ενημέρωση και δεν μπορεί να ανοίξει μέχρι να ολοκληρωθεί. Μπορεί να διαρκέσει περίπου ένα λεπτό. Είναι φυσιολογικό: περιμένετε και μετά ανοίξτε ξανά την εφαρμογή.</string>
+  <string name="update_optimized_install_message_reopens">Με τη βελτιστοποίηση κατά την εγκατάσταση ενεργή, η εφαρμογή κλείνει όσο το Android εγκαθιστά και βελτιστοποιεί την ενημέρωση και δεν μπορεί να ανοίξει μέχρι να ολοκληρωθεί. Μπορεί να διαρκέσει περίπου ένα λεπτό. Είναι φυσιολογικό: η εφαρμογή ανοίγει ξανά μόνη της όταν ολοκληρωθεί.</string>
+  <string name="update_use_system_installer">Χρήση της οθόνης εγκατάστασης του Android χωρίς βελτιστοποίηση</string>
   <string name="update_ignore">Αγνόηση</string>
   <string name="watchlist_added">Προστέθηκε στη watchlist</string>
   <string name="watchlist_removed">Αφαιρέθηκε από τη watchlist</string>
@@ -3034,9 +3078,9 @@
   <string name="debrid_stream_languages_preferred">Προτιμώμενες γλώσσες</string>
   <string name="debrid_stream_languages_required">Απαιτούμενες γλώσσες</string>
   <string name="debrid_stream_languages_excluded">Εξαιρούμενες γλώσσες</string>
-  <string name="debrid_stream_release_groups_required">Απαιτούμενα release groups</string>
-  <string name="debrid_stream_release_groups_excluded">Εξαιρούμενα release groups</string>
-  <string name="debrid_stream_release_groups_input_subtitle">Εισαγάγετε ένα group ανά γραμμή.</string>
+  <string name="debrid_stream_release_groups_required">Απαιτούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_stream_release_groups_excluded">Εξαιρούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_stream_release_groups_input_subtitle">Εισαγάγετε μία ομάδα ανά γραμμή.</string>
   <string name="settings_stream_badges_section">Στυλ Fusion</string>
   <string name="settings_stream_size_badges_title">Σήματα μεγέθους</string>
   <string name="settings_stream_size_badges_description">Εμφάνιση σημάτων μεγέθους αρχείου στα αποτελέσματα ροών και στα πάνελ πηγών του προγράμματος αναπαραγωγής.</string>
@@ -3110,10 +3154,10 @@
   <string name="debrid_picker_required_languages_subtitle">Εμφάνιση μόνο ροών με τις επιλεγμένες γλώσσες.</string>
   <string name="debrid_picker_excluded_languages_title">Εξαιρούμενες γλώσσες</string>
   <string name="debrid_picker_excluded_languages_subtitle">Απόκρυψη ροών όπου όλες οι γλώσσες είναι εξαιρούμενες.</string>
-  <string name="debrid_picker_required_release_groups_title">Απαιτούμενα release groups</string>
-  <string name="debrid_picker_required_release_groups_subtitle">Εμφάνιση μόνο των επιλεγμένων release groups.</string>
-  <string name="debrid_picker_excluded_release_groups_title">Εξαιρούμενα release groups</string>
-  <string name="debrid_picker_excluded_release_groups_subtitle">Απόκρυψη των επιλεγμένων release groups.</string>
+  <string name="debrid_picker_required_release_groups_title">Απαιτούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_picker_required_release_groups_subtitle">Εμφάνιση μόνο επιλεγμένων ομάδων κυκλοφορίας.</string>
+  <string name="debrid_picker_excluded_release_groups_title">Εξαιρούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_picker_excluded_release_groups_subtitle">Απόκρυψη επιλεγμένων ομάδων κυκλοφορίας.</string>
   <string name="debrid_selection_count_any">Οποιοδήποτε</string>
   <string name="debrid_size_range_any">Οποιοδήποτε</string>
   <string name="debrid_size_range_up_to">Έως %1$dGB</string>
@@ -3333,6 +3377,7 @@
   <string name="external_auto_next_loading">Φόρτωση επόμενου επεισοδίου…</string>
   <string name="licenses_attributions_torbox_body">Το Nuvio συνδέεται με το TorBox για έλεγχο ταυτότητας λογαριασμού, πρόσβαση στη βιβλιοθήκη cloud, ελέγχους προσωρινής μνήμης cache και λειτουργίες αναπαραγωγής στο cloud. Το Nuvio δεν συνδέεται ούτε υποστηρίζεται επίσημα από το TorBox.</string>
   <string name="web_stream_badge_load_error">Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων σημάτων ροής</string>
+  <string name="web_debrid_preset_detailed">Αναλυτικό πρότυπο</string>
   <string name="web_debrid_save_settings">Αποθήκευση ρυθμίσεων</string>
   <string name="diag_label_dv_bridge">Γέφυρα DV</string>
   <string name="settings_stream_badge_position_dialog_description">Επιλέξτε πού εμφανίζονται τα σήματα των ροών στις κάρτες ροών.</string>
