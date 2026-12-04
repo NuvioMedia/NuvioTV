@@ -94,7 +94,8 @@ class DolbyVisionLevel5SanitizationTest {
             sampleLength = sample.size,
             nalUnitLengthFieldLength = 4,
             blockAdditionalData = null,
-            dolbyVisionConfigBytes = null
+            dolbyVisionConfigBytes = null,
+            codecs = "dvhe.08.06"
         )
 
         val expected = buildLengthDelimitedSample(idrNal, elNal, rewrittenRpu)
@@ -120,7 +121,8 @@ class DolbyVisionLevel5SanitizationTest {
             sampleLength = sample.size,
             nalUnitLengthFieldLength = 4,
             blockAdditionalData = null,
-            dolbyVisionConfigBytes = null
+            dolbyVisionConfigBytes = null,
+            codecs = "dvhe.08.06"
         )
 
         assertSame(sample, result)
@@ -145,10 +147,10 @@ class DolbyVisionLevel5SanitizationTest {
         )
 
         val rawRpu = byteArrayOf(0x7C.toByte(), 0x01, 0x10, 0x20)
-        assertArrayEquals(rewrittenRpu, transformer.onDolbyVisionBlockAdditionalData(rawRpu, 0x64766343, null))
+        assertArrayEquals(rewrittenRpu, transformer.onDolbyVisionBlockAdditionalData(rawRpu, 0x64766343, null, "dvhe.08.06"))
 
         rewrite = false
-        assertNull(transformer.onDolbyVisionBlockAdditionalData(rawRpu, 0x64766343, null))
+        assertNull(transformer.onDolbyVisionBlockAdditionalData(rawRpu, 0x64766343, null, "dvhe.08.06"))
     }
 
     @Test
