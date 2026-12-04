@@ -22,6 +22,7 @@ import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.normalizeLanguageCode
 import com.nuvio.tv.domain.model.countryToLanguageCode
+import com.nuvio.tv.ui.util.formatEpisodeAirDateLabel
 import com.nuvio.tv.ui.util.parseEpisodeReleaseDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -3325,14 +3326,6 @@ private fun shouldFetchNextUpTmdbFallback(
     val hasThumbnail = item.info.thumbnail != null || video?.thumbnail.normalizeImageUrl() != null
     val hasReleaseDate = item.info.released != null || video?.released?.trim()?.takeIf { it.isNotEmpty() } != null
     return !(hasName && hasPoster && hasBackdrop && hasLogo && hasEpisodeTitle && hasEpisodeDescription && hasThumbnail && hasReleaseDate)
-}
-
-private fun formatEpisodeAirDateLabel(releaseDate: LocalDate): String {
-    val todayLocal = LocalDate.now(ZoneId.systemDefault())
-    val locale = Locale.getDefault()
-    val skeleton = if (releaseDate.year == todayLocal.year) "dMMM" else "dMMMy"
-    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
-    return DateTimeFormatter.ofPattern(pattern, locale).format(releaseDate)
 }
 
 private fun resolveNextUpReleaseState(
