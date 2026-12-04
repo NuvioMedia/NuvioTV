@@ -6,6 +6,10 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -16,10 +20,16 @@ class WeTrakrHttpClient(
 ) {
     private val mutex = Mutex()
     private val blockedUntil = mutableMapOf<String, Long>()
+    private val mutableQuotas = MutableStateFlow<Map<String, WeTrakrQuota>>(emptyMap())
+    val quotas: StateFlow<Map<String, WeTrakrQuota>> = mutableQuotas.asStateFlow()
 
     suspend fun associateAccountLimit(previousKey: String, accountKey: String) = mutex.withLock {
         blockedUntil.remove(previousKey)?.let { until ->
             blockedUntil[accountKey] = maxOf(until, blockedUntil[accountKey] ?: 0L)
+        }
+        mutableQuotas.update { quotas ->
+            val quota = quotas[previousKey] ?: return@update quotas
+            quotas - previousKey + (accountKey to (quotas[accountKey] ?: quota))
         }
     }
 
@@ -44,6 +54,11 @@ class WeTrakrHttpClient(
                 return@repeat
             }
             checkScope()
+            if (request.accessToken != null) {
+                response.weTrakrQuota(nowEpochMs())?.let { quota ->
+                    mutableQuotas.update { it + (request.limitKey to quota) }
+                }
+            }
             val retryAt = response.header("Retry-After")?.let { weTrakrRetryAfterEpochMs(it, nowEpochMs()) }
             val windowRemaining = response.header("RateLimit-Remaining")?.trim()?.toLongOrNull()
             if (request.returnsRateLimit && response.status == 429) return@withLock response

@@ -28,6 +28,26 @@ class WeTrakrHttpClientTest {
     }
 
     @Test
+    fun `signed in responses record the account daily quota`() = runTest {
+        val harness = WeTrakrTestHarness()
+        harness.reply(
+            body = "{}",
+            headers = mapOf("X-Quota-Limit" to "50000", "X-Quota-Remaining" to "49961", "X-Quota-Reset" to "3600")
+        )
+        harness.reply(body = "{}", headers = mapOf("X-Quota-Limit" to "50000", "X-Quota-Remaining" to "1"))
+
+        harness.http.execute(WeTrakrHttpRequest(WeTrakrHttpMethod.GET, "/account/settings", accessToken = "token", limitKey = "profile:1:0"))
+        harness.http.associateAccountLimit("profile:1:0", "user:7")
+        harness.http.execute(WeTrakrHttpRequest(WeTrakrHttpMethod.GET, "/search"))
+
+        val quota = harness.http.quotas.value["user:7"]
+        assertEquals(WeTrakrQuota(50_000L, 49_961L, harness.now + 3_600_000L), quota)
+        assertEquals(39L, quota!!.used)
+        assertNull(harness.http.quotas.value["profile:1:0"])
+        assertEquals(1, harness.http.quotas.value.size)
+    }
+
+    @Test
     fun `minute window uses the rate limit reset header`() = runTest {
         val harness = WeTrakrTestHarness()
         harness.reply(status = 429, body = """{"message":"Too many requests. Please slow down."}""", headers = mapOf("RateLimit-Reset" to "20"))

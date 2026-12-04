@@ -1356,6 +1356,10 @@
     <string name="wetrakr_connected_as">Connected as %1$s</string>
     <string name="wetrakr_rating_title">WeTrakr ratings</string>
     <string name="wetrakr_rating_subtitle">Show the WeTrakr community score next to IMDb and TMDB on title pages.</string>
+    <string name="wetrakr_daily_requests">Daily requests: %1$s of %2$s used</string>
+    <string name="wetrakr_daily_requests_reset">%1$s • resets in %2$s</string>
+    <string name="wetrakr_quota_reset_hours">%1$d h</string>
+    <string name="wetrakr_quota_reset_minutes">%1$d min</string>
     <string name="wetrakr_connected_as_plan">Connected as %1$s • %2$s</string>
     <string name="wetrakr_plan_free">Free</string>
     <string name="wetrakr_plan_vip">VIP</string>

@@ -58,3 +58,21 @@ class WeTrakrDecodingException : Exception("WeTrakr returned an incomplete respo
 fun interface WeTrakrHttpEngine {
     suspend fun execute(request: WeTrakrHttpRequest): WeTrakrHttpResponse
 }
+
+data class WeTrakrQuota(
+    val limit: Long,
+    val remaining: Long,
+    val resetAtEpochMs: Long?
+) {
+    val used: Long
+        get() = (limit - remaining).coerceAtLeast(0L)
+}
+
+internal fun WeTrakrHttpResponse.weTrakrQuota(now: Long): WeTrakrQuota? {
+    val limit = header("X-Quota-Limit")?.trim()?.toLongOrNull()?.takeIf { it > 0L } ?: return null
+    val remaining = header("X-Quota-Remaining")?.trim()?.toLongOrNull()?.coerceIn(0L, limit) ?: return null
+    val resetAt = header("X-Quota-Reset")?.trim()?.toLongOrNull()
+        ?.takeIf { it in 1..172_800L }
+        ?.let { now + it * 1_000L }
+    return WeTrakrQuota(limit, remaining, resetAt)
+}

@@ -16,6 +16,8 @@ import com.nuvio.tv.data.wetrakr.WeTrakrAuthRepository
 import com.nuvio.tv.data.wetrakr.WeTrakrAuthScope
 import com.nuvio.tv.data.wetrakr.WeTrakrAuthStore
 import com.nuvio.tv.data.wetrakr.WeTrakrDevicePollResult
+import com.nuvio.tv.data.wetrakr.WeTrakrHttpClient
+import com.nuvio.tv.data.wetrakr.WeTrakrQuota
 import com.nuvio.tv.data.wetrakr.WeTrakrLocalUploader
 import com.nuvio.tv.data.wetrakr.WeTrakrUploadMemory
 import com.nuvio.tv.data.wetrakr.WeTrakrDeviceSession
@@ -55,6 +57,8 @@ data class WeTrakrTrackerUiState(
     val isConnected: Boolean = false,
     val username: String? = null,
     val plan: String? = null,
+    val accountId: Long? = null,
+    val dailyQuota: WeTrakrQuota? = null,
     val session: WeTrakrDeviceSession? = null,
     val credentialsConfigured: Boolean = true,
     val isLoading: Boolean = false,
@@ -100,6 +104,7 @@ class WeTrakrTrackerViewModel @Inject constructor(
     private val watchProgress: WatchProgressPreferences,
     private val uploader: WeTrakrLocalUploader,
     private val uploadMemory: WeTrakrUploadMemory,
+    private val http: WeTrakrHttpClient,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
     private val action = MutableStateFlow(WeTrakrTrackerAction())
@@ -117,7 +122,7 @@ class WeTrakrTrackerViewModel @Inject constructor(
         val current = run?.takeIf { it.scope == authStore.scope() && it.scope.profileId == profiles.activeProfileId.value }
         state.copy(run = current, runMessage = current?.message())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, WeTrakrLocalUploadUiState())
-    val uiState = combine(
+    private val baseUiState = combine(
         authStore.state,
         sync.state,
         action,
@@ -133,6 +138,7 @@ class WeTrakrTrackerViewModel @Inject constructor(
             isConnected = connected,
             username = authorization.user?.let { it.displayName ?: it.username }.takeIf { current },
             plan = authorization.user?.plan.takeIf { current },
+            accountId = authorization.user?.id.takeIf { current && connected },
             session = authorization.session.takeIf { current },
             credentialsConfigured = auth.hasRequiredCredentials(),
             isLoading = transient.loading,
@@ -153,6 +159,9 @@ class WeTrakrTrackerViewModel @Inject constructor(
                 ?: currentSync?.error?.takeIf { pause == null }?.message(),
             continueWatchingDaysCap = daysCap
         )
+    }
+    val uiState = combine(baseUiState, http.quotas) { state, quotas ->
+        state.copy(dailyQuota = state.accountId?.let { quotas["user:$it"] })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, WeTrakrTrackerUiState(credentialsConfigured = auth.hasRequiredCredentials()))
 
     init {

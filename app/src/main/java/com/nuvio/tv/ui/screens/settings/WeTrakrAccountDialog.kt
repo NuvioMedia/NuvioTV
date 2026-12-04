@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import com.nuvio.tv.R
+import com.nuvio.tv.data.wetrakr.WeTrakrQuota
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
 
@@ -31,6 +33,7 @@ internal fun WeTrakrAccountDialog(
                 statusMessage = state.statusMessage,
                 errorMessage = state.errorMessage,
                 isLoading = state.isLoading || state.isSyncing,
+                tokenRefreshText = weTrakrQuotaLabel(state.dailyQuota),
                 onDisconnect = onDisconnect,
                 onSync = onSync
             )
@@ -75,4 +78,22 @@ private fun weTrakrConnectedLabel(name: String, plan: String?): String {
     } else {
         stringResource(R.string.wetrakr_connected_as_plan, name, planLabel)
     }
+}
+
+@Composable
+private fun weTrakrQuotaLabel(quota: WeTrakrQuota?): String? {
+    quota ?: return null
+    val now = System.currentTimeMillis()
+    val resetAt = quota.resetAtEpochMs
+    if (resetAt != null && resetAt <= now) return null
+    val numbers = NumberFormat.getIntegerInstance()
+    val usage = stringResource(R.string.wetrakr_daily_requests, numbers.format(quota.used), numbers.format(quota.limit))
+    resetAt ?: return usage
+    val minutes = ((resetAt - now) / 60_000L).coerceAtLeast(1L)
+    val left = if (minutes >= 60L) {
+        stringResource(R.string.wetrakr_quota_reset_hours, (minutes / 60L).toInt())
+    } else {
+        stringResource(R.string.wetrakr_quota_reset_minutes, minutes.toInt())
+    }
+    return stringResource(R.string.wetrakr_daily_requests_reset, usage, left)
 }
