@@ -2013,7 +2013,7 @@
   <string name="calendar_yesterday">Χθες</string>
   <string name="calendar_updating">Ενημέρωση…</string>
   <string name="calendar_empty_title">Δεν υπάρχουν επερχόμενα επεισόδια</string>
-  <string name="calendar_empty_subtitle">Τα νέα επεισόδια των σειρών της βιβλιοθήκης σας και όσων παρακολουθείτε εμφανίζονται εδώ.</string>
+  <string name="calendar_empty_subtitle">Τα νέα επεισόδια των σειρών της βιβλιοθήκης σας και όσων παρακολουθείτε εμφανίζονται εδώ</string>
   <string name="calendar_view_month">Μήνας</string>
   <string name="calendar_view_agenda">Ατζέντα</string>
   <string name="calendar_previous_month">Προηγούμενος μήνας</string>
@@ -2206,8 +2206,8 @@
   <string name="custom_server_error_invalid_url">Εισάγετε έγκυρο URL Backend HTTP ή HTTPS.</string>
   <string name="custom_server_error_official_active">Το api.nuvio.tv είναι ο επίσημος διακομιστής και είναι ήδη επιλεγμένος.</string>
   <string name="custom_server_error_official_available">Το api.nuvio.tv είναι ο επίσημος διακομιστής. Κλείστε αυτό το παράθυρο διαλόγου και επιλέξτε «Χρήση επίσημου διακομιστή» για να επιστρέψετε.</string>
-  <string name="custom_server_error_connection">Δεν ήταν δυνατή η πρόσβαση στο endpoint ανακάλυψης. Ελέγξτε το URL και τη διαθεσιμότητα του διακομιστή.</string>
-  <string name="custom_server_error_http">Το endpoint ανακάλυψης επέστρεψε HTTP %1$d.</string>
+  <string name="custom_server_error_connection">Δεν ήταν δυνατή η πρόσβαση στο τελικό σημείο ανακάλυψης. Ελέγξτε το URL και τη διαθεσιμότητα του διακομιστή.</string>
+  <string name="custom_server_error_http">Το τελικό σημείο ανακάλυψης επέστρεψε HTTP %1$d.</string>
   <string name="custom_server_error_response_too_large">Το έγγραφο ανακάλυψης είναι μεγαλύτερο από το επιτρεπόμενο.</string>
   <string name="custom_server_error_invalid_document">Ο διακομιστής επέστρεψε μη έγκυρο έγγραφο ανακάλυψης.</string>
   <string name="custom_server_error_version">Αυτή η έκδοση εγγράφου ανακάλυψης δεν υποστηρίζεται.</string>
@@ -3078,9 +3078,9 @@
   <string name="debrid_stream_languages_preferred">Προτιμώμενες γλώσσες</string>
   <string name="debrid_stream_languages_required">Απαιτούμενες γλώσσες</string>
   <string name="debrid_stream_languages_excluded">Εξαιρούμενες γλώσσες</string>
-  <string name="debrid_stream_release_groups_required">Απαιτούμενα release groups</string>
-  <string name="debrid_stream_release_groups_excluded">Εξαιρούμενα release groups</string>
-  <string name="debrid_stream_release_groups_input_subtitle">Εισαγάγετε ένα group ανά γραμμή.</string>
+  <string name="debrid_stream_release_groups_required">Απαιτούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_stream_release_groups_excluded">Εξαιρούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_stream_release_groups_input_subtitle">Εισαγάγετε μία ομάδα ανά γραμμή.</string>
   <string name="settings_stream_badges_section">Στυλ Fusion</string>
   <string name="settings_stream_size_badges_title">Σήματα μεγέθους</string>
   <string name="settings_stream_size_badges_description">Εμφάνιση σημάτων μεγέθους αρχείου στα αποτελέσματα ροών και στα πάνελ πηγών του προγράμματος αναπαραγωγής.</string>
@@ -3154,10 +3154,10 @@
   <string name="debrid_picker_required_languages_subtitle">Εμφάνιση μόνο ροών με τις επιλεγμένες γλώσσες.</string>
   <string name="debrid_picker_excluded_languages_title">Εξαιρούμενες γλώσσες</string>
   <string name="debrid_picker_excluded_languages_subtitle">Απόκρυψη ροών όπου όλες οι γλώσσες είναι εξαιρούμενες.</string>
-  <string name="debrid_picker_required_release_groups_title">Απαιτούμενα release groups</string>
-  <string name="debrid_picker_required_release_groups_subtitle">Εμφάνιση μόνο των επιλεγμένων release groups.</string>
-  <string name="debrid_picker_excluded_release_groups_title">Εξαιρούμενα release groups</string>
-  <string name="debrid_picker_excluded_release_groups_subtitle">Απόκρυψη των επιλεγμένων release groups.</string>
+  <string name="debrid_picker_required_release_groups_title">Απαιτούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_picker_required_release_groups_subtitle">Εμφάνιση μόνο επιλεγμένων ομάδων κυκλοφορίας.</string>
+  <string name="debrid_picker_excluded_release_groups_title">Εξαιρούμενες ομάδες κυκλοφορίας</string>
+  <string name="debrid_picker_excluded_release_groups_subtitle">Απόκρυψη επιλεγμένων ομάδων κυκλοφορίας.</string>
   <string name="debrid_selection_count_any">Οποιοδήποτε</string>
   <string name="debrid_size_range_any">Οποιοδήποτε</string>
   <string name="debrid_size_range_up_to">Έως %1$dGB</string>
