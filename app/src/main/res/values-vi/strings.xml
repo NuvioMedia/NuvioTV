@@ -2209,7 +2209,7 @@
     <string name="calendar_empty_title">Không có tập sắp phát sóng</string>
     <string name="calendar_empty_subtitle">Các tập mới của loạt phim trong thư viện và chương trình bạn đang xem sẽ xuất hiện tại đây</string>
     <string name="calendar_view_month">Tháng</string>
-    <string name="calendar_view_agenda">Lịch phát sóng</string>
+    <string name="calendar_view_agenda">Danh sách</string>
     <string name="calendar_previous_month">Tháng trước</string>
     <string name="calendar_next_month">Tháng sau</string>
     <string name="calendar_day_empty">Không có lịch phát sóng</string>
