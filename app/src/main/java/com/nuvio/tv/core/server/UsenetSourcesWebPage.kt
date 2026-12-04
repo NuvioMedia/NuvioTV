@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.DEFAULT_API_PATH
+import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import java.util.Locale
 
@@ -35,6 +36,11 @@ object UsenetSourcesWebPage {
                 else -> limit.toString()
             }
             """<option value="$limit">$label</option>"""
+        }
+        val timeouts = (listOf(-1) + UsenetIndexer.TIMEOUT_CHOICES).joinToString("") { seconds ->
+            val label = if (seconds == -1) context.getString(R.string.usenet_indexer_timeout_default, UsenetIndexer.DEFAULT_TIMEOUT_SECONDS)
+                else context.getString(R.string.usenet_seconds, seconds)
+            """<option value="$seconds">${label.html()}</option>"""
         }
         return """
 <!DOCTYPE html>
@@ -145,6 +151,23 @@ ${UsenetRankingWebPage.style}
       <label for="iFetchLimit">${s(R.string.usenet_fetch_limit)}</label>
       <select id="iFetchLimit">$fetchLimits</select>
       <div class="hint">${s(R.string.usenet_fetch_limit_description)}</div>
+      <label for="iMovieCats">${s(R.string.usenet_indexer_movie_categories)}</label>
+      <input id="iMovieCats" autocapitalize="none" spellcheck="false" placeholder="${UsenetIndexer.DEFAULT_MOVIE_CATEGORIES}">
+      <label for="iTvCats">${s(R.string.usenet_indexer_tv_categories)}</label>
+      <input id="iTvCats" autocapitalize="none" spellcheck="false" placeholder="${UsenetIndexer.DEFAULT_TV_CATEGORIES}">
+      <div class="hint">${context.getString(R.string.usenet_indexer_categories_hint, UsenetIndexer.DEFAULT_MOVIE_CATEGORIES,
+          UsenetIndexer.DEFAULT_TV_CATEGORIES).html()}</div>
+      <label for="iTimeout">${s(R.string.usenet_indexer_timeout)}</label>
+      <select id="iTimeout">$timeouts</select>
+      <div class="hint">${s(R.string.usenet_indexer_timeout_description)}</div>
+      <label for="iSearchUa">${s(R.string.usenet_search_user_agent)}</label>
+      <input id="iSearchUa" autocapitalize="none" spellcheck="false" maxlength="256"
+        placeholder="${s(R.string.usenet_user_agent_use_global)}">
+      <div class="hint">${s(R.string.usenet_indexer_search_user_agent_description)}</div>
+      <label for="iDownloadUa">${s(R.string.usenet_download_user_agent)}</label>
+      <input id="iDownloadUa" autocapitalize="none" spellcheck="false" maxlength="256"
+        placeholder="${s(R.string.usenet_user_agent_use_global)}">
+      <div class="hint">${s(R.string.usenet_indexer_download_user_agent_description)}</div>
       <label for="iPriority">${s(R.string.usenet_priority)}</label>
       <select id="iPriority">$priorities</select>
       <div class="hint">${s(R.string.usenet_indexer_priority_hint)}</div>
@@ -239,6 +262,11 @@ function openIndexer(x) {
   secretHint($('iKey'), x && x.hasKey);
   $('iPriority').value = x ? x.priority : 1;
   $('iFetchLimit').value = x ? (x.fetchResultsLimit ?? -1) : -1;
+  $('iMovieCats').value = x ? (x.movieCategories || '') : '';
+  $('iTvCats').value = x ? (x.tvCategories || '') : '';
+  $('iTimeout').value = x ? (x.timeoutSeconds ?? -1) : -1;
+  $('iSearchUa').value = x ? (x.searchUserAgent || '') : '';
+  $('iDownloadUa').value = x ? (x.downloadUserAgent || '') : '';
   $('indexerForm').classList.add('open');
   setStatus('');
   $('iName').focus();
@@ -250,7 +278,9 @@ function providerValue() {
 }
 function indexerValue() {
   return { id: editing.indexer, name: $('iName').value, apiUrl: $('iUrl').value, apiPath: $('iPath').value, apiKey: $('iKey').value,
-    priority: parseInt($('iPriority').value, 10), fetchResultsLimit: parseInt($('iFetchLimit').value, 10) };
+    priority: parseInt($('iPriority').value, 10), fetchResultsLimit: parseInt($('iFetchLimit').value, 10),
+    movieCategories: $('iMovieCats').value, tvCategories: $('iTvCats').value, timeoutSeconds: parseInt($('iTimeout').value, 10),
+    searchUserAgent: $('iSearchUa').value, downloadUserAgent: $('iDownloadUa').value };
 }
 async function run(button, pending, action) {
   button.disabled = true;

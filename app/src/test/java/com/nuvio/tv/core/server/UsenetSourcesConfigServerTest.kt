@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.server
 
+import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -106,6 +107,40 @@ class UsenetSourcesConfigServerTest {
         assertEquals(200, save(",\"fetchResultsLimit\":-1"))
         assertEquals(indexer, setup.configuration.indexers.single())
         assertEquals(50, setup.configuration.maxResults)
+    }
+
+    @Test fun `phone indexer overrides round trip and an older form keeps them`() {
+        fun save(extra: String) = call("/api/indexers",
+            """{"id":"i1","name":"Indexer","apiUrl":"https://indexer.example/api"$extra}""")
+        assertEquals(200, save(",\"movieCategories\":\" 2000, 2100\",\"tvCategories\":\"5100\",\"timeoutSeconds\":45," +
+            "\"searchUserAgent\":\" Prowlarr/3.1.0.5799 \",\"downloadUserAgent\":\"SABnzbd/5.1.3\"").first)
+        val overridden = indexer.copy(movieCategories = "2000,2100", tvCategories = "5100", timeoutSeconds = 45,
+            searchUserAgent = "Prowlarr/3.1.0.5799", downloadUserAgent = "SABnzbd/5.1.3")
+        assertEquals(overridden, setup.configuration.indexers.single())
+        val body = call("/api/sources").second
+        assertTrue(body.contains("\"tvCategories\":\"5100\""))
+        assertTrue(body.contains("\"timeoutSeconds\":45"))
+        assertFalse(body.contains("api-secret"))
+        // A form from an older app version does not reset them.
+        assertEquals(200, save("").first)
+        assertEquals(overridden, setup.configuration.indexers.single())
+        // Each is told apart from a missing field: blank and -1 return to the defaults.
+        assertEquals(200, save(",\"movieCategories\":\"\",\"tvCategories\":\"\",\"timeoutSeconds\":-1," +
+            "\"searchUserAgent\":\"\",\"downloadUserAgent\":\"\"").first)
+        assertEquals(indexer, setup.configuration.indexers.single())
+    }
+
+    @Test fun `phone indexer overrides that cannot be sent are refused with their reason`() {
+        fun save(extra: String) = call("/api/indexers",
+            """{"id":"i1","name":"Indexer","apiUrl":"https://indexer.example/api"$extra}""")
+        val categories = save(",\"tvCategories\":\"TV\"")
+        assertEquals(400, categories.first)
+        assertTrue(categories.second.contains("text-${R.string.usenet_indexer_categories_invalid}"))
+        val agent = save(",\"downloadUserAgent\":\"A\r\nX-Injected: 1\"")
+        assertEquals(400, agent.first)
+        assertTrue(agent.second.contains("text-${R.string.usenet_user_agent_invalid}"))
+        assertEquals(400, save(",\"timeoutSeconds\":121").first)
+        assertEquals(indexer, setup.configuration.indexers.single())
     }
 
     @Test fun `new sources are added and invalid ones are rejected without saving`() {
