@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.Configuration
 import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.DEFAULT_API_PATH
-import com.nuvio.tv.core.usenet.UsenetClientAgents
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import java.util.Locale
@@ -43,9 +42,6 @@ object UsenetSourcesWebPage {
                 else context.getString(R.string.usenet_seconds, seconds)
             """<option value="$seconds">${label.html()}</option>"""
         }
-        // Suggestions for the User-Agent fields: the clients of each field's kind first.
-        fun clientAgents(download: Boolean) = UsenetClientAgents.current.sortedBy { it.download != download }
-            .joinToString("") { """<option value="${it.userAgent.html()}"></option>""" }
         return """
 <!DOCTYPE html>
 <html ${WebPageDirection.htmlAttributes(context)}>
@@ -165,14 +161,12 @@ ${UsenetRankingWebPage.style}
       <select id="iTimeout">$timeouts</select>
       <div class="hint">${s(R.string.usenet_indexer_timeout_description)}</div>
       <label for="iSearchUa">${s(R.string.usenet_search_user_agent)}</label>
-      <input id="iSearchUa" list="searchAgents" autocapitalize="none" spellcheck="false" maxlength="256"
+      <input id="iSearchUa" autocapitalize="none" spellcheck="false" maxlength="256"
         placeholder="${s(R.string.usenet_user_agent_use_global)}">
-      <datalist id="searchAgents">${clientAgents(download = false)}</datalist>
       <div class="hint">${s(R.string.usenet_indexer_search_user_agent_description)}</div>
       <label for="iDownloadUa">${s(R.string.usenet_download_user_agent)}</label>
-      <input id="iDownloadUa" list="downloadAgents" autocapitalize="none" spellcheck="false" maxlength="256"
+      <input id="iDownloadUa" autocapitalize="none" spellcheck="false" maxlength="256"
         placeholder="${s(R.string.usenet_user_agent_use_global)}">
-      <datalist id="downloadAgents">${clientAgents(download = true)}</datalist>
       <div class="hint">${s(R.string.usenet_indexer_download_user_agent_description)}</div>
       <label for="iPriority">${s(R.string.usenet_priority)}</label>
       <select id="iPriority">$priorities</select>

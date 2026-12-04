@@ -143,13 +143,6 @@
     <string name="usenet_user_agent_use_global">Use global setting</string>
     <string name="usenet_indexer_search_user_agent_description">Sent to this indexer for searches, capability checks and tests. Leave it on the global setting unless this indexer asks for a different one.</string>
     <string name="usenet_indexer_download_user_agent_description">Sent when downloading this indexer’s NZBs. Leave it on the global setting unless this indexer asks for a different one.</string>
-    <string name="usenet_user_agent_choose_client">Choose a client</string>
-    <string name="usenet_user_agent_clients">Client User-Agents</string>
-    <string name="usenet_user_agent_clients_description">Some indexers only accept clients they know. Choosing one fills in its User-Agent at its latest release.</string>
-    <string name="usenet_user_agent_clients_checking">Checking latest versions…</string>
-    <string name="usenet_user_agent_clients_offline">Could not check the latest versions. Showing the last known ones.</string>
-    <string name="usenet_user_agent_client_search">Search client</string>
-    <string name="usenet_user_agent_client_download">Download client</string>
     <string name="usenet_indexer_movie_categories">Movie categories</string>
     <string name="usenet_indexer_tv_categories">TV categories</string>
     <string name="usenet_indexer_categories_hint">Newznab category numbers, separated by commas. Leave blank to search %1$s for movies and %2$s for TV. Add an indexer’s own categories when it files some releases outside them.</string>

@@ -43,20 +43,4 @@ class UsenetIndexerOverridesTest {
         val edited = old.copy(tvCategories = "5000,5100", timeoutSeconds = 45, downloadUserAgent = "nzbget/26.3")
         assertEquals(edited, json.decodeFromString<UsenetIndexer>(json.encodeToString(edited)))
     }
-
-    @Test fun `client versions come only from a release's numeric tag`() {
-        assertEquals("3.1.0.5799", UsenetClientAgents.releaseVersion("""{"tag_name":"v3.1.0.5799","name":"3.1"}"""))
-        assertEquals("5.1.3", UsenetClientAgents.releaseVersion("""{"tag_name":"5.1.3"}"""))
-        assertNull(UsenetClientAgents.releaseVersion("""{"tag_name":"testing"}"""))
-        assertNull(UsenetClientAgents.releaseVersion("""{"message":"API rate limit exceeded"}"""))
-        assertNull(UsenetClientAgents.releaseVersion("<html>"))
-    }
-
-    @Test fun `known clients are written as their own sources write them`() {
-        val known = UsenetClientAgents.known
-        assertEquals(listOf("Prowlarr", "Sonarr", "Radarr", "SABnzbd", "nzbget"), known.map { it.product })
-        assertEquals(listOf(false, false, false, true, true), known.map { it.download })
-        assertTrue(known.all { isValidUserAgent(it.userAgent) && it.userAgent == "${it.product}/${it.version}" })
-        assertEquals(known, UsenetClientAgents.current)
-    }
 }

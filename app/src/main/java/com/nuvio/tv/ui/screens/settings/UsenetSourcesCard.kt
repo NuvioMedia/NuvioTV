@@ -535,7 +535,7 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
         "searchAgent" -> {
             UserAgentEditor(title = stringResource(R.string.usenet_search_user_agent),
                 description = stringResource(R.string.usenet_indexer_search_user_agent_description),
-                agent = searchAgent.ifBlank { globalSearchAgent }, download = false,
+                agent = searchAgent.ifBlank { globalSearchAgent },
                 resetLabel = stringResource(R.string.usenet_user_agent_use_global),
                 // The global one, saved unchanged, keeps following the global setting.
                 update = { searchAgent = it.takeUnless { agent -> agent == globalSearchAgent }.orEmpty() },
@@ -545,7 +545,7 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
         "downloadAgent" -> {
             UserAgentEditor(title = stringResource(R.string.usenet_download_user_agent),
                 description = stringResource(R.string.usenet_indexer_download_user_agent_description),
-                agent = downloadAgent.ifBlank { globalDownloadAgent }, download = true,
+                agent = downloadAgent.ifBlank { globalDownloadAgent },
                 resetLabel = stringResource(R.string.usenet_user_agent_use_global),
                 update = { downloadAgent = it.takeUnless { agent -> agent == globalDownloadAgent }.orEmpty() },
                 onDismiss = { editing = null })
