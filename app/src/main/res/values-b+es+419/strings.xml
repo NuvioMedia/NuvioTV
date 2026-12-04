@@ -3598,3 +3598,21 @@
     <string name="calendar_empty_subtitle">Aquí aparecen los nuevos episodios de las series de tu biblioteca y de las que estás viendo.</string>
     <string name="calendar_view_month">Mes</string>
     <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Mes anterior</string>
+    <string name="calendar_next_month">Mes siguiente</string>
+    <string name="calendar_day_empty">No hay episodios programados</string>
+    <string name="calendar_aired">Emitido</string>
+    <string name="calendar_upcoming">Próximamente</string>
+    <string name="calendar_premiere">Estreno</string>
+    <string name="calendar_next_airing">Siguiente: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episodio</item>
+        <item quantity="other">%d episodios</item>
+    </plurals>
+    <string name="nav_calendar">Calendario</string>
+    <string name="update_optimized_install_title">La app se cierra durante esta actualización</string>
+    <string name="update_optimized_install_message">Con las instalaciones optimizadas activadas, la app se cierra mientras Android instala y optimiza la actualización. No podrás abrirla hasta que termine; puede tardar aproximadamente un minuto. Es normal: espera y vuelve a abrir la app.</string>
+    <string name="update_optimized_install_message_reopens">Con las instalaciones optimizadas activadas, la app se cierra mientras Android instala y optimiza la actualización. No podrás abrirla hasta que termine; puede tardar aproximadamente un minuto. Es normal: la app se abrirá de nuevo automáticamente cuando termine.</string>
+    <string name="update_use_system_installer">Usar el instalador de Android sin optimización</string>
+    <string name="web_debrid_preset_detailed">Preajuste detallado</string>
+</resources>
