@@ -416,4 +416,87 @@ class FrameRateUtilsHlsProbeTest {
             FrameRateUtils.resolvePlaylistUri(dataUri, "https://video.example.com/playlist.m3u8")
         )
     }
+
+    @Test
+    fun `decodeInlineHlsPlaylist supports percent-encoded payloads and BOM`() {
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
+        val encoded = playlist.toByteArray().joinToString("") { b ->
+            val v = b.toInt() and 0xFF
+            if (v in 0x20..0x7E && v != '%'.code && v != '#'.code) {
+                // keep printable ASCII readable but still percent-encode reserved chars
+                if (v == '\n'.code || v == '#'.code || v == '%'.code || v == ','.code || v == ' '.code) {
+                    "%%%02X".format(v)
+                } else {
+                    v.toChar().toString()
+                }
+            } else "%%%02X".format(v)
+        }
+        val dataUri = "data:application/vnd.apple.mpegurl,%EF%BB%BF$encoded"
+        val decoded = FrameRateUtils.decodeInlineHlsPlaylist(dataUri)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.startsWith("#EXTM3U"))
+        assertTrue(decoded.contains("seg1.ts"))
+    }
+
+    @Test
+    fun `parseHlsMediaPlaylist resolves offset-less byteranges per RFC 8216`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-BYTERANGE:1000@0
+            bigfile.ts
+            #EXT-X-BYTERANGE:2000
+            bigfile.ts
+            #EXT-X-BYTERANGE:1500
+            bigfile.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val media = FrameRateUtils.parseHlsMediaPlaylist(playlist)
+        assertNotNull(media)
+        val segs = media!!.segments
+        assertEquals(3, segs.size)
+        assertEquals(0L, segs[0].byteRangeStart)
+        assertEquals(1000L, segs[0].byteRangeLength)
+        assertEquals(1000L, segs[1].byteRangeStart)
+        assertEquals(2000L, segs[1].byteRangeLength)
+        assertEquals(3000L, segs[2].byteRangeStart)
+        assertEquals(1500L, segs[2].byteRangeLength)
+    }
+
+    @Test
+    fun `parseHlsMediaPlaylist skips offset-less byterange for unseen uri`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-BYTERANGE:1000
+            first.ts
+            #EXTINF:6.0,
+            plain.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val media = FrameRateUtils.parseHlsMediaPlaylist(playlist)
+        assertNotNull(media)
+        val segs = media!!.segments
+        // first.ts had no prior byte-range end -> skipped; plain.ts has no byterange -> kept
+        assertEquals(1, segs.size)
+        assertEquals("plain.ts", segs[0].uri)
+        assertNull(segs[0].byteRangeStart)
+    }
+
+    @Test
+    fun `parseHlsMediaPlaylist captures EXT-X-MAP byte range`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MAP:URI="init.mp4",BYTERANGE="720@0"
+            #EXTINF:6.0,
+            seg1.m4s
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val media = FrameRateUtils.parseHlsMediaPlaylist(playlist)
+        assertNotNull(media)
+        assertEquals("init.mp4", media!!.initUri)
+        assertEquals(0L, media.initByteRangeStart)
+        assertEquals(720L, media.initByteRangeLength)
+    }
 }

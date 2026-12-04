@@ -40,7 +40,9 @@ object FrameRateUtils {
     private val LIVE_STREAM_EXTENSIONS = listOf(".mpd", ".ism/manifest")
     private const val MKV_EXTENSION = ".mkv"
     private const val HLS_PLAYLIST_MAX_BYTES = 4L * 1024 * 1024
-    private const val HLS_SEGMENT_PROBE_MAX_BYTES = 2L * 1024 * 1024 + 512L * 1024
+    // fMP4 segments go through MediaExtractor timestamp sampling which needs ~50+ samples;
+    // at ~16 Mbps that is ~4s of video, so 2.5MB was not enough for high-bitrate streams.
+    private const val HLS_SEGMENT_PROBE_MAX_BYTES = 8L * 1024 * 1024
     private const val HLS_INIT_SEGMENT_MAX_BYTES = 1024L * 1024
     private const val HLS_MAX_SEGMENTS_TO_PROBE = 3
     private const val HLS_MIN_PES_SAMPLES = 40
@@ -1605,7 +1607,9 @@ object FrameRateUtils {
 
     internal data class HlsMediaPlaylist(
         val segments: List<HlsMediaSegment>,
-        val initUri: String?
+        val initUri: String?,
+        val initByteRangeStart: Long? = null,
+        val initByteRangeLength: Long? = null
     )
 
     internal fun isHlsSource(
@@ -1638,13 +1642,44 @@ object FrameRateUtils {
         val comma = dataUri.indexOf(',')
         if (comma <= "data:".length || comma >= dataUri.lastIndex) return null
         val meta = dataUri.substring("data:".length, comma)
-        if (!meta.split(';').any { it.equals("base64", ignoreCase = true) }) return null
+        val params = meta.split(';')
         val payload = dataUri.substring(comma + 1)
         // base64 inflates ~4/3 over the raw playlist; cap the payload up front.
         if (payload.length.toLong() > HLS_PLAYLIST_MAX_BYTES * 2) return null
-        val bytes = payload.decodeBase64()?.toByteArray() ?: return null
-        val text = String(bytes, Charsets.UTF_8)
-        return text.takeIf { it.trimStart().startsWith("#EXTM3U") }
+        val text = if (params.any { it.equals("base64", ignoreCase = true) }) {
+            val bytes = payload.decodeBase64()?.toByteArray() ?: return null
+            String(bytes, Charsets.UTF_8)
+        } else {
+            percentDecodeDataUriPayload(payload)?.let { String(it, Charsets.UTF_8) } ?: return null
+        }
+        val normalized = text.trimStart { it <= ' ' || it == '\uFEFF' }
+        return normalized.takeIf { it.startsWith("#EXTM3U") }
+    }
+
+    /**
+     * Minimal percent-decoder for non-base64 `data:` URI payloads. Only %XX escapes are
+     * expanded; '+' is left untouched (it is a literal plus in data URIs, not a space).
+     */
+    private fun percentDecodeDataUriPayload(payload: String): ByteArray? {
+        val out = java.io.ByteArrayOutputStream(payload.length)
+        var i = 0
+        while (i < payload.length) {
+            val c = payload[i]
+            if (c == '%' && i + 2 < payload.length) {
+                val value = payload.substring(i + 1, i + 3).toIntOrNull(16) ?: return null
+                out.write(value)
+                i += 3
+            } else {
+                if (c.code > 0x7F) return null
+                out.write(c.code)
+                i++
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun looksLikeHlsPlaylistText(text: String): Boolean {
+        return text.trimStart { it <= ' ' || it == '\uFEFF' }.startsWith("#EXTM3U")
     }
 
     private fun fileStartsWithHlsPlaylist(file: java.io.File): Boolean {
@@ -1654,7 +1689,7 @@ object FrameRateUtils {
                 val bytes = ByteArray(32)
                 val read = raf.read(bytes)
                 if (read <= 0) return false
-                String(bytes, 0, read, Charsets.UTF_8).trimStart().startsWith("#EXTM3U")
+                looksLikeHlsPlaylistText(String(bytes, 0, read, Charsets.UTF_8))
             }
         }.getOrDefault(false)
     }
@@ -1788,12 +1823,16 @@ object FrameRateUtils {
     internal fun parseHlsMediaPlaylist(playlist: String): HlsMediaPlaylist? {
         if (!playlist.trimStart().startsWith("#EXTM3U")) return null
         var initUri: String? = null
+        var initByteRangeStart: Long? = null
+        var initByteRangeLength: Long? = null
         var mediaSequence = 0L
         var segmentIndex = 0L
         var keyMethod: String? = null
         var keyUri: String? = null
         var keyIv: String? = null
-        var pendingByteRange: Pair<Long, Long>? = null
+        var pendingByteRangeLength: Long? = null
+        var pendingByteRangeOffset: Long? = null
+        val byteRangeEndByUri = HashMap<String, Long>()
         val segments = ArrayList<HlsMediaSegment>()
         val uriAttribute = Regex("URI=\"([^\"]+)\"")
         val ivAttribute = Regex("IV=0x([0-9a-fA-F]+)")
@@ -1811,8 +1850,13 @@ object FrameRateUtils {
                         ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: mediaSequence
                 }
                 line.startsWith("#EXT-X-MAP") -> {
-                    if (initUri == null && !line.contains("BYTERANGE")) {
+                    if (initUri == null) {
                         initUri = uriAttribute.find(line)?.groupValues?.getOrNull(1)
+                        val mapRange = Regex("BYTERANGE=\"(\\d+)(?:@(\\d+))?\"").find(line)
+                        if (mapRange != null) {
+                            initByteRangeLength = mapRange.groupValues[1].toLongOrNull()
+                            initByteRangeStart = mapRange.groupValues.getOrNull(2)?.toLongOrNull()
+                        }
                     }
                 }
                 line.startsWith("#EXT-X-KEY") -> {
@@ -1831,29 +1875,32 @@ object FrameRateUtils {
                 line.startsWith("#EXT-X-BYTERANGE") -> {
                     val spec = line.substringAfter(':').trim()
                     val match = byteRangePattern.find(spec)
-                    if (match != null) {
-                        val length = match.groupValues[1].toLongOrNull()
-                        val offset = match.groupValues.getOrNull(2)?.toLongOrNull()
-                        pendingByteRange = if (length != null && length > 0 && offset != null) {
-                            length to offset
-                        } else {
-                            // Relative or missing offsets cannot be fetched reliably.
-                            -1L to -1L
-                        }
-                    }
+                    pendingByteRangeLength = match?.groupValues?.getOrNull(1)
+                        ?.toLongOrNull()?.takeIf { it > 0 }
+                    pendingByteRangeOffset = match?.groupValues?.getOrNull(2)?.toLongOrNull()
                 }
                 line.startsWith("#") -> Unit
                 else -> {
-                    val range = pendingByteRange
-                    pendingByteRange = null
-                    if (range != null && range.first < 0) {
-                        segmentIndex++
-                        continue
+                    val rangeLength = pendingByteRangeLength
+                    val explicitOffset = pendingByteRangeOffset
+                    pendingByteRangeLength = null
+                    pendingByteRangeOffset = null
+                    var rangeStart: Long? = null
+                    if (rangeLength != null) {
+                        // RFC 8216: a BYTERANGE without @offset continues where the previous
+                        // byte-range segment of the same URI ended.
+                        val start = explicitOffset ?: byteRangeEndByUri[line]
+                        if (start == null) {
+                            segmentIndex++
+                            continue
+                        }
+                        rangeStart = start
+                        byteRangeEndByUri[line] = start + rangeLength
                     }
                     segments += HlsMediaSegment(
                         uri = line,
-                        byteRangeStart = range?.second,
-                        byteRangeLength = range?.first?.takeIf { it > 0 },
+                        byteRangeStart = rangeStart,
+                        byteRangeLength = rangeLength,
                         sequenceNumber = mediaSequence + segmentIndex,
                         keyMethod = keyMethod,
                         keyUri = keyUri,
@@ -1864,7 +1911,12 @@ object FrameRateUtils {
             }
         }
         if (segments.isEmpty()) return null
-        return HlsMediaPlaylist(segments = segments, initUri = initUri)
+        return HlsMediaPlaylist(
+            segments = segments,
+            initUri = initUri,
+            initByteRangeStart = initByteRangeStart,
+            initByteRangeLength = initByteRangeLength
+        )
     }
 
     private fun detectFrameRateFromHlsPlaylist(
@@ -1874,26 +1926,30 @@ object FrameRateUtils {
         playlistFile: java.io.File?,
         isCancelled: () -> Boolean
     ): FrameRateDetection? {
-        var playlistText = playlistFile?.let(::readPlaylistTextIfPlaylist)
         var currentUrl = playlistUrl
-        if (playlistText == null) {
-            playlistText = if (parseUriScheme(playlistUrl) == "data") {
+        var playlistText: String = playlistFile?.let(::readPlaylistTextIfPlaylist)
+            ?: if (parseUriScheme(playlistUrl) == "data") {
                 decodeInlineHlsPlaylist(playlistUrl)
             } else {
                 fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
                     ?.toString(Charsets.UTF_8)
-            } ?: return null
-        }
-        if (!playlistText.trimStart().startsWith("#EXTM3U")) return null
+            }
+            ?: return null
+        if (!looksLikeHlsPlaylistText(playlistText)) return null
 
-        if (isHlsMasterPlaylist(playlistText)) {
+        // Master playlists can nest (master -> variant master -> media playlist); follow up
+        // to two hops before giving up.
+        var masterHops = 0
+        while (isHlsMasterPlaylist(playlistText) && masterHops < 2) {
             val variantUri = parseHlsMasterVariantUri(playlistText) ?: return null
             currentUrl = resolvePlaylistUri(currentUrl, variantUri)
             playlistText = fetchHttpGetBytes(currentUrl, headers, HLS_PLAYLIST_MAX_BYTES, isCancelled)
                 ?.toString(Charsets.UTF_8)
                 ?: return null
-            if (!playlistText.trimStart().startsWith("#EXTM3U")) return null
+            if (!looksLikeHlsPlaylistText(playlistText)) return null
+            masterHops++
         }
+        if (isHlsMasterPlaylist(playlistText)) return null
 
         val media = parseHlsMediaPlaylist(playlistText) ?: return null
         val initUrl = media.initUri?.let { resolvePlaylistUri(currentUrl, it) }
@@ -1914,6 +1970,8 @@ object FrameRateUtils {
                 keyUri = segment.keyUri?.let { resolvePlaylistUri(currentUrl, it) },
                 keyIv = segment.keyIv,
                 initUrl = initUrl,
+                initByteRangeStart = media.initByteRangeStart,
+                initByteRangeLength = media.initByteRangeLength,
                 isCancelled = isCancelled
             )?.let { return it }
         }
@@ -1931,12 +1989,13 @@ object FrameRateUtils {
         keyUri: String?,
         keyIv: String?,
         initUrl: String?,
+        initByteRangeStart: Long?,
+        initByteRangeLength: Long?,
         isCancelled: () -> Boolean
     ): FrameRateDetection? {
         val segmentFile = try {
             java.io.File.createTempFile("afr_hls_seg_", ".tmp", context.cacheDir)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to create temp file for HLS AFR probe: ${e.message}")
             return null
         }
         try {
@@ -1993,13 +2052,14 @@ object FrameRateUtils {
                     context = context,
                     segmentData = data,
                     initUrl = initUrl,
+                    initByteRangeStart = initByteRangeStart,
+                    initByteRangeLength = initByteRangeLength,
                     headers = headers,
                     isCancelled = isCancelled
                 )
             }
             return null
         } catch (e: Exception) {
-            Log.w(TAG, "HLS AFR segment probe failed: ${e.message}")
             return null
         } finally {
             runCatching { segmentFile.delete() }
@@ -2010,25 +2070,47 @@ object FrameRateUtils {
         context: Context,
         segmentData: ByteArray,
         initUrl: String?,
+        initByteRangeStart: Long?,
+        initByteRangeLength: Long?,
         headers: Map<String, String>,
         isCancelled: () -> Boolean
     ): FrameRateDetection? {
         val probeFile = try {
             java.io.File.createTempFile("afr_hls_fmp4_", ".mp4", context.cacheDir)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to create temp file for HLS fMP4 AFR probe: ${e.message}")
             return null
         }
         try {
             if (!initUrl.isNullOrBlank() && !isCancelled()) {
-                val initBytes = fetchHttpGetBytes(
-                    url = initUrl,
-                    headers = headers,
-                    maxBytes = HLS_INIT_SEGMENT_MAX_BYTES,
-                    isCancelled = isCancelled
-                )
-                if (initBytes != null && initBytes.isNotEmpty()) {
-                    probeFile.writeBytes(initBytes)
+                val initFetched = if (initByteRangeLength != null && initByteRangeLength > 0) {
+                    val start = initByteRangeStart ?: 0L
+                    fetchHttpRangeToFile(
+                        url = initUrl,
+                        headers = headers,
+                        rangeHeader = "bytes=$start-${start + initByteRangeLength - 1}",
+                        maxBytes = initByteRangeLength.coerceAtMost(HLS_INIT_SEGMENT_MAX_BYTES),
+                        targetFile = probeFile,
+                        fileOffset = 0L,
+                        isCancelled = isCancelled
+                    ).success
+                } else {
+                    val initBytes = fetchHttpGetBytes(
+                        url = initUrl,
+                        headers = headers,
+                        maxBytes = HLS_INIT_SEGMENT_MAX_BYTES,
+                        isCancelled = isCancelled
+                    )
+                    if (initBytes != null && initBytes.isNotEmpty()) {
+                        probeFile.writeBytes(initBytes)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!initFetched) {
+                    // No usable init segment: the concatenated file would lack moov and the
+                    // extractor cannot parse it anyway.
+                    return null
                 }
             }
             probeFile.appendBytes(segmentData)
