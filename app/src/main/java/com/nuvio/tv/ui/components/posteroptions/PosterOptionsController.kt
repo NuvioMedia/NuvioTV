@@ -501,7 +501,7 @@ class PosterOptionsController @Inject constructor(
     private suspend fun unmarkSeriesWatched(item: MetaPreview) {
         val episodes = fetchSeriesEpisodes(item).filter { it.season != null && it.episode != null && it.season != 0 }
         if (episodes.isEmpty()) {
-            watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId)
+            watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId, contentType = "series")
             return
         }
 

@@ -19,7 +19,9 @@ import com.nuvio.tv.domain.model.WatchedItem
 import com.nuvio.tv.domain.model.WatchedMutationKey
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.tracking.TrackingHistoryItem
+import com.nuvio.tv.core.tracking.TrackingHistoryWriter
 import com.nuvio.tv.core.tracking.TrackingHistoryWriterRegistry
+import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.core.tracking.TrackingProgressProviderRegistry
@@ -181,6 +183,8 @@ class WatchProgressRepositoryImpl @Inject constructor(
     private var lastHydratedProfileId: Int? = null
     private val syncJobs = mutableMapOf<Int, Job>()
     private val syncJobsLock = Any()
+    private val trackerHistoryLock = Any()
+    private var lastTrackerHistoryWrite: Job? = null
     private val remoteProgressWriteDeduplicator = RemoteProgressWriteDeduplicator()
     var isSyncingFromRemote = false
     var hasCompletedInitialPull = false
@@ -943,15 +947,21 @@ class WatchProgressRepositoryImpl @Inject constructor(
         triggerRemoteSync(profileId = profileId)
     }
 
-    override suspend fun removeFromHistory(contentId: String, videoId: String?, season: Int?, episode: Int?) {
+    override suspend fun removeFromHistory(
+        contentId: String,
+        videoId: String?,
+        season: Int?,
+        episode: Int?,
+        contentType: String?
+    ) {
         if (!addonEventDispatcher.hasEnabledAddonFor(ADDON_LIBRARY_RESOURCE)) {
-            removeFromHistoryInternal(contentId, videoId, season, episode)
+            removeFromHistoryInternal(contentId, videoId, season, episode, contentType)
             return
         }
         val isEpisode = season != null || episode != null
         val wasWatched = runCatching { isWatched(contentId, videoId, season, episode).first() }.getOrDefault(true)
-        val type = resolveAddonContentType(contentId, isEpisode)
-        removeFromHistoryInternal(contentId, videoId, season, episode)
+        val type = contentType?.takeIf { it.isNotBlank() } ?: resolveAddonContentType(contentId, isEpisode)
+        removeFromHistoryInternal(contentId, videoId, season, episode, contentType)
         if (!wasWatched) return
         if (!isEpisode) {
             addonEventDispatcher.library(type, contentId, AddonLibraryAction.UNWATCHED)
@@ -978,25 +988,34 @@ class WatchProgressRepositoryImpl @Inject constructor(
         return knownType?.takeIf { it.isNotBlank() } ?: if (isEpisode) "series" else "movie"
     }
 
-    private suspend fun removeFromHistoryInternal(contentId: String, videoId: String?, season: Int?, episode: Int?) {
+    private suspend fun removeFromHistoryInternal(
+        contentId: String,
+        videoId: String?,
+        season: Int?,
+        episode: Int?,
+        contentType: String?
+    ) {
         val profileId = profileManager.activeProfileId.value
         val remoteDeleteKeys = resolveRemoteDeleteKeys(contentId, season, episode, profileId = profileId)
         val watchedDeleteKey = WatchedMutationKey(contentId, season, episode)
         mutationStore.queueProgressDeletes(remoteDeleteKeys, profileId)
         mutationStore.queueWatchedDeletes(listOf(watchedDeleteKey), profileId)
         val media = buildTrackingMediaReference(
-            contentType = if (season != null || episode != null) "series" else "movie",
+            contentType = contentType ?: if (season != null || episode != null) "series" else "movie",
             parentMetaId = contentId,
             videoId = videoId,
             seasonNumber = season,
             episodeNumber = episode
         )
+        val markedAt = watchedItemsPreferences.getAllItems(profileId)
+            .firstOrNull { it.contentId == contentId && it.season == season && it.episode == episode }
+            ?.watchedAt
         connectedProgressProviders().forEach { provider ->
             provider.applyOptimisticRemoval(contentId, season, episode)
         }
-        broadcastHistoryRemoval(profileId, listOf(media))
+        broadcastHistoryRemoval(profileId, listOf(TrackingHistoryItem(media, markedAt)))
         syncServerWatched(
-            listOf(ServerWatchMark(contentId, if (season != null || episode != null) "series" else "movie", videoId, season, episode)),
+            listOf(ServerWatchMark(contentId, contentType ?: if (season != null || episode != null) "series" else "movie", videoId, season, episode)),
             played = false,
             profileId = profileId
         )
@@ -1057,6 +1076,9 @@ class WatchProgressRepositoryImpl @Inject constructor(
         val watchedDeleteKeys = episodePairs.map { (season, episode) ->
             WatchedMutationKey(contentId, season, episode)
         }
+        val markedAtByEpisode = watchedItemsPreferences.getAllItems(profileId)
+            .filter { it.contentId == contentId && it.season != null && it.episode != null }
+            .associate { (it.season!! to it.episode!!) to it.watchedAt }
         mutationStore.queueProgressDeletes(remoteDeleteKeys, profileId)
         mutationStore.queueWatchedDeletes(watchedDeleteKeys, profileId)
         watchProgressPreferences.removeProgressBatch(contentId, episodePairs, profileId)
@@ -1067,12 +1089,15 @@ class WatchProgressRepositoryImpl @Inject constructor(
             }
         }
         val media = episodes.map { (season, episode, epVideoId) ->
-            buildTrackingMediaReference(
-                contentType = "series",
-                parentMetaId = contentId,
-                videoId = epVideoId ?: videoId,
-                seasonNumber = season,
-                episodeNumber = episode
+            TrackingHistoryItem(
+                buildTrackingMediaReference(
+                    contentType = "series",
+                    parentMetaId = contentId,
+                    videoId = epVideoId ?: videoId,
+                    seasonNumber = season,
+                    episodeNumber = episode
+                ),
+                markedAtByEpisode[season to episode]
             )
         }
         broadcastHistoryRemoval(profileId, media)
@@ -1292,15 +1317,58 @@ class WatchProgressRepositoryImpl @Inject constructor(
     ) {
         val items = items.filterNot { ServerItemRef.isServerId(it.media.catalog?.contentId) }
         if (items.isEmpty()) return
+        dispatchHistoryWrites("add") { writer -> writer.addToHistory(profileId, items) }
+    }
+
+    private suspend fun broadcastHistoryRemoval(
+        profileId: Int,
+        items: Collection<TrackingHistoryItem>
+    ) {
+        // A series without episode coordinates is never retracted: the add side refuses the same
+        // mark, and a show-level removal would also reach titles the user never meant to touch.
+        val items = items.filterNot {
+            ServerItemRef.isServerId(it.media.catalog?.contentId) ||
+                (it.media.episode == null && it.media.kind != TrackingMediaKind.MOVIE)
+        }
+        if (items.isEmpty()) return
+        dispatchHistoryWrites("removal") { writer -> writer.removeWatchedFromHistory(profileId, items) }
+    }
+
+    /**
+     * Writers that follow a connected progress provider are awaited as before. A writer that
+     * declares its own [TrackingHistoryWriter.isConnected] (Floppy, a self-hosted server that may be
+     * offline) is queued in the background, so the user's mark never waits on it.
+     */
+    private suspend fun dispatchHistoryWrites(
+        label: String,
+        write: suspend (TrackingHistoryWriter) -> Unit
+    ) {
         val connectedIds = connectedProgressProviders().mapTo(mutableSetOf()) { it.providerId }
+        val (awaited, background) = trackingHistoryWriters.writers()
+            .mapNotNull { writer ->
+                when {
+                    writer.providerId in connectedIds -> writer to false
+                    writer.isConnected?.first() == true -> writer to true
+                    else -> null
+                }
+            }
+            .partition { !it.second }
+        background.forEach { (writer, _) ->
+            enqueueTrackerHistoryWrite {
+                runCatching { write(writer) }
+                    .onFailure { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        Log.w(TAG, "Failed ${writer.providerId.storageId} history $label", error)
+                    }
+            }
+        }
         supervisorScope {
-            trackingHistoryWriters.writers()
-                .filter { writer -> writer.providerId in connectedIds }
-                .map { writer ->
+            awaited
+                .map { (writer, _) ->
                     async {
-                        runCatching { writer.addToHistory(profileId, items) }
+                        runCatching { write(writer) }
                             .onFailure { error ->
-                                Log.w(TAG, "Failed ${writer.providerId.storageId} history add", error)
+                                Log.w(TAG, "Failed ${writer.providerId.storageId} history $label", error)
                             }
                     }
                 }
@@ -1308,25 +1376,14 @@ class WatchProgressRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun broadcastHistoryRemoval(
-        profileId: Int,
-        items: Collection<TrackingMediaReference>
-    ) {
-        val items = items.filterNot { ServerItemRef.isServerId(it.catalog?.contentId) }
-        if (items.isEmpty()) return
-        val connectedIds = connectedProgressProviders().mapTo(mutableSetOf()) { it.providerId }
-        supervisorScope {
-            trackingHistoryWriters.writers()
-                .filter { writer -> writer.providerId in connectedIds }
-                .map { writer ->
-                    async {
-                        runCatching { writer.removeFromHistory(profileId, items) }
-                            .onFailure { error ->
-                                Log.w(TAG, "Failed ${writer.providerId.storageId} history removal", error)
-                            }
-                    }
-                }
-                .forEach { operation -> operation.await() }
+    /** Background tracker writes run one after another and in order, off the caller's path. */
+    private fun enqueueTrackerHistoryWrite(write: suspend () -> Unit) {
+        synchronized(trackerHistoryLock) {
+            val previous = lastTrackerHistoryWrite
+            lastTrackerHistoryWrite = syncScope.launch {
+                previous?.join()
+                write()
+            }
         }
     }
 
