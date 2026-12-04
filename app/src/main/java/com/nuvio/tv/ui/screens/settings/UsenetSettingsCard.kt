@@ -6,6 +6,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.core.usenet.UsenetClientAgents
 import com.nuvio.tv.core.usenet.UsenetConfiguration
 import com.nuvio.tv.core.usenet.isValidUserAgent
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -119,32 +120,74 @@ internal fun UsenetSettingsCard(
         "searchUserAgent" -> UserAgentEditor(
             title = stringResource(R.string.usenet_search_user_agent),
             description = stringResource(R.string.usenet_search_user_agent_description),
-            agent = configuration.searchAgent,
+            agent = configuration.searchAgent, download = false,
             update = { update(configuration.copy(searchUserAgent = it)) }, onDismiss = { picker = null })
         "downloadUserAgent" -> UserAgentEditor(
             title = stringResource(R.string.usenet_download_user_agent),
             description = stringResource(R.string.usenet_download_user_agent_description),
-            agent = configuration.downloadAgent,
+            agent = configuration.downloadAgent, download = true,
             update = { update(configuration.copy(downloadUserAgent = it)) }, onDismiss = { picker = null })
     }
 }
 
+/**
+ * Edits a User-Agent. [download] says whether it names NZB downloads, whose clients the client list
+ * shows first; [resetLabel] names the button that clears it.
+ */
 @Composable
-private fun UserAgentEditor(title: String, description: String, agent: String, update: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun UserAgentEditor(title: String, description: String, agent: String, download: Boolean,
+    update: (String) -> Unit, onDismiss: () -> Unit,
+    resetLabel: String = stringResource(R.string.usenet_user_agent_reset)) {
     // Opens with the User-Agent being sent, so Nuvio's default can be read and edited.
     var value by remember(title) { mutableStateOf(agent) }
     var error by remember(title) { mutableStateOf(false) }
+    var choosingClient by remember(title) { mutableStateOf(false) }
     // Blank, or Nuvio's own unchanged, keeps the automatic one that follows app updates.
     fun save(agent: String) { update(agent.trim()); onDismiss() }
+    if (choosingClient) {
+        ClientAgentPicker(download, onPick = { value = it; error = false; choosingClient = false },
+            onDismiss = { choosingClient = false })
+        return
+    }
     NuvioDialog(title = title, subtitle = description, onDismiss = onDismiss) {
         SourceField(stringResource(R.string.usenet_user_agent), value, { value = it; error = false })
+        SettingsActionRow(title = stringResource(R.string.usenet_user_agent_choose_client),
+            subtitle = stringResource(R.string.usenet_user_agent_clients_description), onClick = { choosingClient = true })
         if (error) Text(stringResource(R.string.usenet_user_agent_invalid), color = NuvioTheme.colors.TextSecondary)
         SettingsDialogActionRow {
-            SettingsDialogActionButton(text = stringResource(R.string.usenet_user_agent_reset), onClick = { save("") })
+            SettingsDialogActionButton(text = resetLabel, onClick = { save("") })
             SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
             SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
                 if (isValidUserAgent(value.trim())) save(value) else error = true
             })
         }
     }
+}
+
+/**
+ * The User-Agents of known Usenet clients, at their latest releases, looked up when the list opens.
+ * The clients of this header's kind come first: download clients for NZB downloads, search clients otherwise.
+ */
+@Composable
+private fun ClientAgentPicker(download: Boolean, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var agents by remember { mutableStateOf(UsenetClientAgents.current) }
+    // Null while the versions are looked up; then whether every one was read.
+    var complete by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        val lookup = UsenetClientAgents.latest()
+        agents = lookup.agents
+        complete = lookup.complete
+    }
+    val searchClient = stringResource(R.string.usenet_user_agent_client_search)
+    val downloadClient = stringResource(R.string.usenet_user_agent_client_download)
+    SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_user_agent_clients),
+        subtitle = stringResource(when (complete) {
+            null -> R.string.usenet_user_agent_clients_checking
+            true -> R.string.usenet_user_agent_clients_description
+            false -> R.string.usenet_user_agent_clients_offline
+        }),
+        options = agents.sortedBy { it.download != download }.map {
+            SettingsPickerOption(it.userAgent, it.userAgent, description = if (it.download) downloadClient else searchClient)
+        },
+        selectedValue = "", onOptionSelected = onPick, onDismiss = onDismiss)
 }

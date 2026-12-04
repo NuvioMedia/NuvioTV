@@ -163,7 +163,7 @@ object NewznabProtocol {
             if ("season" in params) builder.setQueryParameter("season", request.season.toString())
             if ("ep" in params && !wholeSeason) builder.setQueryParameter("ep", request.episode.toString())
         }
-        return builder.setQueryParameter("cat", if (request.series) "5000" else "2000")
+        return builder.setQueryParameter("cat", indexer.categories(request.series))
             .setQueryParameter("limit", caps.limit.coerceIn(1, 100).toString())
             .setQueryParameter("offset", offset.toString()).build()
     }
