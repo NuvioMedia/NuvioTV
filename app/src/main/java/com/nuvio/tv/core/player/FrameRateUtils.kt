@@ -2094,10 +2094,15 @@ object FrameRateUtils {
         return iv
     }
 
-    private fun looksLikeFragmentedMp4(data: ByteArray): Boolean {
+    /**
+     * Sniffs the leading ISO-BMFF box type of an HLS fMP4 segment. CMAF segments can open with
+     * any of these top-level boxes before the first moof (styp is common but not guaranteed).
+     */
+    internal fun looksLikeFragmentedMp4(data: ByteArray): Boolean {
         if (data.size < 8) return false
         val type = String(data, 4, 4, Charsets.US_ASCII)
-        return type == "styp" || type == "ftyp" || type == "moof" || type == "free" || type == "skip"
+        return type == "styp" || type == "ftyp" || type == "moof" || type == "free" ||
+            type == "skip" || type == "sidx" || type == "prft" || type == "emsg"
     }
 
     private fun tsSyncOffset(data: ByteArray): Int? {

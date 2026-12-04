@@ -347,4 +347,73 @@ class FrameRateUtilsHlsProbeTest {
         assertNull(FrameRateUtils.measureFrameRateFromTransportStream(ByteArray(4096) { 0xAB.toByte() }))
         assertNull(FrameRateUtils.measureFrameRateFromTransportStream("#EXTM3U\n".toByteArray()))
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // fMP4 HLS segments (disguised extensions, EXT-X-MAP init)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun bmffBox(type: String): ByteArray {
+        // 4-byte size + 4-byte type; content irrelevant for sniffing
+        return byteArrayOf(0, 0, 0, 24) + type.toByteArray(Charsets.US_ASCII) + ByteArray(16)
+    }
+
+    @Test
+    fun `looksLikeFragmentedMp4 accepts all common CMAF leading boxes`() {
+        for (type in listOf("styp", "ftyp", "moof", "free", "skip", "sidx", "prft", "emsg")) {
+            assertTrue("expected $type to sniff as fMP4", FrameRateUtils.looksLikeFragmentedMp4(bmffBox(type)))
+        }
+    }
+
+    @Test
+    fun `looksLikeFragmentedMp4 rejects TS playlists and random data`() {
+        assertFalse(FrameRateUtils.looksLikeFragmentedMp4(buildTsSegment(5, 3600)))
+        assertFalse(FrameRateUtils.looksLikeFragmentedMp4("#EXTM3U\n".toByteArray()))
+        assertFalse(FrameRateUtils.looksLikeFragmentedMp4(ByteArray(4) { 0x47 }))
+        assertFalse(FrameRateUtils.looksLikeFragmentedMp4(bmffBox("mdat")))
+        assertFalse(FrameRateUtils.looksLikeFragmentedMp4(bmffBox("moov")))
+    }
+
+    @Test
+    fun `parseHlsMediaPlaylist handles fMP4 map and disguised segment names`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MAP:URI="init.png"
+            #EXTINF:6.0,
+            seg-v6.png
+            #EXTINF:6.0,
+            seg-v7.png
+            #EXT-X-ENDLIST
+        """.trimIndent()
+        val media = FrameRateUtils.parseHlsMediaPlaylist(playlist)
+        assertNotNull(media)
+        assertEquals("init.png", media!!.initUri)
+        assertEquals(listOf("seg-v6.png", "seg-v7.png"), media.segments.map { it.uri })
+        assertTrue(media.segments.none { it.aes128Encrypted })
+    }
+
+    @Test
+    fun `data uri master playlist resolves to absolute variant url`() {
+        val master = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Italian",DEFAULT=YES,URI="https://audio.example.com/pl.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=23000000,CODECS="hvc1",RESOLUTION=3840x2160,AUDIO="a"
+            https://video.example.com/playlist.m3u8
+        """.trimIndent()
+        val encoded = java.util.Base64.getEncoder().encodeToString(master.toByteArray())
+        val dataUri = "data:application/vnd.apple.mpegurl;name=stream.m3u8-inline;base64,$encoded"
+
+        val decoded = FrameRateUtils.decodeInlineHlsPlaylist(dataUri)
+        assertNotNull(decoded)
+        assertTrue(FrameRateUtils.isHlsMasterPlaylist(decoded!!))
+        assertEquals(
+            "https://video.example.com/playlist.m3u8",
+            FrameRateUtils.parseHlsMasterVariantUri(decoded)
+        )
+        // data: base cannot resolve relatives; absolute refs pass through untouched
+        assertEquals(
+            "https://video.example.com/playlist.m3u8",
+            FrameRateUtils.resolvePlaylistUri(dataUri, "https://video.example.com/playlist.m3u8")
+        )
+    }
 }
