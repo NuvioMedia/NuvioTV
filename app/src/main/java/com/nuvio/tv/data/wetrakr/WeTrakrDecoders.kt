@@ -169,4 +169,28 @@ internal fun decodeWeTrakrWatchlist(body: String, type: WeTrakrItemType): List<W
         WeTrakrWatchlistItem(type, media, row.timestamp("tracked_at", "added_at"))
     }
 
+internal fun decodeWeTrakrStatusItems(
+    body: String,
+    type: WeTrakrItemType,
+    status: WeTrakrListStatus,
+    firstRank: Int = 0
+): List<WeTrakrStatusItem> =
+    weTrakrElement(body).weTrakrArray().mapIndexedNotNull { index, element ->
+        val row = element.weTrakrObject()
+        val media = decodeWeTrakrMedia(row)
+        if (media.ids.isEmpty) return@mapIndexedNotNull null
+        val next = row.child("next_watching_episode")
+        val nextSeason = next?.int("season_number")?.takeIf { it >= 0 }
+        val nextEpisode = next?.int("number")?.takeIf { it > 0 }
+        WeTrakrStatusItem(
+            type = type,
+            media = media,
+            status = status,
+            rank = firstRank + index,
+            nextSeason = nextSeason.takeIf { nextEpisode != null },
+            nextEpisode = nextEpisode.takeIf { nextSeason != null },
+            nextEpisodeTitle = next?.text("title", "name")?.takeIf { nextSeason != null && nextEpisode != null }
+        )
+    }
+
 private const val UNKNOWN_WATCH_DATE = "1970-01-01T00:00:00Z"

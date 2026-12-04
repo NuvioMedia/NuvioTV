@@ -5,6 +5,7 @@ interface WeTrakrSyncRemote {
     suspend fun watched(type: WeTrakrItemType, since: String?): List<WeTrakrWatchedRecord>
     suspend fun playback(type: WeTrakrItemType): List<WeTrakrPlayback>
     suspend fun watchlist(type: WeTrakrItemType): List<WeTrakrWatchlistItem>
+    suspend fun statuses(status: WeTrakrListStatus, type: WeTrakrItemType): List<WeTrakrStatusItem> = emptyList()
 }
 
 class WeTrakrHttpSyncRemote(
@@ -47,16 +48,35 @@ class WeTrakrHttpSyncRemote(
             if (type == WeTrakrItemType.MOVIE) "movie_level_1" else "show_level_1"
         ) { decodeWeTrakrWatchlist(it, type) }
 
-    private suspend fun <T> pages(path: String, extended: String, decode: (String) -> List<T>): List<T> {
+    override suspend fun statuses(status: WeTrakrListStatus, type: WeTrakrItemType): List<WeTrakrStatusItem> =
+        pages(
+            "/sync/tracking/${status.apiValue}/${target(type)}",
+            when {
+                type == WeTrakrItemType.MOVIE -> "movie_level_1"
+                status == WeTrakrListStatus.WATCHING -> "show_level_1,episode_level_1"
+                else -> "show_level_1"
+            },
+            mapOf("sort_by" to if (status == WeTrakrListStatus.DROPPED) "added" else "my_last_watched")
+        ) { body, firstRank -> decodeWeTrakrStatusItems(body, type, status, firstRank) }
+
+    private suspend fun <T> pages(path: String, extended: String, decode: (String) -> List<T>): List<T> =
+        pages(path, extended, emptyMap()) { body, _ -> decode(body) }
+
+    private suspend fun <T> pages(
+        path: String,
+        extended: String,
+        extra: Map<String, String>,
+        decode: (String, Int) -> List<T>
+    ): List<T> {
         val results = mutableListOf<T>()
         var page = 1
         repeat(MAX_PAGES) {
             val response = api.get(
                 path,
-                mapOf("page" to page.toString(), "limit" to "100", "extended" to extended),
+                mapOf("page" to page.toString(), "limit" to "100", "extended" to extended) + extra,
                 scope
             )
-            results += decode(response.body)
+            results += decode(response.body, results.size)
             val pageCount = response.header("X-Pagination-Page-Count")?.trim()?.toIntOrNull() ?: return results
             if (page >= pageCount) return results
             page += 1

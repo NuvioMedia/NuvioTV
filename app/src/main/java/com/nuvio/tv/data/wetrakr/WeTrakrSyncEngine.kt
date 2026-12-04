@@ -28,10 +28,20 @@ class WeTrakrSyncEngine(
             activities.changed(before, *WATCHLIST_STAMPS)) {
             remote.watchlist(WeTrakrItemType.MOVIE) + remote.watchlist(WeTrakrItemType.SHOW)
         } else previous.watchlist
+        val statusesInvalid = before == null || WeTrakrSyncBucket.STATUSES in invalid
+        val showStatuses = if (statusesInvalid || activities.changed(before!!, "shows.all") ||
+            activities.changedWithPrefix(before, "shows.last_tracking_") ||
+            activities.changedWithPrefix(before, "episodes.last_tracking_")) {
+            SHOW_STATUSES.flatMap { remote.statuses(it, WeTrakrItemType.SHOW) }
+        } else previous.statuses.filter { it.type == WeTrakrItemType.SHOW }
+        val movieStatuses = if (statusesInvalid || activities.changedWithPrefix(before!!, "movies.last_tracking_")) {
+            MOVIE_STATUSES.flatMap { remote.statuses(it, WeTrakrItemType.MOVIE) }
+        } else previous.statuses.filter { it.type == WeTrakrItemType.MOVIE }
         return previous.copy(
             watched = movies + episodes,
             playback = playback,
             watchlist = watchlist,
+            statuses = showStatuses + movieStatuses,
             activities = activities,
             checkedAtEpochMs = now(),
             isInitialized = true,
@@ -62,6 +72,11 @@ class WeTrakrSyncEngine(
         Instant.ofEpochMilli(weTrakrTimestamp(stamp) - OVERLAP_MS).toString()
 
     private companion object {
+        val SHOW_STATUSES = listOf(
+            WeTrakrListStatus.WATCHING, WeTrakrListStatus.WAITING, WeTrakrListStatus.WATCHED,
+            WeTrakrListStatus.HOLD, WeTrakrListStatus.DROPPED
+        )
+        val MOVIE_STATUSES = listOf(WeTrakrListStatus.WATCHED, WeTrakrListStatus.DROPPED)
         const val OVERLAP_MS = 60_000L
         val WATCHLIST_STAMPS = arrayOf(
             "movies.last_tracking_planning_at",

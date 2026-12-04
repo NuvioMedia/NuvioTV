@@ -66,6 +66,7 @@ internal fun weTrakrUploadPreview(
         snapshot.watched.forEach { record -> record.media.ids.aliases().forEach { add(titleKey(record.type, it)) } }
         snapshot.playback.forEach { record -> record.media.ids.aliases().forEach { add(titleKey(record.type, it)) } }
         snapshot.watchlist.forEach { item -> item.media.ids.aliases().forEach { add(titleKey(item.type, it)) } }
+        snapshot.statuses.forEach { item -> item.media.ids.aliases().forEach { add(titleKey(item.type, it)) } }
     }
     val localWatched = watched + progress.map { it.toWatchedItem() }
     val localTitles = localWatched.flatMapTo(HashSet()) { it.titleKeys() }

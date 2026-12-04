@@ -63,13 +63,13 @@ class WeTrakrSyncPauseTest {
         assertEquals(harness.now + 60_000L, paused?.untilEpochMs)
 
         harness.reply(body = "{}")
-        repeat(6) { harness.reply(body = "[]") }
+        repeat(13) { harness.reply(body = "[]") }
         harness.now += 60_000L
         advanceTimeBy(60_001L)
         runCurrent()
 
         assertNull(sync.state.value.error)
         assertTrue(sync.state.value.hasLoaded)
-        assertEquals(8, harness.engine.requests.size)
+        assertEquals(15, harness.engine.requests.size)
     }
 }

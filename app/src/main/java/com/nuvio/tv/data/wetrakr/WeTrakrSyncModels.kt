@@ -111,10 +111,33 @@ data class WeTrakrActivities(val values: Map<String, String> = emptyMap()) {
 
     fun changed(previous: WeTrakrActivities, vararg keys: String): Boolean =
         keys.any { values[it] != previous.values[it] }
+
+    fun changedWithPrefix(previous: WeTrakrActivities, prefix: String): Boolean =
+        (values.keys + previous.values.keys).any { it.startsWith(prefix) && values[it] != previous.values[it] }
 }
 
 @Serializable
-enum class WeTrakrSyncBucket { WATCHED_MOVIES, WATCHED_EPISODES, PLAYBACK, WATCHLIST }
+enum class WeTrakrSyncBucket { WATCHED_MOVIES, WATCHED_EPISODES, PLAYBACK, WATCHLIST, STATUSES }
+
+@Serializable
+enum class WeTrakrListStatus(val apiValue: String) {
+    WATCHING("watching"),
+    WAITING("waiting"),
+    WATCHED("watched"),
+    HOLD("hold"),
+    DROPPED("dropped")
+}
+
+@Serializable
+data class WeTrakrStatusItem(
+    val type: WeTrakrItemType,
+    val media: WeTrakrMedia,
+    val status: WeTrakrListStatus,
+    val rank: Int = 0,
+    val nextSeason: Int? = null,
+    val nextEpisode: Int? = null,
+    val nextEpisodeTitle: String? = null
+)
 
 @Serializable
 data class WeTrakrSyncSnapshot(
@@ -122,6 +145,7 @@ data class WeTrakrSyncSnapshot(
     val watched: List<WeTrakrWatchedRecord> = emptyList(),
     val playback: List<WeTrakrPlayback> = emptyList(),
     val watchlist: List<WeTrakrWatchlistItem> = emptyList(),
+    val statuses: List<WeTrakrStatusItem> = emptyList(),
     val activities: WeTrakrActivities? = null,
     val checkedAtEpochMs: Long? = null,
     val isInitialized: Boolean = false,
