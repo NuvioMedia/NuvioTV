@@ -46,6 +46,7 @@ import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
 import com.nuvio.tv.ui.screens.home.HomeScreen
 import com.nuvio.tv.ui.screens.addon.AddonManagerScreen
 import com.nuvio.tv.ui.screens.addon.CatalogOrderScreen
+import com.nuvio.tv.ui.screens.calendar.CalendarScreen
 import com.nuvio.tv.ui.screens.library.LibraryScreen
 import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
@@ -1288,6 +1289,22 @@ private fun PlaybackNavHost(
                             itemType = itemType,
                             addonBaseUrl = addonBaseUrl,
                             heroBackdropUrl = heroBackdrop
+                        )
+                    )
+                }
+            )
+        }
+
+        rootComposable(Screen.Calendar.route) {
+            CalendarScreen(
+                showBuiltInHeader = !hideBuiltInHeaders,
+                onEpisodeClick = { info ->
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = info.contentId,
+                            itemType = info.contentType,
+                            returnFocusSeason = info.season,
+                            returnFocusEpisode = info.episode
                         )
                     )
                 }

@@ -2051,7 +2051,6 @@
     <string name="subtitle_dialog_title">Legendas</string>
     <string name="subtitle_no_builtin">Nenhuma legenda incorporada disponível</string>
     <string name="subtitle_loading_addon">A carregar legendas das extensões\u2026</string>
-    <string name="subtitle_no_addon">Nenhuma legenda de extensão disponível</string>
     <string name="subtitle_text_color">Cor do texto</string>
     <string name="subtitle_outline_color">Cor do contorno</string>
     <string name="subtitle_reset_defaults">Repor predefinições</string>
@@ -2548,6 +2547,10 @@
     <string name="update_close">Fechar</string>
     <string name="update_open_settings">Abrir Definições</string>
     <string name="update_install">Instalar</string>
+    <string name="update_optimized_install_title">A aplicação fecha durante esta atualização</string>
+    <string name="update_optimized_install_message">Com as instalações otimizadas ativas, a aplicação fecha enquanto o Android instala e otimiza a atualização, e não é possível abri-la até isso terminar. Pode demorar cerca de um minuto. É normal: espera e volta a abrir a aplicação.</string>
+    <string name="update_optimized_install_message_reopens">Com as instalações otimizadas ativas, a aplicação fecha enquanto o Android instala e otimiza a atualização, e não é possível abri-la até isso terminar. Pode demorar cerca de um minuto. É normal: a aplicação reabre automaticamente quando terminar.</string>
+    <string name="update_use_system_installer">Usar o instalador do Android sem otimização</string>
     <string name="update_ignore">Ignorar</string>
 
     <!-- Update flow errors -->

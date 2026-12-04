@@ -1480,7 +1480,6 @@
     <string name="subtitle_dialog_title">Субтитри</string>
     <string name="subtitle_no_builtin">Вбудовані субтитри недоступні</string>
     <string name="subtitle_loading_addon">Завантаження субтитрів з адонів\u2026</string>
-    <string name="subtitle_no_addon">Субтитри адонів недоступні</string>
     <string name="subtitle_text_color">Колір тексту</string>
     <string name="subtitle_outline_color">Колір обведення</string>
     <string name="subtitle_reset_defaults">Скинути налаштування</string>

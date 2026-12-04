@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.plugin.TestDiagnostics
 import dalvik.system.DexClassLoader
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -207,16 +208,10 @@ class ExternalExtensionLoader @Inject constructor(
         try {
             val targetFile = File(extensionsDir, "${safeFileName(scraperId)}.cs3")
 
-            // Remove existing read-only file before writing (DEX files are set
-            // read-only for API 28+ compat, so overwriting would fail with EACCES)
-            if (targetFile.exists()) {
-                targetFile.setWritable(true)
-                targetFile.delete()
-            }
-
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "NuvioTV/1.0")
+                .header("User-Agent", "Nuvio/${BuildConfig.VERSION_NAME.ifBlank { "dev" }} NuvioTV/1.0")
+                .header("Cache-Control", "no-cache")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
@@ -237,7 +232,20 @@ class ExternalExtensionLoader @Inject constructor(
                     return@withContext null
                 }
 
-                targetFile.writeBytes(bytes)
+                val partialFile = File(extensionsDir, "${safeFileName(scraperId)}.cs3.part")
+                partialFile.writeBytes(bytes)
+
+                // Remove existing read-only file before writing (DEX files are set
+                // read-only for API 28+ compat, so overwriting would fail with EACCES)
+                if (targetFile.exists()) {
+                    targetFile.setWritable(true)
+                    targetFile.delete()
+                }
+                if (!partialFile.renameTo(targetFile)) {
+                    partialFile.delete()
+                    Log.e(TAG, "Failed to install extension $scraperId")
+                    return@withContext null
+                }
 
                 // Fix for Android API 28+: DEX files must be read-only
                 // Writing writable DEX files is blocked on newer Android versions

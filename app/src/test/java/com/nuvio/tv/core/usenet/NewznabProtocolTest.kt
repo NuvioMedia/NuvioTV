@@ -423,6 +423,14 @@ class NewznabProtocolTest {
         assertTrue(episode("The Office", "The.Office.US.S01E01.720p"))
         assertTrue(episode("Doctor Who", "Doctor.Who.2005.S01E01.720p"))
         assertFalse(episode("Batman", "The.Batman.S01E01.720p"))
+        // A one-word title takes one word before it at most: a longer name is another show's.
+        assertFalse(episode("War", "Chief.of.War.S01E01.2160p.ATVP.WEB-DL"))
+        assertFalse(episode("War", "Juni.Taisen.Zodiac.War.S01E01.1080p.BluRay"))
+        assertFalse(episode("War", "[01/25] \"group-chief.of.war.s01e01.1080p.bluray.x264.r20\""))
+        assertTrue(episode("War", "War.2026.S01E01.2160p.WEB.H265"))
+        assertTrue(episode("War", "group-war.s01e01.1080p.web.h264"))
+        // An upload's part count is no word of its name.
+        assertTrue(episode("War", "[1/2] \"War 2026 S01E01 1080p AMZN WEB-DL.mkv\""))
         // After the episode number comes its own name, which is not the show's.
         assertFalse(episode("Suits", "Supernoobs.S01E01.Super.Noob.Suits.480p.WEB-DL"))
         assertTrue(episode("Suits", "Suits.S01E01.Pilot.1080p"))
@@ -540,6 +548,73 @@ class NewznabProtocolTest {
         val us = UsenetSearchRequest(title = "The Office", year = 2005, seasonYear = 2005, countries = setOf("US"), votes = 100,
             namesakes = listOf(UsenetNamesake(2001, setOf("GB"), 1030)), series = true, season = 2, episode = 1)
         assertEquals(listOf("The.Office.US.S02E01.720p"), kept(us, "The.Office.US.S02E01.720p", "The.Office.S02E01.720p"))
+    }
+
+    private fun airDay(date: String) = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    @Test fun `a bare name is a namesake's when it gives its episode's name or was posted when only that episode was out`() {
+        // Two series of one name, as well known as each other, whose S02E01 aired ten years apart.
+        val older = UsenetEpisodeFacts(airDay("2016-07-01"), "Welcome to Your New Home")
+        val newer = UsenetEpisodeFacts(airDay("2026-08-27"), "A Quiet Life")
+        val first = UsenetSearchRequest(title = "Dark Matter", year = 2015, seasonYear = 2016, countries = setOf("CA"), votes = 912,
+            episodeFacts = older, namesakes = listOf(UsenetNamesake(2024, setOf("US"), 903, newer)), series = true, season = 2, episode = 1)
+        val second = UsenetSearchRequest(title = "Dark Matter", year = 2024, seasonYear = 2026, countries = setOf("US"), votes = 903,
+            episodeFacts = newer, namesakes = listOf(UsenetNamesake(2015, setOf("CA"), 912, older)), series = true, season = 2, episode = 1)
+        val releases = listOf(
+            "Dark.Matter.S02E01.1080p.BluRay.x264-ROVERS" to "2017-06-25",
+            "Dark.Matter.S02E01.Welcome.to.Your.New.Home.720p.WEB-DL.x265" to "2026-08-28",
+            "Dark.Matter.S02E01.2160p.ATVP.WEB-DL.DV.HDR10P" to "2026-10-31",
+            "Dark Matter_S02E01_A Quiet Life" to "2016-07-02",
+            "Dark.Matter.2024.S02E01.A.Quiet.Life.1080p.WEB" to "2026-08-28",
+            "Dark.Matter.S02E01.1080p.WEB.H264" to "2026-08-26",
+            "8f3a2c1d9e7b6a5f4e3d2c1b" to "2026-10-31"
+        ).map { (name, posted) -> UsenetRelease(name, name, publishedAt = airDay(posted)) }
+        fun kept(show: UsenetSearchRequest, list: List<UsenetRelease> = releases) =
+            NewznabProtocol.seriesResultsOf(show, list).map { it.title }
+        // The episode's name decides first; without it, a bare name posted once the later episode was out
+        // (within two days, for time zones) is that one's, and one posted before an episode aired is not of it.
+        assertEquals(listOf("Dark.Matter.S02E01.1080p.BluRay.x264-ROVERS", "Dark.Matter.S02E01.Welcome.to.Your.New.Home.720p.WEB-DL.x265",
+            "8f3a2c1d9e7b6a5f4e3d2c1b"), kept(first))
+        assertEquals(listOf("Dark.Matter.S02E01.2160p.ATVP.WEB-DL.DV.HDR10P", "Dark Matter_S02E01_A Quiet Life",
+            "Dark.Matter.2024.S02E01.A.Quiet.Life.1080p.WEB", "Dark.Matter.S02E01.1080p.WEB.H264", "8f3a2c1d9e7b6a5f4e3d2c1b"), kept(second))
+        // Without the series' own episode, or the namesake's, only years and countries tell.
+        assertEquals(releases.size - 1, kept(first.copy(episodeFacts = null)).size)
+        assertEquals(releases.size - 1, kept(first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 903)))).size)
+        // Bare names posted since a less known namesake's episode aired are re-posts; before an episode aired, none is of it.
+        assertEquals(kept(first), kept(first.copy(votes = 1806)))
+        assertEquals(releases.size - 2, kept(first.copy(votes = 1807)).size)
+        assertEquals(kept(second), kept(second.copy(votes = 9030)))
+        // Bare names posted months after the later episode aired are re-posts of either, and stay unless
+        // the later series has twice the votes.
+        val reposts = listOf("Dark.Matter.S02E01.1080p.WEB-DL.DD5.1" to "2026-11-20", "Dark.Matter.S02E01.1080p.BluRay.REMUX" to "2027-02-01")
+            .map { (name, posted) -> UsenetRelease(name, name, publishedAt = airDay(posted)) }
+        assertEquals(listOf("Dark.Matter.S02E01.1080p.BluRay.REMUX"), kept(first, reposts))
+        val betterKnown = first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 1824, newer)))
+        assertEquals(emptyList<String>(), kept(betterKnown, reposts))
+        assertEquals(listOf("Dark.Matter.S02E01.1080p.BluRay.REMUX"), kept(betterKnown.copy(votes = 913), reposts))
+        // Episodes that aired within days of each other leave the day a name was posted out of it.
+        assertEquals(releases.size - 2, kept(first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 903,
+            newer.copy(aired = airDay("2016-07-02")))))).size)
+        // A name without its post day, or a pack of several seasons, stays; a pack of the season does not.
+        val packs = listOf(UsenetRelease("Dark.Matter.S02E01.2160p.WEB", "a"), UsenetRelease("Dark.Matter.S01-S03.1080p.BluRay", "b",
+            publishedAt = airDay("2026-10-01")), UsenetRelease("Dark.Matter.S02.2160p.ATVP.WEB-DL", "c", publishedAt = airDay("2026-10-01")))
+        assertEquals(listOf("Dark.Matter.S02E01.2160p.WEB", "Dark.Matter.S01-S03.1080p.BluRay"), kept(first, packs))
+        // An episode name TMDB only numbers names nothing.
+        val numbered = first.copy(namesakes = listOf(UsenetNamesake(2024, setOf("US"), 903, newer.copy(name = "Episode 1"))))
+        assertEquals(listOf("Dark.Matter.S02E01.Episode.1.1080p.WEB"),
+            kept(numbered, listOf(UsenetRelease("Dark.Matter.S02E01.Episode.1.1080p.WEB", "a", publishedAt = airDay("2017-01-01")))))
+    }
+
+    @Test fun `a newer series' bare names that give its episode's name are its own`() {
+        // The newer series is far less known, so its bare names are the older one's unless they name its episode.
+        val show = UsenetSearchRequest(title = "Suits", year = 2018, seasonYear = 2018, countries = setOf("KR"), votes = 24,
+            episodeFacts = UsenetEpisodeFacts(airDay("2018-04-26"), "The Second Case"),
+            namesakes = listOf(UsenetNamesake(2011, setOf("US"), 6055, UsenetEpisodeFacts(airDay("2011-06-30"), "Errors and Omissions"))),
+            series = true, season = 1, episode = 2)
+        val releases = listOf("Suits.S01E02.The.Second.Case.1080p.WEB", "Suits.S01E02.1080p.WEB-DL", "Suits.S01E02.1080p.BluRay")
+            .map { UsenetRelease(it, it, publishedAt = airDay("2019-01-01")) }
+        assertEquals(listOf("Suits.S01E02.The.Second.Case.1080p.WEB"),
+            NewznabProtocol.withoutNamesakeReleases(show, NewznabProtocol.seriesResultsOf(show, releases)).map { it.title })
     }
 
     @Test fun `names are compared as releases spell them`() {

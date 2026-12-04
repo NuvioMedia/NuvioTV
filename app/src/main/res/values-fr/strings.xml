@@ -959,6 +959,7 @@
     <string name="sub_use_forced_subtitles_desc">Privilégier les sous-titres forcés lorsque l’audio correspond à la langue des sous-titres&#160;; s’ils sont indisponibles, ne rien sélectionner</string>
     <string name="sub_show_only_preferred_languages">Afficher uniquement les langues préférées</string>
     <string name="sub_show_only_preferred_languages_desc">Masquer toutes les autres langues de sous-titres dans la liste de sélection</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Choisissez d’abord une langue de sous-titres préférée ou secondaire</string>
     <string name="sub_strip_sdh">Retirer les annotations SDH</string>
     <string name="sub_strip_sdh_desc">Masquer les descriptions sonores et les indications de locuteur dans les sous-titres texte</string>
     <string name="sub_organization">Organisation des sous-titres</string>
@@ -2085,7 +2086,7 @@
     <string name="subtitle_dialog_title">Sous-titres</string>
     <string name="subtitle_no_builtin">Aucun sous-titre intégré disponible</string>
     <string name="subtitle_loading_addon">Chargement des sous-titres depuis les addons…</string>
-    <string name="subtitle_no_addon">Aucun sous-titre d’addon disponible</string>
+    <string name="subtitle_no_subtitles_found">Aucun sous-titre trouvé</string>
     <string name="subtitle_text_color">Couleur du texte</string>
     <string name="subtitle_outline_color">Couleur du contour</string>
     <string name="subtitle_reset_defaults">Rétablir les valeurs par défaut</string>
@@ -2583,6 +2584,10 @@
     <string name="update_close">Fermer</string>
     <string name="update_open_settings">Ouvrir les paramètres</string>
     <string name="update_install">Installer</string>
+    <string name="update_optimized_install_title">L’application se ferme pendant cette mise à jour</string>
+    <string name="update_optimized_install_message">Lorsque l’optimisation des mises à jour est activée, l’application se ferme pendant qu’Android installe et optimise la mise à jour, et elle ne peut pas être ouverte tant que l’opération n’est pas terminée. Cela peut prendre environ une minute. C’est normal&#160;: patientez, puis rouvrez l’application.</string>
+    <string name="update_optimized_install_message_reopens">Lorsque l’optimisation des mises à jour est activée, l’application se ferme pendant qu’Android installe et optimise la mise à jour, et elle ne peut pas être ouverte tant que l’opération n’est pas terminée. Cela peut prendre environ une minute. C’est normal&#160;: l’application se rouvre d’elle-même une fois l’opération terminée.</string>
+    <string name="update_use_system_installer">Utiliser l’écran d’installation d’Android sans optimisation</string>
     <string name="update_ignore">Ignorer</string>
 
     <!-- Update flow errors -->

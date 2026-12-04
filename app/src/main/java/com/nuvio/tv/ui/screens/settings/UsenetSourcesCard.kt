@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -216,7 +217,11 @@ internal fun UsenetSourcesCard(
             SettingsToggleRow(title = stringResource(R.string.usenet_available_first),
                 subtitle = stringResource(R.string.usenet_available_first_description), checked = configuration.availableFirst,
                 onToggle = { update(configuration.copy(availableFirst = !configuration.availableFirst)) })
-            SettingsToggleRow(title = stringResource(R.string.usenet_show_release_names),
+            SettingsToggleRow(title = stringResource(R.string.usenet_stream_formatter),
+                subtitle = stringResource(R.string.usenet_stream_formatter_description), checked = configuration.useStreamFormatter,
+                onToggle = { update(configuration.copy(useStreamFormatter = !configuration.useStreamFormatter)) })
+            // The formatter's templates decide whether a result shows its release name.
+            if (!configuration.useStreamFormatter) SettingsToggleRow(title = stringResource(R.string.usenet_show_release_names),
                 subtitle = stringResource(R.string.usenet_show_release_names_description), checked = configuration.showReleaseNames,
                 onToggle = { update(configuration.copy(showReleaseNames = !configuration.showReleaseNames)) })
         }
@@ -567,7 +572,10 @@ internal fun SourceField(label: String, value: String, changed: (String) -> Unit
                     else -> KeyboardType.Text
                 }, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = NuvioTheme.colors.TextPrimary),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = NuvioTheme.colors.TextPrimary,
+                    textDirection = TextDirection.Content
+                ),
                 cursorBrush = SolidColor(NuvioTheme.colors.Primary))
         }
     }

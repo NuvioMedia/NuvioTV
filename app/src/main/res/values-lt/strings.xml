@@ -721,7 +721,6 @@
     <string name="subtitle_dialog_title">Subtitrai</string>
     <string name="subtitle_no_builtin">Integruotų subtitrų nėra</string>
     <string name="subtitle_loading_addon">Įkeliami subtitrai iš priedų…</string>
-    <string name="subtitle_no_addon">Priedų subtitrų nėra</string>
     <string name="subtitle_text_color">Teksto spalva</string>
     <string name="subtitle_outline_color">Kontūro spalva</string>
     <string name="subtitle_reset_defaults">Atkurti numatytuosius</string>

@@ -48,6 +48,12 @@ class UpdateViewModel @Inject constructor() : ViewModel() {
 
     fun installUpdateOrRequestPermission() = Unit
 
+    fun confirmOptimizedInstall() = Unit
+
+    fun installWithSystemInstaller() = Unit
+
+    fun dismissOptimizedInstallNotice() = Unit
+
     fun openUnknownSourcesSettings() = Unit
 
     fun setAutoInstallEnabled(enabled: Boolean) = Unit
