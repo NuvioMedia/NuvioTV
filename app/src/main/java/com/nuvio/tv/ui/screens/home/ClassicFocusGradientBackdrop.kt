@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.LayoutDirection
 import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -160,6 +161,7 @@ internal fun ClassicFocusGradientBackdrop(
 
 private fun DrawScope.drawFocusGradient(color: Color) {
     if (color == Color.Transparent) return
+    val isRtl = layoutDirection == LayoutDirection.Rtl
     val firstVisibleX = size.width * 0.29f
     val brush = Brush.linearGradient(
         colorStops = arrayOf(
@@ -169,12 +171,12 @@ private fun DrawScope.drawFocusGradient(color: Color) {
             0.84f to color.copy(alpha = 0.30f),
             1f to color.copy(alpha = 0.44f)
         ),
-        start = Offset(size.width * 0.12f, 0f),
-        end = Offset(size.width, size.height * 0.82f)
+        start = Offset(if (isRtl) size.width * 0.88f else size.width * 0.12f, 0f),
+        end = Offset(if (isRtl) 0f else size.width, size.height * 0.82f)
     )
     drawRect(
         brush = brush,
-        topLeft = Offset(firstVisibleX, 0f),
+        topLeft = Offset(if (isRtl) 0f else firstVisibleX, 0f),
         size = DrawSize(size.width - firstVisibleX, size.height)
     )
 }
