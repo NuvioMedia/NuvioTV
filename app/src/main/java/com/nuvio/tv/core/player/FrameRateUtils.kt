@@ -45,6 +45,9 @@ object FrameRateUtils {
     private const val HLS_SEGMENT_PROBE_MAX_BYTES = 8L * 1024 * 1024
     private const val HLS_INIT_SEGMENT_MAX_BYTES = 1024L * 1024
     private const val HLS_MAX_SEGMENTS_TO_PROBE = 3
+    private const val HLS_TS_CHUNK_BYTES = 512L * 1024
+    private const val HLS_TS_PES_TARGET_SAMPLES = 64
+    private const val HLS_PROBE_PREFIX_FALLBACK_MAX_BYTES = 32L * 1024 * 1024
     private const val HLS_MIN_PES_SAMPLES = 40
     private const val HLS_MAX_PES_SAMPLES = 400
     private const val TS_PACKET_SIZE = 188
@@ -1709,10 +1712,65 @@ object FrameRateUtils {
                 val bytes = ByteArray(length.toInt())
                 raf.readFully(bytes)
                 String(bytes, Charsets.UTF_8).takeIf {
-                    it.trimStart().startsWith("#EXTM3U")
+                    looksLikeHlsPlaylistText(it)
                 }
             }
         }.getOrNull()
+    }
+
+    /**
+     * Range GET returning raw bytes (unlike [fetchHttpRangeToFile] which streams to disk).
+     * A server that ignores Range (HTTP 200) is only acceptable when the requested range
+     * starts at 0 — the response body is then the file prefix we wanted anyway.
+     */
+    private fun fetchHttpRangeBytes(
+        url: String,
+        headers: Map<String, String>,
+        rangeHeader: String,
+        maxBytes: Long,
+        isCancelled: () -> Boolean
+    ): ByteArray? {
+        if (isCancelled()) return null
+        val rangeStart = rangeHeader.substringAfter("bytes=", "")
+            .substringBefore('-').toLongOrNull() ?: return null
+        val requestBuilder = okhttp3.Request.Builder()
+            .url(url)
+            .header("Range", rangeHeader)
+        if (headers.none { it.key.equals("User-Agent", ignoreCase = true) }) {
+            requestBuilder.header("User-Agent", com.nuvio.tv.ui.screens.player.PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
+        }
+        headers.forEach { (k, v) ->
+            if (v.isNotBlank() && !k.equals("Range", ignoreCase = true)) {
+                requestBuilder.header(k, v)
+            }
+        }
+        val call = probeHttpClient.newCall(requestBuilder.build())
+        return try {
+            call.execute().use { response ->
+                val acceptable = response.code == 206 || (response.code == 200 && rangeStart == 0L)
+                if (!acceptable) return null
+                val body = response.body ?: return null
+                body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (total < maxBytes) {
+                        if (isCancelled()) {
+                            call.cancel()
+                            return null
+                        }
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), maxBytes - total).toInt())
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        total += read
+                    }
+                    out.toByteArray()
+                }
+            }
+        } catch (e: Exception) {
+            call.cancel()
+            null
+        }
     }
 
     private fun fetchHttpGetBytes(
@@ -1769,6 +1827,12 @@ object FrameRateUtils {
         ) {
             return ref
         }
+        if (ref.startsWith("//")) {
+            // Protocol-relative ref. URI.resolve against an opaque base (e.g. a data:
+            // playlist) returns "//host/path" unchanged, which no fetcher can use.
+            val scheme = if (base.startsWith("http://", ignoreCase = true)) "http" else "https"
+            return "$scheme:$ref"
+        }
         return try {
             val resolved = java.net.URI(base).resolve(ref).toString()
             if (resolved.isNotBlank()) resolved else fallbackResolvePlaylistUri(base, ref)
@@ -1823,7 +1887,7 @@ object FrameRateUtils {
             if (line.startsWith("#EXT-X-STREAM-INF")) {
                 pendingBandwidth = Regex("(?<![A-Z-])BANDWIDTH=(\\d+)")
                     .find(line)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: -1L
-                pendingFrameRate = Regex("FRAME-RATE=([0-9]+(?:\\.[0-9]+)?)")
+                pendingFrameRate = Regex("(?<![A-Z-])FRAME-RATE=([0-9]+(?:\\.[0-9]+)?)")
                     .find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()
                 val resolution = Regex("RESOLUTION=(\\d+)x(\\d+)")
                     .find(line)?.groupValues
@@ -2041,77 +2105,292 @@ object FrameRateUtils {
         initByteRangeLength: Long?,
         isCancelled: () -> Boolean
     ): FrameRateDetection? {
+        if (byteRangeLength != null && byteRangeStart == null) return null
+        val maxBytes = if (byteRangeLength != null && byteRangeLength > 0) {
+            byteRangeLength.coerceAtMost(HLS_SEGMENT_PROBE_MAX_BYTES)
+        } else {
+            HLS_SEGMENT_PROBE_MAX_BYTES
+        }
+        val rangeBase = byteRangeStart ?: 0L
+
+        if (keyMethod == "AES-128") {
+            // Full-file CBC decryption needs the ciphertext prefix anyway; keep the
+            // single-shot fetch for encrypted segments.
+            if (byteRangeLength != null) return null
+            return probeEncryptedHlsSegment(
+                context = context,
+                segmentUrl = segmentUrl,
+                headers = headers,
+                maxBytes = maxBytes,
+                keyUri = keyUri,
+                keyIv = keyIv,
+                sequenceNumber = sequenceNumber,
+                initUrl = initUrl,
+                initByteRangeStart = initByteRangeStart,
+                initByteRangeLength = initByteRangeLength,
+                isCancelled = isCancelled
+            )
+        }
+
+        // Peek the first chunk to classify the payload, then either stream-parse the
+        // MPEG-TS PES timestamps (stops as soon as enough samples are collected) or fall
+        // back to the full-size fMP4 probe.
+        val firstChunkBytes = minOf(HLS_TS_CHUNK_BYTES, maxBytes)
+        val firstChunk = fetchHlsSegmentPrefix(
+            url = segmentUrl,
+            headers = headers,
+            rangeBase = rangeBase,
+            length = firstChunkBytes,
+            isCancelled = isCancelled
+        ) ?: return null
+        if (firstChunk.isEmpty()) return null
+
+        if (tsSyncOffset(firstChunk) != null) {
+            return probeHlsTsSegmentStreaming(
+                segmentUrl = segmentUrl,
+                headers = headers,
+                rangeBase = rangeBase,
+                maxBytes = maxBytes,
+                firstChunk = firstChunk,
+                isCancelled = isCancelled
+            )
+        }
+
+        if (looksLikeFragmentedMp4(firstChunk)) {
+            return probeHlsFmp4SegmentRemote(
+                context = context,
+                segmentUrl = segmentUrl,
+                headers = headers,
+                rangeBase = rangeBase,
+                maxBytes = maxBytes,
+                byteRangeLength = byteRangeLength,
+                initUrl = initUrl,
+                initByteRangeStart = initByteRangeStart,
+                initByteRangeLength = initByteRangeLength,
+                isCancelled = isCancelled
+            )
+        }
+        return null
+    }
+
+    private fun probeHlsTsSegmentStreaming(
+        segmentUrl: String,
+        headers: Map<String, String>,
+        rangeBase: Long,
+        maxBytes: Long,
+        firstChunk: ByteArray,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        val sampler = HlsTsPesSampler()
+        sampler.feed(firstChunk)
+        var downloaded = firstChunk.size.toLong()
+        while (sampler.result == null && !sampler.failed &&
+            downloaded < maxBytes && !isCancelled()
+        ) {
+            val want = minOf(HLS_TS_CHUNK_BYTES, maxBytes - downloaded)
+            val absStart = rangeBase + downloaded
+            val chunk = fetchHttpRangeBytes(
+                url = segmentUrl,
+                headers = headers,
+                rangeHeader = "bytes=$absStart-${absStart + want - 1}",
+                maxBytes = want,
+                isCancelled = isCancelled
+            )
+            if (chunk == null) {
+                // Range rejected mid-stream (server ignores Range): refetch the whole
+                // probe prefix with a plain GET and restart the sampler on it.
+                return probeHlsTsSegmentPrefixFallback(
+                    segmentUrl = segmentUrl,
+                    headers = headers,
+                    rangeBase = rangeBase,
+                    maxBytes = maxBytes,
+                    isCancelled = isCancelled
+                )
+            }
+            if (chunk.isEmpty()) break
+            downloaded += chunk.size
+            sampler.feed(chunk)
+        }
+        return sampler.finish()
+    }
+
+    private fun probeHlsTsSegmentPrefixFallback(
+        segmentUrl: String,
+        headers: Map<String, String>,
+        rangeBase: Long,
+        maxBytes: Long,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        val prefix = fetchHlsSegmentPrefix(
+            url = segmentUrl,
+            headers = headers,
+            rangeBase = rangeBase,
+            length = maxBytes,
+            isCancelled = isCancelled
+        ) ?: return null
+        val sampler = HlsTsPesSampler()
+        sampler.feed(prefix)
+        return sampler.finish()
+    }
+
+    /**
+     * Fetches [length] bytes starting at [rangeBase] of an HLS segment. Tries a Range
+     * request first; if the server ignores Range (or the request fails), falls back to a
+     * plain GET of the file prefix and slices out the wanted window. The plain-GET path
+     * is capped so a huge byte-range offset cannot trigger an unbounded download.
+     */
+    private fun fetchHlsSegmentPrefix(
+        url: String,
+        headers: Map<String, String>,
+        rangeBase: Long,
+        length: Long,
+        isCancelled: () -> Boolean
+    ): ByteArray? {
+        fetchHttpRangeBytes(
+            url = url,
+            headers = headers,
+            rangeHeader = "bytes=$rangeBase-${rangeBase + length - 1}",
+            maxBytes = length,
+            isCancelled = isCancelled
+        )?.takeIf { it.isNotEmpty() }?.let { return it }
+
+        val needed = rangeBase + length
+        if (needed > HLS_PROBE_PREFIX_FALLBACK_MAX_BYTES || needed > Int.MAX_VALUE) {
+            return null
+        }
+        val data = fetchHttpGetBytes(url, headers, needed, isCancelled) ?: return null
+        if (data.size.toLong() <= rangeBase) return null
+        val end = minOf(data.size.toLong(), needed).toInt()
+        return data.copyOfRange(rangeBase.toInt(), end).takeIf { it.isNotEmpty() }
+    }
+
+    private fun probeHlsFmp4SegmentRemote(
+        context: Context,
+        segmentUrl: String,
+        headers: Map<String, String>,
+        rangeBase: Long,
+        maxBytes: Long,
+        byteRangeLength: Long?,
+        initUrl: String?,
+        initByteRangeStart: Long?,
+        initByteRangeLength: Long?,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
         val segmentFile = try {
             java.io.File.createTempFile("afr_hls_seg_", ".tmp", context.cacheDir)
         } catch (e: Exception) {
             return null
         }
         try {
-            val maxBytes = if (byteRangeLength != null && byteRangeLength > 0) {
-                byteRangeLength.coerceAtMost(HLS_SEGMENT_PROBE_MAX_BYTES)
-            } else {
-                HLS_SEGMENT_PROBE_MAX_BYTES
-            }
-            val rangeHeader = when {
-                byteRangeLength != null && byteRangeLength > 0 && byteRangeStart != null ->
-                    "bytes=$byteRangeStart-${byteRangeStart + byteRangeLength - 1}"
-                byteRangeLength != null -> return null
-                else -> "bytes=0-${maxBytes - 1}"
-            }
             val result = fetchHttpRangeToFile(
                 url = segmentUrl,
                 headers = headers,
-                rangeHeader = rangeHeader,
+                rangeHeader = "bytes=$rangeBase-${rangeBase + maxBytes - 1}",
                 maxBytes = maxBytes,
                 targetFile = segmentFile,
                 fileOffset = 0L,
                 isCancelled = isCancelled
             )
             if (!result.success || segmentFile.length() <= 0L) return null
-            // A byte-range request the server ignored (HTTP 200) would hand back the file start,
-            // which is only correct when the wanted range starts at 0.
-            if (byteRangeLength != null && !result.rangeSatisfied &&
-                (byteRangeStart ?: 0L) != 0L
-            ) {
+            // A byte-range request the server ignored (HTTP 200) would hand back the file
+            // start, which is only correct when the wanted range starts at 0.
+            if (byteRangeLength != null && !result.rangeSatisfied && rangeBase != 0L) {
                 return null
             }
-
-            var data = segmentFile.readBytes()
-            if (data.isEmpty()) return null
-
-            if (keyMethod == "AES-128") {
-                if (byteRangeLength != null) return null
-                data = decryptHlsAes128Segment(
-                    data = data,
-                    keyUri = keyUri,
-                    keyIv = keyIv,
-                    sequenceNumber = sequenceNumber,
-                    headers = headers,
-                    isCancelled = isCancelled
-                ) ?: return null
-            }
-
-            if (tsSyncOffset(data) != null) {
-                return measureFrameRateFromTransportStream(data)
-            }
-
-            if (looksLikeFragmentedMp4(data)) {
-                return probeHlsFmp4Segment(
-                    context = context,
-                    segmentData = data,
-                    initUrl = initUrl,
-                    initByteRangeStart = initByteRangeStart,
-                    initByteRangeLength = initByteRangeLength,
-                    headers = headers,
-                    isCancelled = isCancelled
-                )
-            }
-            return null
+            return probeHlsFmp4Segment(
+                context = context,
+                segmentData = segmentFile.readBytes(),
+                initUrl = initUrl,
+                initByteRangeStart = initByteRangeStart,
+                initByteRangeLength = initByteRangeLength,
+                headers = headers,
+                isCancelled = isCancelled
+            )
         } catch (e: Exception) {
             return null
         } finally {
             runCatching { segmentFile.delete() }
         }
+    }
+
+    private fun probeEncryptedHlsSegment(
+        context: Context,
+        segmentUrl: String,
+        headers: Map<String, String>,
+        maxBytes: Long,
+        keyUri: String?,
+        keyIv: String?,
+        sequenceNumber: Long,
+        initUrl: String?,
+        initByteRangeStart: Long?,
+        initByteRangeLength: Long?,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        val segmentFile = try {
+            java.io.File.createTempFile("afr_hls_seg_", ".tmp", context.cacheDir)
+        } catch (e: Exception) {
+            return null
+        }
+        try {
+            val result = fetchHttpRangeToFile(
+                url = segmentUrl,
+                headers = headers,
+                rangeHeader = "bytes=0-${maxBytes - 1}",
+                maxBytes = maxBytes,
+                targetFile = segmentFile,
+                fileOffset = 0L,
+                isCancelled = isCancelled
+            )
+            if (!result.success || segmentFile.length() <= 0L) return null
+            val data = decryptHlsAes128Segment(
+                data = segmentFile.readBytes(),
+                keyUri = keyUri,
+                keyIv = keyIv,
+                sequenceNumber = sequenceNumber,
+                headers = headers,
+                isCancelled = isCancelled
+            ) ?: return null
+            return probeHlsSegmentPayload(
+                context = context,
+                data = data,
+                initUrl = initUrl,
+                initByteRangeStart = initByteRangeStart,
+                initByteRangeLength = initByteRangeLength,
+                headers = headers,
+                isCancelled = isCancelled
+            )
+        } catch (e: Exception) {
+            return null
+        } finally {
+            runCatching { segmentFile.delete() }
+        }
+    }
+
+    private fun probeHlsSegmentPayload(
+        context: Context,
+        data: ByteArray,
+        initUrl: String?,
+        initByteRangeStart: Long?,
+        initByteRangeLength: Long?,
+        headers: Map<String, String>,
+        isCancelled: () -> Boolean
+    ): FrameRateDetection? {
+        if (data.isEmpty()) return null
+        if (tsSyncOffset(data) != null) {
+            return measureFrameRateFromTransportStream(data)
+        }
+        if (looksLikeFragmentedMp4(data)) {
+            return probeHlsFmp4Segment(
+                context = context,
+                segmentData = data,
+                initUrl = initUrl,
+                initByteRangeStart = initByteRangeStart,
+                initByteRangeLength = initByteRangeLength,
+                headers = headers,
+                isCancelled = isCancelled
+            )
+        }
+        return null
     }
 
     private fun probeHlsFmp4Segment(
@@ -2304,6 +2583,116 @@ object FrameRateUtils {
             raw = measured,
             snapped = snapProbeRateByFrameDuration(measured, averageFrameDurationUs)
         )
+    }
+
+    /**
+     * Incremental MPEG-TS PES sampler for chunked HLS segment downloads. feed() accepts
+     * arbitrary chunk boundaries: it buffers the trailing partial TS packet and keeps the
+     * PAT/PMT/video-PID state across calls. Once [HLS_TS_PES_TARGET_SAMPLES] video PES
+     * timestamps are known, [result] is populated and callers can stop downloading.
+     */
+    internal class HlsTsPesSampler {
+        private var carry = ByteArray(0)
+        private var syncStart = -1
+        private var pmtPid = -1
+        private var videoPid = -1
+        private val ptsList = ArrayList<Long>(HLS_MAX_PES_SAMPLES)
+        var result: FrameRateDetection? = null
+            private set
+        var failed = false
+            private set
+        private var completed = false
+
+        fun feed(chunk: ByteArray) {
+            if (failed || completed || chunk.isEmpty()) return
+            val combined = if (carry.isEmpty()) chunk else carry + chunk
+            var packetStart: Int
+            if (syncStart < 0) {
+                if (combined.size < TS_PACKET_SIZE * 4) {
+                    carry = combined
+                    return
+                }
+                val found = tsSyncOffset(combined)
+                if (found == null || found < 0) {
+                    failed = true
+                    carry = ByteArray(0)
+                    return
+                }
+                syncStart = found
+                packetStart = found
+            } else {
+                // carry always begins on a TS packet boundary, so in the new combined
+                // buffer the next packet starts at index 0 — syncStart was an offset
+                // into the previous buffer and must not be reused here.
+                packetStart = 0
+            }
+            var consumedEnd = packetStart
+            while (packetStart + TS_PACKET_SIZE <= combined.size) {
+                if (!parsePacket(combined, packetStart)) {
+                    failed = true
+                    break
+                }
+                packetStart += TS_PACKET_SIZE
+                consumedEnd = packetStart
+                if (ptsList.size >= HLS_TS_PES_TARGET_SAMPLES) break
+            }
+            carry = if (failed) {
+                ByteArray(0)
+            } else {
+                combined.copyOfRange(consumedEnd, combined.size)
+            }
+            if (ptsList.size >= HLS_TS_PES_TARGET_SAMPLES) {
+                completed = true
+                result = buildDetection()
+            }
+        }
+
+        fun finish(): FrameRateDetection? {
+            if (result != null || failed) return result
+            return buildDetection()
+        }
+
+        private fun parsePacket(data: ByteArray, packetStart: Int): Boolean {
+            if ((data[packetStart].toInt() and 0xFF) != TS_SYNC_BYTE) return false
+            val pusi = (data[packetStart + 1].toInt() and 0x40) != 0
+            val pid = ((data[packetStart + 1].toInt() and 0x1F) shl 8) or
+                (data[packetStart + 2].toInt() and 0xFF)
+            val adaptation = (data[packetStart + 3].toInt() shr 4) and 0x3
+            if (adaptation == 0 || adaptation == 2) return true
+            var payload = packetStart + 4
+            if (adaptation == 3) {
+                val adaptationLength = data[payload].toInt() and 0xFF
+                payload += 1 + adaptationLength
+            }
+            val packetEnd = packetStart + TS_PACKET_SIZE
+            if (payload >= packetEnd) return true
+            when {
+                pid == 0 && pusi -> {
+                    pmtPid = parseTsPatPmtPid(data, payload, packetEnd) ?: pmtPid
+                }
+                pid == pmtPid && pmtPid >= 0 && pusi -> {
+                    videoPid = parseTsPmtVideoPid(data, payload, packetEnd) ?: videoPid
+                }
+                pid == videoPid && videoPid >= 0 && pusi &&
+                    ptsList.size < HLS_MAX_PES_SAMPLES -> {
+                    parseTsPesPts(data, payload, packetEnd)?.let { ptsList.add(it) }
+                }
+            }
+            return true
+        }
+
+        private fun buildDetection(): FrameRateDetection? {
+            if (ptsList.size < HLS_MIN_PES_SAMPLES) return null
+            val ptsTimestampsUs = ptsList.map { it * 1_000_000L / 90_000L }
+            val averageFrameDurationUs =
+                averageSampleDurationUs(ptsTimestampsUs, skipFirst = 2, skipLast = 4) ?: return null
+            val measured = 1_000_000f / averageFrameDurationUs
+            if (!isValidVideoFrameRate(measured)) return null
+            return FrameRateDetection(
+                raw = measured,
+                snapped = snapProbeRateByFrameDuration(measured, averageFrameDurationUs)
+            )
+        }
     }
 
     private fun tsSectionBounds(data: ByteArray, payload: Int, end: Int): Pair<Int, Int>? {

@@ -242,6 +242,18 @@ class FrameRateUtilsHlsProbeTest {
             "https://other.example.com/x.ts",
             FrameRateUtils.resolvePlaylistUri(base, "//other.example.com/x.ts")
         )
+        // Protocol-relative refs inside data: playlists have no scheme to inherit.
+        assertEquals(
+            "https://cdn.example.com/v.m3u8",
+            FrameRateUtils.resolvePlaylistUri(
+                "data:application/vnd.apple.mpegurl;base64,QUJD",
+                "//cdn.example.com/v.m3u8"
+            )
+        )
+        assertEquals(
+            "http://cdn.example.com/v.m3u8",
+            FrameRateUtils.resolvePlaylistUri("http://a.example.com/m.m3u8", "//cdn.example.com/v.m3u8")
+        )
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -394,6 +406,358 @@ class FrameRateUtilsHlsProbeTest {
         assertEquals(24f, variant.frameRate!!, 0.001f)
         assertEquals(3840, variant.width)
         assertEquals(2160, variant.height)
+    }
+
+    @Test
+    fun `HlsTsPesSampler detects fps across arbitrary chunk boundaries`() {
+        val segment = buildTsSegment(videoFrameCount = 80, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        // Feed in odd-sized chunks that split TS packets mid-way.
+        var offset = 0
+        val chunkSizes = intArrayOf(100, 188 * 3 + 17, 512, 187, 4096, 333)
+        var i = 0
+        while (offset < segment.size && sampler.result == null && !sampler.failed) {
+            val size = minOf(chunkSizes[i++ % chunkSizes.size], segment.size - offset)
+            sampler.feed(segment.copyOfRange(offset, offset + size))
+            offset += size
+        }
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler stops early once enough PES collected`() {
+        // 80 frames at 3600 ticks (25fps); sampler needs only 64 PES samples.
+        val segment = buildTsSegment(videoFrameCount = 80, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(segment)
+        assertNotNull(sampler.result)
+        assertEquals(25f, sampler.result!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler fails on non-TS data`() {
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(ByteArray(4096) { 0xAB.toByte() })
+        assertTrue(sampler.failed)
+        assertNull(sampler.finish())
+    }
+
+    @Test
+    fun `HlsTsPesSampler returns null for too few PES`() {
+        val segment = buildTsSegment(videoFrameCount = 10, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(segment)
+        assertNull(sampler.finish())
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // HlsTsPesSampler edge cases
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun tsPacketNoPayload(pid: Int, pusi: Boolean, adaptationOnly: Boolean): ByteArray {
+        val packet = ByteArray(188) { 0xFF.toByte() }
+        packet[0] = 0x47
+        packet[1] = ((if (pusi) 0x40 else 0) or ((pid shr 8) and 0x1F)).toByte()
+        packet[2] = (pid and 0xFF).toByte()
+        packet[3] = (if (adaptationOnly) 0x20 else 0x30).toByte() // adaptation field, no payload
+        packet[4] = (if (adaptationOnly) 183 else 0).toByte() // stuffing fills the packet
+        return packet
+    }
+
+    private fun tsPacketStuffedPayload(pid: Int, pusi: Boolean, payload: ByteArray, stuffBytes: Int): ByteArray {
+        val packet = ByteArray(188) { 0xFF.toByte() }
+        packet[0] = 0x47
+        packet[1] = ((if (pusi) 0x40 else 0) or ((pid shr 8) and 0x1F)).toByte()
+        packet[2] = (pid and 0xFF).toByte()
+        packet[3] = 0x30 // adaptation + payload
+        packet[4] = stuffBytes.toByte()
+        val payloadOffset = 5 + stuffBytes
+        val copy = minOf(payload.size, 188 - payloadOffset)
+        if (copy > 0) payload.copyInto(packet, payloadOffset, 0, copy)
+        return packet
+    }
+
+    private fun pesPacketNoPts(videoPid: Int): ByteArray {
+        // PES header without PTS: flags 0x80|0x00, header length 0.
+        val pes = ByteArray(9) { 0 }
+        pes[0] = 0; pes[1] = 0; pes[2] = 1; pes[3] = 0xE0.toByte()
+        pes[6] = 0x80.toByte()
+        pes[7] = 0x00
+        pes[8] = 0x00
+        return tsPacket(videoPid, pusi = true, pes)
+    }
+
+    private fun pmtSectionWithStreams(pcrPid: Int, streams: List<Triple<Int, Int, Int>>): ByteArray {
+        // streams: (streamType, pid, esInfoLength). section_length = 9 + sum(5+esInfo) + 4 crc.
+        val esBytes = streams.sumOf { 5 + it.third }
+        val sectionLength = 9 + esBytes + 4
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(
+            0x02,
+            (0xB0 or ((sectionLength shr 8) and 0x0F)).toByte(),
+            (sectionLength and 0xFF).toByte(),
+            0x00, 0x01, 0xC1.toByte(), 0x00, 0x00,
+            (0xE0 or ((pcrPid shr 8) and 0x1F)).toByte(), (pcrPid and 0xFF).toByte(),
+            0xF0.toByte(), 0x00
+        ))
+        for ((streamType, pid, esInfoLength) in streams) {
+            out.write(byteArrayOf(
+                streamType.toByte(),
+                (0xE0 or ((pid shr 8) and 0x1F)).toByte(), (pid and 0xFF).toByte(),
+                (0xF0 or ((esInfoLength shr 8) and 0x0F)).toByte(), (esInfoLength and 0xFF).toByte()
+            ))
+            repeat(esInfoLength) { out.write(0) }
+        }
+        repeat(4) { out.write(0) } // CRC
+        return out.toByteArray()
+    }
+
+    private fun patSectionMultiProgram(vararg programs: Pair<Int, Int>): ByteArray {
+        // programs: (programNumber, pmtPid). section_length = 5 + 4*n + 4 crc.
+        val sectionLength = 5 + programs.size * 4 + 4
+        val out = java.io.ByteArrayOutputStream()
+        out.write(byteArrayOf(
+            0x00,
+            (0xB0 or ((sectionLength shr 8) and 0x0F)).toByte(),
+            (sectionLength and 0xFF).toByte(),
+            0x00, 0x01, 0xC1.toByte(), 0x00, 0x00
+        ))
+        for ((programNumber, pmtPid) in programs) {
+            out.write(byteArrayOf(
+                (programNumber shr 8).toByte(), (programNumber and 0xFF).toByte(),
+                (0xE0 or ((pmtPid shr 8) and 0x1F)).toByte(), (pmtPid and 0xFF).toByte()
+            ))
+        }
+        repeat(4) { out.write(0) }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `HlsTsPesSampler feed is a no-op after completion failure or empty input`() {
+        val segment = buildTsSegment(videoFrameCount = 80, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(ByteArray(0))
+        assertNull(sampler.result)
+        assertFalse(sampler.failed)
+        sampler.feed(segment)
+        val first = sampler.result
+        assertNotNull(first)
+        // Feeding more data after completion must not change the result.
+        sampler.feed(ByteArray(4096) { 0xAB.toByte() })
+        assertEquals(first, sampler.result)
+
+        val failed = FrameRateUtils.HlsTsPesSampler()
+        failed.feed(ByteArray(4096) { 0xAB.toByte() })
+        assertTrue(failed.failed)
+        failed.feed(segment)
+        assertNull(failed.finish())
+    }
+
+    @Test
+    fun `HlsTsPesSampler tolerates leading garbage before first sync byte`() {
+        val segment = buildTsSegment(videoFrameCount = 80, ptsStep90k = 3600)
+        val prefixed = ByteArray(7) { 0x11 } + segment
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(prefixed)
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler survives packets split one byte at a time`() {
+        val segment = buildTsSegment(videoFrameCount = 70, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        // Byte-at-a-time for the PSI header region, then one big chunk.
+        for (i in 0 until 188 * 3) {
+            sampler.feed(byteArrayOf(segment[i]))
+        }
+        sampler.feed(segment.copyOfRange(188 * 3, segment.size))
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler ignores adaptation-only and stuffing packets`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102)))
+        var pts = 900_000L
+        repeat(70) { i ->
+            when (i % 4) {
+                0 -> out.write(tsPacketNoPayload(0x101, pusi = false, adaptationOnly = true))
+                1 -> out.write(tsPacketNoPayload(0, pusi = false, adaptationOnly = false))
+                2 -> out.write(tsPacketStuffedPayload(0x102, pusi = false, pesPacketWithPts(0x101, pts).copyOfRange(4, 30), 160))
+            }
+            out.write(pesPacketWithPts(0x101, pts))
+            pts += 3600
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler skips PES packets without PTS`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102)))
+        var pts = 900_000L
+        repeat(80) { i ->
+            if (i % 2 == 0) {
+                out.write(pesPacketWithPts(0x101, pts))
+                pts += 3600
+            } else {
+                out.write(pesPacketNoPts(0x101))
+            }
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        // 40 PTS-bearing PES == HLS_MIN_PES_SAMPLES exactly.
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler returns null without failing when PMT never arrives`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
+        var pts = 900_000L
+        repeat(80) {
+            out.write(pesPacketWithPts(0x101, pts))
+            pts += 3600
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        assertFalse(sampler.failed)
+        assertNull(sampler.finish())
+    }
+
+    @Test
+    fun `HlsTsPesSampler follows video PID change on PMT update`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102)))
+        var pts = 900_000L
+        repeat(10) {
+            out.write(pesPacketWithPts(0x101, pts))
+            pts += 3600
+        }
+        // PMT update moves video to pid 0x103.
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x103, 0x102)))
+        repeat(5) {
+            // Stale PID traffic after the update must be ignored. Their PTS values are
+            // never recorded, so keep them out of the timeline to avoid a fake gap.
+            out.write(pesPacketWithPts(0x101, 1L))
+        }
+        repeat(70) {
+            out.write(pesPacketWithPts(0x103, pts))
+            pts += 3600
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler finds video PID when audio stream is listed first`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSection(0x100)))
+        // Audio ES before video ES in the PMT.
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) +
+            pmtSectionWithStreams(0x101, listOf(
+                Triple(0x0F, 0x102, 0),   // AAC audio
+                Triple(0x1B, 0x101, 0)    // H.264 video
+            ))))
+        var pts = 900_000L
+        repeat(70) {
+            out.write(pesPacketWithPts(0x101, pts))
+            pts += 3600
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler uses first non-zero program in multi-program PAT`() {
+        val out = java.io.ByteArrayOutputStream()
+        // Program 0 entry (skipped) then program 1 -> PMT 0x100.
+        out.write(tsPacket(0, pusi = true, byteArrayOf(0) + patSectionMultiProgram(0 to 0x1FFF, 1 to 0x100)))
+        out.write(tsPacket(0x100, pusi = true, byteArrayOf(0) + pmtSection(0x101, 0x101, 0x102)))
+        var pts = 900_000L
+        repeat(70) {
+            out.write(pesPacketWithPts(0x101, pts))
+            pts += 3600
+        }
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(out.toByteArray())
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler completes before consuming the whole segment`() {
+        // 200 frames but sampler only needs 64 PES: result must be set early.
+        val segment = buildTsSegment(videoFrameCount = 200, ptsStep90k = 3600)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        // PAT + PMT + 64 PES packets = 66 packets.
+        sampler.feed(segment.copyOfRange(0, 66 * 188))
+        assertNotNull(sampler.result)
+        assertEquals(25f, sampler.result!!.snapped, 0.01f)
+        // finish() must return the same early result without needing the tail.
+        assertEquals(sampler.result, sampler.finish())
+    }
+
+    @Test
+    fun `HlsTsPesSampler matches batch measurement on identical segment`() {
+        val segment = buildTsSegment(videoFrameCount = 120, ptsStep90k = 3754)
+        val batch = FrameRateUtils.measureFrameRateFromTransportStream(segment)
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(segment)
+        val streamed = sampler.finish()
+        assertNotNull(batch)
+        assertNotNull(streamed)
+        assertEquals(batch!!.snapped, streamed!!.snapped, 0.01f)
+    }
+
+    @Test
+    fun `HlsTsPesSampler fails on sync loss mid-stream`() {
+        val segment = buildTsSegment(videoFrameCount = 80, ptsStep90k = 3600)
+        val corrupted = segment.copyOf()
+        // Break the sync byte of a packet well inside the stream.
+        corrupted[50 * 188] = 0x00
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        sampler.feed(corrupted)
+        assertTrue(sampler.failed)
+        assertNull(sampler.finish())
+    }
+
+    @Test
+    fun `HlsTsPesSampler handles PTS above 2^31 across chunk boundary`() {
+        val segment = buildTsSegment(
+            videoFrameCount = 80,
+            ptsStep90k = 3600,
+            ptsStart90k = 4_000_000_000L
+        )
+        val sampler = FrameRateUtils.HlsTsPesSampler()
+        // Split inside the first PES packet region.
+        sampler.feed(segment.copyOfRange(0, 188 * 2 + 100))
+        sampler.feed(segment.copyOfRange(188 * 2 + 100, segment.size))
+        val detection = sampler.finish()
+        assertNotNull(detection)
+        assertEquals(25f, detection!!.snapped, 0.01f)
     }
 
     @Test
