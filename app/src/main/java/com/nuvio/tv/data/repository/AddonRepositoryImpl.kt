@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.nuvio.tv.core.network.AddonServerAddresses
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.data.local.AddonPreferences
@@ -87,6 +88,13 @@ class AddonRepositoryImpl(
     }
 
     private val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    init {
+        syncScope.launch {
+            preferences.installedAddonUrls.collect(AddonServerAddresses::setInstalledAddonUrls)
+        }
+    }
+
     private var syncJob: Job? = null
     var isSyncingFromRemote = false
 
