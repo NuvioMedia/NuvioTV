@@ -45,8 +45,8 @@ internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
         }
     }.let { shuffled ->
         val premiereOverlay = LibraryPremiereOverlay()
-        combine(shuffled, libraryPremiereCardsFlow()) { state, premieres ->
-            premiereOverlay.apply(state, premieres, continueWatchingSortMode)
+        combine(shuffled, libraryPremiereCardsFlow(), cwShowIdSiblingsFlow) { state, premieres, siblings ->
+            premiereOverlay.apply(state, premieres, continueWatchingSortMode, siblings)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 }

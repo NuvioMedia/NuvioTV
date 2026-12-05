@@ -2,7 +2,11 @@ package com.nuvio.tv.ui.screens.home
 
 import com.nuvio.tv.core.calendar.PREMIERE_LEAD_MS
 import com.nuvio.tv.core.calendar.PREMIERE_WINDOW_MS
+import com.nuvio.tv.core.calendar.hasConflictingNamespaceId
+import com.nuvio.tv.core.calendar.isEpisodic
+import com.nuvio.tv.core.calendar.normalizePremiereTitle
 import com.nuvio.tv.core.calendar.premiereEpisode
+import com.nuvio.tv.core.calendar.validSiblingIds
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.CalendarSeries
@@ -74,26 +78,30 @@ internal class LibraryPremiereOverlay {
     private var shownUpcoming: List<ContinueWatchingItem>? = null
     private var premieres: List<ContinueWatchingItem.NextUp>? = null
     private var sortMode: ContinueWatchingSortMode? = null
+    private var siblings: Map<String, Set<String>>? = null
     private var enabled = false
     private var merged: HomeUiState? = null
 
     fun apply(
         state: HomeUiState,
         premieres: List<ContinueWatchingItem.NextUp>,
-        sortMode: ContinueWatchingSortMode
+        sortMode: ContinueWatchingSortMode,
+        siblings: Map<String, Set<String>> = emptyMap()
     ): HomeUiState {
         val unchanged = state.continueWatchingItems === shownMain &&
             state.upcomingItems === shownUpcoming &&
             premieres === this.premieres &&
             sortMode == this.sortMode &&
+            siblings == this.siblings &&
             state.continueWatchingEnabled == enabled
         if (!unchanged) {
             shownMain = state.continueWatchingItems
             shownUpcoming = state.upcomingItems
             this.premieres = premieres
             this.sortMode = sortMode
+            this.siblings = siblings
             enabled = state.continueWatchingEnabled
-            merged = applyLibraryPremieres(state, premieres, sortMode).takeIf { it !== state }
+            merged = applyLibraryPremieres(state, premieres, sortMode, siblings).takeIf { it !== state }
         }
         val rows = merged ?: return state
         return state.copy(continueWatchingItems = rows.continueWatchingItems, upcomingItems = rows.upcomingItems)
@@ -110,12 +118,46 @@ internal fun nextLibraryPremiereChangeMs(series: List<CalendarSeries>, nowMs: Lo
 internal fun applyLibraryPremieres(
     state: HomeUiState,
     premieres: List<ContinueWatchingItem.NextUp>,
-    sortMode: ContinueWatchingSortMode
+    sortMode: ContinueWatchingSortMode,
+    siblings: Map<String, Set<String>> = emptyMap()
 ): HomeUiState {
     if (premieres.isEmpty() || !state.continueWatchingEnabled) return state
     val shown = state.continueWatchingItems + state.upcomingItems
-    val shownIds = shown.mapTo(HashSet()) { it.contentId() }
-    val added = premieres.filter { it.info.contentId !in shownIds }
+    val shownIds = HashSet<String>()
+    val shownIdsByTitle = HashMap<String, MutableList<Set<String>>>()
+    for (item in shown) {
+        val isEpisodicItem = when (item) {
+            is ContinueWatchingItem.NextUp -> true
+            is ContinueWatchingItem.InProgress -> item.progress.contentType.isEpisodic()
+        }
+        if (!isEpisodicItem) continue
+        val ids = validSiblingIds(item.contentId(), siblings)
+        shownIds += ids
+        val rawName = when (item) {
+            is ContinueWatchingItem.InProgress -> item.progress.name
+            is ContinueWatchingItem.NextUp -> item.info.name
+        }
+        val normalizedTitle = normalizePremiereTitle(rawName)
+        if (normalizedTitle.isNotEmpty()) {
+            shownIdsByTitle.getOrPut(normalizedTitle) { ArrayList() }.add(ids)
+        }
+    }
+    val added = ArrayList<ContinueWatchingItem.NextUp>()
+    for (card in premieres) {
+        val ids = validSiblingIds(card.info.contentId, siblings)
+        if (ids.any { it in shownIds }) continue
+        val normalizedTitle = normalizePremiereTitle(card.info.name)
+        val matchesByTitle = normalizedTitle.isNotEmpty() &&
+            shownIdsByTitle[normalizedTitle].orEmpty().any { existingIds ->
+                !hasConflictingNamespaceId(ids, existingIds)
+            }
+        if (matchesByTitle) continue
+        shownIds += ids
+        if (normalizedTitle.isNotEmpty()) {
+            shownIdsByTitle.getOrPut(normalizedTitle) { ArrayList() }.add(ids)
+        }
+        added += card
+    }
     if (added.isEmpty()) return state
     val (main, upcoming) = splitUpcomingItems(sortContinueWatchingItems(shown + added, sortMode), sortMode)
     return state.copy(continueWatchingItems = main, upcomingItems = upcoming)

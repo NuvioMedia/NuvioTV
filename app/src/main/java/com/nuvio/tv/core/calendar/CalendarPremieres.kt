@@ -2,9 +2,12 @@ package com.nuvio.tv.core.calendar
 
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.data.simkl.SimklListStatus
 import com.nuvio.tv.domain.model.CalendarEpisode
 import com.nuvio.tv.domain.model.CalendarSeries
 import com.nuvio.tv.domain.model.LibraryEntry
+import java.text.Normalizer
+import java.util.Locale
 
 private const val PREMIERE_DAY_MS = 24 * 3_600_000L
 internal const val PREMIERE_LEAD_MS = 7 * PREMIERE_DAY_MS
@@ -13,6 +16,120 @@ internal const val CALENDAR_MAX_PREMIERE_CANDIDATES = 50
 
 private val YEAR_PATTERN = Regex("\\d{4}")
 
+internal fun validSiblingIds(id: String, siblings: Map<String, Set<String>>): Set<String> {
+    val mapped = siblings[id] ?: return setOf(id)
+    if (mapped.isEmpty() || mapped.any { it.startsWith("__") }) return setOf(id)
+    return buildSet(mapped.size + 1) {
+        add(id)
+        for (sibling in mapped) {
+            if (sibling.startsWith("__")) continue
+            if (siblings[sibling]?.any { it.startsWith("__") } == true) continue
+            add(sibling)
+        }
+    }
+}
+
+internal fun normalizePremiereTitle(title: String?): String {
+    val raw = title?.trim().orEmpty()
+    if (raw.isEmpty()) return ""
+    val normalized = Normalizer.normalize(raw, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+    val sb = StringBuilder(normalized.length)
+    var lastWasSpace = true
+    for (ch in normalized) {
+        if (ch.isLetterOrDigit() ||
+            ch.isSurrogate() ||
+            ch.category == CharCategory.NON_SPACING_MARK ||
+            ch.category == CharCategory.COMBINING_SPACING_MARK ||
+            ch.category == CharCategory.ENCLOSING_MARK
+        ) {
+            sb.append(ch)
+            lastWasSpace = false
+        } else if (!lastWasSpace) {
+            sb.append(' ')
+            lastWasSpace = true
+        }
+    }
+    if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') {
+        sb.setLength(sb.length - 1)
+    }
+    return sb.toString()
+}
+
+private fun normalizeContentIdValue(id: String): String {
+    val trimmed = id.trim()
+    if (trimmed.startsWith("imdb:", ignoreCase = true) && trimmed.length > 5) {
+        val bare = trimmed.substring(5).trim()
+        if (bare.startsWith("tt", ignoreCase = true) && bare.length > 2 && bare[2].isDigit()) {
+            return bare.lowercase(Locale.ROOT)
+        }
+    }
+    return trimmed.lowercase(Locale.ROOT)
+}
+
+private fun contentIdNamespace(id: String): String? {
+    val normalized = normalizeContentIdValue(id)
+    if (normalized.isEmpty()) return null
+    if (normalized.startsWith("tt") && normalized.length > 2 && normalized[2].isDigit()) {
+        return "imdb"
+    }
+    val colonIndex = normalized.indexOf(':')
+    if (colonIndex > 0) {
+        return normalized.substring(0, colonIndex)
+    }
+    return null
+}
+
+internal fun hasConflictingNamespaceId(firstIds: Set<String>, secondIds: Set<String>): Boolean {
+    if (firstIds.isEmpty() || secondIds.isEmpty()) return false
+    val firstByNamespace = HashMap<String, MutableSet<String>>()
+    for (id in firstIds) {
+        val normalized = normalizeContentIdValue(id)
+        val ns = contentIdNamespace(normalized) ?: continue
+        firstByNamespace.getOrPut(ns) { HashSet() }.add(normalized)
+    }
+    if (firstByNamespace.isEmpty()) return false
+    val secondByNamespace = HashMap<String, MutableSet<String>>()
+    for (id in secondIds) {
+        val normalized = normalizeContentIdValue(id)
+        val ns = contentIdNamespace(normalized) ?: continue
+        if (ns in firstByNamespace) {
+            secondByNamespace.getOrPut(ns) { HashSet() }.add(normalized)
+        }
+    }
+    for ((ns, secondNsIds) in secondByNamespace) {
+        val firstNsIds = firstByNamespace[ns] ?: continue
+        if (firstNsIds.none { it in secondNsIds }) {
+            return true
+        }
+    }
+    return false
+}
+
+private fun LibraryEntry.premiereCandidateIds(siblings: Map<String, Set<String>>): Set<String> = buildSet {
+    fun addWithSiblings(rawId: String?) {
+        val candidate = rawId?.trim().orEmpty()
+        if (candidate.isEmpty()) return
+        addAll(validSiblingIds(candidate, siblings))
+        val normalized = normalizeContentIdValue(candidate)
+        if (normalized != candidate) {
+            addAll(validSiblingIds(normalized, siblings))
+        }
+    }
+    addWithSiblings(id)
+    addWithSiblings(imdbId)
+    addWithSiblings(tmdbId?.let { "tmdb:$it" })
+    addWithSiblings(traktId?.let { "trakt:$it" })
+    addWithSiblings(simklId?.let { "simkl:$it" })
+    val providerItemId = trackingProviderItemId?.trim().orEmpty()
+    if (providerItemId.isNotEmpty()) {
+        if (trackingProviderId.equals("mdblist", ignoreCase = true) && ':' !in providerItemId) {
+            addWithSiblings("mdblist:$providerItemId")
+        } else {
+            addWithSiblings(providerItemId)
+        }
+    }
+}
+
 internal fun calendarPremiereCandidates(
     library: List<LibraryEntry>,
     progressContentIds: Set<String>,
@@ -20,25 +137,43 @@ internal fun calendarPremiereCandidates(
     siblings: Map<String, Set<String>>,
     isDropped: (String) -> Boolean,
     currentYear: Int,
-    limit: Int = CALENDAR_MAX_PREMIERE_CANDIDATES
-): List<CalendarTarget> = library.asSequence()
-    .filter { entry ->
-        (entry.type.equals("series", ignoreCase = true) || entry.type.equals("tv", ignoreCase = true)) &&
-            entry.id.isNotBlank() &&
-            !ServerItemRef.isServerId(entry.id) &&
-            entry.isFollowedList()
-    }
-    .filter { entry -> releaseStartYear(entry.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
-    .filterNot { entry ->
-        val ids = siblings[entry.id].orEmpty() + entry.id
-        ids.any { id -> id in progressContentIds || watchedEpisodes[id].orEmpty().isNotEmpty() }
-    }
-    .filterNot { entry -> isDropped(entry.id) || entry.isPausedOrDropped() }
-    .distinctBy { it.id }
-    .sortedByDescending { it.listedAt }
-    .take(limit)
-    .map { entry -> CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo) }
-    .toList()
+    limit: Int = CALENDAR_MAX_PREMIERE_CANDIDATES,
+    watchedIdsByTitle: Map<String, List<Set<String>>> = emptyMap()
+): List<CalendarTarget> {
+    val seenIds = HashSet<String>()
+    val candidates = ArrayList<CalendarTarget>()
+    library.asSequence()
+        .filter { entry ->
+            entry.type.isEpisodic() &&
+                entry.id.isNotBlank() &&
+                !ServerItemRef.isServerId(entry.id) &&
+                entry.isFollowedList()
+        }
+        .filter { entry -> releaseStartYear(entry.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
+        .sortedByDescending { it.listedAt }
+        .forEach { entry ->
+            if (candidates.size >= limit) return@forEach
+            val ids = entry.premiereCandidateIds(siblings)
+            if (ids.any { it in seenIds }) return@forEach
+            val normalizedTitle = normalizePremiereTitle(entry.name)
+            val isWatchedOrDropped =
+                entry.simklStatus() == SimklListStatus.COMPLETED ||
+                    entry.isPausedOrDropped() ||
+                    ids.any(isDropped) ||
+                    ids.any { id ->
+                        id in progressContentIds ||
+                            watchedEpisodes[id].orEmpty().any { (season, _) -> season > 0 }
+                    } ||
+                    (normalizedTitle.isNotEmpty() &&
+                        watchedIdsByTitle[normalizedTitle].orEmpty().any { watchedIds ->
+                            !hasConflictingNamespaceId(ids, watchedIds)
+                        })
+            if (isWatchedOrDropped) return@forEach
+            seenIds += ids
+            candidates += CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo)
+        }
+    return candidates
+}
 
 internal fun releaseStartYear(releaseInfo: String?): Int? =
     releaseInfo?.let { YEAR_PATTERN.find(it)?.value?.toIntOrNull() }

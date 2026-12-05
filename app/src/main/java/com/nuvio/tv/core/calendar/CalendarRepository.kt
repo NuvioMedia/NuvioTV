@@ -113,19 +113,68 @@ class CalendarRepository @Inject constructor(
         }
     }
 
+    private data class PremiereWatchedRef(
+        val contentId: String,
+        val normalizedTitle: String,
+        val releaseStartYear: Int? = null
+    )
+
     val premiereTargets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
         watchProgressRepository.allProgress
-            .map { progress -> progress.mapTo(HashSet()) { it.contentId } }
+            .map { progress ->
+                progress.asSequence()
+                    .filter { it.contentType.isEpisodic() && (it.isInProgress() || it.isCompleted()) && it.season != 0 }
+                    .mapTo(HashSet()) { PremiereWatchedRef(it.contentId, normalizePremiereTitle(it.name)) }
+            }
+            .distinctUntilChanged(),
+        watchProgressRepository.watchedItems
+            .map { watched ->
+                watched.asSequence()
+                    .filter { it.contentType.isEpisodic() && it.season != 0 }
+                    .mapTo(HashSet()) {
+                        PremiereWatchedRef(
+                            contentId = it.contentId,
+                            normalizedTitle = normalizePremiereTitle(it.title),
+                            releaseStartYear = releaseStartYear(it.releaseInfo)
+                        )
+                    }
+            }
+            .distinctUntilChanged(),
+        watchProgressRepository.observeNextUpSeeds()
+            .map { seeds ->
+                seeds.asSequence()
+                    .filter { it.contentType.isEpisodic() && it.season != 0 }
+                    .mapTo(HashSet()) { PremiereWatchedRef(it.contentId, normalizePremiereTitle(it.name)) }
+            }
             .distinctUntilChanged()
-    ) { library, progressContentIds ->
+    ) { library, progressRefs, watchedRefs, seedRefs ->
+        val currentYear = Year.now().value
+        val siblings = watchProgressRepository.getShowIdSiblings()
+        val watchedContentIds = HashSet<String>(progressRefs.size + watchedRefs.size + seedRefs.size)
+        val watchedIdsByTitle = HashMap<String, MutableList<Set<String>>>()
+        fun collect(refs: Set<PremiereWatchedRef>) {
+            for (ref in refs) {
+                val ids = validSiblingIds(ref.contentId, siblings)
+                watchedContentIds += ids
+                val eligibleForTitleFallback = ref.normalizedTitle.isNotEmpty() &&
+                    (ref.releaseStartYear == null || ref.releaseStartYear >= currentYear - 1)
+                if (eligibleForTitleFallback) {
+                    watchedIdsByTitle.getOrPut(ref.normalizedTitle) { ArrayList() }.add(ids)
+                }
+            }
+        }
+        collect(progressRefs)
+        collect(watchedRefs)
+        collect(seedRefs)
         calendarPremiereCandidates(
             library = library,
-            progressContentIds = progressContentIds,
+            progressContentIds = watchedContentIds,
             watchedEpisodes = watchProgressRepository.getWatchedShowEpisodes(),
-            siblings = watchProgressRepository.getShowIdSiblings(),
+            siblings = siblings,
             isDropped = watchProgressRepository::isDroppedShow,
-            currentYear = Year.now().value
+            currentYear = currentYear,
+            watchedIdsByTitle = watchedIdsByTitle
         )
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
@@ -170,9 +219,9 @@ class CalendarRepository @Inject constructor(
             siblings,
             upcoming
         )
-        val followedIds = followed.flatMapTo(HashSet()) { siblings[it.contentId].orEmpty() + it.contentId }
+        val followedIds = followed.flatMapTo(HashSet()) { validSiblingIds(it.contentId, siblings) }
         followed + premieres.filter { premiere ->
-            (siblings[premiere.contentId].orEmpty() + premiere.contentId).none { it in followedIds }
+            validSiblingIds(premiere.contentId, siblings).none { it in followedIds }
         }
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)

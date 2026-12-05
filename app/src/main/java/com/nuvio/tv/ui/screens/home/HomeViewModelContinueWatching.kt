@@ -798,6 +798,9 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                 // Resolve meta for all series with watched episodes and evaluate badges.
                 // Uses getWatchedShowEpisodes() as the single source of truth.
                 launch(Dispatchers.IO) {
+                    val showIdSiblings = watchProgressRepository.getShowIdSiblings()
+                    cwLastShowIdSiblings = showIdSiblings
+
                     val allWatchedEpisodes = watchProgressRepository.getWatchedShowEpisodes()
 
                     // Skip badge evaluation if watched episodes haven't changed since
@@ -810,9 +813,6 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                         return@launch
                     }
                     cwLastBadgeEpisodeKeys = currentKeys.toSet()
-
-                    val showIdSiblings = watchProgressRepository.getShowIdSiblings()
-                    cwLastShowIdSiblings = showIdSiblings
 
                     // Deduplicate IDs using Trakt's sibling mapping (IMDB ↔ TMDB from
                     // the same show). Resolve meta once per show, then cross-cache the

@@ -36,7 +36,7 @@ internal fun calendarTargets(
     val targets = ArrayList<CalendarTarget>()
     val followedIds = HashSet<String>()
     fun follow(target: CalendarTarget) {
-        val ids = siblings[target.contentId].orEmpty() + target.contentId
+        val ids = validSiblingIds(target.contentId, siblings)
         if (ids.any { it in followedIds }) return
         followedIds += ids
         targets += target
@@ -77,7 +77,7 @@ internal fun calendarTargets(
         follow(CalendarTarget(entry.id, entry.type, entry.name, entry.poster, entry.background, entry.logo))
     }
     val upcomingPastLimit = targets.drop(limit).filter { target ->
-        (siblings[target.contentId].orEmpty() + target.contentId).any { it in upcomingIds }
+        validSiblingIds(target.contentId, siblings).any { it in upcomingIds }
     }
     return targets.take(limit) + upcomingPastLimit
 }
@@ -93,7 +93,7 @@ internal fun LibraryEntry.isFollowedList(): Boolean =
 
 private val simklStatusByListKey = simklLibraryStatusDefinitions.associate { it.key to it.status }
 
-private fun LibraryEntry.simklStatus(): SimklListStatus? = listKeys.firstNotNullOfOrNull(simklStatusByListKey::get)
+internal fun LibraryEntry.simklStatus(): SimklListStatus? = listKeys.firstNotNullOfOrNull(simklStatusByListKey::get)
 
 internal fun LibraryEntry.isPausedOrDropped(): Boolean =
     simklStatus() == SimklListStatus.DROPPED || simklStatus() == SimklListStatus.ON_HOLD
@@ -105,7 +105,11 @@ private fun LibraryEntry.followRank(): Int = when (simklStatus()) {
     else -> 3
 }
 
-private fun String.isEpisodic(): Boolean =
-    equals("series", ignoreCase = true) || equals("tv", ignoreCase = true)
+internal fun String.isEpisodic(): Boolean =
+    equals("series", ignoreCase = true) ||
+        equals("tv", ignoreCase = true) ||
+        equals("anime", ignoreCase = true) ||
+        equals("show", ignoreCase = true) ||
+        equals("tvshow", ignoreCase = true)
 
 private fun String.isTrackable(): Boolean = isNotBlank() && !ServerItemRef.isServerId(this)

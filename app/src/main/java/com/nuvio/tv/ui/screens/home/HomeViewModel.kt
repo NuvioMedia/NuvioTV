@@ -294,9 +294,13 @@ class HomeViewModel @Inject constructor(
     /** Snapshot of watchedShowEpisodes keys from the last badge evaluation cycle. */
     @Volatile
     internal var cwLastBadgeEpisodeKeys: Set<String> = emptySet()
-    /** Cached show ID siblings from the last badge evaluation cycle (for anime ID expansion). */
-    @Volatile
-    internal var cwLastShowIdSiblings: Map<String, Set<String>> = emptyMap()
+    /** Cached show ID siblings from the last Continue Watching cycle (for anime ID expansion). */
+    internal val cwShowIdSiblingsFlow = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    internal var cwLastShowIdSiblings: Map<String, Set<String>>
+        get() = cwShowIdSiblingsFlow.value
+        set(value) {
+            cwShowIdSiblingsFlow.value = value
+        }
     internal val cwTmdbIdCache: MutableMap<String, String?> = createLruMap(MAX_CW_CACHE_SIZE)
     internal val cwNextUpResolutionCache = Collections.synchronizedMap(mutableMapOf<String, NextUpResolution?>())
     internal val cwNextUpNegativeCacheTimestamps = ConcurrentHashMap<String, Long>()
