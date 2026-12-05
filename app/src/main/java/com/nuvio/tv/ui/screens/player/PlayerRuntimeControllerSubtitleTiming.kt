@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.nuvio.tv.core.network.IPv4FirstDns
+import com.nuvio.tv.core.network.useStreamListAddressFamily
 import com.nuvio.tv.core.player.SubtitleArchiveException
 import com.nuvio.tv.core.player.SubtitleDownloadBody
 import com.nuvio.tv.core.player.SubtitleEpisode
@@ -36,6 +37,8 @@ private fun OkHttpClient.Builder.subtitleDownloadDefaults(): OkHttpClient.Builde
 internal val subtitleHttpClient: OkHttpClient by lazy {
     PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
         .apply { interceptors().clear() }
+        // Restores the address family fallback that clear() dropped.
+        .useStreamListAddressFamily(IPv4FirstDns())
         .addInterceptor(PlayerPlaybackNetworking.userAgentFallbackInterceptor)
         .subtitleDownloadDefaults()
         .build()

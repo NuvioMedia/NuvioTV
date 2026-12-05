@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.core.network.StreamListAddressFamily
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -86,9 +87,12 @@ class PlaybackNetworkingSslVerificationTest {
             override fun withWriteTimeout(timeout: Int, unit: java.util.concurrent.TimeUnit): Interceptor.Chain = this
         }
 
-        // Find the SSL fallback interceptor in primaryClient (skip the UA fallback interceptor).
+        // Find the SSL fallback interceptor in primaryClient (skip the UA and address family interceptors).
         val fallbackInterceptor = primaryClient.interceptors
-            .firstOrNull { it !is PlayerPlaybackNetworking.UserAgentFallbackInterceptor }
+            .firstOrNull {
+                it !is PlayerPlaybackNetworking.UserAgentFallbackInterceptor &&
+                    it !== StreamListAddressFamily.fallback
+            }
         assertNotNull("Primary client must contain the SSLException fallback interceptor", fallbackInterceptor)
 
         var caughtThrowable: Throwable? = null
