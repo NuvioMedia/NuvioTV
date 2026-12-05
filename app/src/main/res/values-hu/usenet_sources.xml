@@ -67,6 +67,8 @@
     <string name="usenet_hide_duplicates">Ismétlődő kiadások elrejtése</string>
     <string name="usenet_show_release_names">Kiadásnevek megjelenítése</string>
     <string name="usenet_show_release_names_description">Minden találat kiadásnevét megjeleníti a részletei felett. Elrejtve a kiadói csoport a részletek végén látható.</string>
+    <string name="usenet_stream_formatter">Debrid-formázás használata</string>
+    <string name="usenet_stream_formatter_description">Minden találatot a Csatlakoztatott szolgáltatások → Formázás alatti sablonokkal jelenít meg, a Debrid forrásokhoz hasonlóan, a szokásos adatok helyett.</string>
     <string name="usenet_hide_duplicates_description">A több indexelő által is megtalált kiadás csak egyszer jelenik meg, a legmagasabb prioritású indexelőtől.</string>
     <string name="usenet_provider_test">Szolgáltató tesztelése</string>
     <string name="usenet_provider_test_running">Csatlakozás a szolgáltatóhoz...</string>

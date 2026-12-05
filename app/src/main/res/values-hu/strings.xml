@@ -143,6 +143,14 @@
     <string name="cw_new_episode">Új epizód</string>
     <string name="cw_new_episode_short">Új</string>
     <string name="cw_new_season">Új évad</string>
+    <string name="cw_premiere">Premier</string>
+    <string name="cw_premiere_date">Premier: %1$s</string>
+    <string name="cw_premiere_today">Ma lesz a premier</string>
+    <string name="cw_premiere_tomorrow">Holnap lesz a premier</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">%d nap múlva lesz a premier</item>
+        <item quantity="other">%d nap múlva lesz a premier</item>
+    </plurals>
     <string name="cw_resume">Folytatás</string>
     <string name="cw_percent_watched">%1$d%% megtekintve</string>
     <string name="cw_hours_min_left">%1$d óra %2$d perc van hátra</string>
@@ -958,6 +966,7 @@
     <string name="sub_use_forced_subtitles_desc">Részesítse előnyben a kényszerített feliratokat, ha a hang megegyezik a felirat nyelvével; ha nem elérhető, ne válasszon semmit</string>
     <string name="sub_show_only_preferred_languages">Csak a preferált nyelvek megjelenítése</string>
     <string name="sub_show_only_preferred_languages_desc">Elrejti a többi feliratnyelvet a kiválasztó listából</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Előbb válassz előnyben részesített vagy másodlagos feliratnyelvet</string>
     <string name="sub_strip_sdh">SDH-feliratok tisztítása</string>
     <string name="sub_strip_sdh_desc">A hanghatások leírásának és a beszélők nevének elrejtése a szöveges feliratokban</string>
     <string name="sub_organization">Feliratok rendezése</string>
@@ -1150,6 +1159,8 @@
     <string name="layout_cw_enabled_sub">A Nézés folytatása sor megjelenítése a kezdőlapon.</string>
     <string name="layout_use_episode_thumbnails_cw">Epizód miniatűrök használata a folytatásnál</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Epizód miniatűrök használata alapértelmezett képként. Ha ki van kapcsolva, a háttérképet használja.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Epizód-bélyegképek használata a Naptárban</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">A poszterkártyák nem mutatnak epizód-bélyegképet, ezért ez csak az epizódnaptárra vonatkozik. Ha ki van kapcsolva, a háttérképet használja.</string>
     <string name="layout_season_posters">Évadposzterek</string>
     <string name="layout_season_posters_sub">Az évadok poszterként jelenjenek meg szöveges fülek helyett, ha elérhetők.</string>
     <string name="layout_blur_unwatched">Nem látott epizódok elhomályosítása</string>
@@ -1164,6 +1175,8 @@
     <string name="layout_episode_options_overlay_blur_desc">Teljes képernyős nézet az epizód elmosott képével.</string>
     <string name="layout_blur_cw_next_up">Nem látottak elhomályosítása a Nézés folytatásában</string>
     <string name="layout_blur_cw_next_up_sub">A nem látott epizódok bélyegképeinek elhomályosítása a Nézés folytatása sorban a spoilerek elkerülése érdekében.</string>
+    <string name="layout_blur_calendar">Nem látottak elhomályosítása a Naptárban</string>
+    <string name="layout_blur_calendar_sub">A poszterkártyák nem mutatnak epizód-bélyegképet, ezért ez csak az epizódnaptárra vonatkozik.</string>
     <string name="layout_next_up_furthest_episode">Következő epizód a legtovább jutott rész alapján</string>
     <string name="layout_next_up_furthest_episode_sub">A következő epizódot az alapján ajánlja, ameddig a legtovább jutottál a sorozatban. Újranézéshez kapcsold ki, hogy a legutóbb megnézett epizód alapján folytassa.</string>
     <string name="layout_show_unaired_next_up">Még le nem adott következő epizódok megjelenítése</string>
@@ -1504,6 +1517,8 @@
     <string name="debrid_formatter_configure">Webes szerkesztő megnyitása</string>
     <string name="debrid_formatter_reset_title">Formázás visszaállítása</string>
     <string name="debrid_formatter_reset_subtitle">Alapértelmezett forrásformázás visszaállítása.</string>
+    <string name="debrid_format_server_results">Használat médiakiszolgálóknál</string>
+    <string name="debrid_format_server_results_description">A médiakiszolgálók találatait ezekkel a sablonokkal jeleníti meg a szokásos adatok helyett.</string>
     <string name="debrid_formatter_qr_instruction">Olvasd be ezt a QR-kódot a telefonodon a Debrid forrás beállításainak konfigurálásához.</string>
     <string name="settings_stream_badges_section">Fusion stílus</string>
     <string name="settings_stream_size_badges_title">Méretjelvények</string>
@@ -2077,6 +2092,7 @@
     <string name="subtitle_dialog_title">Feliratok</string>
     <string name="subtitle_no_builtin">Nincs elérhető beépített felirat</string>
     <string name="subtitle_loading_addon">Feliratok betöltése a kiegészítőkből...</string>
+    <string name="subtitle_no_subtitles_found">Nem találhatók feliratok</string>
     <string name="subtitle_text_color">Szöveg színe</string>
     <string name="subtitle_outline_color">Körvonal színe</string>
     <string name="subtitle_reset_defaults">Alapértelmezések visszaállítása</string>
@@ -2177,6 +2193,26 @@
 
     <string name="library_syncing">Trakt könyvtár szinkronizálása...</string>
     <string name="library_title">Könyvtár</string>
+    <string name="calendar_title">Naptár</string>
+    <string name="calendar_today">Ma</string>
+    <string name="calendar_tomorrow">Holnap</string>
+    <string name="calendar_yesterday">Tegnap</string>
+    <string name="calendar_updating">Frissítés...</string>
+    <string name="calendar_empty_title">Nincsenek közelgő epizódok</string>
+    <string name="calendar_empty_subtitle">A könyvtáradban lévő és az általad nézett sorozatok új epizódjai itt jelennek meg</string>
+    <string name="calendar_view_month">Hónap</string>
+    <string name="calendar_view_agenda">Napirend</string>
+    <string name="calendar_previous_month">Előző hónap</string>
+    <string name="calendar_next_month">Következő hónap</string>
+    <string name="calendar_day_empty">Nincs adásba kerülő epizód</string>
+    <string name="calendar_aired">Leadva</string>
+    <string name="calendar_upcoming">Közelgő</string>
+    <string name="calendar_premiere">Premier</string>
+    <string name="calendar_next_airing">Következő: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d epizód</item>
+        <item quantity="other">%d epizód</item>
+    </plurals>
     <string name="library_filter_list">Lista</string>
     <string name="library_filter_type">Típus</string>
     <string name="library_filter_sort">Rendezés</string>
@@ -2556,6 +2592,7 @@
     <string name="nav_discover">Felfedezés</string>
     <string name="nav_search">Keresés</string>
     <string name="nav_library">Könyvtár</string>
+    <string name="nav_calendar">Naptár</string>
     <string name="nav_addons">Kiegészítők</string>
     <string name="nav_movies">Filmek</string>
     <string name="nav_series">Sorozatok</string>
@@ -2574,6 +2611,10 @@
     <string name="update_close">Bezárás</string>
     <string name="update_open_settings">Beállítások megnyitása</string>
     <string name="update_install">Telepítés</string>
+    <string name="update_optimized_install_title">Az alkalmazás bezárul a frissítés közben</string>
+    <string name="update_optimized_install_message">Bekapcsolt optimalizált telepítésnél az alkalmazás bezárul, amíg az Android telepíti és optimalizálja a frissítést, és ennek befejezéséig nem nyitható meg. Ez körülbelül egy percig tarthat. Ez normális: várj, majd nyisd meg újra az alkalmazást.</string>
+    <string name="update_optimized_install_message_reopens">Bekapcsolt optimalizált telepítésnél az alkalmazás bezárul, amíg az Android telepíti és optimalizálja a frissítést, és ennek befejezéséig nem nyitható meg. Ez körülbelül egy percig tarthat. Ez normális: az alkalmazás magától újra megnyílik, amint végzett.</string>
+    <string name="update_use_system_installer">Android-telepítő használata optimalizálás nélkül</string>
     <string name="update_ignore">Kihagyás</string>
 
     <!-- Update flow errors -->
@@ -3351,6 +3392,7 @@
     <string name="web_debrid_min_size_gb">Min. méret (GB)</string>
     <string name="web_debrid_max_size_gb">Max. méret (GB)</string>
     <string name="web_debrid_restore_default">Alapértelmezett visszaállítása</string>
+    <string name="web_debrid_preset_detailed">Részletes előbeállítás</string>
     <string name="web_debrid_save_settings">Beállítások mentése</string>
     <string name="web_debrid_status_load_error">A Debrid beállítások betöltése nem sikerült</string>
     <string name="web_status_saving">Mentés...</string>
