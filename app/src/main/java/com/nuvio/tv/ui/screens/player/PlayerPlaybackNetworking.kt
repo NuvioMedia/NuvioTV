@@ -88,6 +88,7 @@ internal object PlayerPlaybackNetworking {
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
             .build()
+            .also { AddonServerAddresses.closeIdleConnectionsOnNewServer(it.connectionPool) }
     }
 
     /**
@@ -123,6 +124,7 @@ internal object PlayerPlaybackNetworking {
                 }
             }
             .build()
+            .also { AddonServerAddresses.closeIdleConnectionsOnNewServer(it.connectionPool) }
     }
 
     internal fun isBrowserUserAgent(userAgent: String?): Boolean =

@@ -45,7 +45,7 @@ object NuvioExoPlayerPerformanceHelper {
         NUVIO_SHARED_POOL_MAX_IDLE,
         3,
         java.util.concurrent.TimeUnit.MINUTES
-    )
+    ).also { com.nuvio.tv.core.network.AddonServerAddresses.closeIdleConnectionsOnNewServer(it) }
 
     // ─── Constants ────────────────────────────────────────────────────────────
     const val DEFAULT_NUVIO_ALLOCATOR_SEGMENT_SIZE = 64 * 1024        // 64 KB

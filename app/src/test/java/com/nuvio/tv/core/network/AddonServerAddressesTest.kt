@@ -106,6 +106,8 @@ class AddonServerAddressFamilyTest {
             ipv4Server.start(loopback4, ipv6Server.port)
         }.isSuccess
         assumeTrue("IPv6 and IPv4 loopback on one port", started)
+        AddonServerAddresses.closeIdleConnectionsOnNewServer(addonClient.connectionPool)
+        AddonServerAddresses.closeIdleConnectionsOnNewServer(playbackClient.connectionPool)
         AddonServerAddresses.setInstalledAddonUrls(
             listOf(
                 "https://$ADDON_HOST/config/manifest.json",
@@ -149,6 +151,36 @@ class AddonServerAddressFamilyTest {
         assertEquals(2, ipv6Server.requestCount)
     }
 
+    @Test
+    fun `connection opened while installing an addon is not reused for its stream list`() {
+        AddonServerAddresses.setInstalledAddonUrls(emptyList())
+        // The manifest is fetched before the addon is saved, so it races and leaves over IPv6.
+        get(addonClient, ADDON_HOST, MANIFEST)
+        assertEquals(1, ipv6Server.requestCount)
+
+        AddonServerAddresses.addInstalledAddonUrl("https://$ADDON_HOST/config")
+        get(addonClient, ADDON_HOST, STREAM_LIST)
+        get(playbackClient, ADDON_HOST, PLAY)
+
+        assertEquals(1, ipv6Server.requestCount)
+        assertEquals(2, ipv4Server.requestCount)
+    }
+
+    @Test
+    fun `connections from before a profile switch are not reused for the new addons`() {
+        AddonServerAddresses.setInstalledAddonUrls(emptyList())
+        get(addonClient, ADDON_HOST, CATALOG)
+        get(playbackClient, ADDON_HOST, PLAY)
+        assertEquals(2, ipv6Server.requestCount)
+
+        AddonServerAddresses.setInstalledAddonUrls(listOf("https://$ADDON_HOST/config/manifest.json"))
+        get(addonClient, ADDON_HOST, STREAM_LIST)
+        get(playbackClient, ADDON_HOST, PLAY)
+
+        assertEquals(2, ipv6Server.requestCount)
+        assertEquals(2, ipv4Server.requestCount)
+    }
+
     private fun client(): OkHttpClient = OkHttpClient.Builder()
         .dns(AddonServerAddresses.dns(IPv4FirstDns(testDns)))
         .socketFactory(sockets)
@@ -186,6 +218,8 @@ class AddonServerAddressFamilyTest {
         const val ADDON_HOST = "addon.test"
         const val IPV6_ONLY_ADDON_HOST = "ipv6-addon.test"
         const val CDN_HOST = "cdn.test"
+        const val MANIFEST = "/config/manifest.json"
+        const val CATALOG = "/config/catalog/movie/top.json"
         const val STREAM_LIST = "/config/stream/movie/tt0000001.json"
         const val PLAY = "/playback/file.mkv"
         const val SLOW_IPV6_MS = 2_000L

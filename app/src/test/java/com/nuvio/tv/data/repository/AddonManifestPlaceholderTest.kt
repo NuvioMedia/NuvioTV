@@ -2,6 +2,7 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import com.nuvio.tv.core.auth.AuthManager
+import com.nuvio.tv.core.network.AddonServerAddresses
 import com.nuvio.tv.core.sync.AddonSyncService
 import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.remote.api.AddonApi
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
@@ -45,6 +47,12 @@ import java.util.concurrent.atomic.AtomicLong
 class AddonManifestPlaceholderTest {
 
     private val addonUrl = "https://addon.example"
+
+    // The repository publishes its installed addons to this process-wide list.
+    @After
+    fun resetAddonServers() {
+        AddonServerAddresses.setInstalledAddonUrls(emptyList())
+    }
 
     private companion object {
         const val REAL_NAME = "Test Addon"

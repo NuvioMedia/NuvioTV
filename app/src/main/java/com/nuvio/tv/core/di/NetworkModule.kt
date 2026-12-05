@@ -163,6 +163,7 @@ object NetworkModule {
             // Stream lists and playback of links on an addon's server leave from one address.
             .dns(AddonServerAddresses.dns(IPv4FirstDns()))
             .build()
+            .also { AddonServerAddresses.closeIdleConnectionsOnNewServer(it.connectionPool) }
     }
 
     @Provides

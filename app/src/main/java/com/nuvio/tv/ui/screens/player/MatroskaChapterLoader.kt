@@ -65,6 +65,7 @@ internal object MatroskaChapterLoader {
         .retryOnConnectionFailure(true)
         .addInterceptor(PlayerPlaybackNetworking.userAgentFallbackInterceptor)
         .build()
+        .also { AddonServerAddresses.closeIdleConnectionsOnNewServer(it.connectionPool) }
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {
         if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
