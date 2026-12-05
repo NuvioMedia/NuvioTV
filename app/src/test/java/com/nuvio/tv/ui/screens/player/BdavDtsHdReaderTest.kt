@@ -108,7 +108,8 @@ class BdavDtsHdReaderTest {
         assertEquals(listOf(1_000_000L, 1_010_667L), output.samples.map { it.timeUs })
         assertEquals(listOf(1092, 1092), output.samples.map { it.size })
         assertTrue(output.samples.all { it.flags == C.BUFFER_FLAG_KEY_FRAME })
-        assertEquals("the format never switches to the extension substream", 1, output.formats.size)
+        assertEquals("the format is emitted once as DTS-HD", 1, output.formats.size)
+        assertEquals(MimeTypes.AUDIO_DTS_HD, output.formats.single().sampleMimeType)
     }
 
     @Test fun `frames without their own timestamp follow the previous frame`() {
@@ -150,5 +151,12 @@ class BdavDtsHdReaderTest {
         assertNotNull(factory.createPayloadReader(0x85, esInfo(0x85)))
         assertNotNull(factory.createPayloadReader(0x86, esInfo(0x86)))
         assertNotNull(factory.createPayloadReader(0x83, esInfo(0x83)))
+    }
+
+    @Test fun `bdav ts payload reader flags allow non-IDR H264 keyframes`() {
+        val flags = PlayerMediaSourceFactory.BDAV_TS_PAYLOAD_READER_FLAGS
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES != 0)
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS != 0)
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM != 0)
     }
 }
