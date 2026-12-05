@@ -337,12 +337,14 @@ internal fun SimklPlaybackSession.toWatchProgress(
     // invents a timecode: an episode stopped at 83 % of 47 minutes resumed at 42 minutes, because
     // 83 % of the show's 52 minutes is 43. Leaving the duration out, with the percentage in place,
     // makes the player scale it by the duration it really has, which is what a Trakt row already does.
+    // A movie keeps the runtime Simkl lists for the time left in Continue Watching, but no position is
+    // made from it: that runtime is not the length of the file being played, so the player places the
+    // percentage on the file's own duration as well.
     val durationMs = if (isMovie) {
         media.runtime?.takeIf { it > 0 }?.toLong()?.times(60_000L) ?: 0L
     } else {
         0L
     }
-    val positionMs = if (durationMs > 0L) (durationMs * normalizedProgress / 100.0).toLong() else 0L
     val updatedAt = parseSimklUtcEpochMs(pausedAt) ?: parseSimklUtcEpochMs(watchedAt) ?: 0L
     return WatchProgress(
         contentId = parentId,
@@ -355,7 +357,7 @@ internal fun SimklPlaybackSession.toWatchProgress(
         season = season,
         episode = episodeNumber,
         episodeTitle = episode?.title,
-        position = positionMs,
+        position = 0L,
         duration = durationMs,
         lastWatched = updatedAt,
         progressPercent = normalizedProgress.toFloat(),
