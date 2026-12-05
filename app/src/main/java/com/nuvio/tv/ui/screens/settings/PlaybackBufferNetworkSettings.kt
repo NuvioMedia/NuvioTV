@@ -23,6 +23,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.VodCacheSizeMode
 import com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper
@@ -32,6 +34,7 @@ import kotlin.math.min
 @Composable
 internal fun PlaybackBufferNetworkSection(
     settings: PlayerSettings,
+    ipv4Only: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onMemorySettingChanged: () -> Unit
 ) {
@@ -100,6 +103,20 @@ internal fun PlaybackBufferNetworkSection(
     )
     if (settings.parallelNetworkEnabled) {
         ParallelNetworkControls(settings = settings, updateMemory = updateMemory)
+    }
+    SettingsToggleRow(
+        title = stringResource(R.string.playback_net_ipv4_only),
+        subtitle = stringResource(R.string.playback_net_ipv4_only_sub),
+        checked = ipv4Only,
+        onToggle = { onUpdate { setIpv4Only(!ipv4Only) } }
+    )
+    val usesOtherPlayer = settings.playerPreference != PlayerPreference.INTERNAL ||
+        settings.internalPlayerEngine != InternalPlayerEngine.EXOPLAYER
+    if (ipv4Only && usesOtherPlayer) {
+        SettingsNote(
+            text = stringResource(R.string.playback_net_ipv4_only_other_players),
+            tone = SettingsNoteTone.Warning
+        )
     }
 }
 

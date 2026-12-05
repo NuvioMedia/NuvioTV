@@ -36,7 +36,8 @@ internal fun PlaybackSettingsSections(
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
     onClearTorrentCache: () -> Unit,
-    initialFocusRequester: FocusRequester? = null
+    initialFocusRequester: FocusRequester? = null,
+    ipv4Only: Boolean = false
 ) {
     val sections = visiblePlaybackSections(playerSettings)
     var expandedSections by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -73,6 +74,7 @@ internal fun PlaybackSettingsSections(
                         transparentLetterbox = transparentLetterbox,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         releaseDecoderOnBackground = releaseDecoderOnBackground,
+                        ipv4Only = ipv4Only,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
                         onMemorySettingChanged = onMemorySettingChanged,
@@ -93,6 +95,7 @@ private fun PlaybackSectionContent(
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
     releaseDecoderOnBackground: Boolean,
+    ipv4Only: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
@@ -107,7 +110,7 @@ private fun PlaybackSectionContent(
         PlaybackSection.AUDIO -> PlaybackAudioSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SUBTITLES -> PlaybackSubtitlesSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, zeroDoviLevel5, onUpdate, onOpenDialog)
-        PlaybackSection.BUFFER_NETWORK -> PlaybackBufferNetworkSection(playerSettings, onUpdate, onMemorySettingChanged)
+        PlaybackSection.BUFFER_NETWORK -> PlaybackBufferNetworkSection(playerSettings, ipv4Only, onUpdate, onMemorySettingChanged)
         PlaybackSection.P2P -> PlaybackP2pSection(p2p, onUpdate, onOpenDialog, onClearTorrentCache)
     }
 }
