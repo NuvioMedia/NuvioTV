@@ -886,14 +886,16 @@ private fun GridStickyHeader(
 }
 
 @Composable
-private fun SectionDivider(
+internal fun SectionDivider(
     catalogName: String,
+    subtitle: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.md)
+            .padding(top = NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)
     ) {
         Text(
             text = catalogName,
@@ -902,11 +904,20 @@ private fun SectionDivider(
             ),
             color = NuvioTheme.colors.TextPrimary
         )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    textDirection = subtitle.contentTextDirection()
+                ),
+                color = NuvioTheme.colors.TextTertiary
+            )
+        }
     }
 }
 
 @Composable
-private fun StickyCategoryHeader(
+internal fun StickyCategoryHeader(
     sectionName: String,
     modifier: Modifier = Modifier
 ) {
@@ -939,7 +950,7 @@ private fun StickyCategoryHeader(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SeeAllGridCard(
+internal fun SeeAllGridCard(
     onClick: () -> Unit,
     posterCardStyle: PosterCardStyle,
     focusRequester: FocusRequester? = null,
