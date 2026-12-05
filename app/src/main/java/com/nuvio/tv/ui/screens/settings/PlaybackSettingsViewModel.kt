@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.media3.common.util.UnstableApi
+import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.plugin.PluginManager
 import com.nuvio.tv.core.runtime.AppRestarter
 import com.nuvio.tv.data.local.DeviceLocalPlayerPreferences
@@ -210,6 +211,7 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     fun setIpv4Only(enabled: Boolean) {
         if (networkPreferences.setIpv4Only(enabled)) {
+            IPv4FirstDns.ipv4Only = enabled
             _ipv4Only.value = enabled
             appRestarter.restart()
         }

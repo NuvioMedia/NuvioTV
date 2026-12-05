@@ -46,69 +46,74 @@ internal fun PlaybackBufferNetworkSection(
     val isSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
     var showPerformanceModeWarning by remember { mutableStateOf(false) }
 
-    SettingsToggleRow(
-        title = stringResource(R.string.playback_net_nuvio_performance_mode),
-        subtitle = stringResource(R.string.playback_net_nuvio_performance_mode_sub),
-        checked = isSupported && settings.nuvioPerformanceModeEnabled,
-        onToggle = {
-            if (isSupported) {
-                updateMemory { setNuvioPerformanceModeEnabled(!settings.nuvioPerformanceModeEnabled) }
-            } else {
-                showPerformanceModeWarning = true
+    if (settings.usesExoPlayerEngine) {
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_net_nuvio_performance_mode),
+            subtitle = stringResource(R.string.playback_net_nuvio_performance_mode_sub),
+            checked = isSupported && settings.nuvioPerformanceModeEnabled,
+            onToggle = {
+                if (isSupported) {
+                    updateMemory { setNuvioPerformanceModeEnabled(!settings.nuvioPerformanceModeEnabled) }
+                } else {
+                    showPerformanceModeWarning = true
+                }
             }
-        }
-    )
-    if (!isSupported && showPerformanceModeWarning) {
-        SettingsNote(
-            text = stringResource(R.string.playback_net_nuvio_performance_mode_not_supported),
-            tone = SettingsNoteTone.Danger
         )
-    } else if (isSupported && settings.nuvioPerformanceModeEnabled) {
-        SettingsNote(
-            text = stringResource(
-                R.string.playback_net_device_memory_info,
-                NuvioExoPlayerPerformanceHelper.getFriendlyRamLabel(context),
-                NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context)
+        if (!isSupported && showPerformanceModeWarning) {
+            SettingsNote(
+                text = stringResource(R.string.playback_net_nuvio_performance_mode_not_supported),
+                tone = SettingsNoteTone.Danger
             )
-        )
-    }
-
-    SettingsToggleRow(
-        title = stringResource(R.string.playback_buffer_custom),
-        subtitle = stringResource(R.string.playback_buffer_custom_sub),
-        checked = settings.bufferEngineEnabled,
-        onToggle = {
-            val enable = !settings.bufferEngineEnabled
-            if (enable) {
-                updateMemory { setBufferEngineEnabled(true) }
-            } else {
-                onUpdate { setBufferEngineEnabled(false) }
-            }
+        } else if (isSupported && settings.nuvioPerformanceModeEnabled) {
+            SettingsNote(
+                text = stringResource(
+                    R.string.playback_net_device_memory_info,
+                    NuvioExoPlayerPerformanceHelper.getFriendlyRamLabel(context),
+                    NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context)
+                )
+            )
         }
-    )
 
-    if (settings.bufferEngineEnabled) {
-        CustomBufferControls(settings = settings, onUpdate = onUpdate, updateMemory = updateMemory)
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_buffer_custom),
+            subtitle = stringResource(R.string.playback_buffer_custom_sub),
+            checked = settings.bufferEngineEnabled,
+            onToggle = {
+                val enable = !settings.bufferEngineEnabled
+                if (enable) {
+                    updateMemory { setBufferEngineEnabled(true) }
+                } else {
+                    onUpdate { setBufferEngineEnabled(false) }
+                }
+            }
+        )
+
+        if (settings.bufferEngineEnabled) {
+            CustomBufferControls(settings = settings, onUpdate = onUpdate, updateMemory = updateMemory)
+        }
+
+        SettingsSectionLabel(text = stringResource(R.string.playback_cache_header))
+        DiskCacheControls(settings = settings, onUpdate = onUpdate)
     }
-
-    SettingsSectionLabel(text = stringResource(R.string.playback_cache_header))
-    DiskCacheControls(settings = settings, onUpdate = onUpdate)
 
     SettingsSectionLabel(text = stringResource(R.string.playback_network_label))
-    SettingsToggleRow(
-        title = stringResource(R.string.playback_net_custom),
-        subtitle = stringResource(R.string.playback_net_custom_sub),
-        checked = settings.parallelNetworkEnabled,
-        onToggle = { onUpdate { setParallelNetworkEnabled(!settings.parallelNetworkEnabled) } }
-    )
-    if (settings.parallelNetworkEnabled) {
-        ParallelNetworkControls(settings = settings, updateMemory = updateMemory)
+    if (settings.usesExoPlayerEngine) {
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_net_custom),
+            subtitle = stringResource(R.string.playback_net_custom_sub),
+            checked = settings.parallelNetworkEnabled,
+            onToggle = { onUpdate { setParallelNetworkEnabled(!settings.parallelNetworkEnabled) } }
+        )
+        if (settings.parallelNetworkEnabled) {
+            ParallelNetworkControls(settings = settings, updateMemory = updateMemory)
+        }
     }
     SettingsToggleRow(
         title = stringResource(R.string.playback_net_ipv4_only),
         subtitle = stringResource(R.string.playback_net_ipv4_only_sub),
         checked = ipv4Only,
-        onToggle = { onUpdate { setIpv4Only(!ipv4Only) } }
+        onToggle = { onUpdate { setIpv4Only(!ipv4Only) } },
+        expandSubtitleOnFocus = true
     )
     val usesOtherPlayer = settings.playerPreference != PlayerPreference.INTERNAL ||
         settings.internalPlayerEngine != InternalPlayerEngine.EXOPLAYER

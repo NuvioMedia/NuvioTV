@@ -39,7 +39,7 @@ internal fun PlaybackSettingsSections(
     initialFocusRequester: FocusRequester? = null,
     ipv4Only: Boolean = false
 ) {
-    val sections = visiblePlaybackSections(playerSettings)
+    val sections = visiblePlaybackSections(playerSettings, ipv4Only = ipv4Only)
     var expandedSections by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val listState = rememberLazyListState()
 
