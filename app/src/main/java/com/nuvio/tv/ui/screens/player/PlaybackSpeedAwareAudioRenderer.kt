@@ -107,6 +107,9 @@ internal class PlaybackSpeedAwareAudioRenderer(
         format: Format,
         requiresSecureDecoder: Boolean
     ): List<MediaCodecInfo> {
+        if (playbackSpeedAwareAudioSink.isPolicyDeniedPassthrough(format)) {
+            return emptyList()
+        }
         val decoderInfos = if (!playbackSpeedAwareAudioSink.shouldForcePcmForFormat(format) && playbackSpeedAwareAudioSink.supportsFormat(format)) {
             MediaCodecUtil.getDecryptOnlyDecoderInfo()?.let(::listOf)
                 ?: MediaCodecUtil.getDecoderInfosSoftMatch(
@@ -124,6 +127,13 @@ internal class PlaybackSpeedAwareAudioRenderer(
             )
         }
         return MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)
+    }
+
+    override fun onDisabled() {
+        // Release any active PCM MediaCodec decoder so the next enable re-evaluates
+        // shouldUseBypass() cleanly when returning to native passthrough.
+        releaseCodec()
+        super.onDisabled()
     }
 
     override fun shouldUseBypass(format: Format): Boolean {

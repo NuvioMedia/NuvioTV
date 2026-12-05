@@ -94,10 +94,12 @@ private class AudioDelayMediaPeriod(
                 // Audio is the master clock in normal playback, so shifting audio timestamps
                 // tends to pull video along with it. Shift video timestamps in the opposite
                 // direction to create a real perceived audio delay.
-                selections[index]
-                    ?.selectedFormat
-                    ?.sampleMimeType
-                    ?.let(MimeTypes::getTrackType) == C.TRACK_TYPE_VIDEO -> {
+                selections[index]?.let { selection ->
+                    selection.trackGroup.type == C.TRACK_TYPE_VIDEO ||
+                        selection.selectedFormat
+                            .sampleMimeType
+                            ?.let(MimeTypes::getTrackType) == C.TRACK_TYPE_VIDEO
+                } == true -> {
                     val currentWrapper = streams[index] as? AudioDelaySampleStream
                     if (currentWrapper?.childStream === childStream) {
                         currentWrapper
@@ -148,7 +150,7 @@ private class AudioDelayMediaPeriod(
     }
 }
 
-private class AudioDelaySampleStream(
+internal class AudioDelaySampleStream(
     val childStream: SampleStream,
     private val audioDelayUsProvider: () -> Long
 ) : SampleStream {
@@ -165,7 +167,7 @@ private class AudioDelaySampleStream(
         readFlags: Int
     ): Int {
         val result = childStream.readData(formatHolder, buffer, readFlags)
-        if (result == C.RESULT_BUFFER_READ) {
+        if (result == C.RESULT_BUFFER_READ && !buffer.isEndOfStream() && buffer.timeUs != C.TIME_UNSET) {
             buffer.timeUs -= audioDelayUsProvider()
         }
         return result

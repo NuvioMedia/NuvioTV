@@ -131,23 +131,58 @@ internal object StreamDelayScope {
             PlayerSubtitleUtils.matchesLanguageCode(selectedInternalSubtitleLanguage, streamLanguage)
 }
 
+internal fun PlayerRuntimeController.isAudioProcessingDisabledByTunneling(): Boolean =
+    !isUsingMpvEngine() && isTunnelingActiveForCurrentPlayback
+
 /** Audio panel change: [delayMs] is the new total delay shown to the user. */
 internal fun PlayerRuntimeController.applyAudioDelay(delayMs: Int) {
+    if (isAudioProcessingDisabledByTunneling()) return
     audioDelayParts = audioDelayParts.withManualTotal(delayMs)
     applyEffectiveAudioDelay()
     audioDelayParts.persistableDeviceMs?.let { persistAudioDelayForCurrentRoute(it) }
 }
 
+private const val AUDIO_DELAY_EXO_RESYNC_DEBOUNCE_MS = 150L
+
 /** Pushes the current total delay to the UI state and the active engine. */
 internal fun PlayerRuntimeController.applyEffectiveAudioDelay() {
+    if (isAudioProcessingDisabledByTunneling()) {
+        audioDelayRefreshJob?.cancel()
+        audioDelayUs.set(0L)
+        _exoPlayer?.getAssHandlerCompat()?.let { it.audioDelayUs = 0L }
+        _uiState.update { it.copy(audioDelayMs = 0) }
+        applyStreamSubtitleOffset()
+        return
+    }
     val totalMs = audioDelayParts.totalMs
-    audioDelayUs.set(totalMs.toLong() * 1000L)
-    _exoPlayer?.getAssHandlerCompat()?.let { it.audioDelayUs = totalMs.toLong() * 1000L }
+    val newDelayUs = totalMs.toLong() * 1000L
+    val previousDelayUs = audioDelayUs.getAndSet(newDelayUs)
+    _exoPlayer?.getAssHandlerCompat()?.let { it.audioDelayUs = newDelayUs }
     _uiState.update { it.copy(audioDelayMs = totalMs) }
     if (isUsingMpvEngine()) {
         mpvView?.setAudioDelayMs(totalMs)
+    } else if (previousDelayUs != newDelayUs) {
+        scheduleExoAudioDelayResync()
     }
     applyStreamSubtitleOffset()
+}
+
+private fun PlayerRuntimeController.scheduleExoAudioDelayResync() {
+    val player = _exoPlayer ?: return
+    if (isReleasingPlayer || player.playbackState == Player.STATE_IDLE) return
+    if (isTunnelingActiveForCurrentPlayback) return
+
+    audioDelayRefreshJob?.cancel()
+    audioDelayRefreshJob = scope.launch {
+        delay(AUDIO_DELAY_EXO_RESYNC_DEBOUNCE_MS)
+        if (_exoPlayer !== player || isReleasingPlayer || isTunnelingActiveForCurrentPlayback) return@launch
+        val wasPlaying = hasActivePlayIntent() && !userPausedManually
+        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
+        if (!wasPlaying || userPausedManually) {
+            player.playWhenReady = false
+            player.pause()
+        }
+    }
 }
 
 /** A new stream was selected: swap in its delay hint and drop the tweak made on the previous one. */
@@ -229,16 +264,23 @@ internal fun PlayerRuntimeController.skipInterval(interval: SkipInterval): Boole
 }
 
 internal fun PlayerRuntimeController.applyAudioAmplification(db: Int) {
-    val clampedDb = db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
-    val isAudioAmplificationAvailable = isUsingMpvEngine() || _exoPlayer != null
+    val isAudioAmplificationAvailable = isUsingMpvEngine() ||
+        (_exoPlayer != null && !isTunnelingActiveForCurrentPlayback)
+    val clampedDb = if (isAudioAmplificationAvailable) {
+        db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
+    } else {
+        AUDIO_AMPLIFICATION_MIN_DB
+    }
     val wasActive = gainAudioProcessor.isGainEnabled()
-    gainAudioProcessor.setGainDb(if (isAudioAmplificationAvailable) clampedDb else AUDIO_AMPLIFICATION_MIN_DB)
+    gainAudioProcessor.setGainDb(clampedDb)
     val isActiveNow = gainAudioProcessor.isGainEnabled()
 
     if (wasActive != isActiveNow && !isUsingMpvEngine()) {
-        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
-        _exoPlayer?.let { player ->
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+        if (!applySurroundResolutionInPlace("audio_amplification")) {
+            playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
+            _exoPlayer?.let { player ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+            }
         }
     }
 
@@ -254,15 +296,18 @@ internal fun PlayerRuntimeController.applyAudioAmplification(db: Int) {
 }
 
 internal fun PlayerRuntimeController.applyNightMode(mode: NightMode) {
-    _uiState.update { it.copy(nightMode = mode) }
+    val effectiveMode = if (isAudioProcessingDisabledByTunneling()) NightMode.OFF else mode
+    _uiState.update { it.copy(nightMode = effectiveMode) }
     if (isUsingMpvEngine()) return
     val wasActive = nightModeAudioProcessor.isNightModeEnabled()
-    nightModeAudioProcessor.setMode(mode)
+    nightModeAudioProcessor.setMode(effectiveMode)
 
     if (wasActive != nightModeAudioProcessor.isNightModeEnabled()) {
-        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
-        _exoPlayer?.let { player ->
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+        if (!applySurroundResolutionInPlace("night_mode")) {
+            playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
+            _exoPlayer?.let { player ->
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+            }
         }
     }
 }
@@ -280,19 +325,29 @@ internal fun PlayerRuntimeController.updateAudioControlAvailability(
     selectedAudioIndex: Int = _uiState.value.selectedAudioTrackIndex
 ) {
     val selectedTrack = audioTracks.getOrNull(selectedAudioIndex)
-    val isAudioAmplificationAvailable = isUsingMpvEngine() || _exoPlayer != null
-    val isCenterMixAvailable =
+    val tunnelingBlocksAudioProcessing = isAudioProcessingDisabledByTunneling()
+    val isAudioDelayAvailable = isUsingMpvEngine() || (_exoPlayer != null && !tunnelingBlocksAudioProcessing)
+    val isAudioAmplificationAvailable = isUsingMpvEngine() || (_exoPlayer != null && !tunnelingBlocksAudioProcessing)
+    val isCenterMixAvailable = !tunnelingBlocksAudioProcessing &&
         ffmpegAudioRenderer?.isCenterMixActive() == true && (selectedTrack?.channelCount ?: 0) > 2
+    val isNightModeAvailable = _exoPlayer != null && !isUsingMpvEngine() && !tunnelingBlocksAudioProcessing
     val clampedDb = _uiState.value.audioAmplificationDb
         .coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
     gainAudioProcessor.setGainDb(
         if (isAudioAmplificationAvailable) clampedDb else AUDIO_AMPLIFICATION_MIN_DB
     )
+    if (tunnelingBlocksAudioProcessing) {
+        nightModeAudioProcessor.setMode(NightMode.OFF)
+    }
     _uiState.update { state ->
         state.copy(
+            isAudioDelayAvailable = isAudioDelayAvailable,
             isAudioAmplificationAvailable = isAudioAmplificationAvailable,
             isCenterMixAvailable = isCenterMixAvailable,
-            isNightModeAvailable = _exoPlayer != null && !isUsingMpvEngine()
+            isNightModeAvailable = isNightModeAvailable,
+            nightMode = if (tunnelingBlocksAudioProcessing) NightMode.OFF else state.nightMode,
+            audioAmplificationDb = if (tunnelingBlocksAudioProcessing) AUDIO_AMPLIFICATION_MIN_DB else state.audioAmplificationDb,
+            audioDelayMs = if (tunnelingBlocksAudioProcessing) 0 else state.audioDelayMs
         )
     }
 }
@@ -689,7 +744,17 @@ internal fun PlayerRuntimeController.submitPlaybackIssueReport() {
         rebufferCount = rebufferCount,
         rebufferTotalMs = rebufferTotalMs,
         rebufferStartedAtMs = rebufferStartedAtMs
-    ).copy(startupStages = loadingInput.events)
+    ).let { snapshot ->
+        snapshot.copy(
+            startupStages = loadingInput.events,
+            rawEventLines = snapshot.rawEventLines + listOf(
+                "audio_passthrough_state surroundMode=${currentPlayerSettingsForReport.surroundFormatMode.name} " +
+                    "iecActive=${playbackSpeedAwareAudioSink?.isIecHbrActive()} " +
+                    "forceOptical=${currentPlayerSettingsForReport.forceOpticalPassthrough} " +
+                    "tunnelingEffective=${state.tunnelingEnabled}"
+            )
+        )
+    }
     val input = PlaybackIssueReportInput(
         diagnostics = diagnostics,
         error = reportError,
@@ -1845,41 +1910,51 @@ fun PlayerRuntimeController.onEvent(
             }
         }
         is PlayerEvent.OnSetAudioDelayMs -> {
-            applyAudioDelay(event.delayMs)
+            if (!isAudioProcessingDisabledByTunneling()) {
+                applyAudioDelay(event.delayMs)
+            }
         }
         is PlayerEvent.OnSetAudioAmplificationDb -> {
-            val clampedDb = event.db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
-            applyAudioAmplification(clampedDb)
-            if (_uiState.value.persistAudioAmplification) {
-                scope.launch {
-                    playerSettingsDataStore.setAudioAmplificationDb(clampedDb)
+            if (!isAudioProcessingDisabledByTunneling()) {
+                val clampedDb = event.db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
+                applyAudioAmplification(clampedDb)
+                if (_uiState.value.persistAudioAmplification) {
+                    scope.launch {
+                        playerSettingsDataStore.setAudioAmplificationDb(clampedDb)
+                    }
                 }
             }
         }
         is PlayerEvent.OnSetPersistAudioAmplification -> {
-            val currentDb = _uiState.value.audioAmplificationDb
-            val currentCenterMixDb = _uiState.value.centerMixLevelDb
-            _uiState.update { it.copy(persistAudioAmplification = event.enabled) }
-            scope.launch {
-                playerSettingsDataStore.setPersistAudioAmplification(
-                    enabled = event.enabled,
-                    dbToPersist = if (event.enabled) currentDb else null,
-                    centerMixDbToPersist = if (event.enabled) currentCenterMixDb else null
-                )
+            if (!isAudioProcessingDisabledByTunneling()) {
+                val currentDb = _uiState.value.audioAmplificationDb
+                val currentCenterMixDb = _uiState.value.centerMixLevelDb
+                _uiState.update { it.copy(persistAudioAmplification = event.enabled) }
+                scope.launch {
+                    playerSettingsDataStore.setPersistAudioAmplification(
+                        enabled = event.enabled,
+                        dbToPersist = if (event.enabled) currentDb else null,
+                        centerMixDbToPersist = if (event.enabled) currentCenterMixDb else null
+                    )
+                }
             }
         }
         is PlayerEvent.OnSetNightMode -> {
-            applyNightMode(event.mode)
-            scope.launch {
-                playerSettingsDataStore.setNightMode(event.mode)
+            if (!isAudioProcessingDisabledByTunneling()) {
+                applyNightMode(event.mode)
+                scope.launch {
+                    playerSettingsDataStore.setNightMode(event.mode)
+                }
             }
         }
         is PlayerEvent.OnSetCenterMixLevelDb -> {
-            val clampedDb = event.db.coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
-            applyCenterMixLevel(clampedDb)
-            if (_uiState.value.persistAudioAmplification) {
-                scope.launch {
-                    playerSettingsDataStore.setCenterMixLevelDb(clampedDb)
+            if (!isAudioProcessingDisabledByTunneling()) {
+                val clampedDb = event.db.coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
+                applyCenterMixLevel(clampedDb)
+                if (_uiState.value.persistAudioAmplification) {
+                    scope.launch {
+                        playerSettingsDataStore.setCenterMixLevelDb(clampedDb)
+                    }
                 }
             }
         }

@@ -847,7 +847,7 @@
     <string name="audio_lang_original_hint">TMDB zenginleştirmesinin etkin olması gerekir</string>
     <string name="audio_preferred_lang">Tercih Edilen Ses Dili</string>
     <string name="audio_skip_silence">Sessizliği Atla</string>
-    <string name="audio_skip_silence_sub">Oynatma sırasında sesin sessiz kısımlarını atla</string>
+    <string name="audio_skip_silence_sub">Oynatma sırasında sesin sessiz kısımlarını atlar. Uygulama kod çözücülerini (FFmpeg) tercih et seçeneğini gerektirir.</string>
     <string name="audio_night_mode">Gece Modu</string>
     <string name="audio_night_mode_sub">Sesi düşük seviyede tutabilmeniz için diyalogları ve kısık sesleri yükseltir</string>
     <string name="audio_night_mode_desc">Diyalogları ve kısık sesleri yükseltir; yüksek sesli sahneler ise mikslendiği gibi kalır. Uygulama tarafından kodu çözülen seslerde çalışır. Bir alıcıya veya soundbar\'a doğrudan aktarımla (passthrough) iletilen Dolby ve DTS sesler olduğu gibi bırakılır.</string>
@@ -860,7 +860,7 @@
     <string name="audio_night_mode_strong">Güçlü</string>
     <string name="audio_night_mode_strong_desc">+15 dB\'ye kadar, gece geç saatlerde düşük sesle izlemek için</string>
     <string name="audio_remember_delay_per_device">Her Cihaz İçin Ses Gecikmesini Hatırla</string>
-    <string name="audio_remember_delay_per_device_sub">Mevcut ses çıkış cihazı için oynatıcıdaki ses gecikmesini kaydet ve geri yükle</string>
+    <string name="audio_remember_delay_per_device_sub">Mevcut ses çıkış cihazı için oynatıcıdaki ses gecikmesini kaydet ve geri yükle. Tünelli Oynatma ile birlikte kullanılamaz.</string>
     <string name="audio_advanced_section">Gelişmiş Ses</string>
     <string name="audio_advanced_warning">Bu ayarlar bazı cihazlarda sorunlara neden olabilir. Yalnızca ne yaptığınızı biliyorsanız değiştirin.</string>
     <string name="audio_number_of_channels">Kanal sayısı</string>
@@ -2034,6 +2034,7 @@
     <string name="audio_mix_range">Aralık: %1$d dB - %2$d dB</string>
     <string name="audio_mix_range_saved">Aralık: %1$d dB - %2$d dB (kaydedildi)</string>
     <string name="audio_mix_unavailable">Bu cihazda amplifikasyon kullanılamıyor</string>
+    <string name="audio_unavailable_tunneled">Tünelli oynatma etkinken kullanılamaz.</string>
     <string name="audio_center_mix_label">Downmix: Merkez Miks Seviyesi</string>
     <string name="audio_center_mix_value_db">%1$d dB</string>
     <string name="audio_center_mix_help">Metadata\'ya veya varsayılana (-3 dB) kıyasla dB cinsinden Merkez Miks Seviyesi</string>

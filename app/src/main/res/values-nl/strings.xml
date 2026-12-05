@@ -867,7 +867,6 @@
     <string name="audio_lang_original_hint">Vereist dat TMDB-verrijking is ingeschakeld</string>
     <string name="audio_preferred_lang">Voorkeurstaal audio</string>
     <string name="audio_skip_silence">Stilte overslaan</string>
-    <string name="audio_skip_silence_sub">Sla stille delen van audio over tijdens het afspelen</string>
     <string name="audio_night_mode">Nachtmodus</string>
     <string name="audio_night_mode_sub">Versterkt dialoog en zachte geluiden, zodat je het volume laag kunt houden</string>
     <string name="audio_night_mode_desc">Versterkt dialoog en zachte geluiden; luide scènes blijven zoals ze zijn gemixt. Werkt bij audio die door de app wordt gedecodeerd. Dolby en DTS die als passthrough naar een receiver of soundbar gaan, blijven ongewijzigd.</string>
@@ -880,7 +879,6 @@
     <string name="audio_night_mode_strong">Sterk</string>
     <string name="audio_night_mode_strong_desc">Tot +15 dB, om \'s avonds laat op laag volume te kijken</string>
     <string name="audio_remember_delay_per_device">Audiovertraging per apparaat onthouden</string>
-    <string name="audio_remember_delay_per_device_sub">Bewaar en herstel de audiovertraging in de speler voor de huidige audio-uitgang</string>
     <string name="audio_advanced_section">Geavanceerde audio</string>
     <string name="audio_advanced_warning">Deze instellingen kunnen op sommige apparaten problemen veroorzaken. Wijzig ze alleen als je weet wat je doet.</string>
     <string name="audio_number_of_channels">Aantal kanalen</string>

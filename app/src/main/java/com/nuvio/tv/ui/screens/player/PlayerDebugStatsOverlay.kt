@@ -81,7 +81,11 @@ internal data class PlayerSnapshot(
     val durationMs: Long,
     val droppedFrames: Int,
     val fileSizeBytes: Long?,
+    val audioUnderruns: Int = 0,
     val nativeMemoryBytes: Long? = null,
+    val audioRouting: AudioRoutingSnapshot? = null,
+    val inputAudioDescription: String? = null,
+    val outputAudioDescription: DebugAudioOutput? = null,
     val playWhenReady: Boolean = false,
     val buffering: Boolean = false,
     val ready: Boolean = false,
@@ -133,7 +137,11 @@ internal fun PlayerDebugStatsOverlay(
                     durationMs = runCatching { it.duration }.getOrNull() ?: -1L,
                     droppedFrames = runCatching { it.videoDecoderCounters?.droppedBufferCount }.getOrNull() ?: 0,
                     fileSizeBytes = viewModel.getCurrentFileSizeBytes() ?: probedFileSize,
+                    audioUnderruns = PlayerAudioUnderrunCounter.current(),
                     nativeMemoryBytes = viewModel.getPlayerNativeMemoryBytes(),
+                    audioRouting = viewModel.getAudioRoutingSnapshot(),
+                    inputAudioDescription = DebugAudioFormat.describeInput(it.audioFormat),
+                    outputAudioDescription = viewModel.getDebugAudioOutput(),
                     playWhenReady = it.playWhenReady,
                     buffering = it.playbackState == Player.STATE_BUFFERING,
                     ready = it.playbackState == Player.STATE_READY,
@@ -195,7 +203,7 @@ private fun DebugStatRow(stat: DebugStat) {
     Row {
         Text(
             text = stat.label,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.width(72.dp),
             style = LocalTextStyle.current.merge(LabelStyle),
             color = Color(0xFF8A8A8A)
         )
@@ -266,6 +274,18 @@ private class DebugStatsSampler(context: Context) {
         stalledStat(snapshot, live)?.let(::add)
         add(bitrateStat(snapshot))
         add(networkStat())
+        snapshot?.inputAudioDescription?.let { add(DebugStat("audio", it)) }
+        snapshot?.outputAudioDescription?.let { output ->
+            when (snapshot.audioRouting?.mode) {
+                AudioRoutingMode.TRANSCODE_AC3, AudioRoutingMode.TRANSCODE_EAC3 ->
+                    add(DebugStat("Output", output.format))
+                else -> Unit
+            }
+            output.route?.let { add(DebugStat("Route", it)) }
+        }
+        add(audioRouteStat(snapshot))
+        add(audioBitrateStat(snapshot))
+        add(underrunStat(snapshot))
         if (live != null) addAll(usenetStats(live))
         live?.let {
             lastMissing = it.missing
@@ -403,6 +423,30 @@ private class DebugStatsSampler(context: Context) {
                 networkTotal / networkSamples
             )
         )
+    }
+
+    private fun audioRouteStat(snapshot: PlayerSnapshot?): DebugStat {
+        val routing = snapshot?.audioRouting ?: return DebugStat("audio out", UNAVAILABLE)
+        return DebugStat(
+            label = "audio out",
+            value = routing.outputFormat
+        )
+    }
+
+    private fun audioBitrateStat(snapshot: PlayerSnapshot?): DebugStat {
+        val measured = PlayerAudioBitrateMeter.bitrateBps()
+        val declared = (snapshot?.audioBitrate ?: -1).takeIf { it > 0 }
+        val bitrate = measured ?: declared ?: return DebugStat("audio bit", UNAVAILABLE)
+        val suffix = if (measured != null) "" else " declared"
+        return DebugStat(
+            "audio bit",
+            String.format(Locale.US, "%.0f kbps%s", bitrate / 1000.0, suffix)
+        )
+    }
+
+    private fun underrunStat(snapshot: PlayerSnapshot?): DebugStat {
+        val underruns = snapshot?.audioUnderruns ?: 0
+        return DebugStat("underrun", "$underruns", warn = underruns > 0)
     }
 
     private fun usenetLive(streamUrl: String?): UsenetLiveStats? {

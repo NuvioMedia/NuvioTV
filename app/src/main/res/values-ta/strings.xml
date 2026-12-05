@@ -595,9 +595,7 @@
     <string name="audio_lang_original_hint">டிஎம்டிபி மேம்படுத்தல் இயக்கப்பட்டிருக்க வேண்டும்</string>
     <string name="audio_preferred_lang">விருப்பமான ஒலி மொழி</string>
     <string name="audio_skip_silence">அமைதியைத் தாண்டு</string>
-    <string name="audio_skip_silence_sub">இயக்கத்தின் போது ஒலியில்லா பகுதிகளைத் தாண்டவும்</string>
     <string name="audio_remember_delay_per_device">ஒலி தாமதத்தை சாதனத்திற்கேற்ப நினைவில் வை</string>
-    <string name="audio_remember_delay_per_device_sub">தற்போதைய ஒலி வெளியீட்டு வழிக்கான இயக்கியிலுள்ள ஒலி தாமதத்தை சேமித்து மீட்டமைக்கவும்</string>
     <string name="audio_advanced_section">மேம்பட்ட ஒலி</string>
     <string name="audio_advanced_warning">இந்த அமைப்புகள் சில சாதனங்களில் சிக்கலை ஏற்படுத்தலாம். என்ன செய்கிறீர்கள் என்பது தெரிந்தால் மட்டும் மாற்றவும்.</string>
     <string name="audio_decoder_device_only">சாதன டிகோடர்கள் மட்டும்</string>
