@@ -272,6 +272,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             // PCM/passthrough policy in place (Media3 1.8.0 BT semantics; do not rebuild).
             registerAudioDelayRouteCallback()
             currentAudioOutputRoute = AudioOutputRouteDetector.detect(context)
+            isTunnelingActiveForCurrentPlayback = false
             tunnelingBlockedByUsbAudio = playerSettings.effectiveTunnelingEnabled &&
                 AudioOutputRouteDetector.isUsbMediaOutput(context, currentAudioOutputRoute)
             if (tunnelingBlockedByUsbAudio) {
@@ -280,12 +281,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                     "Tunneled playback skipped: media audio goes to USB (route=${currentAudioOutputRoute?.key})"
                 )
             }
-            val tunnelingActive = playerSettings.effectiveTunnelingEnabled && !tunnelingBlockedByUsbAudio
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
             // Re-apply on every (re)initialization without dropping the user's tweak on the current stream.
             applyEffectiveAudioDelay()
+            val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
+                !tunnelingBlockedByUsbAudio
             currentAudioOutputRoute?.let { route ->
                 if (!route.isBluetooth && _exoPlayer == null) {
                     AudioRejectionReverifier.start(route.key, playerSettings.audioRejectionsConfirmed) { entry ->
@@ -859,6 +861,12 @@ internal fun PlayerRuntimeController.initializePlayer(
                 } else if (safeAudioModeEnabled) {
                     setParameters(buildUponParameters().setTunnelingEnabled(false).setConstrainAudioChannelCountToDeviceCapabilities(true))
                 }
+                _uiState.update {
+                    it.copy(
+                        tunnelingEnabled = isTunnelingActiveForCurrentPlayback,
+                        audioDelayMs = if (isTunnelingActiveForCurrentPlayback) 0 else audioDelayParts.totalMs
+                    )
+                }
                 if (audioDisabledForStream) {
                     setParameters(buildUponParameters().setDisabledTrackTypes(setOf(C.TRACK_TYPE_AUDIO)))
                 }
@@ -930,7 +938,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 dv7ToDv81LastProbeReasonForCurrentPlayback = "app-extractor-factory"
             }
 
-            audioDelayUs.set(_uiState.value.audioDelayMs.toLong() * 1000L)
+            audioDelayUs.set(
+                if (isTunnelingActiveForCurrentPlayback) 0L else _uiState.value.audioDelayMs.toLong() * 1000L
+            )
             subtitleDelayUs.set(_uiState.value.subtitleDelayMs.toLong() * 1000L)
 
             // ── Fallback Codec Setup ──
@@ -980,7 +990,16 @@ internal fun PlayerRuntimeController.initializePlayer(
             } else {
                 playerSettings.audioOutputChannels
             }
-            nightModeAudioProcessor.setMode(playerSettings.nightMode)
+            val effectiveNightMode = if (isTunnelingActiveForCurrentPlayback) {
+                com.nuvio.tv.data.local.NightMode.OFF
+            } else {
+                playerSettings.nightMode
+            }
+            nightModeAudioProcessor.setMode(effectiveNightMode)
+            if (isTunnelingActiveForCurrentPlayback) {
+                gainAudioProcessor.setGainDb(AUDIO_AMPLIFICATION_MIN_DB)
+            }
+            _uiState.update { it.copy(nightMode = effectiveNightMode) }
             if (isBluetoothAudioOutput) {
                 Log.i(
                     PlayerRuntimeController.TAG,
@@ -992,6 +1011,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             val currentRouteKey = currentAudioOutputRoute?.key
             val softwareDecodersAvailable =
                 effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            val livePcmProcessingActive = !isTunnelingActiveForCurrentPlayback &&
+                (nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled())
             val surroundInputs = SurroundResolveInputs(
                 routeKey = currentRouteKey,
                 isBluetooth = isBluetoothAudioOutput,
@@ -999,8 +1020,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 forceOpticalActive = isForcePassthroughActive,
                 effectiveDownmixEnabled = effectiveDownmixEnabled,
                 effectiveAudioOutputChannels = effectiveAudioOutputChannels,
-                livePcmProcessingActive =
-                    nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled()
+                livePcmProcessingActive = livePcmProcessingActive
             )
             surroundResolveInputs = surroundInputs
             val surround = resolveSurroundForRoute(
@@ -1104,6 +1124,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 limitEac3ToFiveOne = surround.limitEac3ToFiveOne,
                 onDebugAudioTrackCreated = { debugAudioTrack = it },
                 bluetoothForcePcm = isBluetoothAudioOutput,
+                forcePcmForAudioProcessing = livePcmProcessingActive,
                 playbackSpeedProvider = { _uiState.value.playbackSpeed },
                 initialForcePcm = hasTriedAudioPcmFallback || isBluetoothAudioOutput,
                 passthroughPolicy = surroundResolution.policy,
@@ -1121,7 +1142,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         audioOutputChannels = surroundAudioOutputChannels,
                         downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
                         lfeMixLevel = playerSettings.downmixLfeLevel.level,
-                        forceOpticalPassthrough = isForcePassthroughActive,
+                        forceOpticalPassthrough = surround.effectiveForceOptical,
                         deniedTranscodeMimes = deniedTranscodeMimes,
                         eac3Target = surround.eac3Target,
                         limitEac3ToFiveOne = surround.limitEac3ToFiveOne
@@ -1289,14 +1310,20 @@ internal fun PlayerRuntimeController.initializePlayer(
                     hasTriedAudioPcmFallback = true
                 }
 
-                if (playerSettings.skipSilence) skipSilenceEnabled = true
+                if (playerSettings.effectiveSkipSilence && !isTunnelingActiveForCurrentPlayback) skipSilenceEnabled = true
                 setHandleAudioBecomingNoisy(true)
 
                 runCatching { installExoMediaSession(this) }
                     .onFailure { it.printStackTrace() }
 
-                applyAudioAmplification(_uiState.value.audioAmplificationDb)
+                val startupAmplificationDb = if (playerSettings.persistAudioAmplification) {
+                    playerSettings.audioAmplificationDb
+                } else {
+                    _uiState.value.audioAmplificationDb
+                }
+                applyAudioAmplification(startupAmplificationDb)
                 applyCenterMixLevel(_uiState.value.centerMixLevelDb)
+                updateAudioControlAvailability()
 
                 notifyAudioSessionUpdate(true)
 
@@ -2495,6 +2522,7 @@ private class SubtitleOffsetRenderersFactory(
     private val limitEac3ToFiveOne: Boolean = false,
     private val onDebugAudioTrackCreated: (DebugAudioTrackBinding) -> Unit = {},
     private val bluetoothForcePcm: Boolean = false,
+    private val forcePcmForAudioProcessing: Boolean = false,
     private val playbackSpeedProvider: () -> Float,
     private val initialForcePcm: Boolean = false,
     /**
@@ -2642,6 +2670,7 @@ private class SubtitleOffsetRenderersFactory(
             sink = iecAudioSink,
             initialForcePcm = initialForcePcm,
             forcePcmForBluetooth = bluetoothForcePcm,
+            forcePcmForAudioProcessing = forcePcmForAudioProcessing,
             passthroughPolicy = passthroughPolicy,
             onDiagnosticEvent = onAudioDiagnosticEvent,
             rawPassthroughBufferBytesProvider = rawPassthroughBufferBytes::get
@@ -2728,7 +2757,7 @@ private class SubtitleOffsetRenderersFactory(
                 audioOutputChannels = audioOutputChannels,
                 downmixNormalizationEnabled = downmixNormalizationEnabled,
                 lfeMixLevel = downmixLfeLevel,
-                forceOpticalPassthrough = forceOpticalPassthrough,
+                forceOpticalPassthrough = forceOpticalPassthrough && !forcePcmForAudioProcessing,
                 deniedTranscodeMimes = deniedTranscodeMimes,
                 eac3Target = eac3Target,
                 limitEac3ToFiveOne = limitEac3ToFiveOne

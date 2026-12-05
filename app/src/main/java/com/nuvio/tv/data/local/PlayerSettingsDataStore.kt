@@ -502,6 +502,14 @@ data class PlayerSettings(
     val effectiveTunnelingEnabled: Boolean
         get() = tunnelingEnabled && isTunnelingCompatible
 
+    /** Skip silence runs in the PCM audio processor chain and requires the app decoder path. */
+    val effectiveSkipSilence: Boolean
+        get() = skipSilence && isPreferAppDecoder
+
+    /** Tunneled playback bypasses ExoPlayer audio processors. */
+    val effectiveNightMode: NightMode
+        get() = if (effectiveTunnelingEnabled) NightMode.OFF else nightMode
+
     /** Tunneled playback bypasses the video effects pipeline, so overlay is the only option. */
     val effectiveLibassRenderMode: LibassRenderMode
         get() = if (effectiveTunnelingEnabled) LibassRenderMode.OVERLAY else libassRenderMode

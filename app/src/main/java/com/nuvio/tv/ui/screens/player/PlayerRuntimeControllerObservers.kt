@@ -342,6 +342,28 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 else -> currentState.centerMixLevelDb
             }
 
+            val effectiveTunnelingUi = if (
+                _exoPlayer != null && resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
+            ) {
+                isTunnelingActiveForCurrentPlayback
+            } else {
+                settings.effectiveTunnelingEnabled &&
+                    !tunnelingBlockedByUsbAudio &&
+                    !tunnelingDisabledStreamUrls.contains(currentStreamUrl) &&
+                    !isSafeAudioModeActiveForCurrentPlayback &&
+                    resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
+            }
+            val effectiveAudioAmplificationDb = if (effectiveTunnelingUi) {
+                AUDIO_AMPLIFICATION_MIN_DB
+            } else {
+                resolvedAudioAmplificationDb
+            }
+            val effectiveNightMode = if (effectiveTunnelingUi) {
+                com.nuvio.tv.data.local.NightMode.OFF
+            } else {
+                settings.nightMode
+            }
+
             _uiState.update { state ->
                 val shouldShowOverlay = when {
                     !settings.loadingOverlayEnabled -> false
@@ -374,11 +396,9 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     showChaptersPanel = state.showChaptersPanel && settings.exoChaptersEnabled,
                     internalPlayerEngine = resolvedInternalPlayerEngine,
                     frameRateMatchingMode = settings.frameRateMatchingMode,
-                    tunnelingEnabled = settings.effectiveTunnelingEnabled &&
-                            !tunnelingBlockedByUsbAudio &&
-                            resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
+                    tunnelingEnabled = effectiveTunnelingUi,
                     persistAudioAmplification = settings.persistAudioAmplification,
-                    audioAmplificationDb = resolvedAudioAmplificationDb,
+                    audioAmplificationDb = effectiveAudioAmplificationDb,
                     centerMixLevelDb = resolvedCenterMixLevelDb
                 )
             }
@@ -393,14 +413,14 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             if (settings.subtitleStyle.usesStyledRenderer != currentState.subtitleStyle.usesStyledRenderer) {
                 refreshStyledSubtitles()
             }
-            if (resolvedAudioAmplificationDb != currentState.audioAmplificationDb) {
-                applyAudioAmplification(resolvedAudioAmplificationDb)
+            if (effectiveAudioAmplificationDb != currentState.audioAmplificationDb) {
+                applyAudioAmplification(effectiveAudioAmplificationDb)
             }
             if (resolvedCenterMixLevelDb != currentState.centerMixLevelDb) {
                 applyCenterMixLevel(resolvedCenterMixLevelDb)
             }
-            if (settings.nightMode != currentState.nightMode) {
-                applyNightMode(settings.nightMode)
+            if (effectiveNightMode != currentState.nightMode) {
+                applyNightMode(effectiveNightMode)
             }
 
             if (settings.rememberAudioDelayPerDevice && !wasRememberingAudioDelayPerDevice) {

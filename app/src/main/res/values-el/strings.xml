@@ -750,7 +750,6 @@
   <string name="audio_lang_original_hint">Απαιτείται ενεργοποίηση εμπλουτισμού TMDB</string>
   <string name="audio_preferred_lang">Προτιμώμενη γλώσσα ήχου</string>
   <string name="audio_skip_silence">Παράλειψη σιγής</string>
-  <string name="audio_skip_silence_sub">Παράλειψη σιωπηλών τμημάτων ήχου κατά την αναπαραγωγή</string>
   <string name="audio_night_mode">Λειτουργία νύχτας</string>
   <string name="audio_night_mode_sub">Ανεβάζει τους διαλόγους και τους χαμηλούς ήχους, ώστε να μπορείτε να κρατάτε χαμηλή την ένταση</string>
   <string name="audio_night_mode_desc">Ανεβάζει τους διαλόγους και τους χαμηλούς ήχους· οι δυνατές σκηνές παραμένουν όπως αναμίχθηκαν. Λειτουργεί στον ήχο που αποκωδικοποιεί η εφαρμογή. Το Dolby και το DTS που αποστέλλονται ως passthrough σε AV receiver ή soundbar παραμένουν ως έχουν.</string>
@@ -763,7 +762,6 @@
   <string name="audio_night_mode_strong">Ισχυρή</string>
   <string name="audio_night_mode_strong_desc">Έως +15 dB, για προβολή αργά το βράδυ σε χαμηλή ένταση</string>
   <string name="audio_remember_delay_per_device">Απομνημόνευση καθυστέρησης ήχου ανά συσκευή</string>
-  <string name="audio_remember_delay_per_device_sub">Αποθήκευση και επαναφορά της καθυστέρησης ήχου του προγράμματος αναπαραγωγής για την τρέχουσα έξοδο ήχου</string>
   <string name="audio_advanced_section">Για προχωρημένους ήχος</string>
   <string name="audio_advanced_warning">Αυτές οι ρυθμίσεις μπορεί να προκαλέσουν προβλήματα σε ορισμένες συσκευές. Αλλάξτε μόνο αν ξέρετε τι κάνετε.</string>
   <string name="audio_number_of_channels">Αριθμός καναλιών</string>

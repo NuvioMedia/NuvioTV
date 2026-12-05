@@ -876,7 +876,7 @@
     <string name="audio_lang_original_hint">Requires TMDB enrichment to be enabled</string>
     <string name="audio_preferred_lang">Preferred Audio Language</string>
     <string name="audio_skip_silence">Skip Silence</string>
-    <string name="audio_skip_silence_sub">Skip silent portions of audio during playback</string>
+    <string name="audio_skip_silence_sub">Skip silent portions of audio during playback. Requires Prefer app decoders (FFmpeg).</string>
     <string name="audio_night_mode">Night Mode</string>
     <string name="audio_night_mode_sub">Lifts dialogue and quiet sounds, so you can keep the volume low</string>
     <string name="audio_night_mode_desc">Lifts dialogue and quiet sounds; loud scenes stay as they were mixed. Works on audio decoded by the app. Dolby and DTS sent to a receiver or soundbar as passthrough are left as they are.</string>
@@ -889,7 +889,7 @@
     <string name="audio_night_mode_strong">Strong</string>
     <string name="audio_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
     <string name="audio_remember_delay_per_device">Remember audio delay per device</string>
-    <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route</string>
+    <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route. Cannot be used with Tunneled Playback.</string>
     <string name="audio_advanced_section">Advanced Audio</string>
     <string name="audio_advanced_warning">These settings may cause issues on some devices. Change only if you know what you\'re doing.</string>
     <string name="audio_number_of_channels">Number of channels</string>
@@ -2130,6 +2130,7 @@
     <string name="audio_mix_range">Range: %1$d dB to %2$d dB</string>
     <string name="audio_mix_range_saved">Range: %1$d dB to %2$d dB (saved)</string>
     <string name="audio_mix_unavailable">Amplification is not available on this device</string>
+    <string name="audio_unavailable_tunneled">Unavailable while Tunneled Playback is enabled.</string>
     <string name="audio_center_mix_label">Downmix: Center Mix Level</string>
     <string name="audio_center_mix_value_db">%1$d dB</string>
     <string name="audio_center_mix_help">Center Mix Level in dB relative to metadata or default (-3 dB)</string>

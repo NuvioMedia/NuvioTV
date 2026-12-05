@@ -867,7 +867,6 @@
     <string name="audio_lang_original_hint">A TMDB-adatbővítés engedélyezése szükséges hozzá</string>
     <string name="audio_preferred_lang">Előnyben részesített hangnyelv</string>
     <string name="audio_skip_silence">Csend átugrása</string>
-    <string name="audio_skip_silence_sub">Néma szakaszok átugrása lejátszás közben</string>
     <string name="audio_night_mode">Éjszakai mód</string>
     <string name="audio_night_mode_sub">Felerősíti a párbeszédeket és a halk hangokat, így alacsony hangerőn is jól hallhatók</string>
     <string name="audio_night_mode_desc">Felerősíti a párbeszédeket és a halk hangokat; a hangos jelenetek hangereje az eredeti keverésnek megfelelő marad. Az alkalmazás által dekódolt hangra érvényes. Az erősítőnek vagy soundbarnak közvetlenül továbbított (passthrough) Dolby- és DTS-hang változatlan marad.</string>
@@ -880,7 +879,6 @@
     <string name="audio_night_mode_strong">Erős</string>
     <string name="audio_night_mode_strong_desc">Legfeljebb +15 dB, késő esti nézéshez alacsony hangerőn</string>
     <string name="audio_remember_delay_per_device">Hangkésleltetés megjegyzése eszközönként</string>
-    <string name="audio_remember_delay_per_device_sub">Menti és visszaállítja a lejátszón belüli hangkésleltetést az aktuális hangkimenethez</string>
     <string name="audio_advanced_section">Speciális hangbeállítások</string>
     <string name="audio_advanced_warning">Ezek a beállítások problémákat okozhatnak bizonyos eszközökön. Csak akkor módosítsd, ha tudod, mit csinálsz.</string>
     <string name="audio_number_of_channels">Csatornák száma</string>

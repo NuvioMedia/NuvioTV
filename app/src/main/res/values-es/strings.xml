@@ -825,9 +825,7 @@
     <string name="audio_lang_original_hint">Requiere que el enriquecimiento de TMDB esté activado</string>
     <string name="audio_preferred_lang">Idioma de audio preferido</string>
     <string name="audio_skip_silence">Saltar silencio</string>
-    <string name="audio_skip_silence_sub">Salta las partes silenciosas del audio durante la reproducción</string>
     <string name="audio_remember_delay_per_device">Recordar retraso de audio por dispositivo</string>
-    <string name="audio_remember_delay_per_device_sub">Guarda y restaura el retraso de audio del reproductor para la ruta de salida de audio actual</string>
     <string name="audio_advanced_section">Audio avanzado</string>
     <string name="audio_advanced_warning">Estos ajustes pueden causar problemas en algunos dispositivos. Cambiar solo si sabes lo que haces.</string>
     <string name="audio_number_of_channels">Número de canales</string>

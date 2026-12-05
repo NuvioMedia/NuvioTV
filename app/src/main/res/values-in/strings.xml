@@ -612,9 +612,7 @@
     <string name="audio_lang_original_hint">Memerlukan pengayaan TMDB untuk diaktifkan</string>
     <string name="audio_preferred_lang">Bahasa Audio yang Diutamakan</string>
     <string name="audio_skip_silence">Lewati Kesunyian</string>
-    <string name="audio_skip_silence_sub">Lewati bagian sunyi audio saat pemutaran</string>
     <string name="audio_remember_delay_per_device">Ingat penundaan audio per perangkat</string>
-    <string name="audio_remember_delay_per_device_sub">Simpan dan pulihkan penundaan audio dalam pemutar untuk rute output audio saat ini</string>
     <string name="audio_advanced_section">Audio Lanjutan</string>
     <string name="audio_advanced_warning">Pengaturan ini mungkin menyebabkan masalah di beberapa perangkat. Ubah hanya jika Anda tahu apa yang Anda lakukan.</string>
     <string name="audio_number_of_channels">Jumlah saluran</string>

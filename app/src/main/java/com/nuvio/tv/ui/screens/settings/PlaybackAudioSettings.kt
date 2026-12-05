@@ -99,27 +99,33 @@ internal fun PlaybackAudioSection(
         onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) }
     )
     if (isExoEngine) {
+        val tunneled = settings.effectiveTunnelingEnabled
         SettingsToggleRow(
             title = stringResource(R.string.audio_skip_silence),
             subtitle = stringResource(R.string.audio_skip_silence_sub),
-            checked = settings.skipSilence,
-            onToggle = { onUpdate { setSkipSilence(!settings.skipSilence) } },
-            enabled = enabled
+            checked = settings.effectiveSkipSilence,
+            onToggle = { onUpdate { setSkipSilence(!settings.effectiveSkipSilence) } },
+            enabled = enabled && settings.isPreferAppDecoder
         )
         SettingsActionRow(
             title = stringResource(R.string.audio_night_mode),
-            subtitle = stringResource(R.string.audio_night_mode_sub),
-            value = nightModeLabel(settings.nightMode),
-            enabled = enabled,
+            subtitle = if (tunneled) {
+                stringResource(R.string.audio_unavailable_tunneled)
+            } else {
+                stringResource(R.string.audio_night_mode_sub)
+            },
+            value = nightModeLabel(settings.effectiveNightMode),
+            enabled = enabled && !tunneled,
             onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) }
         )
     }
+    val audioDelayDisabledByTunneling = isExoEngine && settings.effectiveTunnelingEnabled
     SettingsToggleRow(
         title = stringResource(R.string.audio_remember_delay_per_device),
         subtitle = stringResource(R.string.audio_remember_delay_per_device_sub),
-        checked = settings.rememberAudioDelayPerDevice,
+        checked = settings.rememberAudioDelayPerDevice && !audioDelayDisabledByTunneling,
         onToggle = { onUpdate { setRememberAudioDelayPerDevice(!settings.rememberAudioDelayPerDevice) } },
-        enabled = enabled
+        enabled = enabled && !audioDelayDisabledByTunneling
     )
 
     if (isExoEngine) {

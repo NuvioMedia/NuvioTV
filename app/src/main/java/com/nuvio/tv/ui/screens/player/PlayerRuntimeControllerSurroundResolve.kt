@@ -28,7 +28,8 @@ internal data class SurroundResolveResult(
     val audioOutputChannels: AudioOutputChannels,
     val deniedTranscodeMimes: Set<String>,
     val eac3Target: Boolean = false,
-    val limitEac3ToFiveOne: Boolean = false
+    val limitEac3ToFiveOne: Boolean = false,
+    val effectiveForceOptical: Boolean = false
 )
 
 internal fun resolveSurroundForRoute(
@@ -46,6 +47,7 @@ internal fun resolveSurroundForRoute(
         SurroundChannelTarget.CH_5_1 -> 6
         SurroundChannelTarget.CH_7_1 -> 8
     }
+    val effectiveForceOptical = inputs.forceOpticalActive && !inputs.livePcmProcessingActive
     val surroundResolution = if (inputs.isBluetooth) {
         SurroundFormatResolver.Resolution.INERT
     } else {
@@ -69,7 +71,7 @@ internal fun resolveSurroundForRoute(
             routeIsBluetooth = false,
             routeIsHdmiArc = SurroundFormatResolver.routeKeyIsHdmiArc(currentRouteKey),
             softwareDecodersAvailable = inputs.softwareDecodersAvailable,
-            forceOpticalActive = inputs.forceOpticalActive,
+            forceOpticalActive = effectiveForceOptical,
             learnedDeniedGroups = learnedDeniedGroups,
             pcmProcessingWanted = inputs.effectiveDownmixEnabled || inputs.livePcmProcessingActive,
             livePcmProcessingActive = inputs.livePcmProcessingActive
@@ -90,7 +92,7 @@ internal fun resolveSurroundForRoute(
     val deniedTranscodeMimes = DeniedTranscodePlanner.effectiveTranscodeMimes(
         policy = surroundResolution.policy,
         transcodeDeniedToAc3 = transcodeEnabled,
-        forcePassthroughActive = inputs.forceOpticalActive,
+        forcePassthroughActive = effectiveForceOptical,
         outputMimeType = if (eac3Target) MimeTypes.AUDIO_E_AC3 else MimeTypes.AUDIO_AC3
     )
     return SurroundResolveResult(
@@ -100,18 +102,21 @@ internal fun resolveSurroundForRoute(
         audioOutputChannels = surroundAudioOutputChannels,
         deniedTranscodeMimes = deniedTranscodeMimes,
         eac3Target = eac3Target,
-        limitEac3ToFiveOne = eac3Target && (selectedChannels == 6 || retryEac3AtFiveOne)
+        limitEac3ToFiveOne = eac3Target && (selectedChannels == 6 || retryEac3AtFiveOne),
+        effectiveForceOptical = effectiveForceOptical
     )
 }
 
 internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: String): Boolean {
     if (_exoPlayer == null || isUsingMpvEngine()) return false
+    val livePcmProcessingActive = !isTunnelingActiveForCurrentPlayback &&
+        (nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled())
+    val pcmProcessingChanged =
+        playbackSpeedAwareAudioSink?.setForcePcmForAudioProcessing(livePcmProcessingActive) == true
     val inputs = surroundResolveInputs ?: return false
     if (inputs.isBluetooth || currentAudioOutputRoute?.isBluetooth == true) return false
     val settings = currentPlayerSettingsForReport
     val routeKey = currentAudioOutputRoute?.key ?: inputs.routeKey
-    val livePcmProcessingActive =
-        nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled()
     val surround = resolveSurroundForRoute(
         context = context,
         playerSettings = settings,
@@ -122,6 +127,7 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
         retryEac3AtFiveOne = eac3Retry.shouldLimitToFiveOne(currentStreamUrl, routeKey),
         eac3DisabledForRoute = eac3Retry.isEac3OpenFailedForRoute(routeKey)
     )
+    val previousSurround = lastAppliedSurroundResolve
     val policy = surround.resolution.policy
     val policyChanged = playbackSpeedAwareAudioSink?.setPassthroughPolicy(policy) == true
     currentAudioPassthroughPolicy = policy
@@ -130,29 +136,33 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
         audioOutputChannels = surround.audioOutputChannels,
         downmixNormalizationEnabled = !settings.maintainOriginalAudioOnDownmix,
         lfeMixLevel = settings.downmixLfeLevel.level,
-        forceOpticalPassthrough = inputs.forceOpticalActive,
+        forceOpticalPassthrough = surround.effectiveForceOptical,
         deniedTranscodeMimes = surround.deniedTranscodeMimes,
         eac3Target = surround.eac3Target,
         limitEac3ToFiveOne = surround.limitEac3ToFiveOne
     )
-    val changed = surroundResolveNeedsReselect(lastAppliedSurroundResolve, surround) || policyChanged
+    val changed =
+        surroundResolveNeedsReselect(previousSurround, surround) ||
+            policyChanged ||
+            pcmProcessingChanged
     lastAppliedSurroundResolve = surround
     Log.i(
         PlayerRuntimeController.TAG,
-        "SURROUND_RESOLVE_INPLACE: reason=$reason changed=$changed route=$routeKey " +
+        "SURROUND_RESOLVE_INPLACE: reason=$reason changed=$changed pcmProcessing=$livePcmProcessingActive " +
+            "route=$routeKey " +
             "policy=[ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
             "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} learned=${policy.learnedDeniedGroups}] " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
             "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
-            "channelTarget=${surround.targetChannels}"
+            "forceOptical=${surround.effectiveForceOptical} channelTarget=${surround.targetChannels}"
     )
     queuePlaybackRawEventLine(
-        "surround_resolve_inplace reason=$reason changed=$changed " +
+        "surround_resolve_inplace reason=$reason changed=$changed pcmProcessing=$livePcmProcessingActive " +
             "ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
             "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
             "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
-            "channelTarget=${surround.targetChannels}"
+            "forceOptical=${surround.effectiveForceOptical} channelTarget=${surround.targetChannels}"
     )
     if (!changed) return false
     val wasPlaying = hasActivePlayIntent() && !userPausedManually

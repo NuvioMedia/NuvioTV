@@ -469,7 +469,6 @@
     <string name="audio_lang_original_hint">Требуется включенное обогащение TMDB</string>
     <string name="audio_preferred_lang">Предпочитаемый язык аудио</string>
     <string name="audio_skip_silence">Пропуск тишины</string>
-    <string name="audio_skip_silence_sub">Пропускать тихие участки аудио во время воспроизведения</string>
     <string name="audio_advanced_section">Расширенные настройки аудио</string>
     <string name="audio_advanced_warning">Эти настройки могут вызвать проблемы на некоторых устройствах. Меняйте их, только если знаете, что делаете.</string>
     <string name="audio_decoder_device_only">Только декодеры устройства</string>
@@ -2042,7 +2041,6 @@
     <string name="playback_afr_capability_disable_both_button">Отключить оба</string>
     <string name="video_section">Видео</string>
     <string name="audio_remember_delay_per_device">Запоминать задержку аудио для каждого устройства</string>
-    <string name="audio_remember_delay_per_device_sub">Сохранять и восстанавливать задержку аудио для текущего маршрута вывода</string>
     <string name="audio_number_of_channels">Количество каналов</string>
     <string name="audio_number_of_channels_desc">Задаёт раскладку динамиков для подмешивания FFmpeg.</string>
     <string name="audio_enable_downmix_title">Включить подмешивание</string>

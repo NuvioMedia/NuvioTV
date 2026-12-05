@@ -27,6 +27,7 @@ internal class PlaybackSpeedAwareAudioSink(
     sink: AudioSink,
     initialForcePcm: Boolean = false,
     forcePcmForBluetooth: Boolean = false,
+    forcePcmForAudioProcessing: Boolean = false,
     passthroughPolicy: AudioPassthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL,
     private val onDiagnosticEvent: ((String) -> Unit)? = null,
     private val rawPassthroughBufferBytesProvider: () -> Int = { 0 }
@@ -43,6 +44,9 @@ internal class PlaybackSpeedAwareAudioSink(
 
     @Volatile
     private var bluetoothForcePcm: Boolean = forcePcmForBluetooth
+
+    @Volatile
+    private var forcePcmForAudioProcessing: Boolean = forcePcmForAudioProcessing
 
     @Volatile
     private var passthroughPolicy: AudioPassthroughPolicy = passthroughPolicy
@@ -98,6 +102,21 @@ internal class PlaybackSpeedAwareAudioSink(
     }
 
     fun isBluetoothForcePcm(): Boolean = bluetoothForcePcm
+
+    /**
+     * Temporarily force decoded PCM while in-app PCM audio processors (Night Mode or
+     * Amplification) are enabled so they take effect even on native passthrough bitstreams.
+     * Turning both off restores passthrough without rebuilding the player.
+     *
+     * @return true when the effective PCM-for-processing flag changed.
+     */
+    fun setForcePcmForAudioProcessing(enabled: Boolean): Boolean {
+        if (forcePcmForAudioProcessing == enabled) return false
+        forcePcmForAudioProcessing = enabled
+        return true
+    }
+
+    fun isForcePcmForAudioProcessing(): Boolean = forcePcmForAudioProcessing
 
     fun setPassthroughPolicy(policy: AudioPassthroughPolicy): Boolean {
         if (policy == passthroughPolicy) return false
@@ -311,7 +330,8 @@ internal class PlaybackSpeedAwareAudioSink(
             return false
         }
         // Bluetooth: always decode to PCM (Media3 DEFAULT_AUDIO_CAPABILITIES policy).
-        if (bluetoothForcePcm || forcePcmForCurrentSession) {
+        // Live PCM processing (Night Mode / Amplification) also requires decoded PCM.
+        if (bluetoothForcePcm || forcePcmForCurrentSession || forcePcmForAudioProcessing) {
             return true
         }
         // Non-1x speed cannot be applied to bitstream passthrough tracks.

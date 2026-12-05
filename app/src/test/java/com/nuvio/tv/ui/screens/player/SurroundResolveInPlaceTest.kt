@@ -97,6 +97,69 @@ class SurroundResolveInPlaceTest {
                 base.copy(targetChannels = 6, downmixEnabled = true)
             )
         )
+        assertTrue(
+            surroundResolveNeedsReselect(
+                base,
+                base.copy(effectiveForceOptical = true)
+            )
+        )
+    }
+
+    @Test
+    fun setForcePcmForAudioProcessing_rejectsPassthroughAndRestoresWhenCleared() {
+        val sink = PlaybackSpeedAwareAudioSink(
+            sink = PlainSink(),
+            passthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL
+        )
+        val passthroughFormats = listOf(
+            format(MimeTypes.AUDIO_AC3),
+            format(MimeTypes.AUDIO_E_AC3),
+            format(MimeTypes.AUDIO_E_AC3_JOC),
+            format(MimeTypes.AUDIO_TRUEHD),
+            format(MimeTypes.AUDIO_DTS),
+            format(MimeTypes.AUDIO_DTS_HD)
+        )
+        val pcm = format(MimeTypes.AUDIO_RAW)
+
+        for (fmt in passthroughFormats) {
+            assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(fmt))
+            assertFalse(sink.shouldForcePcmForFormat(fmt))
+        }
+
+        assertTrue(sink.setForcePcmForAudioProcessing(true))
+        assertFalse(sink.setForcePcmForAudioProcessing(true))
+        assertTrue(sink.isForcePcmForAudioProcessing())
+
+        for (fmt in passthroughFormats) {
+            assertEquals(AudioSink.SINK_FORMAT_UNSUPPORTED, sink.getFormatSupport(fmt))
+            assertTrue(sink.shouldForcePcmForFormat(fmt))
+            assertEquals(PlaybackSpeedAwareAudioSink.TUNNEL_AUDIO_CLASS_PCM, sink.tunnelAudioClass(fmt))
+        }
+        assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(pcm))
+
+        assertTrue(sink.setForcePcmForAudioProcessing(false))
+        assertFalse(sink.setForcePcmForAudioProcessing(false))
+        assertFalse(sink.isForcePcmForAudioProcessing())
+
+        for (fmt in passthroughFormats) {
+            assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(fmt))
+            assertFalse(sink.shouldForcePcmForFormat(fmt))
+        }
+    }
+
+    @Test
+    fun forcePcmForAudioProcessing_constructorFlagRejectsPassthroughAtStartup() {
+        val sink = PlaybackSpeedAwareAudioSink(
+            sink = PlainSink(),
+            forcePcmForAudioProcessing = true,
+            passthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL
+        )
+        val eac3 = format(MimeTypes.AUDIO_E_AC3)
+        assertEquals(AudioSink.SINK_FORMAT_UNSUPPORTED, sink.getFormatSupport(eac3))
+        assertTrue(sink.shouldForcePcmForFormat(eac3))
+
+        assertTrue(sink.setForcePcmForAudioProcessing(false))
+        assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(eac3))
     }
 
     private fun format(mime: String): Format = Format.Builder()

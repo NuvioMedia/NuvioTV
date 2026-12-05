@@ -823,7 +823,6 @@
     <string name="audio_lang_original_hint">TMDB補完を有効にする必要があります</string>
     <string name="audio_preferred_lang">優先音声言語</string>
     <string name="audio_skip_silence">無音スキップ</string>
-    <string name="audio_skip_silence_sub">再生中に無音部分をスキップ</string>
     <string name="audio_night_mode">ナイトモード</string>
     <string name="audio_night_mode_sub">セリフと小さな音を持ち上げ、音量を低く抑えられます</string>
     <string name="audio_night_mode_desc">セリフと小さな音を持ち上げます。大きなシーンはミックスされたままです。アプリがデコードした音声で機能します。レシーバーやサウンドバーにパススルーで送信されるDolbyとDTSはそのままです。</string>
@@ -836,7 +835,6 @@
     <string name="audio_night_mode_strong">強</string>
     <string name="audio_night_mode_strong_desc">最大+15 dB、深夜の低音量視聴向け</string>
     <string name="audio_remember_delay_per_device">音声遅延をデバイスごとに記憶</string>
-    <string name="audio_remember_delay_per_device_sub">現在の音声出力ルートに対するプレーヤー内の音声遅延を保存・復元</string>
     <string name="audio_advanced_section">高度な音声設定</string>
     <string name="audio_advanced_warning">これらの設定は一部のデバイスで問題が発生する可能性があります。内容を理解した上で変更してください</string>
     <string name="audio_number_of_channels">チャンネル数</string>

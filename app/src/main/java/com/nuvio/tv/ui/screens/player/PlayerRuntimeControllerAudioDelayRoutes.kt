@@ -225,8 +225,13 @@ internal fun PlayerRuntimeController.applyBluetoothAudioRouteInPlace(isBluetooth
 
     sink?.setBluetoothForcePcm(isBluetooth)
 
+    val livePcmProcessingActive = !isTunnelingActiveForCurrentPlayback &&
+        (nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled())
+    sink?.setForcePcmForAudioProcessing(livePcmProcessingActive)
+
     val settings = currentPlayerSettingsForReport
     val forceOptical = !isBluetooth &&
+        !livePcmProcessingActive &&
         settings.forceOpticalPassthrough &&
         settings.decoderPriority != 0
     val downmixEnabled = settings.effectiveDownmixEnabled || isBluetooth

@@ -88,6 +88,8 @@ internal fun PlayerRuntimeController.releasePlayer(
     stopSidecarAddonSubtitle(clearView = true)
     subtitleTimingRefreshJob?.cancel()
     subtitleTimingRefreshJob = null
+    audioDelayRefreshJob?.cancel()
+    audioDelayRefreshJob = null
     playbackPreparationJob?.cancel()
     playbackPreparationJob = null
     traktMappingJob?.cancel()
@@ -123,6 +125,7 @@ internal fun PlayerRuntimeController.releasePlayer(
     currentBitrateAwareLoadControl = null
     currentParallelChunkOverheadMb = 0
     ffmpegAudioRenderer = null
+    isTunnelingActiveForCurrentPlayback = false
     updateAudioControlAvailability()
     playbackSpeedAwareAudioSink = null
     debugAudioTrack = null
