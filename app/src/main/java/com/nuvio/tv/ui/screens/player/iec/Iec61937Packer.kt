@@ -19,6 +19,9 @@ internal object Iec61937Packer {
     const val TYPE_DTSHD = 0x11
     const val TYPE_EAC3 = 0x15
     const val TYPE_TRUEHD = 0x16
+    const val TYPE_PAUSE = 0x03
+    const val PAUSE_LENGTH_FIELD = 32
+    const val TRUEHD_PAUSE_REP_PERIOD = 4
     const val DATA_OFFSET = 8
     const val TRUEHD_IEC_SIZE = 61440
     const val TRUEHD_LENGTH_FIELD = 61424
@@ -46,6 +49,38 @@ internal object Iec61937Packer {
         header.putShort(6, TRUEHD_LENGTH_FIELD.toShort())
         swapEndian16(matFrame, DATA_OFFSET, matFrame.size - DATA_OFFSET)
         return matFrame
+    }
+
+    /**
+     * IEC 61937-9 Clause 5.2 pause bursts for TrueHD/Atmos keep-alive on [HbrPayload.IEC_BURST]
+     * carriers. Each `TRUEHD_PAUSE_REP_PERIOD * carrierFrameBytes` period is a complete pause
+     * packet (`Pc = TYPE_PAUSE`, `Pd = 32` bits, payload word 0 = gap in encoded-rate samples),
+     * letting the AVR hold its Dolby Atmos lock and mute cleanly without changing decoder mode.
+     */
+    fun packTrueHdPauseBurst(
+        carrierFrameBytes: Int,
+        carrierSampleRate: Int,
+        encodedSampleRate: Int,
+        periods: Int
+    ): ByteArray {
+        val periodBytes = TRUEHD_PAUSE_REP_PERIOD * carrierFrameBytes
+        if (periodBytes <= DATA_OFFSET || periods <= 0 || carrierSampleRate <= 0 || encodedSampleRate <= 0) {
+            return ByteArray(0)
+        }
+        val gap = (periods.toLong() * TRUEHD_PAUSE_REP_PERIOD * encodedSampleRate / carrierSampleRate)
+            .coerceIn(0, 0xFFFF)
+            .toInt()
+        val out = ByteArray(periods * periodBytes)
+        val header = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until periods) {
+            val base = i * periodBytes
+            header.putShort(base, PREAMBLE1)
+            header.putShort(base + 2, PREAMBLE2)
+            header.putShort(base + 4, TYPE_PAUSE.toShort())
+            header.putShort(base + 6, PAUSE_LENGTH_FIELD.toShort())
+            header.putShort(base + DATA_OFFSET, gap.toShort())
+        }
+        return out
     }
 
     fun packDtsHd(accessUnit: ByteArray, iecPeriod: Int): ByteArray {

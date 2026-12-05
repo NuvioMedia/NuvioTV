@@ -612,6 +612,394 @@ class IecKeepAliveTest {
         assertTrue("a new pause keeps the output alive again", track.written > writtenAtRelease)
     }
 
+    @Test
+    fun trueHdSilence_startsEachPauseWithMajorSyncAndPacesMatFrames() {
+        val writtenFrames = mutableListOf<ByteArray>()
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                writtenFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clock[0] },
+            keepAliveThreadEnabled = false
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 48, ptsStartUs = 0L)
+        val contentCount = writtenFrames.size
+        track.playHead = track.written
+
+        // First pause: the very first filler frame must start with a Major Sync AU (not skipped!).
+        sink.pause()
+        sink.keepAliveTick()
+        assertTrue("expected multiple silence frames", writtenFrames.size >= contentCount + 2)
+        val firstSilence = writtenFrames[contentCount]
+        val secondSilence = writtenFrames[contentCount + 1]
+        val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
+        val guardEnd = TrueHdSilenceFeeder.FIRST_MAJOR_SYNC_OFFSET
+        val secondHalfStart = 30708 + TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_MIDDLE_CODE.size
+        val endPos = TrueHdMatPacker.MAT_BUFFER_SIZE - TrueHdMatPacker.MAT_END_CODE.size
+        assertTrue(
+            "first filler frame must lead with zero guard to flush any split content AU",
+            firstSilence.copyOfRange(dataStart, guardEnd).all { it == 0.toByte() }
+        )
+        assertTrue(
+            "first filler frame must carry Major Sync right after leading guard",
+            TrueHdMatPacker.isMajorSync(firstSilence, guardEnd)
+        )
+        assertTrue(
+            "silence filler must space AUs into second half of MAT frame",
+            firstSilence.copyOfRange(secondHalfStart, endPos).any { it != 0.toByte() }
+        )
+        val t0 = ((firstSilence[guardEnd + 2].toInt() and 0xFF) shl 8) or (firstSilence[guardEnd + 3].toInt() and 0xFF)
+        val t1 = ((secondSilence[dataStart + 2].toInt() and 0xFF) shl 8) or (secondSilence[dataStart + 3].toInt() and 0xFF)
+        assertEquals("second silence frame continues seamlessly (+22 AUs = 880 samples)", (t0 + 22 * 40) and 0xFFFF, t1)
+
+        // Resume content, then pause a second time: second pause must also start with guard + Major Sync.
+        track.playHead = track.written
+        sink.play()
+        feed(sink, 48 until 96, ptsStartUs = 48 * AU_US)
+        val beforeSecondPause = writtenFrames.size
+        assertTrue("content resumed after first pause", beforeSecondPause > contentCount + 2)
+        track.playHead = track.written
+        sink.pause()
+        sink.keepAliveTick()
+        assertTrue("second pause wrote silence", writtenFrames.size > beforeSecondPause)
+        val secondPauseFirst = writtenFrames[beforeSecondPause]
+        assertTrue(
+            "second pause must also lead with zero guard",
+            secondPauseFirst.copyOfRange(dataStart, guardEnd).all { it == 0.toByte() }
+        )
+        assertTrue(
+            "second pause must also begin with Major Sync after guard",
+            TrueHdMatPacker.isMajorSync(secondPauseFirst, guardEnd)
+        )
+    }
+
+    @Test
+    fun trueHdSilence_resumeSanitizesReplayedFrameUpToMajorSync() {
+        val writtenFrames = mutableListOf<ByteArray>()
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                writtenFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clock[0] },
+            keepAliveThreadEnabled = false
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+
+        // Major sync every 16 AUs (0, 16, 32, 48, ...):
+        // Frame 0 = AUs 0..23, Frame 1 = AUs 24..47 -> Frame 1 starts with minor AUs 24..31,
+        // and its first Major Sync is AU 32 (offset = 28 + 8*2560 = 20508)!
+        for (i in 0 until 72) {
+            val au = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i % 16 == 0)
+            assertTrue(sink.handleBuffer(ByteBuffer.wrap(au), i * AU_US, 1))
+        }
+        assertTrue("expected at least 2 content frames written", writtenFrames.size >= 2)
+        // Head is still at Frame 0, so pausing re-queues Frame 1 (which starts on non-major AU 24).
+        track.playHead = FRAME
+        sink.pause()
+        track.playHead = track.written
+        sink.keepAliveTick()
+        val beforeResume = writtenFrames.size
+        assertTrue("silence frames written during pause", beforeResume > 2)
+
+        // Resume: Frame 1 is replayed right after silence; its leading minor AUs 24..31 must be
+        // replaced with MAT zero padding while Major Sync AU 32 and subsequent audio stay intact.
+        sink.play()
+        assertTrue("replayed frame written on resume", writtenFrames.size > beforeResume)
+        val resumedFrame = writtenFrames[beforeResume]
+        val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
+        val majorAt = dataStart + 8 * 2560
+        assertTrue(
+            "leading pre-Major-Sync minor AUs on resume must be zeroed",
+            resumedFrame.copyOfRange(dataStart, majorAt).all { it == 0.toByte() }
+        )
+        assertTrue(
+            "Major Sync AU 32 must remain intact on resume",
+            TrueHdMatPacker.isMajorSync(resumedFrame, majorAt)
+        )
+    }
+
+    @Test
+    fun trueHdSilence_44k1CarrierSelects44k1SilenceBeforeFirstContentAu() {
+        val writtenFrames = mutableListOf<ByteArray>()
+        val events = mutableListOf<String>()
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 176_400
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                writtenFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = 0L
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clock[0] },
+            onDiagnosticEvent = { events.add(it) },
+            keepAliveThreadEnabled = false
+        )
+        val format44k1 = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_TRUEHD)
+            .setChannelCount(6)
+            .setSampleRate(44_100)
+            .build()
+        sink.configure(format44k1, 0, null)
+        // play() arms keep-alive BEFORE any content AU arrives; rate must come from the 176.4 kHz carrier.
+        sink.play()
+        sink.pause()
+        sink.keepAliveTick()
+
+        assertTrue(events.any { it.contains("iec_truehd_filler kind=silence_au rate=44100") })
+        val guardEnd = TrueHdSilenceFeeder.FIRST_MAJOR_SYNC_OFFSET
+        val filler = writtenFrames.first()
+        assertTrue(TrueHdMatPacker.isMajorSync(filler, guardEnd))
+        // Major sync byte 8 holds ratebits in the high nibble: 0x80 = 44.1 kHz.
+        assertEquals(0x80.toByte(), filler[guardEnd + 8])
+    }
+
+    @Test
+    fun trueHdSilence_liveMajorSyncUpgradesFillerTo96kHz71() {
+        val writtenFrames = mutableListOf<ByteArray>()
+        val events = mutableListOf<String>()
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                writtenFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clock[0] },
+            onDiagnosticEvent = { events.add(it) },
+            keepAliveThreadEnabled = false
+        )
+        // Simulate MKV container with unknown channelCount and default 48 kHz header;
+        // actual stream is 96 kHz 7.1 (3 substreams).
+        val containerFormat = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_TRUEHD)
+            .setChannelCount(Format.NO_VALUE)
+            .setSampleRate(48_000)
+            .build()
+        sink.configure(containerFormat, 0, null)
+        sink.play()
+
+        val profile96k71 = TrueHdSilence.profileFor(sampleRate = 96_000, channelCount = 8)
+        val maj = profile96k71.majorTemplate.copyOf()
+        val min = profile96k71.minorTemplate.copyOf()
+        for (i in 0 until 48) {
+            val au = TrueHdSilence.patchAccessUnit(profile96k71, i.toLong(), maj, min).copyOf()
+            assertTrue(sink.handleBuffer(ByteBuffer.wrap(au), i * AU_US, 1))
+        }
+        val contentCount = writtenFrames.size
+        track.playHead = track.written
+        sink.pause()
+        sink.keepAliveTick()
+
+        assertTrue(events.any { it.contains("iec_truehd_filler kind=silence_au rate=96000 ch=8") })
+        val filler = writtenFrames[contentCount]
+        val guardEnd = TrueHdSilenceFeeder.FIRST_MAJOR_SYNC_OFFSET
+        assertTrue(TrueHdMatPacker.isMajorSync(filler, guardEnd))
+        assertEquals(0x10.toByte(), filler[guardEnd + 8]) // ratebits=1 (96 kHz)
+        assertEquals(3, (filler[guardEnd + 20].toInt() and 0xFF) ushr 4) // 3 substreams (7.1)
+    }
+
+    @Test
+    fun trueHdAtmos_usesPauseBurstOnIecBurstAnd71SilenceOnMat() {
+        fun atmosMajorAu(frameTime: Int): ByteArray {
+            val au = TrueHdSilence.profileFor(48_000, 8).majorTemplate.copyOf()
+            au[2] = (frameTime shr 8).toByte()
+            au[3] = frameTime.toByte()
+            // Flag 4 substreams + MSB of substream_info (0xFC) = Dolby Atmos 16-ch presentation.
+            au[20] = 0x40.toByte()
+            au[21] = 0xFC.toByte()
+            return au
+        }
+
+        // 1) IEC_BURST + Atmos -> switches to IEC 61937-9 TYPE_PAUSE and sanitizes resume.
+        val iecFrames = mutableListOf<ByteArray>()
+        val iecEvents = mutableListOf<String>()
+        val iecTrack = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.IEC_BURST
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                iecFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val iecSink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> iecTrack },
+            nanoTime = { clock[0] },
+            onDiagnosticEvent = { iecEvents.add(it) },
+            keepAliveThreadEnabled = false
+        )
+        iecSink.configure(trueHdFormat(), 0, null)
+        iecSink.play()
+        for (i in 0 until 72) {
+            val au = if (i % 16 == 0) {
+                atmosMajorAu((i * 40) and 0xFFFF)
+            } else {
+                TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = false)
+            }
+            assertTrue(iecSink.handleBuffer(ByteBuffer.wrap(au), i * AU_US, 1))
+        }
+        val iecContentCount = iecFrames.size
+        iecTrack.playHead = FRAME // re-queue Frame 1 (starts on minor AU 24)
+        iecSink.pause()
+        iecTrack.playHead = iecTrack.written
+        iecSink.keepAliveTick()
+
+        assertTrue(iecEvents.any { it.contains("iec_truehd_filler kind=atmos_pause_burst rate=48000") })
+        val pauseBurst = iecFrames[iecContentCount]
+        val pauseHeader = ByteBuffer.wrap(pauseBurst).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(Iec61937Packer.PREAMBLE1, pauseHeader.getShort(0))
+        assertEquals(Iec61937Packer.PREAMBLE2, pauseHeader.getShort(2))
+        assertEquals(Iec61937Packer.TYPE_PAUSE.toShort(), pauseHeader.getShort(4))
+        assertEquals(960.toShort(), pauseHeader.getShort(Iec61937Packer.DATA_OFFSET))
+
+        // Resuming after Atmos pause burst still zeroes pre-Major-Sync minor AUs 24..31.
+        val beforeResume = iecFrames.size
+        iecSink.play()
+        assertTrue(iecFrames.size > beforeResume)
+        val resumedIec = iecFrames[beforeResume]
+        val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
+        val majorAt = dataStart + 8 * 2560
+        assertTrue(
+            "leading minor AUs after Atmos pause burst must be zeroed",
+            resumedIec.copyOfRange(dataStart, majorAt).all { it == 0.toByte() }
+        )
+
+        // 2) MAT + Atmos -> uses 7.1 (3-substream) TrueHD silence (cannot send IEC TYPE_PAUSE).
+        val matFrames = mutableListOf<ByteArray>()
+        val matEvents = mutableListOf<String>()
+        val matTrack = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                matFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val matSink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> matTrack },
+            nanoTime = { clock[0] },
+            onDiagnosticEvent = { matEvents.add(it) },
+            keepAliveThreadEnabled = false
+        )
+        matSink.configure(trueHdFormat(), 0, null)
+        matSink.play()
+        for (i in 0 until 48) {
+            val au = if (i % 16 == 0) {
+                atmosMajorAu((i * 40) and 0xFFFF)
+            } else {
+                TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = false)
+            }
+            assertTrue(matSink.handleBuffer(ByteBuffer.wrap(au), i * AU_US, 1))
+        }
+        val matContentCount = matFrames.size
+        matTrack.playHead = matTrack.written
+        matSink.pause()
+        matSink.keepAliveTick()
+
+        assertTrue(matEvents.none { it.contains("atmos_pause_burst") })
+        assertTrue(matEvents.any { it.contains("iec_truehd_filler kind=silence_au rate=48000 ch=8") })
+        val matSilence = matFrames[matContentCount]
+        val guardEnd = TrueHdSilenceFeeder.FIRST_MAJOR_SYNC_OFFSET
+        assertTrue(TrueHdMatPacker.isMajorSync(matSilence, guardEnd))
+        assertEquals(3, (matSilence[guardEnd + 20].toInt() and 0xFF) ushr 4) // 7.1 (3 substreams)
+    }
+
     private fun sink(
         track: IecAudioTrack,
         events: MutableList<String> = mutableListOf(),
@@ -627,7 +1015,10 @@ class IecKeepAliveTest {
         onDiagnosticEvent = { events.add(it) },
         keepAliveEnabled = keepAlive,
         keepAliveThreadEnabled = false,
-        dtsKeepAliveEnabled = dtsKeepAlive
+        dtsKeepAliveEnabled = dtsKeepAlive,
+        // Existing keep-alive ledger tests signature-match the static padding-only MAT frame;
+        // TrueHD silence-AU filler behavior is tested directly above and in TrueHdSilenceTest.
+        trueHdSilenceEnabled = false
     )
 
     private fun feedDts(

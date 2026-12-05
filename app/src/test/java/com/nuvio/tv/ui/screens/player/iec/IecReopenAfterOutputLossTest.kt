@@ -427,6 +427,7 @@ class IecReopenAfterOutputLossTest {
         onDiagnosticEvent = { events.add(it) },
         keepAliveEnabled = keepAlive,
         keepAliveThreadEnabled = false,
+        trueHdSilenceEnabled = false,
         audioOutputReady = {
             checkTimes.add(clock[0])
             outputReady

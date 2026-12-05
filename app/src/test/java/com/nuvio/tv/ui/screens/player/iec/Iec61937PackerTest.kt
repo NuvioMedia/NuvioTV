@@ -65,6 +65,38 @@ class Iec61937PackerTest {
     }
 
     @Test
+    fun packTrueHdPauseBurst_matSizedFrameHasPausePeriodsAndExactGap() {
+        val burst48 = Iec61937Packer.packTrueHdPauseBurst(
+            carrierFrameBytes = 16,
+            carrierSampleRate = 192_000,
+            encodedSampleRate = 48_000,
+            periods = 960
+        )
+        assertEquals(Iec61937Packer.TRUEHD_IEC_SIZE, burst48.size)
+        val header = ByteBuffer.wrap(burst48).order(ByteOrder.LITTLE_ENDIAN)
+        for (base in intArrayOf(0, 64, 128, burst48.size - 64)) {
+            assertEquals(Iec61937Packer.PREAMBLE1, header.getShort(base))
+            assertEquals(Iec61937Packer.PREAMBLE2, header.getShort(base + 2))
+            assertEquals(Iec61937Packer.TYPE_PAUSE.toShort(), header.getShort(base + 4))
+            assertEquals(Iec61937Packer.PAUSE_LENGTH_FIELD.toShort(), header.getShort(base + 6))
+            assertEquals(960.toShort(), header.getShort(base + Iec61937Packer.DATA_OFFSET))
+        }
+        for (i in Iec61937Packer.DATA_OFFSET + 2 until Iec61937Packer.TRUEHD_PAUSE_REP_PERIOD * 16) {
+            assertEquals(0.toByte(), burst48[i])
+        }
+
+        // 96 kHz TrueHD on 192 kHz carrier -> 20 ms = 1920 encoded samples.
+        val burst96 = Iec61937Packer.packTrueHdPauseBurst(
+            carrierFrameBytes = 16,
+            carrierSampleRate = 192_000,
+            encodedSampleRate = 96_000,
+            periods = 960
+        )
+        val header96 = ByteBuffer.wrap(burst96).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1920.toShort(), header96.getShort(Iec61937Packer.DATA_OFFSET))
+    }
+
+    @Test
     fun packDtsHd_eightChannelBurstIs32768() {
         val au = ByteArray(100) { 0xAB.toByte() }
         val period = Iec61937Packer.dtsHdIecPeriod(channelCount = 8, coreSampleCount = 512)

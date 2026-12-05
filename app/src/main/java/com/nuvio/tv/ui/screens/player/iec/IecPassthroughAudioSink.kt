@@ -22,6 +22,7 @@ internal class IecPassthroughAudioSink(
     private val keepAliveEnabled: Boolean = true,
     private val keepAliveThreadEnabled: Boolean = true,
     private val dtsKeepAliveEnabled: Boolean = true,
+    private val trueHdSilenceEnabled: Boolean = true,
     private val audioOutputReady: () -> Boolean = { true },
     private val onIecBecameReady: (() -> Unit)? = null
 ) : ForwardingAudioSink(sink) {
@@ -83,6 +84,15 @@ internal class IecPassthroughAudioSink(
     private val writeLock = Any()
     private val fillerLedger = IecKeepAliveLedger()
     private var fillerFrame: ByteArray = ByteArray(0)
+    private var trueHdFeeder: TrueHdSilenceFeeder? = null
+    private var trueHdPauseBurstActive: Boolean = false
+    private var trueHdPauseBurstRate: Int = 0
+    private var fillerFramePending: Boolean = false
+    private var silenceRunActive: Boolean = false
+    private var resumeSanitizeRemaining: Int = 0
+    private var resumeSanitizeScratch: ByteArray? = null
+    private var activeResumedFrame: ByteArray? = null
+    private var activeResumedFoundMajor: Boolean = false
     private var keepAliveWindow: IecKeepAliveWindow? = null
     private var fillerOffset: Int = 0
     private var fillerFramesWritten: Long = 0L
@@ -607,8 +617,10 @@ internal class IecPassthroughAudioSink(
             if (offset + auSize > end) break
             val auStart = offset - start
             val wasSynced = matPacker.isSynced
+            val majorSync = TrueHdMatPacker.isMajorSync(data, offset)
             val frameReady = matPacker.packAccessUnit(data, offset, auSize)
             offset += auSize
+            if (majorSync && matPacker.isSynced) syncTrueHdFillerToStream()
             if (startPtsUs == C.TIME_UNSET && presentationTimeUs != C.TIME_UNSET) {
                 if (matPacker.isSynced) {
                     anchorTrueHd(presentationTimeUs, auStart >= carried, discardedInBuffer)
@@ -926,8 +938,38 @@ internal class IecPassthroughAudioSink(
                             return@synchronized 0
                         }
                     }
-                    val count = track.write(frame, pendingOffset, frame.size - pendingOffset)
+                    if (pendingOffset == 0 && activeResumedFrame == null &&
+                        mode == Mode.TRUEHD && trueHdSilenceEnabled &&
+                        (silenceRunActive || resumeSanitizeRemaining > 0) &&
+                        frame.size == TrueHdMatPacker.MAT_BUFFER_SIZE
+                    ) {
+                        val scratch = resumeSanitizeScratch
+                            ?: ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE).also { resumeSanitizeScratch = it }
+                        activeResumedFoundMajor = TrueHdMatPacker.sanitizeUntilMajorSync(
+                            src = frame,
+                            dst = scratch,
+                            iecSwapped = track.payload != HbrPayload.MAT
+                        )
+                        activeResumedFrame = scratch
+                    }
+                    val source = activeResumedFrame ?: frame
+                    val count = track.write(source, pendingOffset, source.size - pendingOffset)
                     if (count > 0) {
+                        if (pendingOffset == 0) {
+                            if (activeResumedFrame != null) {
+                                val budget = if (silenceRunActive) {
+                                    MAX_RESUME_SANITIZE_FRAMES
+                                } else {
+                                    resumeSanitizeRemaining
+                                }
+                                resumeSanitizeRemaining = if (activeResumedFoundMajor) {
+                                    0
+                                } else {
+                                    (budget - 1).coerceAtLeast(0)
+                                }
+                            }
+                            if (silenceRunActive) resetTrueHdSilenceForNextHold(track)
+                        }
                         pendingOffset += count
                         writtenBytes += count
                         if (pendingOffset == frame.size) realEndBytes = writtenBytes
@@ -973,19 +1015,17 @@ internal class IecPassthroughAudioSink(
 
     private fun armKeepAlive(track: IecAudioTrack) {
         if (!keepAliveEnabled || fillerFrame.isNotEmpty()) return
-        val candidate = when (mode) {
-            Mode.TRUEHD -> {
-                val frame = TrueHdMatPacker.paddingOnlyFrame()
-                if (track.payload == HbrPayload.MAT) frame else Iec61937Packer.packTrueHdInPlace(frame)
-            }
+        val dtsBurst = when (mode) {
+            Mode.TRUEHD -> null
             Mode.DTS_HD -> dtsSilenceBurst() ?: return
             Mode.FORWARD -> return
         }
+        val fillerBytes = dtsBurst?.size ?: TrueHdMatPacker.MAT_BUFFER_SIZE
         val window = iecKeepAliveWindow(
             bufferBytes = track.bufferSizeBytes,
             frameSizeBytes = track.frameSizeBytes,
             sampleRate = track.sampleRate,
-            fillerBytes = candidate.size
+            fillerBytes = fillerBytes
         )
         if (window == null) {
             val bufferMs = if (track.frameSizeBytes > 0 && track.sampleRate > 0) {
@@ -996,7 +1036,18 @@ internal class IecPassthroughAudioSink(
             onDiagnosticEvent?.invoke("iec_keepalive_skipped reason=small_buffer bufferMs=$bufferMs")
             return
         }
-        fillerFrame = candidate
+        when (mode) {
+            Mode.TRUEHD -> {
+                if (applyTrueHdFiller(track)) {
+                    silenceRunActive = false
+                } else {
+                    val frame = TrueHdMatPacker.paddingOnlyFrame()
+                    fillerFrame = if (track.payload == HbrPayload.MAT) frame else Iec61937Packer.packTrueHdInPlace(frame)
+                }
+            }
+            Mode.DTS_HD -> fillerFrame = dtsBurst!!
+            Mode.FORWARD -> return
+        }
         keepAliveWindow = window
         fillerOffset = 0
         val capMs = window.capFrames * 1000L / track.sampleRate
@@ -1005,6 +1056,99 @@ internal class IecPassthroughAudioSink(
             "iec_keepalive_armed mode=$mode payload=${track.payload} capMs=$capMs lowWaterMs=$lowWaterMs"
         )
         if (keepAliveThreadEnabled) startKeepAliveThread()
+    }
+
+    private fun syncTrueHdFillerToStream() {
+        if (!trueHdSilenceEnabled || mode != Mode.TRUEHD) return
+        val track = iecTrack ?: return
+        synchronized(writeLock) {
+            if (track !== iecTrack || !isKeepAliveActive || fillerOffset != 0) return
+            applyTrueHdFiller(track)
+        }
+    }
+
+    private fun applyTrueHdFiller(track: IecAudioTrack): Boolean {
+        if (!trueHdSilenceEnabled) return false
+        if (track.sampleRate != IEC_SAMPLE_RATE && track.sampleRate != IEC_SAMPLE_RATE_44K1) return false
+        val carrierBase = clockSampleRateFor(track.sampleRate)
+        val is44k1Carrier = carrierBase == 44_100
+        val ratebits = resolveTrueHdRatebits(is44k1Carrier)
+        val encodedRate = carrierBase shl (ratebits and 7)
+        val layout = TrueHdSilence.layoutForSubstreams(matPacker.numSubstreams())
+            ?: TrueHdSilence.layoutForChannels(configuredFormat?.channelCount ?: -1)
+        val isAtmos = matPacker.isAtmos()
+
+        if (isAtmos && track.payload == HbrPayload.IEC_BURST) {
+            if (trueHdPauseBurstActive && trueHdPauseBurstRate == encodedRate) return true
+            val pause = buildTrueHdPauseBurst(track, encodedRate)
+            if (pause != null) {
+                trueHdFeeder = null
+                trueHdPauseBurstActive = true
+                trueHdPauseBurstRate = encodedRate
+                fillerFrame = pause
+                fillerFramePending = true
+                onDiagnosticEvent?.invoke(
+                    "iec_truehd_filler kind=atmos_pause_burst rate=$encodedRate"
+                )
+                return true
+            }
+        }
+
+        if (!trueHdPauseBurstActive && trueHdFeeder?.ratebits == ratebits && trueHdFeeder?.layout == layout) {
+            return true
+        }
+        val feeder = TrueHdSilenceFeeder(ratebits, layout)
+        trueHdPauseBurstActive = false
+        trueHdPauseBurstRate = 0
+        trueHdFeeder = feeder
+        fillerFrame = buildTrueHdSilenceFrame(feeder, track)
+        fillerFramePending = true
+        onDiagnosticEvent?.invoke(
+            "iec_truehd_filler kind=silence_au rate=$encodedRate ch=${layout.channels} atmos=$isAtmos"
+        )
+        return true
+    }
+
+    private fun resolveTrueHdRatebits(is44k1Carrier: Boolean): Int {
+        if (matPacker.isSynced) {
+            val live = matPacker.ratebits()
+            if (((live and 8) != 0) == is44k1Carrier && (live and 7) in 0..2) {
+                return live
+            }
+        }
+        val fmtRate = configuredFormat?.sampleRate ?: 0
+        if (fmtRate > 0) {
+            val rb = TrueHdSilence.ratebitsForSampleRate(fmtRate)
+            if (((rb and 8) != 0) == is44k1Carrier) return rb
+        }
+        return if (is44k1Carrier) 8 else 0
+    }
+
+    private fun buildTrueHdPauseBurst(track: IecAudioTrack, encodedSampleRate: Int): ByteArray? {
+        if (track.payload != HbrPayload.IEC_BURST || track.frameSizeBytes <= 0) return null
+        val periodBytes = Iec61937Packer.TRUEHD_PAUSE_REP_PERIOD * track.frameSizeBytes
+        if (periodBytes <= 0 || TrueHdMatPacker.MAT_BUFFER_SIZE % periodBytes != 0) return null
+        val periods = TrueHdMatPacker.MAT_BUFFER_SIZE / periodBytes
+        return Iec61937Packer.packTrueHdPauseBurst(
+            carrierFrameBytes = track.frameSizeBytes,
+            carrierSampleRate = track.sampleRate,
+            encodedSampleRate = encodedSampleRate,
+            periods = periods
+        ).takeIf { it.isNotEmpty() }
+    }
+
+    private fun buildTrueHdSilenceFrame(feeder: TrueHdSilenceFeeder, track: IecAudioTrack): ByteArray {
+        val mat = feeder.nextFrame()
+        return if (track.payload == HbrPayload.MAT) mat else Iec61937Packer.packTrueHdInPlace(mat)
+    }
+
+    private fun resetTrueHdSilenceForNextHold(track: IecAudioTrack) {
+        silenceRunActive = false
+        val feeder = trueHdFeeder ?: return
+        feeder.recycleFrame(fillerFrame)
+        feeder.resetToMajorSync()
+        fillerFrame = buildTrueHdSilenceFrame(feeder, track)
+        fillerFramePending = true
     }
 
     private fun startKeepAliveThread() {
@@ -1057,6 +1201,13 @@ internal class IecPassthroughAudioSink(
                 if (fillerOffset == 0) {
                     val queued = writtenFrames - track.playbackHeadFrames()
                     if (queued >= keepAliveLowWaterFrames(track)) return
+                    trueHdFeeder?.let { feeder ->
+                        if (!fillerFramePending) {
+                            feeder.recycleFrame(fillerFrame)
+                            fillerFrame = buildTrueHdSilenceFrame(feeder, track)
+                            fillerFramePending = true
+                        }
+                    }
                 }
                 if (!writeFiller(track, whole = true)) return
                 written++
@@ -1069,8 +1220,9 @@ internal class IecPassthroughAudioSink(
         val track = iecTrack ?: return
         if (pendingOffset == 0 || pendingFrames.isEmpty()) return
         val frame = pendingFrames.first()
-        while (pendingOffset < frame.size) {
-            val count = track.write(frame, pendingOffset, frame.size - pendingOffset)
+        val source = activeResumedFrame ?: frame
+        while (pendingOffset < source.size) {
+            val count = track.write(source, pendingOffset, source.size - pendingOffset)
             if (count <= 0) return
             pendingOffset += count
             writtenBytes += count
@@ -1082,6 +1234,7 @@ internal class IecPassthroughAudioSink(
     private fun completeContentFrame(track: IecAudioTrack) {
         val frame = pendingFrames.removeFirst()
         pendingOffset = 0
+        activeResumedFrame = null
         writtenHistory.addLast(WrittenFrame(frame, realEndBytes - frame.size, realEndBytes))
         val headBytes = replayFromFrames(track) * track.frameSizeBytes
         while (writtenHistory.isNotEmpty() &&
@@ -1095,6 +1248,7 @@ internal class IecPassthroughAudioSink(
     private fun requeueUnplayedContent() {
         // Never prepend replay frames ahead of a half-written frame; pendingOffset belongs to pendingFrames.first().
         if (pendingOffset > 0) return
+        activeResumedFrame = null
         val track = iecTrack ?: return
         val frameSize = track.frameSizeBytes
         val headBytes = replayFromFrames(track) * frameSize
@@ -1107,6 +1261,9 @@ internal class IecPassthroughAudioSink(
         fillerLedger.markFiller(startByte / frameSize, realEndBytes / frameSize)
         for (frame in replay.asReversed()) pendingFrames.addFirst(frame.bytes)
         replayFramesPending += replay.size
+        if (mode == Mode.TRUEHD && trueHdSilenceEnabled) {
+            resumeSanitizeRemaining = MAX_RESUME_SANITIZE_FRAMES
+        }
         val line = "iec_keepalive_replay frames=${replay.size} ms=${(realEndBytes - startByte) / frameSize * 1000L / track.sampleRate}"
         android.util.Log.i("IecPassthrough", line)
         onDiagnosticEvent?.invoke(line)
@@ -1132,12 +1289,14 @@ internal class IecPassthroughAudioSink(
             val count = track.write(fillerFrame, fillerOffset, fillerFrame.size - fillerOffset)
             fillerWriteCode = count
             if (count <= 0) return false
+            if (trueHdFeeder != null || trueHdPauseBurstActive) silenceRunActive = true
             val before = writtenFrames
             fillerOffset += count
             writtenBytes += count
             fillerLedger.add(before, writtenFrames)
         }
         fillerOffset = 0
+        fillerFramePending = false
         fillerFramesWritten++
         return true
     }
@@ -1351,6 +1510,10 @@ internal class IecPassthroughAudioSink(
         while (pendingFrames.isNotEmpty()) recycleFrame(pendingFrames.removeFirst())
         clearWrittenHistory()
         pendingOffset = 0
+        synchronized(writeLock) {
+            activeResumedFrame = null
+            resumeSanitizeRemaining = 0
+        }
         leftover = ByteArray(0)
         startPtsUs = C.TIME_UNSET
         firstBufferPtsUs = C.TIME_UNSET
@@ -1381,6 +1544,11 @@ internal class IecPassthroughAudioSink(
                 trackStarted = false
                 fillerWriteCode = 0
                 fillerFrame = ByteArray(0)
+                trueHdFeeder = null
+                trueHdPauseBurstActive = false
+                trueHdPauseBurstRate = 0
+                fillerFramePending = false
+                silenceRunActive = false
                 keepAliveWindow = null
                 fillerFramesWritten = 0L
                 heldSinceNanos = NOT_HELD
@@ -1453,6 +1621,9 @@ internal class IecPassthroughAudioSink(
         internal const val KEEP_ALIVE_MAX_HOLD_NANOS = 30L * 60L * 1_000_000_000L
         internal const val KEEP_ALIVE_HEAD_IDLE_NANOS = 200_000_000L
         private const val HEAD_NOT_MOVED = Long.MIN_VALUE
+        // Blu-ray TrueHD max Major Sync interval is 128 AUs (~5.33 MAT frames); 6 frames caps
+        // post-pause resume sanitization without ever muting indefinitely on malformed streams.
+        private const val MAX_RESUME_SANITIZE_FRAMES = 6
         private const val DTS_CORE_MAX_SAMPLES = 2048
 
         fun isTrueHd(format: Format): Boolean {
