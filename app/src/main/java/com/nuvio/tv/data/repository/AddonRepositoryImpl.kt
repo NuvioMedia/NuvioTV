@@ -329,7 +329,8 @@ class AddonRepositoryImpl(
     override suspend fun addAddon(url: String) {
         val cleanUrl = canonicalizeUrl(url)
         // Before saving: the catalog and stream requests the new addon triggers must already see it.
-        AddonServerAddresses.addInstalledAddonUrl(cleanUrl)
+        // Off the caller's thread, since it can close sockets and the install runs on the main thread.
+        kotlinx.coroutines.withContext(dispatcher) { AddonServerAddresses.addInstalledAddonUrl(cleanUrl) }
         if (!preferences.addAddon(cleanUrl)) return
         triggerRemoteSync()
     }

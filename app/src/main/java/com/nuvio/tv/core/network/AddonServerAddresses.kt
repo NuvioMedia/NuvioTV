@@ -33,11 +33,15 @@ object AddonServerAddresses {
         pools += pool
     }
 
+    /** Can close sockets, so call it off the main thread. */
     fun setInstalledAddonUrls(urls: Collection<String>) {
         update { urls.mapNotNullTo(HashSet()) { hostOf(it) } }
     }
 
-    /** Adds an addon before it is saved, so the requests that follow the install already see it. */
+    /**
+     * Adds an addon before it is saved, so the requests that follow the install already see it.
+     * Can close sockets, so call it off the main thread.
+     */
     fun addInstalledAddonUrl(url: String) {
         val host = hostOf(url) ?: return
         update { it + host }
