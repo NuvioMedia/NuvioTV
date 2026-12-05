@@ -543,6 +543,7 @@ fun ContentCard(
                                 focused = isFocused,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -718,6 +719,7 @@ fun ContentCard(
                         focused = isFocused,
                         style = MaterialTheme.typography.titleMedium,
                         color = NuvioTheme.colors.TextPrimary,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     item.releaseInfo?.let { info ->
                         Spacer(modifier = Modifier.height(2.dp))
@@ -726,6 +728,7 @@ fun ContentCard(
                             focused = isFocused,
                             style = MaterialTheme.typography.labelMedium,
                             color = NuvioTheme.extendedColors.textSecondary,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     if (effectiveExpandEnabled) {

@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.util.contentTextDirection
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -551,7 +552,8 @@ private fun CastMemberItem(
         ) {
             Text(
                 text = member.name,
-                style = nameStyle,
+                modifier = Modifier.align(member.name.contentTextDirection().toAbsoluteAlignment()),
+                style = nameStyle.copy(textDirection = member.name.contentTextDirection()),
                 color = NuvioTheme.colors.TextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -568,6 +570,7 @@ private fun CastMemberItem(
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
                 Text(
                     text = displayCharacter,
+                    modifier = Modifier.align(displayCharacter.contentTextDirection().toAbsoluteAlignment()),
                     style = characterStyle.copy(
                         textDirection = displayCharacter.contentTextDirection()
                     ),
