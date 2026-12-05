@@ -82,6 +82,20 @@ Minor behavior tweaks are still behavior changes. They need the same issue link 
 
 ---
 
+## Playback and device-specific changes
+
+Android TV hardware varies widely, and no single device stands in for the others. A playback fix measured on one device can make playback worse on devices nobody tested.
+
+This applies to changes in decoders and renderers, video surfaces, audio output, buffering and load control, player threads, startup and readiness, frame rate matching, tunneling, and passthrough.
+
+- **Device-specific fixes stay device-specific.** If a problem was measured on one device, SoC, or decoder, gate the fix to it by decoder name, SoC, or device model, the same way Media3 limits its own workarounds to the decoders that need them. Playback on every other device must stay unchanged. If another device turns out to need the same fix, add it to the gate with data from that device.
+- **Changes for all devices need broader testing.** A playback change that applies to every device must be tested on at least two devices with different SoCs.
+- **List the test devices.** For each device, give the model, SoC, Android version, the decoder involved if relevant, and the result.
+
+Playback PRs without this list will not be merged.
+
+---
+
 ## Large PRs and large changes
 
 **Any large PR or change that is not a simple bug fix must be discussed and approved via a feature request issue first.**
@@ -157,6 +171,7 @@ Please make sure your PR is all of the following:
 - Not changing behavior unless it fixes a linked bug or has explicit approval
 - Not changing UI unless it fixes a linked glitch/bug or has explicit approval, with visual proof either way
 - Not bundling refactors, cleanups, or drive-by changes with a bug fix
+- For playback changes: gated to the affected devices, or tested on at least two devices with different SoCs, with the test devices listed
 - Tested manually and/or automatically in a way that matches the risk
 - Linked to an approved feature request issue if large, directional, or non-trivial
 
