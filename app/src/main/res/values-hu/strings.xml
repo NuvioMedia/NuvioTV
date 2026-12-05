@@ -966,7 +966,7 @@
     <string name="sub_use_forced_subtitles_desc">Részesítse előnyben a kényszerített feliratokat, ha a hang megegyezik a felirat nyelvével; ha nem elérhető, ne válasszon semmit</string>
     <string name="sub_show_only_preferred_languages">Csak a preferált nyelvek megjelenítése</string>
     <string name="sub_show_only_preferred_languages_desc">Elrejti a többi feliratnyelvet a kiválasztó listából</string>
-    <string name="sub_show_only_preferred_languages_needs_language">Először válassz előnyben részesített vagy másodlagos feliratnyelvet</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Előbb válassz előnyben részesített vagy másodlagos feliratnyelvet</string>
     <string name="sub_strip_sdh">SDH-feliratok tisztítása</string>
     <string name="sub_strip_sdh_desc">A hanghatások leírásának és a beszélők nevének elrejtése a szöveges feliratokban</string>
     <string name="sub_organization">Feliratok rendezése</string>
