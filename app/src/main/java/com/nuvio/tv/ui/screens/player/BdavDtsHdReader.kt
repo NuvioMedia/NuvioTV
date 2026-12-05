@@ -14,7 +14,7 @@ import androidx.media3.extractor.ts.TsPayloadReader
 /**
  * Reads a Blu-ray DTS-HD stream (HDMV stream types 0x85 and 0x86). Each frame is a DTS core
  * followed by its extension substream, often in a PES packet of its own. A frame is emitted whole
- * as one DTS sample, as Matroska delivers DTS-HD to the DTS decoder and to passthrough, once the
+ * as one DTS-HD sample, as Matroska delivers DTS-HD to the DTS decoder and to passthrough, once the
  * next core starts. Media3's DTS reader would emit the core and the extension substream as
  * separate samples and switch the track format between them.
  */
@@ -30,7 +30,7 @@ internal class BdavDtsHdReader(
     private var packetTimeUs = C.TIME_UNSET
 
     private var formatEmitted = false
-    private var dtsHdFormatEmitted = false
+    private var dtsHdFormatResolved = false
     private var pendingFormat: Format? = null
     private var formatChannelCount = 0
     private var formatSampleRate = 0
@@ -160,23 +160,26 @@ internal class BdavDtsHdReader(
      * An extension substream makes the access unit DTS-HD, not the plain DTS the core header
      * declares. Upgrading before the first sample flushes lets preparation see AUDIO_DTS_HD
      * immediately without emitting a transient AUDIO_DTS track format first.
+     *
+     * Keep the core sample rate (and core frame duration) rather than ExSS nuMaxSampleRate:
+     * Media3's DefaultAudioSink computes encoded DTS/DTS-HD frame counts from the leading core
+     * header (512 samples at 48 kHz), so reporting 96 kHz would halve framesToDurationUs() and
+     * cap getCurrentPositionUs() at half speed. Channel count is taken from ExSS (e.g. 7.1) to
+     * match Matroska DTS-HD MA tracks.
      */
     private fun onExtensionSubstream(position: Int) {
-        if (dtsHdFormatEmitted) return
+        if (dtsHdFormatResolved || formatSampleRate <= 0) return
         val header = runCatching {
             DtsUtil.parseDtsHdHeader(packet.copyOfRange(position, packetLength))
         }.getOrNull()
         val channelCount = header?.channelCount?.takeIf { it > 0 } ?: formatChannelCount
-        val sampleRate = header?.sampleRate?.takeIf { it > 0 } ?: formatSampleRate
-        if (sampleRate <= 0) return
-        dtsHdFormatEmitted = true
-        header?.frameDurationUs?.takeIf { it > 0 }?.let { frameDurationUs = it }
+        dtsHdFormatResolved = true
         val hdFormat = Format.Builder()
             .setId(formatId)
             .setContainerMimeType(MimeTypes.VIDEO_MP2T)
             .setSampleMimeType(MimeTypes.AUDIO_DTS_HD)
             .setChannelCount(channelCount)
-            .setSampleRate(sampleRate)
+            .setSampleRate(formatSampleRate)
             .setLanguage(language)
             .setRoleFlags(roleFlags)
             .build()
@@ -194,7 +197,7 @@ internal class BdavDtsHdReader(
         frameDurationUs = DtsUtil.parseDtsAudioSampleCount(header) * C.MICROS_PER_SECOND / format.sampleRate
         formatChannelCount = format.channelCount
         formatSampleRate = format.sampleRate
-        if (!dtsHdFormatEmitted) pendingFormat = format
+        if (!dtsHdFormatResolved) pendingFormat = format
     }
 
     companion object {
