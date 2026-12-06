@@ -248,7 +248,12 @@ internal fun LayoutFocusedPosterSection(
                 if (isModern) R.string.layout_autoplay_trailer else R.string.layout_autoplay_trailer_expanded
             ),
             subtitle = stringResource(
-                if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                when {
+                    AppFeaturePolicy.youTubeTrailerPlaybackEnabled ->
+                        if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                    isModern -> R.string.layout_autoplay_trailer_sub_direct_only
+                    else -> R.string.layout_autoplay_trailer_expanded_sub_direct_only
+                }
             ),
             checked = uiState.focusedPosterBackdropTrailerEnabled,
             onToggle = {
