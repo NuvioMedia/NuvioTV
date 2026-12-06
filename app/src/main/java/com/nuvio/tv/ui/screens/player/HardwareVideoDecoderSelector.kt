@@ -196,6 +196,7 @@ internal class HardwareFirstVideoRenderer(
     private var measuredFrameRate = Format.NO_VALUE.toFloat()
     private var reconfigurePending = false
     private var reconfigureRequested = false
+    private var measureAttempts = 0
 
     private val startupGate = HardwareVideoStartupGate(
         onSurfaceWaitTimeout = { waitedMs ->
@@ -216,9 +217,10 @@ internal class HardwareFirstVideoRenderer(
 
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         val format = formatHolder.format
-        val noRate = format != null && format.frameRate == Format.NO_VALUE.toFloat()
+        val noRate = format != null && !(format.frameRate > 0f)
         if (noRate != formatHasNoFrameRate || !noRate) {
             sampleTimesUs.clear()
+            measureAttempts = 0
             measuredFrameRate = Format.NO_VALUE.toFloat()
             reconfigurePending = false
             reconfigureRequested = false
@@ -239,7 +241,7 @@ internal class HardwareFirstVideoRenderer(
             format, codecMimeType, codecMaxValues, codecOperatingRate,
             deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId
         )
-        if (format.frameRate == Format.NO_VALUE.toFloat() && measuredFrameRate > 0f) {
+        if (!(format.frameRate > 0f) && measuredFrameRate > 0f) {
             mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, measuredFrameRate)
             Log.i(FRAME_RATE_TAG, "Codec configured with measured frame rate $measuredFrameRate fps")
         }
@@ -254,7 +256,11 @@ internal class HardwareFirstVideoRenderer(
         val rate = estimateFrameRate(sampleTimesUs)
         sampleTimesUs.clear()
         if (rate == null) {
-            formatHasNoFrameRate = false // irregular timestamps: leave the stream alone
+            measureAttempts++
+            Log.i(FRAME_RATE_TAG, "Could not measure a frame rate (attempt $measureAttempts)")
+            if (measureAttempts >= FRAME_RATE_MAX_ATTEMPTS) {
+                formatHasNoFrameRate = false // irregular timestamps: leave the stream alone
+            }
             return
         }
         measuredFrameRate = rate
@@ -277,6 +283,7 @@ internal class HardwareFirstVideoRenderer(
 
     override fun onDisabled() {
         sampleTimesUs.clear()
+        measureAttempts = 0
         formatHasNoFrameRate = false
         measuredFrameRate = Format.NO_VALUE.toFloat()
         reconfigurePending = false
@@ -360,26 +367,30 @@ internal class HardwareFirstVideoRenderer(
 }
 
 private const val FRAME_RATE_TAG = "NuvioFrameRate"
-private const val FRAME_RATE_SAMPLE_COUNT = 48
+private const val FRAME_RATE_SAMPLE_COUNT = 96
+private const val FRAME_RATE_MAX_ATTEMPTS = 3
 private val STANDARD_FRAME_RATES = floatArrayOf(
     24000f / 1001f, 24f, 25f, 30000f / 1001f, 30f, 50f, 60000f / 1001f, 60f
 )
 
 /**
- * Frame rate from sample timestamps (decode order, so they are sorted first), snapped to a
- * standard rate. Null when the spacing is not regular enough to trust.
+ * Frame rate from sample timestamps (decode order, so they are sorted first), snapped to the
+ * nearest standard rate. Gaps left by frames not yet queued (B-frame reordering at the window end)
+ * are ignored. Containers such as MKV round timestamps to the millisecond, so the rate comes from
+ * the mean of the regular frame intervals rather than from a single interval. Null when the
+ * spacing is not regular enough to trust.
  */
 internal fun estimateFrameRate(timesUs: List<Long>): Float? {
     val sorted = timesUs.distinct().sorted()
-    if (sorted.size < 8) return null
-    val deltas = sorted.zipWithNext { a, b -> b - a }.filter { it > 0 }.sorted()
-    if (deltas.isEmpty()) return null
-    val median = deltas[deltas.size / 2].toFloat()
-    // Mean over the window is more precise than the median for 23.976 (41708/41709 µs mix).
-    val mean = (sorted.last() - sorted.first()).toFloat() / (sorted.size - 1)
-    if (kotlin.math.abs(mean - median) > median * 0.1f) return null
-    val fps = 1_000_000f / mean
-    return STANDARD_FRAME_RATES.firstOrNull { kotlin.math.abs(fps - it) < it * 0.01f }
+    if (sorted.size < 16) return null
+    val deltas = sorted.zipWithNext { a, b -> b - a }.filter { it > 0 }
+    if (deltas.size < 15) return null
+    val median = deltas.sorted()[deltas.size / 2].toFloat()
+    val regular = deltas.filter { it > median * 0.5f && it < median * 1.5f }
+    if (regular.size < deltas.size * 3 / 4) return null
+    val fps = 1_000_000f * regular.size / regular.sum().toFloat()
+    val nearest = STANDARD_FRAME_RATES.minByOrNull { kotlin.math.abs(fps - it) / it } ?: return null
+    return if (kotlin.math.abs(fps - nearest) / nearest < 0.01f) nearest else null
 }
 
 internal fun isSoftwareDecoder(info: MediaCodecInfo): Boolean =

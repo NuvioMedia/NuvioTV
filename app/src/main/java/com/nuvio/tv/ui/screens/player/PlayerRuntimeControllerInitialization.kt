@@ -985,7 +985,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                 presentCues = { cues -> presentExoCues(cues) },
                 onVideoFrameRateMeasured = {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        _exoPlayer?.let { player -> player.seekTo(player.currentPosition) }
+                        _exoPlayer?.let { player ->
+                            // ExoPlayer ignores a seek to the very same millisecond, so move by 1 ms.
+                            val position = player.currentPosition
+                            val target = if (position > 0L) position - 1L else position + 1L
+                            Log.i("NuvioFrameRate", "Seeking to $target ms to reconfigure the video codec")
+                            player.seekTo(target)
+                        }
                     }
                 }
             ).setExtensionRendererMode(effectiveDecoderPriority)
