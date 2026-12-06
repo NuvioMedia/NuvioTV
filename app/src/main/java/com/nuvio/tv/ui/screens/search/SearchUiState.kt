@@ -4,6 +4,10 @@ import androidx.compose.runtime.Immutable
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.DiscoverLocation
+import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
+import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
+import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.MetaPreview
 
 internal const val MIN_SEARCH_QUERY_LENGTH = 2
@@ -46,6 +50,31 @@ data class SearchUiState(
     val posterCardWidthDp: Int = 126,
     val posterCardHeightDp: Int = 189,
     val posterCardCornerRadiusDp: Int = 12,
+    val homeLayout: HomeLayout = HomeLayout.MODERN,
+    val searchLayout: HomeLayout = HomeLayout.MODERN,
+    val discoverLayout: HomeLayout = HomeLayout.MODERN,
+    val classicFocusGradientEnabled: Boolean = false,
+    val searchClassicFocusGradientEnabled: Boolean = false,
+    val discoverClassicFocusGradientEnabled: Boolean = false,
+    val modernLandscapePostersEnabled: Boolean = false,
+    val alwaysShowLandscapeClearlogo: Boolean = false,
+    val modernPosterLabelsEnabled: Boolean = false,
+    val modernHeroFullScreenBackdropEnabled: Boolean = false,
+    val searchModernHeroFullScreenBackdropEnabled: Boolean = false,
+    val discoverModernHeroFullScreenBackdropEnabled: Boolean = false,
+    val heroDescriptionAutoScrollEnabled: Boolean = false,
+    val homeImdbRatingsVisibility: HomeImdbRatingsVisibility = HomeImdbRatingsVisibility.SHOW_ALL,
+    val showFullReleaseDate: Boolean = true,
+    val focusedPosterBackdropExpandEnabled: Boolean = false,
+    val focusedPosterBackdropExpandDelaySeconds: Int = 3,
+    val focusedPosterBackdropTrailerEnabled: Boolean = false,
+    val focusedPosterBackdropTrailerMuted: Boolean = true,
+    val focusedPosterBackdropTrailerPlaybackTarget: FocusedPosterTrailerPlaybackTarget =
+        FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
+    val heroEnrichmentEnabled: Boolean = false,
+    val searchHeroEnrichmentEnabled: Boolean = false,
+    val mdbListShowOnHero: Boolean = false,
+    val mdbListRatingOrder: List<String> = MDBListSettings.DEFAULT_RATING_ORDER,
     val recentSearches: List<String> = emptyList(),
     val suggestions: List<String> = emptyList()
 )

@@ -70,6 +70,64 @@ class SearchPresentationRulesTest {
         assertEquals(current, selected)
     }
 
+    @Test
+    fun `focus recomposition empty query artifact is ignored on focus transition without delete key`() {
+        assertTrue(
+            shouldIgnoreFocusRecompositionEmptyQuery(
+                currentQuery = "batman",
+                incomingQuery = "",
+                isTextFieldFocused = true,
+                lastFocusTransitionAtMs = 1_000L,
+                lastDeleteKeyAtMs = 0L,
+                nowMs = 1_150L
+            )
+        )
+        assertTrue(
+            shouldIgnoreFocusRecompositionEmptyQuery(
+                currentQuery = "batman",
+                incomingQuery = "",
+                isTextFieldFocused = false,
+                lastFocusTransitionAtMs = 100L,
+                lastDeleteKeyAtMs = 0L,
+                nowMs = 5_000L
+            )
+        )
+    }
+
+    @Test
+    fun `user-initiated delete key or settled focus allows clearing search query`() {
+        assertFalse(
+            shouldIgnoreFocusRecompositionEmptyQuery(
+                currentQuery = "batman",
+                incomingQuery = "",
+                isTextFieldFocused = true,
+                lastFocusTransitionAtMs = 1_000L,
+                lastDeleteKeyAtMs = 1_120L,
+                nowMs = 1_150L
+            )
+        )
+        assertFalse(
+            shouldIgnoreFocusRecompositionEmptyQuery(
+                currentQuery = "batman",
+                incomingQuery = "",
+                isTextFieldFocused = true,
+                lastFocusTransitionAtMs = 1_000L,
+                lastDeleteKeyAtMs = 0L,
+                nowMs = 5_000L
+            )
+        )
+        assertFalse(
+            shouldIgnoreFocusRecompositionEmptyQuery(
+                currentQuery = "a",
+                incomingQuery = "",
+                isTextFieldFocused = true,
+                lastFocusTransitionAtMs = 1_000L,
+                lastDeleteKeyAtMs = 0L,
+                nowMs = 1_050L
+            )
+        )
+    }
+
     private fun discoverCatalog(key: String, type: String) = DiscoverCatalog(
         key = key,
         addonId = "addon",

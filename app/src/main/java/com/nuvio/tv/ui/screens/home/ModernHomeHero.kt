@@ -88,7 +88,9 @@ internal fun ModernHeroScene(
     requestWidthPx: Int,
     requestHeightPx: Int,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    trailerOwner: String = HOME_HERO_TRAILER_OWNER,
+    seedBackdropFromSharedState: Boolean = true
 ) {
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
@@ -104,7 +106,9 @@ internal fun ModernHeroScene(
         onFirstFrameRendered = onFirstFrameRendered,
         modifier = modifier,
         requestWidthPx = requestWidthPx,
-        requestHeightPx = requestHeightPx
+        requestHeightPx = requestHeightPx,
+        trailerOwner = trailerOwner,
+        seedBackdropFromSharedState = seedBackdropFromSharedState
     )
     ModernHeroGradientLayer(
         bgColor = bgColor,
@@ -128,7 +132,9 @@ internal fun ModernHeroMediaLayer(
     onFirstFrameRendered: () -> Unit,
     modifier: Modifier,
     requestWidthPx: Int,
-    requestHeightPx: Int
+    requestHeightPx: Int,
+    trailerOwner: String = HOME_HERO_TRAILER_OWNER,
+    seedBackdropFromSharedState: Boolean = true
 ) {
     val shouldPlay by remember { derivedStateOf { shouldPlayHeroTrailer() } }
     val trailerRendered by remember { derivedStateOf { heroTrailerFirstFrameRendered() } }
@@ -143,9 +149,16 @@ internal fun ModernHeroMediaLayer(
     // during rapid nav / scroll). Only update when enrichment is not active
     val rawBackdrop by remember { derivedStateOf { heroBackdrop() } }
     val enriching by remember { derivedStateOf { enrichmentActive() } }
-    var displayedBackdrop by remember { mutableStateOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
+    var displayedBackdrop by remember {
+        mutableStateOf(
+            if (seedBackdropFromSharedState) HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()
+            else heroBackdrop()
+        )
+    }
     if (rawBackdrop != null && rawBackdrop != displayedBackdrop && !enriching) {
         displayedBackdrop = rawBackdrop!!
+    } else if (!seedBackdropFromSharedState && rawBackdrop == null && !enriching && displayedBackdrop != null) {
+        displayedBackdrop = null
     }
     val imageModel = remember(
         localContext,
@@ -160,9 +173,11 @@ internal fun ModernHeroMediaLayer(
                 .build()
         }
     }
-    // Keep HeroBackdropState in sync for navigation transitions.
-    LaunchedEffect(displayedBackdrop) {
-        displayedBackdrop?.let { HeroBackdropState.update(it) }
+    // Keep HeroBackdropState in sync for navigation transitions when acting as Home hero.
+    LaunchedEffect(displayedBackdrop, seedBackdropFromSharedState) {
+        if (seedBackdropFromSharedState) {
+            displayedBackdrop?.let { HeroBackdropState.update(it) }
+        }
     }
 
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
@@ -216,7 +231,7 @@ internal fun ModernHeroMediaLayer(
             }
             BackgroundTrailerRequestEffect(
                 controller = backgroundTrailerController,
-                owner = HOME_HERO_TRAILER_OWNER,
+                owner = trailerOwner,
                 request = request
             )
         } else if (shouldPlay) {
@@ -722,3 +737,5 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+internal const val DISCOVER_HERO_TRAILER_OWNER = "discover_hero"
+internal const val SEARCH_HERO_TRAILER_OWNER = "search_hero"
