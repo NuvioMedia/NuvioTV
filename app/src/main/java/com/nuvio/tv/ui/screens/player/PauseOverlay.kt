@@ -225,13 +225,16 @@ private fun PauseMetadataView(
 
             if (!episodeTitle.isNullOrBlank()) {
                 val context = LocalContext.current
+                val episodeName = episodeTitle.localizeEpisodeTitle(context)
                 Text(
-                    text = episodeTitle.localizeEpisodeTitle(context),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = episodeName,
+                    style = MaterialTheme.typography.titleLarge.copy(textDirection = episodeName.contentTextDirection()),
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.md)
+                    modifier = Modifier
+                        .align(episodeName.contentTextDirection().toAbsoluteAlignment())
+                        .padding(top = NuvioTheme.spacing.md)
                 )
             }
 
