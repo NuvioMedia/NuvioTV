@@ -408,10 +408,10 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
 
     private fun createBdavTsExtractor(): Extractor {
         // Blu-ray carries DTS and TrueHD on HDMV stream types; splice info sections crash SpliceInfoDecoder.
-        val payloadReaders = BdavTsPayloadReaderFactory.withDefaults(
-            DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
-                DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM
-        )
+        // Blu-ray H.264 clips also commonly use Open-GOP non-IDR I-slices (with recovery_point SEI)
+        // after frame 0; without FLAG_ALLOW_NON_IDR_KEYFRAMES, H264Reader emits no keyframes after t=0,
+        // breaking in-buffer seeks, audio track switches, and post-seek video recovery.
+        val payloadReaders = BdavTsPayloadReaderFactory.withDefaults(BDAV_TS_PAYLOAD_READER_FLAGS)
         // Subtitle samples, the disc's PGS among them, are parsed into cues here, as the text renderer expects.
         return TsExtractor(
             TsExtractor.MODE_SINGLE_PMT,
@@ -557,6 +557,10 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         // Blu-ray sends a PCR up to every 100 ms, on its own PID: over 1 MB apart at UHD rates.
         // A seek probe that sees none gives up and reads on from 5% before the target.
         private const val BDAV_TIMESTAMP_SEARCH_BYTES = 10_000 * TsExtractor.TS_PACKET_SIZE
+        internal const val BDAV_TS_PAYLOAD_READER_FLAGS =
+            DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
+                DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM or
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
         private const val PLAYLIST_CLIP_PLACEHOLDER_MS = 60_000L
         private const val AUTO_VOD_CACHE_FLOOR_BYTES = 2L * 1024L * 1024L * 1024L
         internal const val DEFAULT_USER_AGENT =
