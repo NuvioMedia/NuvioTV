@@ -70,12 +70,14 @@ fun TrackingSettingsContent(
     traktViewModel: TraktViewModel = hiltViewModel(),
     simklViewModel: SimklSettingsViewModel = hiltViewModel(),
     mdbListViewModel: MdbListTrackerViewModel = hiltViewModel(),
+    floppyViewModel: FloppyTrackerViewModel = hiltViewModel(),
     trackingViewModel: TrackingSettingsViewModel = hiltViewModel(),
     initialFocusRequester: FocusRequester? = null
 ) {
     val traktState by traktViewModel.uiState.collectAsStateWithLifecycle()
     val simklState by simklViewModel.uiState.collectAsStateWithLifecycle()
     val mdbListState by mdbListViewModel.uiState.collectAsStateWithLifecycle()
+    val floppyState by floppyViewModel.uiState.collectAsStateWithLifecycle()
     val mdbListLibraryLists by mdbListViewModel.libraryLists.collectAsStateWithLifecycle()
     val trackingState by trackingViewModel.uiState.collectAsStateWithLifecycle()
     val rewatchUpgradeRequested by trackingViewModel.rewatchUpgradeRequested.collectAsStateWithLifecycle()
@@ -83,6 +85,7 @@ fun TrackingSettingsContent(
     val traktFocusRequester = initialFocusRequester ?: ownTraktFocusRequester
     val simklFocusRequester = remember { FocusRequester() }
     val mdbListFocusRequester = remember { FocusRequester() }
+    val floppyFocusRequester = remember { FocusRequester() }
     val libraryFocusRequester = remember { FocusRequester() }
     val watchProgressFocusRequester = remember { FocusRequester() }
     val continueWatchingFocusRequester = remember { FocusRequester() }
@@ -119,12 +122,14 @@ fun TrackingSettingsContent(
         dismissOnConnected,
         traktState.mode,
         simklState.mode,
-        mdbListState.isConnected
+        mdbListState.isConnected,
+        floppyState.isConnected
     ) {
         val connected = when (dismissOnConnected) {
             TrackingProviderId.TRAKT -> traktState.mode == TraktConnectionMode.CONNECTED
             TrackingProviderId.SIMKL -> simklState.mode == SimklConnectionMode.CONNECTED
             TrackingProviderId.MDBLIST -> mdbListState.isConnected
+            TrackingProviderId.FLOPPY -> floppyState.isConnected
             null -> false
         }
         if (activeProvider == dismissOnConnected && connected) {
@@ -142,6 +147,7 @@ fun TrackingSettingsContent(
                 TrackingFocusTarget.TRAKT -> traktFocusRequester.requestFocus()
                 TrackingFocusTarget.SIMKL -> simklFocusRequester.requestFocus()
                 TrackingFocusTarget.MDBLIST -> mdbListFocusRequester.requestFocus()
+                TrackingFocusTarget.FLOPPY -> floppyFocusRequester.requestFocus()
                 TrackingFocusTarget.LIBRARY -> libraryFocusRequester.requestFocus()
                 TrackingFocusTarget.WATCH_PROGRESS -> watchProgressFocusRequester.requestFocus()
                 TrackingFocusTarget.CONTINUE_WATCHING -> continueWatchingFocusRequester.requestFocus()
@@ -157,6 +163,7 @@ fun TrackingSettingsContent(
             TrackingProviderId.TRAKT -> TrackingFocusTarget.TRAKT
             TrackingProviderId.SIMKL -> TrackingFocusTarget.SIMKL
             TrackingProviderId.MDBLIST -> TrackingFocusTarget.MDBLIST
+            TrackingProviderId.FLOPPY -> TrackingFocusTarget.FLOPPY
         }
         activeProvider = provider
         disconnectProvider = null
@@ -190,6 +197,10 @@ fun TrackingSettingsContent(
                     mdbListViewModel.onConnect()
                 }
             }
+            TrackingProviderId.FLOPPY -> {
+                dismissOnConnected = if (floppyState.isConnected) null else provider
+                floppyViewModel.onDialogOpened()
+            }
         }
     }
 
@@ -197,10 +208,12 @@ fun TrackingSettingsContent(
         traktState = traktState,
         simklState = simklState,
         mdbListState = mdbListState,
+        floppyState = floppyState,
         trackingState = trackingState,
         traktFocusRequester = traktFocusRequester,
         simklFocusRequester = simklFocusRequester,
         mdbListFocusRequester = mdbListFocusRequester,
+        floppyFocusRequester = floppyFocusRequester,
         libraryFocusRequester = libraryFocusRequester,
         watchProgressFocusRequester = watchProgressFocusRequester,
         continueWatchingFocusRequester = continueWatchingFocusRequester,
@@ -208,6 +221,7 @@ fun TrackingSettingsContent(
         onTraktClick = { openProvider(TrackingProviderId.TRAKT) },
         onSimklClick = { openProvider(TrackingProviderId.SIMKL) },
         onMdbListClick = { openProvider(TrackingProviderId.MDBLIST) },
+        onFloppyClick = { openProvider(TrackingProviderId.FLOPPY) },
         onLibrarySourceClick = {
             restoreFocusTarget = TrackingFocusTarget.LIBRARY
             showLibrarySourceDialog = true
@@ -302,6 +316,24 @@ fun TrackingSettingsContent(
                 }
             )
         }
+        TrackingProviderId.FLOPPY -> {
+            FloppyAccountDialog(
+                state = floppyState,
+                onConnect = floppyViewModel::onConnect,
+                onConnectWithToken = floppyViewModel::onConnectWithToken,
+                onShowStep = floppyViewModel::onShowStep,
+                onDisconnect = {
+                    activeProvider = null
+                    dismissOnConnected = null
+                    disconnectProvider = TrackingProviderId.FLOPPY
+                },
+                onDismiss = {
+                    if (!floppyState.isConnected) floppyViewModel.onCancel()
+                    activeProvider = null
+                    dismissOnConnected = null
+                }
+            )
+        }
         null -> Unit
     }
 
@@ -316,6 +348,7 @@ fun TrackingSettingsContent(
                     TrackingProviderId.TRAKT -> R.string.trakt_disconnect_title
                     TrackingProviderId.SIMKL -> R.string.simkl_disconnect_title
                     TrackingProviderId.MDBLIST -> R.string.mdblist_disconnect_title
+                    TrackingProviderId.FLOPPY -> R.string.floppy_disconnect_title
                 }
             ),
             subtitle = stringResource(
@@ -323,6 +356,7 @@ fun TrackingSettingsContent(
                     TrackingProviderId.TRAKT -> R.string.trakt_disconnect_subtitle
                     TrackingProviderId.SIMKL -> R.string.simkl_disconnect_subtitle
                     TrackingProviderId.MDBLIST -> R.string.mdblist_disconnect_subtitle
+                    TrackingProviderId.FLOPPY -> R.string.floppy_disconnect_subtitle
                 }
             ),
             width = 520.dp,
@@ -344,6 +378,7 @@ fun TrackingSettingsContent(
                             TrackingProviderId.TRAKT -> traktViewModel.onDisconnectClick()
                             TrackingProviderId.SIMKL -> simklViewModel.onDisconnect()
                             TrackingProviderId.MDBLIST -> mdbListViewModel.onDisconnect()
+                            TrackingProviderId.FLOPPY -> floppyViewModel.onDisconnect()
                         }
                     },
                     primary = true
@@ -558,6 +593,9 @@ internal fun TrackingSettingsOverview(
     onCommentsChanged: (Boolean) -> Unit,
     onMoreLikeThisClick: () -> Unit,
     onAnimeIdClick: () -> Unit,
+    floppyState: FloppyTrackerUiState = FloppyTrackerUiState(),
+    floppyFocusRequester: FocusRequester = FocusRequester(),
+    onFloppyClick: () -> Unit = {},
     onWatchedThresholdChange: (Int) -> Unit = {},
     onRewatchModeClick: () -> Unit = {},
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
@@ -569,6 +607,7 @@ internal fun TrackingSettingsOverview(
     val traktPresentation = traktConnectionPresentation(traktState)
     val simklPresentation = simklConnectionPresentation(simklState)
     val mdbListPresentation = mdbListConnectionPresentation(mdbListState)
+    val floppyPresentation = floppyConnectionPresentation(floppyState)
     val traktConnected = traktState.mode == TraktConnectionMode.CONNECTED
     val traktProgressActive = trackingState.watchProgressSource == WatchProgressSource.TRAKT
 
@@ -629,6 +668,18 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(mdbListFocusRequester)
                                 .testTag(TrackingSettingsTestTags.MDBLIST_PROVIDER)
+                        )
+                        SettingsActionRow(
+                            title = stringResource(R.string.floppy_name),
+                            subtitle = floppyPresentation.subtitle,
+                            value = floppyPresentation.value,
+                            valueColor = floppyPresentation.color,
+                            leadingRawIconRes = R.raw.floppy_logo,
+                            leadingArtworkSize = 40.dp,
+                            onClick = onFloppyClick,
+                            modifier = Modifier
+                                .focusRequester(floppyFocusRequester)
+                                .testTag(TrackingSettingsTestTags.FLOPPY_PROVIDER)
                         )
                     }
                 }
@@ -869,10 +920,31 @@ private fun mdbListConnectionPresentation(state: MdbListTrackerUiState): Trackin
 }
 
 @Composable
+private fun floppyConnectionPresentation(state: FloppyTrackerUiState): TrackingConnectionPresentation = when {
+    state.isLoading && !state.isConnected -> TrackingConnectionPresentation(
+        stringResource(R.string.tracking_connecting_provider, stringResource(R.string.floppy_name)),
+        stringResource(R.string.tracking_status_connecting), NuvioTheme.colors.Info
+    )
+    state.isConnected -> TrackingConnectionPresentation(
+        stringResource(R.string.floppy_connected_to, state.serverLabel.orEmpty()),
+        stringResource(R.string.tracking_status_connected), NuvioTheme.colors.Success
+    )
+    state.needsReconnect -> TrackingConnectionPresentation(
+        stringResource(R.string.floppy_error_revoked),
+        stringResource(R.string.floppy_status_reconnect), NuvioTheme.colors.Error
+    )
+    else -> TrackingConnectionPresentation(
+        stringResource(R.string.floppy_tracking_description),
+        stringResource(R.string.tracking_status_disconnected), NuvioTheme.colors.TextSecondary
+    )
+}
+
+@Composable
 private fun watchProgressSourceLabel(source: WatchProgressSource): String = when (source) {
     WatchProgressSource.TRAKT -> stringResource(R.string.trakt_name)
     WatchProgressSource.SIMKL -> stringResource(R.string.simkl_name)
     WatchProgressSource.MDBLIST -> stringResource(R.string.mdblist_name)
+    WatchProgressSource.FLOPPY -> stringResource(R.string.floppy_name)
     WatchProgressSource.NUVIO_SYNC -> stringResource(R.string.trakt_watch_progress_source_nuvio)
 }
 
@@ -881,6 +953,7 @@ private fun librarySourceLabel(mode: LibrarySourceMode): String = when (mode) {
     LibrarySourceMode.TRAKT -> stringResource(R.string.trakt_name)
     LibrarySourceMode.SIMKL -> stringResource(R.string.simkl_name)
     LibrarySourceMode.MDBLIST -> stringResource(R.string.mdblist_name)
+    LibrarySourceMode.FLOPPY -> stringResource(R.string.floppy_name)
     LibrarySourceMode.LOCAL -> stringResource(R.string.trakt_library_source_nuvio)
 }
 
@@ -896,6 +969,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
     TrackingProviderId.TRAKT -> stringResource(R.string.trakt_name)
     TrackingProviderId.SIMKL -> stringResource(R.string.simkl_name)
     TrackingProviderId.MDBLIST -> stringResource(R.string.mdblist_name)
+    TrackingProviderId.FLOPPY -> stringResource(R.string.floppy_name)
     null -> stringResource(R.string.trakt_setting_off)
 }
 
@@ -903,7 +977,7 @@ private fun ratingSourceLabel(source: TrackingProviderId?): String = when (sourc
 private fun ratingSourceDescription(source: TrackingProviderId): String? = when (source) {
     TrackingProviderId.SIMKL -> stringResource(R.string.tracking_ratings_simkl_description)
     TrackingProviderId.MDBLIST -> stringResource(R.string.tracking_ratings_mdblist_description)
-    TrackingProviderId.TRAKT -> null
+    TrackingProviderId.TRAKT, TrackingProviderId.FLOPPY -> null
 }
 
 @Composable
@@ -953,6 +1027,7 @@ private enum class TrackingFocusTarget {
     TRAKT,
     SIMKL,
     MDBLIST,
+    FLOPPY,
     LIBRARY,
     WATCH_PROGRESS,
     CONTINUE_WATCHING,
@@ -965,6 +1040,7 @@ internal object TrackingSettingsTestTags {
     const val TRAKT_PROVIDER = "tracking_provider_trakt"
     const val SIMKL_PROVIDER = "tracking_provider_simkl"
     const val MDBLIST_PROVIDER = "tracking_provider_mdblist"
+    const val FLOPPY_PROVIDER = "tracking_provider_floppy"
     const val MDBLIST_LIBRARY_LISTS = "tracking_mdblist_library_lists"
     const val LIBRARY_SOURCE = "tracking_source_library"
     const val WATCH_PROGRESS_SOURCE = "tracking_source_watch_progress"

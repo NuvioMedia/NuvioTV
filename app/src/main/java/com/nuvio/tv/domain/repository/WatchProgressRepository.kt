@@ -130,7 +130,17 @@ interface WatchProgressRepository {
     
     suspend fun removeProgress(contentId: String, season: Int? = null, episode: Int? = null)
 
-    suspend fun removeFromHistory(contentId: String, videoId: String? = null, season: Int? = null, episode: Int? = null)
+    /**
+     * [contentType] names what is removed when the caller knows it. A series whose episodes could
+     * not be loaded passes "series" with no season, so trackers never mistake it for a movie.
+     */
+    suspend fun removeFromHistory(
+        contentId: String,
+        videoId: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        contentType: String? = null
+    )
 
     /**
      * Mark content as completed
