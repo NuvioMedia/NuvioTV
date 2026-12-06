@@ -982,7 +982,12 @@ internal fun PlayerRuntimeController.initializePlayer(
                     updateAudioControlAvailability()
                 },
                 onCuesShown = subtitleCueTracker::update,
-                presentCues = { cues -> presentExoCues(cues) }
+                presentCues = { cues -> presentExoCues(cues) },
+                onVideoFrameRateMeasured = {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        _exoPlayer?.let { player -> player.seekTo(player.currentPosition) }
+                    }
+                }
             ).setExtensionRendererMode(effectiveDecoderPriority)
                 .setEnableDecoderFallback(true)
                 .setMediaCodecSelector(codecSelector)
@@ -2299,7 +2304,9 @@ private class SubtitleOffsetRenderersFactory(
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
     private val onCuesShown: (List<Cue>) -> Unit = {},
-    private val presentCues: (List<Cue>) -> List<Cue> = { it }
+    private val presentCues: (List<Cue>) -> List<Cue> = { it },
+    /** Called on the playback thread when the video renderer needs a seek to reconfigure its codec. */
+    private val onVideoFrameRateMeasured: () -> Unit = {}
 ) : DefaultRenderersFactory(context) {
 
     override fun buildVideoRenderers(
@@ -2340,7 +2347,7 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
+                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider, onVideoFrameRateMeasured))
             } else {
                 out.add(renderer)
             }

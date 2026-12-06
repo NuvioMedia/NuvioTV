@@ -1,10 +1,14 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.decoder.DecoderInputBuffer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -175,11 +179,24 @@ internal class HardwareVideoStartupGate(
  * The platform video renderer with [hardwareFirstVideoDecoders] applied to its decoder list
  * and [HardwareVideoStartupGate] keeping new non-tunneled `c2.mtk.*` codec creation on the real
  * surface.
+ *
+ * It also fills in the frame rate of streams whose container does not declare one (some MKV files
+ * have no default duration). Without it the codec is configured with no frame rate and MediaTek TV
+ * SoCs then assume 60 fps, which makes 24p content judder. The rate is measured from the first
+ * sample timestamps; the codec is then configured again with it through [onFrameRateMeasured],
+ * which is expected to seek to the current position.
  */
 internal class HardwareFirstVideoRenderer(
     builder: MediaCodecVideoRenderer.Builder,
     private val isInBackgroundProvider: () -> Boolean = { false },
+    private val onFrameRateMeasured: () -> Unit = {},
 ) : MediaCodecVideoRenderer(builder) {
+    private val sampleTimesUs = ArrayList<Long>()
+    private var formatHasNoFrameRate = false
+    private var measuredFrameRate = Format.NO_VALUE.toFloat()
+    private var reconfigurePending = false
+    private var reconfigureRequested = false
+
     private val startupGate = HardwareVideoStartupGate(
         onSurfaceWaitTimeout = { waitedMs ->
             Log.w(
@@ -196,6 +213,76 @@ internal class HardwareFirstVideoRenderer(
         requiresSecureDecoder: Boolean,
     ): List<MediaCodecInfo> =
         hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        val format = formatHolder.format
+        val noRate = format != null && format.frameRate == Format.NO_VALUE.toFloat()
+        if (noRate != formatHasNoFrameRate || !noRate) {
+            sampleTimesUs.clear()
+            measuredFrameRate = Format.NO_VALUE.toFloat()
+            reconfigurePending = false
+            reconfigureRequested = false
+        }
+        formatHasNoFrameRate = noRate
+        return super.onInputFormatChanged(formatHolder)
+    }
+
+    override fun getMediaFormat(
+        format: Format,
+        codecMimeType: String,
+        codecMaxValues: CodecMaxValues,
+        codecOperatingRate: Float,
+        deviceNeedsNoPostProcessWorkaround: Boolean,
+        tunnelingAudioSessionId: Int,
+    ): MediaFormat {
+        val mediaFormat = super.getMediaFormat(
+            format, codecMimeType, codecMaxValues, codecOperatingRate,
+            deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId
+        )
+        if (format.frameRate == Format.NO_VALUE.toFloat() && measuredFrameRate > 0f) {
+            mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, measuredFrameRate)
+            Log.i(FRAME_RATE_TAG, "Codec configured with measured frame rate $measuredFrameRate fps")
+        }
+        return mediaFormat
+    }
+
+    override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+        super.onQueueInputBuffer(buffer)
+        if (!formatHasNoFrameRate || measuredFrameRate > 0f || buffer.isEndOfStream) return
+        sampleTimesUs.add(buffer.timeUs)
+        if (sampleTimesUs.size < FRAME_RATE_SAMPLE_COUNT) return
+        val rate = estimateFrameRate(sampleTimesUs)
+        sampleTimesUs.clear()
+        if (rate == null) {
+            formatHasNoFrameRate = false // irregular timestamps: leave the stream alone
+            return
+        }
+        measuredFrameRate = rate
+        Log.i(FRAME_RATE_TAG, "Stream has no frame rate; measured $rate fps from sample timestamps")
+        if (!reconfigureRequested) {
+            reconfigureRequested = true
+            reconfigurePending = true
+            onFrameRateMeasured()
+        }
+    }
+
+    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        if (reconfigurePending && codec != null) {
+            reconfigurePending = false
+            releaseCodec()
+            maybeInitCodecOrBypass()
+        }
+        super.onPositionReset(positionUs, joining)
+    }
+
+    override fun onDisabled() {
+        sampleTimesUs.clear()
+        formatHasNoFrameRate = false
+        measuredFrameRate = Format.NO_VALUE.toFloat()
+        reconfigurePending = false
+        reconfigureRequested = false
+        super.onDisabled()
+    }
 
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
@@ -270,6 +357,29 @@ internal class HardwareFirstVideoRenderer(
             isInBackground = isInBackgroundProvider(),
         )
     }
+}
+
+private const val FRAME_RATE_TAG = "NuvioFrameRate"
+private const val FRAME_RATE_SAMPLE_COUNT = 48
+private val STANDARD_FRAME_RATES = floatArrayOf(
+    24000f / 1001f, 24f, 25f, 30000f / 1001f, 30f, 50f, 60000f / 1001f, 60f
+)
+
+/**
+ * Frame rate from sample timestamps (decode order, so they are sorted first), snapped to a
+ * standard rate. Null when the spacing is not regular enough to trust.
+ */
+internal fun estimateFrameRate(timesUs: List<Long>): Float? {
+    val sorted = timesUs.distinct().sorted()
+    if (sorted.size < 8) return null
+    val deltas = sorted.zipWithNext { a, b -> b - a }.filter { it > 0 }.sorted()
+    if (deltas.isEmpty()) return null
+    val median = deltas[deltas.size / 2].toFloat()
+    // Mean over the window is more precise than the median for 23.976 (41708/41709 µs mix).
+    val mean = (sorted.last() - sorted.first()).toFloat() / (sorted.size - 1)
+    if (kotlin.math.abs(mean - median) > median * 0.1f) return null
+    val fps = 1_000_000f / mean
+    return STANDARD_FRAME_RATES.firstOrNull { kotlin.math.abs(fps - it) < it * 0.01f }
 }
 
 internal fun isSoftwareDecoder(info: MediaCodecInfo): Boolean =
