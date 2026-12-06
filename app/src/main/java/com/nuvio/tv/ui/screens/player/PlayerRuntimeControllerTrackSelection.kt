@@ -619,7 +619,6 @@ internal fun PlayerRuntimeController.attachAddonSubtitleViaMediaReload(subtitle:
             filename = currentFilename,
             responseHeaders = currentStreamResponseHeaders,
             mimeTypeOverride = currentStreamMimeType,
-            audioDelayUsProvider = audioDelayUs::get,
             cacheKey = currentStreamCacheKey,
             bluray = currentStreamBluray,
             clearKeys = currentClearKeys

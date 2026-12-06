@@ -142,12 +142,9 @@ internal fun PlayerRuntimeController.applyAudioDelay(delayMs: Int) {
     audioDelayParts.persistableDeviceMs?.let { persistAudioDelayForCurrentRoute(it) }
 }
 
-private const val AUDIO_DELAY_EXO_RESYNC_DEBOUNCE_MS = 150L
-
 /** Pushes the current total delay to the UI state and the active engine. */
 internal fun PlayerRuntimeController.applyEffectiveAudioDelay() {
     if (isAudioProcessingDisabledByTunneling()) {
-        audioDelayRefreshJob?.cancel()
         audioDelayUs.set(0L)
         _exoPlayer?.getAssHandlerCompat()?.let { it.audioDelayUs = 0L }
         _uiState.update { it.copy(audioDelayMs = 0) }
@@ -156,33 +153,13 @@ internal fun PlayerRuntimeController.applyEffectiveAudioDelay() {
     }
     val totalMs = audioDelayParts.totalMs
     val newDelayUs = totalMs.toLong() * 1000L
-    val previousDelayUs = audioDelayUs.getAndSet(newDelayUs)
+    audioDelayUs.set(newDelayUs)
     _exoPlayer?.getAssHandlerCompat()?.let { it.audioDelayUs = newDelayUs }
     _uiState.update { it.copy(audioDelayMs = totalMs) }
     if (isUsingMpvEngine()) {
         mpvView?.setAudioDelayMs(totalMs)
-    } else if (previousDelayUs != newDelayUs) {
-        scheduleExoAudioDelayResync()
     }
     applyStreamSubtitleOffset()
-}
-
-private fun PlayerRuntimeController.scheduleExoAudioDelayResync() {
-    val player = _exoPlayer ?: return
-    if (isReleasingPlayer || player.playbackState == Player.STATE_IDLE) return
-    if (isTunnelingActiveForCurrentPlayback) return
-
-    audioDelayRefreshJob?.cancel()
-    audioDelayRefreshJob = scope.launch {
-        delay(AUDIO_DELAY_EXO_RESYNC_DEBOUNCE_MS)
-        if (_exoPlayer !== player || isReleasingPlayer || isTunnelingActiveForCurrentPlayback) return@launch
-        val wasPlaying = hasActivePlayIntent() && !userPausedManually
-        playbackSpeedAwareAudioSink?.notifyAudioProcessingRequirementChanged()
-        if (!wasPlaying || userPausedManually) {
-            player.playWhenReady = false
-            player.pause()
-        }
-    }
 }
 
 /** A new stream was selected: swap in its delay hint and drop the tweak made on the previous one. */

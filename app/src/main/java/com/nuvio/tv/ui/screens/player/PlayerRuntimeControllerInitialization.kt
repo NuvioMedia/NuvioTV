@@ -1350,7 +1350,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                     filename = currentFilename,
                     responseHeaders = currentStreamResponseHeaders,
                     mimeTypeOverride = currentStreamMimeType,
-                    audioDelayUsProvider = audioDelayUs::get,
                     mediaMetadata = buildMediaSessionMetadata(),
                     cacheKey = currentStreamCacheKey,
                     bluray = currentStreamBluray,
@@ -2569,7 +2568,7 @@ private class SubtitleOffsetRenderersFactory(
         )
         // Same settings as the platform renderer it replaces; the factory's own DV7 setting only reaches that one.
         for (renderer in built) {
-            if (renderer::class.java == MediaCodecVideoRenderer::class.java) {
+            val videoRenderer = if (renderer::class.java == MediaCodecVideoRenderer::class.java) {
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(getCodecAdapterFactory())
                     .setMediaCodecSelector(mediaCodecSelector)
@@ -2579,10 +2578,16 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
+                HardwareFirstVideoRenderer(builder, isInBackgroundProvider)
             } else {
-                out.add(renderer)
+                renderer
             }
+            out.add(
+                VideoOffsetRenderer(
+                    baseRenderer = videoRenderer,
+                    audioDelayUsProvider = audioDelayUsProvider
+                )
+            )
         }
     }
 
@@ -2900,6 +2905,34 @@ private class CueNormalizingTextOutput(
             builder.setBitmapHeight(cue.bitmapHeight * bounds.height())
         }
         return builder.build()
+    }
+}
+
+/**
+ * Shifts the video renderer's effective clock by `+audioDelayUs` on every render tick so audio
+ * delay adjustments apply immediately without mutating MediaCodec input PTS or forcing a track
+ * reselection / internal seek (which would flush audio passthrough and trigger rebuffering).
+ */
+internal class VideoOffsetRenderer(
+    baseRenderer: Renderer,
+    private val audioDelayUsProvider: () -> Long
+) : ForwardingRenderer(baseRenderer) {
+
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val adjustedPositionUs = adjustVideoPositionUs(positionUs, audioDelayUsProvider())
+        super.render(adjustedPositionUs, elapsedRealtimeUs)
+    }
+
+    override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long {
+        val adjustedPositionUs = adjustVideoPositionUs(positionUs, audioDelayUsProvider())
+        return super.getDurationToProgressUs(adjustedPositionUs, elapsedRealtimeUs)
+    }
+
+    companion object {
+        fun adjustVideoPositionUs(positionUs: Long, audioDelayUs: Long): Long {
+            if (positionUs == C.TIME_UNSET) return C.TIME_UNSET
+            return (positionUs + audioDelayUs).coerceAtLeast(0L)
+        }
     }
 }
 
