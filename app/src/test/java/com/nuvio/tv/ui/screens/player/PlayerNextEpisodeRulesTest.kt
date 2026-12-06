@@ -91,14 +91,16 @@ class PlayerNextEpisodeRulesTest {
         skipIntervals: List<SkipInterval> = emptyList(),
         mode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
         percent: Float = 97f,
-        minutesBeforeEnd: Float = 2f
+        minutesBeforeEnd: Float = 2f,
+        wasOutroAutoSkipped: (SkipInterval) -> Boolean = { false }
     ) = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
         positionMs = positionMs,
         durationMs = durationMs,
         skipIntervals = skipIntervals,
         thresholdMode = mode,
         thresholdPercent = percent,
-        thresholdMinutesBeforeEnd = minutesBeforeEnd
+        thresholdMinutesBeforeEnd = minutesBeforeEnd,
+        wasOutroAutoSkipped = wasOutroAutoSkipped
     )
 
     private fun outro(startSec: Double, endSec: Double) =
@@ -107,6 +109,47 @@ class PlayerNextEpisodeRulesTest {
     @Test
     fun `percentage mode fires past the threshold`() {
         assertTrue(shouldShow(positionMs = 44 * 60_000L, durationMs = 45 * 60_000L))
+    }
+
+    @Test
+    fun `a short inferred tail offers next episode after its outro is auto-skipped`() {
+        val earlierEnding = outro(startSec = 1_090.0, endSec = 1_100.0)
+        val ending = outro(startSec = 1_100.0, endSec = 1_180.0)
+        for (mode in NextEpisodeThresholdMode.entries) {
+            fun cardAt(positionMs: Long, skipped: SkipInterval?) = shouldShow(
+                positionMs = positionMs,
+                durationMs = 1_200_000L,
+                skipIntervals = listOf(earlierEnding, ending),
+                mode = mode,
+                wasOutroAutoSkipped = { it == skipped }
+            )
+
+            assertFalse(cardAt(1_179_999L, ending))
+            assertTrue(cardAt(1_180_000L, ending))
+            assertFalse(cardAt(1_180_000L, null))
+            assertFalse(cardAt(1_180_000L, earlierEnding))
+        }
+    }
+
+    @Test
+    fun `a confirmed post-credits scene holds the card until the scene ends`() {
+        val ending = outro(startSec = 1_100.0, endSec = 1_180.0)
+        val scene = SkipInterval(
+            startTime = 1_180.0,
+            endTime = 1_195.0,
+            type = "post-credits",
+            provider = "introdb"
+        )
+
+        fun cardAt(positionMs: Long) = shouldShow(
+            positionMs = positionMs,
+            durationMs = 1_200_000L,
+            skipIntervals = listOf(ending, scene),
+            wasOutroAutoSkipped = { it == ending }
+        )
+
+        assertFalse(cardAt(1_194_999L))
+        assertTrue(cardAt(1_195_000L))
     }
 
     @Test

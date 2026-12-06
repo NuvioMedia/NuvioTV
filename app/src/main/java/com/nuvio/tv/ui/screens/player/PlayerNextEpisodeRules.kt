@@ -42,7 +42,8 @@ object PlayerNextEpisodeRules {
         skipIntervals: List<SkipInterval>,
         thresholdMode: NextEpisodeThresholdMode,
         thresholdPercent: Float,
-        thresholdMinutesBeforeEnd: Float
+        thresholdMinutesBeforeEnd: Float,
+        wasOutroAutoSkipped: (SkipInterval) -> Boolean = { false }
     ): Boolean {
         // A duration below the current position is not a valid end-of-video signal.
         if (durationMs > 0L && positionMs > durationMs + END_OF_VIDEO_EPSILON_MS) return false
@@ -52,8 +53,7 @@ object PlayerNextEpisodeRules {
         if (outroSegments.isNotEmpty()) {
             if (durationMs <= 0L) return false
 
-            // Use the same post-credits detection as the skip-credits button so
-            // the next-episode card never appears over a post-credits scene.
+            // Use the same post-credits detection as the skip-credits button.
             val latestOutro = outroSegments.maxByOrNull { it.endTime }
             val postCreditsScene = latestOutro?.followingPostCreditsScene(skipIntervals, durationMs)
 
@@ -67,9 +67,10 @@ object PlayerNextEpisodeRules {
                 val sceneDurationMs = sceneEndMs - (postCreditsScene.startTime * 1_000.0).toLong()
                 val userThresholdFromEndMs = durationMs - userTriggerMs
                 return if (isHeuristic && sceneDurationMs < userThresholdFromEndMs) {
-                    // Short heuristic scene (shorter than user threshold window):
-                    // card is not needed - autoplay will handle it at playback end.
-                    false
+                    // A short inferred tail can still contain a scene. After auto-skipping the
+                    // outro, offer the card when playback lands in the tail and let it play out.
+                    val sceneStartMs = (postCreditsScene.startTime * 1_000.0).toLong()
+                    wasOutroAutoSkipped(latestOutro) && positionMs >= maxOf(sceneStartMs, userTriggerMs)
                 } else if (isHeuristic) {
                     positionMs >= userTriggerMs
                 } else {
