@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import com.nuvio.tv.core.calendar.PREMIERE_LEAD_MS
 import com.nuvio.tv.core.calendar.PREMIERE_WINDOW_MS
 import com.nuvio.tv.core.calendar.premiereEpisode
+import com.nuvio.tv.core.calendar.videoSeriesId
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.CalendarSeries
@@ -20,10 +21,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import java.time.LocalDate
+import java.util.Locale
 
 private const val PREMIERE_REFRESH_DELAY_MS = 5_000L
 private const val PREMIERE_REFRESH_TTL_MS = 15 * 60_000L
+private val PREMIERE_NAME_SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
 
 internal fun libraryPremiereCards(
     series: List<CalendarSeries>,
@@ -114,22 +118,67 @@ internal fun applyLibraryPremieres(
 ): HomeUiState {
     if (premieres.isEmpty() || !state.continueWatchingEnabled) return state
     val shown = state.continueWatchingItems + state.upcomingItems
-    val shownIds = shown.mapTo(HashSet()) { it.contentId() }
-    val added = premieres.filter { it.info.contentId !in shownIds }
+    val shownIds = shown.flatMapTo(HashSet()) { it.premiereMatchIds() }
+    val shownByName by lazy(LazyThreadSafetyMode.NONE) { shown.groupBy { normalizePremiereName(it.displayName()) } }
+    val added = premieres.filterNot { premiere ->
+        val id = premiere.info.contentId
+        if (id in shownIds) return@filterNot true
+        val name = normalizePremiereName(premiere.info.name)
+        val namespace = idNamespace(id)
+        name.isNotEmpty() && shownByName[name].orEmpty().any { item ->
+            namespace == null || item.premiereMatchIds().none { it != id && idNamespace(it) == namespace }
+        }
+    }
     if (added.isEmpty()) return state
     val (main, upcoming) = splitUpcomingItems(sortContinueWatchingItems(shown + added, sortMode), sortMode)
     return state.copy(continueWatchingItems = main, upcomingItems = upcoming)
 }
+
+private fun ContinueWatchingItem.premiereMatchIds(): Set<String> {
+    val videoId = when (this) {
+        is ContinueWatchingItem.InProgress -> progress.videoId
+        is ContinueWatchingItem.NextUp -> info.videoId
+    }
+    return setOfNotNull(contentId(), videoSeriesId(videoId))
+}
+
+private fun ContinueWatchingItem.displayName(): String = when (this) {
+    is ContinueWatchingItem.InProgress -> progress.name
+    is ContinueWatchingItem.NextUp -> info.name
+}
+
+private fun idNamespace(id: String): String? = when {
+    id.startsWith("tt") -> "imdb"
+    ':' in id -> id.substringBefore(':').lowercase(Locale.ROOT)
+    else -> null
+}
+
+internal fun normalizePremiereName(name: String?): String {
+    val lowered = Normalizer.normalize(name.orEmpty(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+    return lowered.split(PREMIERE_NAME_SEPARATORS).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
+private data class PremiereCardInputs(
+    val series: List<CalendarSeries>,
+    val dismissed: Set<String>,
+    val showUnaired: Boolean,
+    val enabled: Boolean
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun HomeViewModel.libraryPremiereCardsFlow(): Flow<List<ContinueWatchingItem.NextUp>> = combine(
     calendarRepository.premieres,
     traktSettingsDataStore.dismissedNextUpKeys,
     layoutPreferenceDataStore.showUnairedNextUp,
+    layoutPreferenceDataStore.showPremieresInCw,
     libraryPremiereRecompute
-) { series, dismissed, showUnaired, _ ->
-    Triple(series, dismissed, showUnaired)
-}.transformLatest { (series, dismissed, showUnaired) ->
+) { series, dismissed, showUnaired, enabled, _ ->
+    PremiereCardInputs(series, dismissed, showUnaired, enabled)
+}.transformLatest { (series, dismissed, showUnaired, enabled) ->
+    if (!enabled) {
+        emit(emptyList())
+        return@transformLatest
+    }
     fun cards() = libraryPremiereCards(
         series, System.currentTimeMillis(), dismissed, showUnaired, ::formatEpisodeAirDateLabel
     )

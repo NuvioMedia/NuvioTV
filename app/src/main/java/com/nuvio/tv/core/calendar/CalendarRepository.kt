@@ -116,12 +116,16 @@ class CalendarRepository @Inject constructor(
     val premiereTargets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
         watchProgressRepository.allProgress
-            .map { progress -> progress.mapTo(HashSet()) { it.contentId } }
+            .map { progress ->
+                progress.mapTo(HashSet()) { it.contentId } to
+                    progress.mapNotNullTo(HashSet()) { videoSeriesId(it.videoId) }
+            }
             .distinctUntilChanged()
-    ) { library, progressContentIds ->
+    ) { library, (progressContentIds, progressSeriesIds) ->
         calendarPremiereCandidates(
             library = library,
             progressContentIds = progressContentIds,
+            progressSeriesIds = progressSeriesIds,
             watchedEpisodes = watchProgressRepository.getWatchedShowEpisodes(),
             siblings = watchProgressRepository.getShowIdSiblings(),
             isDropped = watchProgressRepository::isDroppedShow,
@@ -170,9 +174,9 @@ class CalendarRepository @Inject constructor(
             siblings,
             upcoming
         )
-        val followedIds = followed.flatMapTo(HashSet()) { siblings[it.contentId].orEmpty() + it.contentId }
+        val followedIds = followed.flatMapTo(HashSet()) { siblings.validSiblingIds(it.contentId) }
         followed + premieres.filter { premiere ->
-            (siblings[premiere.contentId].orEmpty() + premiere.contentId).none { it in followedIds }
+            siblings.validSiblingIds(premiere.contentId).none { it in followedIds }
         }
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)

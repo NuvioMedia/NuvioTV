@@ -32,6 +32,7 @@ class CalendarPremieresTest {
                 libraryEntry("srv1:connection:item")
             ),
             progressContentIds = setOf("tt-in-progress"),
+            progressSeriesIds = emptySet(),
             watchedEpisodes = mapOf("tmdb:7" to setOf(1 to 1)),
             siblings = mapOf("tt-watched-sibling" to setOf("tmdb:7")),
             isDropped = { it == "tt-dropped" },
@@ -50,6 +51,7 @@ class CalendarPremieresTest {
                 libraryEntry("tt-second", listedAt = 20)
             ),
             progressContentIds = emptySet(),
+            progressSeriesIds = emptySet(),
             watchedEpisodes = emptyMap(),
             siblings = emptyMap(),
             isDropped = { false },
@@ -58,6 +60,39 @@ class CalendarPremieresTest {
         )
 
         assertEquals(listOf("tt-third", "tt-second"), candidates.map { it.contentId })
+    }
+
+    @Test
+    fun `a series watched under a video id of another namespace is not a candidate`() {
+        val candidates = calendarPremiereCandidates(
+            library = listOf(libraryEntry("kitsu:13209"), libraryEntry("kitsu:500")),
+            progressContentIds = setOf("tt7441658"),
+            progressSeriesIds = setOf("tt7441658", "kitsu:13209"),
+            watchedEpisodes = emptyMap(),
+            siblings = emptyMap(),
+            isDropped = { false },
+            currentYear = 2026
+        )
+
+        assertEquals(listOf("kitsu:500"), candidates.map { it.contentId })
+    }
+
+    @Test
+    fun `progress under an ambiguous id does not hide other seasons`() {
+        val candidates = calendarPremiereCandidates(
+            library = listOf(libraryEntry("tmdb:2")),
+            progressContentIds = setOf("tt-anthology"),
+            progressSeriesIds = emptySet(),
+            watchedEpisodes = emptyMap(),
+            siblings = mapOf(
+                "tt-anthology" to setOf("__ambiguous__"),
+                "tmdb:2" to setOf("tt-anthology", "trakt:2")
+            ),
+            isDropped = { false },
+            currentYear = 2026
+        )
+
+        assertEquals(listOf("tmdb:2"), candidates.map { it.contentId })
     }
 
     @Test
@@ -73,8 +108,8 @@ class CalendarPremieresTest {
         assertTrue(needsPremiereCheck(null, now))
         assertTrue(needsPremiereCheck(series(emptyList()), now))
         assertTrue(needsPremiereCheck(series(listOf(episode(1, 1, "2026-12-09"))), now))
-        assertTrue(needsPremiereCheck(series(listOf(episode(1, 1, "2026-11-01"))), now))
-        assertFalse(needsPremiereCheck(series(listOf(episode(1, 1, "2026-09-01"))), now))
+        assertTrue(needsPremiereCheck(series(listOf(episode(1, 1, "2026-11-28"))), now))
+        assertFalse(needsPremiereCheck(series(listOf(episode(1, 1, "2026-11-20"))), now))
         assertFalse(needsPremiereCheck(series(listOf(episode(1, 8, "2026-11-30"))), now))
     }
 
