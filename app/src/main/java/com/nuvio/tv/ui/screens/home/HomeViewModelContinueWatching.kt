@@ -1463,7 +1463,7 @@ private suspend fun HomeViewModel.resolveCurrentEpisodeDescription(
                             tmdbId = tmdbId,
                             seasonNumbers = listOf(season),
                             language = currentTmdbSettings.language
-                        )[season to episode]?.overview
+                        )[season to episode]?.matchingAddonEpisode(video.released, video.title)?.overview
                     }.getOrNull()
                     debug?.recordTmdbCall(
                         kind = "current-episode-description",
@@ -2130,6 +2130,8 @@ private suspend fun HomeViewModel.enrichInProgressItem(
             meta = meta,
             season = item.progress.season ?: 1,
             episode = item.progress.episode ?: 1,
+            addonReleased = video?.released,
+            addonTitle = video?.title,
             debug = debug
         )
     } else null
@@ -2219,6 +2221,8 @@ private suspend fun HomeViewModel.enrichNextUpItem(
             meta = meta,
             season = video?.season ?: item.info.season,
             episode = video?.episode ?: item.info.episode,
+            addonReleased = video?.released ?: item.info.released,
+            addonTitle = video?.title,
             debug = debug
         )
     } else {
@@ -3154,6 +3158,8 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
     meta: CwMetaSummary,
     season: Int,
     episode: Int,
+    addonReleased: String?,
+    addonTitle: String?,
     debug: CwDebugSession? = null
 ): NextUpTmdbData? {
     if (!currentTmdbSettings.enabled) return null
@@ -3209,7 +3215,7 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
                     tmdbId = tmdbId,
                     seasonNumbers = listOf(season),
                     language = language
-                )[season to episode]
+                )[season to episode]?.matchingAddonEpisode(addonReleased, addonTitle)
             }.getOrNull()
         }
         val showDeferred = async {
