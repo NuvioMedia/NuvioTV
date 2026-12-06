@@ -867,6 +867,7 @@
     <string name="audio_trailer_section">Előzetes</string>
     <string name="audio_autoplay_trailers">Előzetesek automatikus lejátszása</string>
     <string name="audio_autoplay_trailers_sub">Előzetesek automatikus lejátszása az adatlapon és a lejátszás utáni képernyőn</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Előzetesek automatikus lejátszása az adatlapon és a lejátszás utáni képernyőn. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="audio_trailer_delay">Előzetes késleltetése</string>
     <string name="audio_section">Hang</string>
     <string name="audio_lang_default">Alapértelmezett (médiafájl)</string>
@@ -1112,6 +1113,8 @@
     <string name="layout_section_custom_poster_desc">Külső szolgáltatástól származó poszterek használata.</string>
     <string name="layout_collapse_sidebar">Oldalsáv összecsukása</string>
     <string name="layout_collapse_sidebar_sub">Oldalsáv elrejtése alapértelmezés szerint, fókusz esetén jelenik meg.</string>
+    <string name="layout_hide_calendar">Naptár elrejtése</string>
+    <string name="layout_hide_calendar_sub">A Naptár eltávolítása az oldalsávból.</string>
     <string name="layout_hide_floating_pill">Lebegő navigációs jelző elrejtése</string>
     <string name="layout_hide_floating_pill_sub">A kezdőképernyő lebegő navigációs jelzőjének elrejtése.</string>
     <string name="layout_modern_sidebar">Modern oldalsáv</string>
@@ -1181,6 +1184,8 @@
     <string name="layout_next_up_furthest_episode_sub">A következő epizódot az alapján ajánlja, ameddig a legtovább jutottál a sorozatban. Újranézéshez kapcsold ki, hogy a legutóbb megnézett epizód alapján folytassa.</string>
     <string name="layout_show_unaired_next_up">Még le nem adott következő epizódok megjelenítése</string>
     <string name="layout_show_unaired_next_up_sub">A még adásba nem került, közelgő epizódok megjelenítése a Nézés folytatása sorban.</string>
+    <string name="layout_show_premieres_in_cw">Premierek megjelenítése a Nézés folytatásában</string>
+    <string name="layout_show_premieres_in_cw_sub">A könyvtáradban lévő új sorozatok első epizódjának megjelenítése a Nézés folytatása sorban.</string>
     <string name="layout_cw_card_style_card">Kártya</string>
     <string name="layout_cw_card_style_wide">Széles</string>
     <string name="layout_cw_card_style_poster">Poszter</string>
@@ -1227,7 +1232,9 @@
     <string name="layout_autoplay_trailer">Előzetes automatikus lejátszása</string>
     <string name="layout_autoplay_trailer_expanded">Előzetes automatikus lejátszása kiterjesztett kártyán</string>
     <string name="layout_autoplay_trailer_sub">Előnézeti videó lejátszása a kijelölt tartalomhoz, ha elérhető.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Előnézeti videó lejátszása a kijelölt tartalomhoz, ha elérhető. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Előzetes lejátszása a kiterjesztett háttérben, ha elérhető.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Előzetes lejátszása a kiterjesztett háttérben, ha elérhető. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="layout_trailer_muted">Előzetes lejátszása némítva</string>
     <string name="layout_trailer_muted_sub_preview">Előzetes hangjának némítása automatikus lejátszáskor.</string>
     <string name="layout_trailer_muted_sub_expanded">Előzetes hangjának némítása a kiterjesztett kártyákon.</string>
