@@ -147,6 +147,8 @@ internal fun TraktAccountDialog(
 internal fun SimklAccountDialog(
     state: SimklSettingsUiState,
     onStartConnection: () -> Unit,
+    onReconnect: () -> Unit,
+    onCancelReconnect: () -> Unit,
     onRetryPolling: () -> Unit,
     onSync: () -> Unit,
     onDisconnect: () -> Unit,
@@ -156,7 +158,7 @@ internal fun SimklAccountDialog(
     val logo = rememberRawSvgPainter(R.raw.simkl_tv_wordmark, 220.dp)
     var showSyncInfo by rememberSaveable { mutableStateOf(false) }
     var browserError by rememberSaveable { mutableStateOf(false) }
-    if (state.mode == SimklConnectionMode.CONNECTED) {
+    if (state.mode == SimklConnectionMode.CONNECTED && !state.isReconnecting) {
         val glyph = rememberRawSvgPainter(R.raw.simkl_tv_glyph, 150.dp)
         ConnectedTrackingAccountDialog(
             brand = TrackingDialogBrand.SIMKL,
@@ -216,6 +218,17 @@ internal fun SimklAccountDialog(
                             isLoading = state.isLoading,
                             onSync = onSync,
                             onDisconnect = onDisconnect,
+                            reconnectNotice = if (state.needsV2Reconnect) {
+                                stringResource(R.string.simkl_v2_reconnect_notice)
+                            } else {
+                                null
+                            },
+                            reconnectButtonLabel = if (state.needsV2Reconnect) {
+                                stringResource(R.string.simkl_reconnect)
+                            } else {
+                                null
+                            },
+                            onReconnect = if (state.needsV2Reconnect) onReconnect else null,
                             onVisit = {
                                 runCatching {
                                     context.startActivity(
@@ -236,8 +249,10 @@ internal fun SimklAccountDialog(
             }
         }
     } else {
+        val deviceDismiss = if (state.isReconnecting) onCancelReconnect else onDismiss
+        val deviceStart = if (state.isReconnecting) onReconnect else onStartConnection
         NuvioDialog(
-            onDismiss = onDismiss,
+            onDismiss = deviceDismiss,
             title = "",
             width = 720.dp,
             titleTextAlign = TextAlign.Center,
@@ -248,10 +263,16 @@ internal fun SimklAccountDialog(
                 logo = logo,
                 logoContentDescription = stringResource(R.string.cd_simkl_logo),
                 qrContentDescription = stringResource(R.string.cd_simkl_qr),
-                instruction = stringResource(R.string.simkl_awaiting_instruction),
+                instruction = stringResource(
+                    if (state.isReconnecting) {
+                        R.string.simkl_reconnect_instruction
+                    } else {
+                        R.string.simkl_awaiting_instruction
+                    }
+                ),
                 userCode = state.userCode,
                 displayUrl = state.verificationUri,
-                qrUrl = state.verificationUri,
+                qrUrl = state.qrUri ?: state.verificationUri,
                 expiresAtEpochMs = state.expiresAtEpochMs,
                 isLoading = state.isLoading,
                 isPolling = state.isPolling,
@@ -259,9 +280,9 @@ internal fun SimklAccountDialog(
                 statusMessage = state.statusMessage,
                 errorMessage = state.errorMessage,
                 missingCredentialsMessage = stringResource(R.string.simkl_missing_credentials),
-                onStartConnection = onStartConnection,
+                onStartConnection = deviceStart,
                 onRetryPolling = onRetryPolling,
-                onDismiss = onDismiss
+                onDismiss = deviceDismiss
             )
         }
     }
@@ -489,6 +510,9 @@ internal fun ConnectedTrackingAccountContent(
     isLoading: Boolean,
     onDisconnect: () -> Unit,
     onSync: (() -> Unit)? = null,
+    reconnectNotice: String? = null,
+    reconnectButtonLabel: String? = null,
+    onReconnect: (() -> Unit)? = null,
     tokenRefreshText: String? = null,
     stats: TraktProgressService.TraktCachedStats? = null,
     isStatsLoading: Boolean = false,
@@ -532,6 +556,14 @@ internal fun ConnectedTrackingAccountContent(
             loading = isLoading,
             enabled = !isLoading,
             onClick = onSync
+        )
+    }
+    if (!reconnectNotice.isNullOrBlank() && onReconnect != null) {
+        TrackingBrandReconnectCard(
+            notice = reconnectNotice,
+            buttonLabel = reconnectButtonLabel ?: stringResource(R.string.simkl_reconnect),
+            enabled = !isLoading,
+            onClick = onReconnect
         )
     }
     val visibleStatus = errorMessage ?: statusMessage
@@ -763,6 +795,58 @@ private fun TrackingBrandFooterButton(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun TrackingBrandReconnectCard(
+    notice: String,
+    buttonLabel: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = notice,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.84f)
+        )
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            colors = ButtonDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.16f),
+                focusedContainerColor = Color.White,
+                contentColor = Color.White,
+                focusedContentColor = TrackingBrandButtonContent,
+                disabledContainerColor = Color.White.copy(alpha = 0.08f),
+                disabledContentColor = Color.White.copy(alpha = 0.45f)
+            ),
+            scale = ButtonDefaults.scale(focusedScale = 1.02f),
+            shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = buttonLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }

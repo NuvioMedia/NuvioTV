@@ -1,15 +1,21 @@
 package com.nuvio.tv.data.simkl
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import okio.BufferedSource
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class OkHttpSimklEngine(private val client: OkHttpClient) : SimklHttpEngine {
     override suspend fun execute(
@@ -27,11 +33,36 @@ class OkHttpSimklEngine(private val client: OkHttpClient) : SimklHttpEngine {
             SimklHttpMethod.DELETE.name -> builder.delete(requestBody)
             else -> throw IllegalArgumentException("Unsupported Simkl method")
         }
-        client.newCall(builder.build()).execute().use { response ->
-            SimklRawHttpResponse(
-                status = response.code,
-                body = readSimklResponseBodyOrEmpty(response.body),
-                headers = response.headers.toMultimap().mapValues { it.value.joinToString(",") }
+        val call = client.newCall(builder.build())
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        try {
+                            val raw = response.use { res ->
+                                SimklRawHttpResponse(
+                                    status = res.code,
+                                    body = readSimklResponseBodyOrEmpty(res.body),
+                                    headers = res.headers.toMultimap().mapValues { it.value.joinToString(",") }
+                                )
+                            }
+                            if (continuation.isActive) {
+                                continuation.resume(raw)
+                            }
+                        } catch (error: Throwable) {
+                            if (continuation.isActive) {
+                                continuation.resumeWithException(error)
+                            }
+                        }
+                    }
+                }
             )
         }
     }

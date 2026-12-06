@@ -1,9 +1,13 @@
 package com.nuvio.tv.data.simkl
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,28 +31,22 @@ class SimklAuthRepository(
 
     val state: StateFlow<SimklAuthState> = storage.state
 
-    fun hasRequiredCredentials(): Boolean = configuration.clientId.isNotBlank()
+    fun hasRequiredCredentials(): Boolean = configuration.hasAnyCredentials
 
-    suspend fun startPinAuth(): SimklPinSession = mutex.withLock {
+    fun hasV2Credentials(): Boolean = configuration.hasV2Credentials
+
+    suspend fun startPinAuth(forceV2: Boolean = false): SimklPinSession = mutex.withLock {
         val authScope = storage.currentScope()
-        if (!hasRequiredCredentials()) throw SimklAuthException(SimklAuthError.MISSING_CLIENT_ID)
-        val response = executeAuthRequest(SimklApiRequest(SimklHttpMethod.GET, "/oauth/pin", requiresAuthentication = false))
-        val payload = decodePinResponse(response.body)
-        val userCode = payload.userCode?.trim()?.takeIf(String::isNotBlank)
-        val verificationUri = (payload.verificationUri ?: payload.verificationUrl)
-            ?.trim()
-            ?.takeIf(String::isNotBlank)
-        val expiresIn = payload.expiresIn?.takeIf { it > 0L }
-        val interval = payload.interval?.coerceAtLeast(1)
-        if (payload.result != "OK" || userCode == null || verificationUri == null || expiresIn == null || interval == null) {
-            throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE)
+        val targetVersion = if (forceV2) {
+            SimklAuthVersion.V2.takeIf { configuration.hasV2Credentials }
+        } else {
+            configuration.preferredAuthVersionForNewSignIn()
+        } ?: throw SimklAuthException(SimklAuthError.MISSING_CLIENT_ID)
+
+        val session = when (targetVersion) {
+            SimklAuthVersion.V2 -> startV2DeviceAuth()
+            SimklAuthVersion.V1 -> startV1PinAuth()
         }
-        val session = SimklPinSession(
-            userCode = userCode,
-            verificationUri = verificationUri,
-            expiresAtEpochMs = nowEpochMs() + expiresIn * 1_000L,
-            intervalSeconds = interval
-        )
         if (!storage.savePinSession(session, authScope)) {
             throw SimklAuthException(SimklAuthError.PIN_INVALIDATED)
         }
@@ -62,26 +60,223 @@ class SimklAuthRepository(
             storage.clearPinSession(SimklAuthError.PIN_EXPIRED, authScope)
             return@withLock SimklPinPollResult.Expired
         }
+        when (session.authVersion) {
+            SimklAuthVersion.V2 -> pollV2DeviceAuth(session, authScope)
+            SimklAuthVersion.V1 -> pollV1PinAuth(session, authScope)
+        }
+    }
+
+    private suspend fun startV2DeviceAuth(): SimklPinSession {
+        val body = json.encodeToString(
+            SimklOAuth2DeviceRequest(
+                clientId = configuration.v2ClientId.trim(),
+                scope = SIMKL_V2_REQUIRED_SCOPE
+            )
+        )
+        val response = executeAuthRequest(
+            SimklApiRequest(
+                method = SimklHttpMethod.POST,
+                path = "/oauth2/device",
+                body = body,
+                requiresAuthentication = false,
+                authVersionOverride = SimklAuthVersion.V2
+            )
+        )
+        val payload = decodeOAuth2DeviceResponse(response.body)
+        val deviceCode = payload.deviceCode?.trim()?.takeIf(String::isNotBlank)
+        val userCode = payload.userCode?.trim()?.takeIf(String::isNotBlank)
+        val verificationUri = payload.verificationUri?.trim()?.takeIf(String::isNotBlank)
+        val verificationUriComplete = payload.verificationUriComplete?.trim()?.takeIf(String::isNotBlank)
+        val expiresIn = payload.expiresIn?.takeIf { it > 0L }
+        val interval = (payload.interval ?: DEFAULT_POLL_INTERVAL_SECONDS).coerceAtLeast(1)
+        if (deviceCode == null || userCode == null || verificationUri == null || expiresIn == null) {
+            throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE)
+        }
+        return SimklPinSession(
+            userCode = userCode,
+            verificationUri = verificationUri,
+            expiresAtEpochMs = nowEpochMs() + expiresIn * 1_000L,
+            intervalSeconds = interval,
+            deviceCode = deviceCode,
+            verificationUriComplete = verificationUriComplete,
+            authVersion = SimklAuthVersion.V2
+        )
+    }
+
+    private suspend fun startV1PinAuth(): SimklPinSession {
+        val response = executeAuthRequest(
+            SimklApiRequest(
+                method = SimklHttpMethod.GET,
+                path = "/oauth/pin",
+                requiresAuthentication = false,
+                authVersionOverride = SimklAuthVersion.V1
+            )
+        )
+        val payload = decodePinResponse(response.body)
+        val userCode = payload.userCode?.trim()?.takeIf(String::isNotBlank)
+        val verificationUri = (payload.verificationUri ?: payload.verificationUrl)
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+        val expiresIn = payload.expiresIn?.takeIf { it > 0L }
+        val interval = payload.interval?.coerceAtLeast(1)
+        if (payload.result != "OK" || userCode == null || verificationUri == null || expiresIn == null || interval == null) {
+            throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE)
+        }
+        return SimklPinSession(
+            userCode = userCode,
+            verificationUri = verificationUri,
+            expiresAtEpochMs = nowEpochMs() + expiresIn * 1_000L,
+            intervalSeconds = interval,
+            authVersion = SimklAuthVersion.V1
+        )
+    }
+
+    private suspend fun pollV2DeviceAuth(
+        session: SimklPinSession,
+        authScope: SimklAuthScope
+    ): SimklPinPollResult {
+        val deviceCode = session.deviceCode?.trim()?.takeIf(String::isNotBlank)
+        if (deviceCode == null) {
+            storage.clearPinSession(SimklAuthError.PIN_INVALIDATED, authScope)
+            return SimklPinPollResult.Invalidated
+        }
+        if (!configuration.hasV2Credentials) {
+            throw SimklAuthException(SimklAuthError.MISSING_CLIENT_ID)
+        }
+        val body = json.encodeToString(
+            SimklOAuth2DeviceTokenRequest(
+                grantType = DEVICE_CODE_GRANT_TYPE,
+                clientId = configuration.v2ClientId.trim(),
+                deviceCode = deviceCode
+            )
+        )
+        val response = try {
+            apiClient.execute(
+                SimklApiRequest(
+                    method = SimklHttpMethod.POST,
+                    path = "/oauth2/token",
+                    body = body,
+                    requiresAuthentication = false,
+                    retryPolicy = SimklRetryPolicy.NEVER,
+                    authVersionOverride = SimklAuthVersion.V2
+                )
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: SimklApiException) {
+            return handleV2DevicePollError(error, session, authScope)
+        } catch (error: Throwable) {
+            throw SimklAuthException(SimklAuthError.NETWORK, error)
+        }
+
+        val payload = decodeOAuth2TokenResponse(response.body)
+        val accessToken = payload.accessToken?.trim()?.takeIf(String::isNotBlank)
+        val refreshToken = payload.refreshToken?.trim()?.takeIf(String::isNotBlank)
+        val validTokenType = payload.tokenType == null || payload.tokenType.equals("bearer", ignoreCase = true)
+        val expiresIn = payload.expiresIn?.takeIf { it > 0L }
+        if (accessToken == null || refreshToken == null || !validTokenType || expiresIn == null) {
+            throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE)
+        }
+        if (!simklScopeIncludesWrite(payload.scope)) {
+            storage.clearPinSession(SimklAuthError.INSUFFICIENT_SCOPE, authScope)
+            throw SimklAuthException(SimklAuthError.INSUFFICIENT_SCOPE)
+        }
+
+        val now = nowEpochMs()
+        val lifetimeMs = expiresIn * 1_000L
+        if (
+            !storage.completePinAuthorization(
+                token = accessToken,
+                scope = authScope,
+                refreshToken = refreshToken,
+                accessTokenExpiresAtEpochMs = now + lifetimeMs,
+                accessTokenLifetimeMs = lifetimeMs,
+                refreshTokenExpiresAtEpochMs = now + SIMKL_V2_REFRESH_TOKEN_LIFETIME_MS,
+                grantedScope = payload.scope
+            )
+        ) {
+            return SimklPinPollResult.Invalidated
+        }
+        try {
+            refreshUserSettings(scope = authScope)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            Unit
+        }
+        return SimklPinPollResult.Authorized
+    }
+
+    private fun handleV2DevicePollError(
+        error: SimklApiException,
+        session: SimklPinSession,
+        authScope: SimklAuthScope
+    ): SimklPinPollResult {
+        if (error.status == 400) {
+            when (error.errorCode) {
+                "authorization_pending" -> return SimklPinPollResult.Pending
+                "slow_down" -> {
+                    val backedOff = session.copy(
+                        intervalSeconds = session.intervalSeconds + SLOW_DOWN_INTERVAL_INCREMENT_SECONDS
+                    )
+                    storage.savePinSession(backedOff, authScope)
+                    return SimklPinPollResult.Pending
+                }
+                "expired_token" -> {
+                    storage.clearPinSession(SimklAuthError.PIN_EXPIRED, authScope)
+                    return SimklPinPollResult.Expired
+                }
+                "access_denied",
+                "invalid_grant" -> {
+                    storage.clearPinSession(SimklAuthError.PIN_INVALIDATED, authScope)
+                    return SimklPinPollResult.Invalidated
+                }
+                "invalid_client",
+                "unauthorized_client" -> {
+                    storage.clearPinSession(SimklAuthError.INVALID_CLIENT, authScope)
+                    throw SimklAuthException(SimklAuthError.INVALID_CLIENT, error)
+                }
+            }
+        }
+        if (error.status == 401 && error.errorCode == "invalid_client") {
+            storage.clearPinSession(SimklAuthError.INVALID_CLIENT, authScope)
+            throw SimklAuthException(SimklAuthError.INVALID_CLIENT, error)
+        }
+        if (
+            error.status == null ||
+            error.errorCode == "transport_failure" ||
+            error.status in TransientPollHttpStatuses
+        ) {
+            return SimklPinPollResult.Pending
+        }
+        throw SimklAuthException(SimklAuthError.NETWORK, error)
+    }
+
+    private suspend fun pollV1PinAuth(
+        session: SimklPinSession,
+        authScope: SimklAuthScope
+    ): SimklPinPollResult {
         if (!PIN_PATTERN.matches(session.userCode)) {
             storage.clearPinSession(SimklAuthError.PIN_INVALIDATED, authScope)
-            return@withLock SimklPinPollResult.Invalidated
+            return SimklPinPollResult.Invalidated
         }
         val response = executeAuthRequest(
             SimklApiRequest(
                 method = SimklHttpMethod.GET,
                 path = "/oauth/pin/${session.userCode}",
-                requiresAuthentication = false
+                requiresAuthentication = false,
+                authVersionOverride = SimklAuthVersion.V1
             )
         )
         val payload = decodePinResponse(response.body)
         if (!payload.deviceCode.isNullOrBlank()) {
             storage.clearPinSession(SimklAuthError.PIN_INVALIDATED, authScope)
-            return@withLock SimklPinPollResult.Invalidated
+            return SimklPinPollResult.Invalidated
         }
         val token = payload.accessToken?.trim()?.takeIf(String::isNotBlank)
         if (payload.result == "OK" && token != null) {
             if (!storage.completePinAuthorization(token, authScope)) {
-                return@withLock SimklPinPollResult.Invalidated
+                return SimklPinPollResult.Invalidated
             }
             try {
                 refreshUserSettings(scope = authScope)
@@ -90,9 +285,9 @@ class SimklAuthRepository(
             } catch (_: Throwable) {
                 Unit
             }
-            return@withLock SimklPinPollResult.Authorized
+            return SimklPinPollResult.Authorized
         }
-        if (payload.result == "KO") return@withLock SimklPinPollResult.Pending
+        if (payload.result == "KO") return SimklPinPollResult.Pending
         throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE)
     }
 
@@ -193,7 +388,50 @@ class SimklAuthRepository(
 
     fun cancelPinAuth() = storage.clearPinSession()
 
-    fun disconnect() = storage.clearAuth()
+    suspend fun disconnect(onLocalCleared: (suspend () -> Unit)? = null) {
+        val previousAuthorization = storage.authorization()
+        withContext(NonCancellable) {
+            storage.clearAuth()
+            onLocalCleared?.invoke()
+        }
+        if (
+            previousAuthorization != null &&
+            previousAuthorization.authVersion == SimklAuthVersion.V2 &&
+            configuration.hasV2Credentials
+        ) {
+            revokeV2GrantBestEffort(previousAuthorization)
+        }
+    }
+
+    private suspend fun revokeV2GrantBestEffort(authorization: SimklAuthorization) {
+        val tokenToRevoke = authorization.refreshToken?.trim()?.takeIf(String::isNotBlank)
+            ?: authorization.accessToken.trim().takeIf(String::isNotBlank)
+            ?: return
+        val body = json.encodeToString(
+            SimklOAuth2RevokeRequest(
+                clientId = configuration.v2ClientId.trim(),
+                token = tokenToRevoke
+            )
+        )
+        try {
+            withTimeoutOrNull(REVOKE_TIMEOUT_MS) {
+                apiClient.execute(
+                    SimklApiRequest(
+                        method = SimklHttpMethod.POST,
+                        path = "/oauth2/revoke",
+                        body = body,
+                        requiresAuthentication = false,
+                        retryPolicy = SimklRetryPolicy.NEVER,
+                        authVersionOverride = SimklAuthVersion.V2
+                    )
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            Unit
+        }
+    }
 
     private suspend fun executeAuthRequest(request: SimklApiRequest): SimklApiResponse = try {
         apiClient.execute(request)
@@ -201,6 +439,11 @@ class SimklAuthRepository(
         throw error
     } catch (error: SimklAuthException) {
         throw error
+    } catch (error: SimklApiException) {
+        if (error.status == 401 && error.errorCode == "invalid_client") {
+            throw SimklAuthException(SimklAuthError.INVALID_CLIENT, error)
+        }
+        throw SimklAuthException(SimklAuthError.NETWORK, error)
     } catch (error: Throwable) {
         throw SimklAuthException(SimklAuthError.NETWORK, error)
     }
@@ -209,7 +452,20 @@ class SimklAuthRepository(
         runCatching { json.decodeFromString<SimklPinResponse>(body) }
             .getOrElse { throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE, it) }
 
+    private fun decodeOAuth2DeviceResponse(body: String): SimklOAuth2DeviceResponse =
+        runCatching { json.decodeFromString<SimklOAuth2DeviceResponse>(body) }
+            .getOrElse { throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE, it) }
+
+    private fun decodeOAuth2TokenResponse(body: String): SimklOAuth2TokenResponse =
+        runCatching { json.decodeFromString<SimklOAuth2TokenResponse>(body) }
+            .getOrElse { throw SimklAuthException(SimklAuthError.INVALID_PIN_RESPONSE, it) }
+
     private companion object {
         val PIN_PATTERN = Regex("[A-Za-z0-9]{4,12}")
+        const val DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+        const val DEFAULT_POLL_INTERVAL_SECONDS = 5
+        const val SLOW_DOWN_INTERVAL_INCREMENT_SECONDS = 5
+        const val REVOKE_TIMEOUT_MS = 3_000L
+        val TransientPollHttpStatuses = setOf(429, 500, 502, 503, 504)
     }
 }

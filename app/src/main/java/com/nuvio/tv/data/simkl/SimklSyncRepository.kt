@@ -11,6 +11,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -348,8 +349,20 @@ class SimklSyncRepository @Inject constructor(
     }
 
     private suspend fun refreshSnapshot(profileId: Int, generation: Long) = snapshotMutex.withLock {
-        val previous = _state.value
+        var previous = _state.value
         _state.value = previous.copy(isLoading = true, errorMessage = null)
+        if (!reconcilePendingReconnectAccount(profileId, generation)) {
+            if (isCurrent(profileId, generation)) {
+                _state.value = previous.copy(
+                    isLoading = false,
+                    hasLoaded = true,
+                    errorMessage = "Unable to verify Simkl account"
+                )
+            }
+            return@withLock
+        }
+        if (!isCurrent(profileId, generation)) return@withLock
+        previous = _state.value
         // Before the engine, so the sessions are read in this same sync once the plan allows them.
         // A failed read leaves the plan unknown and is tried again on the next sync.
         if (shouldLoadSimklPlanForRewatches(settingsDataStore.simklRewatchMode.first(), authStorage.state.value)) {
@@ -397,6 +410,37 @@ class SimklSyncRepository @Inject constructor(
             _projection.value = projection
             _state.value = SimklSyncState(snapshot = storedSnapshot, hasLoaded = true)
         }
+    }
+
+    private suspend fun reconcilePendingReconnectAccount(profileId: Int, generation: Long): Boolean {
+        val initialAuthState = authStorage.state.value
+        val previousAccountId = initialAuthState.pendingReconnectPreviousAccountId ?: return true
+        val authScope = authStorage.currentScope()
+        if (authScope.profileId != profileId) return false
+        var currentAccountId = initialAuthState.accountId
+        if (currentAccountId == null) {
+            try {
+                authRepository.refreshUserSettings(scope = authScope)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                Unit
+            }
+            if (!isCurrent(profileId, generation) || !authStorage.isCurrent(authScope)) return false
+            currentAccountId = authStorage.state.value.accountId
+        }
+        if (currentAccountId == null) return false
+        withContext(NonCancellable) {
+            if (currentAccountId != previousAccountId) {
+                storage.remove(profileId)
+                if (isCurrent(profileId, generation)) {
+                    _projection.value = SimklSnapshotProjection.Empty
+                    _state.value = SimklSyncState(hasLoaded = true, isLoading = true)
+                }
+            }
+            authStorage.clearPendingReconnectAccount(authScope)
+        }
+        return true
     }
 
     private fun isCurrent(profileId: Int, generation: Long): Boolean =
