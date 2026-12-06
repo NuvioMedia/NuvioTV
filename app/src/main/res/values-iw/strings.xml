@@ -7,11 +7,10 @@
     <string name="type_series_plural">סדרות</string>
     <string name="type_unknown">לא ידוע</string>
 
-    <!-- NOTE: web_* strings are shown on the web page, which does not support RTL UI yet, so their word order and punctuation (e.g. leading ".", leading "URL") are intentionally in visual order. Do not "fix" them until the web UI supports RTL. -->
     <string name="web_manage_addons_title">ניהול תוספים</string>
     <string name="web_manage_addons_subtitle">ניהול תוספים, קטלוגים ואוספים</string>
     <string name="web_manage_addons_only_subtitle">התקנת או הסרת תוספים</string>
-    <string name="web_add_addon_url">URL הוספת תוסף לפי כתובת</string>
+    <string name="web_add_addon_url">הוספת תוסף לפי כתובת URL</string>
     <string name="web_placeholder_url">https://example.com/manifest.json</string>
     <string name="web_btn_add">הוספה</string>
     <string name="web_installed_addons">תוספים מותקנים</string>
@@ -27,27 +26,27 @@
     <string name="web_btn_disable">השבתה</string>
     <string name="web_error_addon_exists">תוסף זה כבר נמצא ברשימה</string>
     <string name="web_status_waiting_tv">ממתין לטלוויזיה</string>
-    <string name="web_status_msg_waiting_tv">.אישור השינויים בטלוויזיה יחיל אותם</string>
+    <string name="web_status_msg_waiting_tv">אישור השינויים בטלוויזיה יחיל אותם.</string>
     <string name="web_status_changes_applied">השינויים הוחלו</string>
-    <string name="web_status_msg_addon_updated">.הגדרות התוסף עודכנו בטלוויזיה</string>
-    <string name="web_status_msg_repo_updated">.הגדרות המאגר עודכנו בטלוויזיה</string>
+    <string name="web_status_msg_addon_updated">הגדרות התוסף עודכנו בטלוויזיה.</string>
+    <string name="web_status_msg_repo_updated">הגדרות המאגר עודכנו בטלוויזיה.</string>
     <string name="web_status_changes_rejected">השינויים נדחו</string>
-    <string name="web_status_msg_changes_rejected">.השינויים נדחו בטלוויזיה. הרשימה שלך שוחזרה למצב הקודם</string>
+    <string name="web_status_msg_changes_rejected">השינויים נדחו בטלוויזיה. הרשימה שלך שוחזרה למצב הקודם.</string>
     <string name="web_status_error">משהו השתבש</string>
     <string name="web_error_failed_save">השמירה נכשלה. יש לבדוק את החיבור לטלוויזיה.</string>
     <string name="web_btn_dismiss">ביטול</string>
     <string name="web_status_timeout">תם הזמן</string>
-    <string name="web_status_msg_timeout">.אין תגובה מהטלוויזיה. כדאי לנסות שוב</string>
-    <string name="web_status_msg_connection_lost">אין אפשרות להתחבר לשרת הטלוויזיה. ייתכן שהשינויים בכל זאת הוחלו</string>
+    <string name="web_status_msg_timeout">אין תגובה מהטלוויזיה. כדאי לנסות שוב.</string>
+    <string name="web_status_msg_connection_lost">אין אפשרות להתחבר לשרת הטלוויזיה. ייתכן שהשינויים בכל זאת הוחלו.</string>
     <string name="web_manage_repos_title">ניהול מאגרים</string>
     <string name="web_manage_repos_subtitle">ניהול המאגרים שלך</string>
-    <string name="web_add_repo_url">URL הוספת מאגר לפי כתובת</string>
+    <string name="web_add_repo_url">הוספת מאגר לפי כתובת URL</string>
     <string name="web_installed">מותקן</string>
     <string name="web_no_repos">אין מאגרים מותקנים</string>
     <string name="web_error_repo_exists">מאגר זה כבר ברשימה</string>
     <string name="web_manage_collections_title">ניהול אוספים</string>
     <string name="web_manage_collections_subtitle">יצירת וניהול אוספים</string>
-    <string name="web_status_msg_collections_updated">.האוספים שלך עודכנו בטלוויזיה</string>
+    <string name="web_status_msg_collections_updated">האוספים שלך עודכנו בטלוויזיה.</string>
     <string name="web_tab_addons">תוספים</string>
     <string name="web_tab_home_layout">פריסת דף הבית</string>
     <string name="web_tab_collections">אוספים</string>
@@ -63,9 +62,9 @@
     <string name="web_import_collections_title">ייבוא אוספים</string>
     <string name="web_import_tab_paste">הדבקה</string>
     <string name="web_import_tab_file">קובץ</string>
-    <string name="web_import_tab_url">URL כתובת</string>
+    <string name="web_import_tab_url">כתובת URL</string>
     <string name="web_import_paste_placeholder">יש להדביק כאן קובץ JSON של אוספים…</string>
-    <string name="web_import_file_select">.json הקשה לבחירת קובץ</string>
+    <string name="web_import_file_select">הקשה לבחירת קובץ ‎.json</string>
     <string name="web_order_send_to_top">שליחה לראש הרשימה</string>
     <string name="web_order_send_to_bottom">שליחה לתחתית הרשימה</string>
     <string name="web_title_show">הצגה</string>
@@ -77,9 +76,9 @@
     <string name="web_source_added">התווסף</string>
     <string name="web_no_sources_added">לא נוספו עדיין מקורות</string>
     <string name="web_import_select_file_first">תחילה יש לבחור קובץ</string>
-    <string name="web_import_enter_url">URL הזנת כתובת</string>
+    <string name="web_import_enter_url">הזנת כתובת URL</string>
     <string name="web_import_failed_fetch_url">משיכת הכתובת נכשלה</string>
-    <string name="web_import_no_json">JSON לא סופק</string>
+    <string name="web_import_no_json">לא סופק JSON</string>
     <string name="web_import_expected_array">צפוי מערך JSON של אוספים</string>
     <string name="web_import_empty_array">מערך ריק: לא נמצאו אוספים</string>
     <string name="web_import_error_collection_invalid_id">אוסף {index}: חסר או שגוי השדה \"id\"</string>
@@ -94,7 +93,7 @@
     <string name="web_import_error_source_missing_addon_fields">אוסף \"{collection}\", תיקייה \"{folder}\", מקור {index}: חסרים שדות חובה (addonId, type, catalogId)</string>
     <string name="web_import_error_source_missing_tmdb_type">אוסף \"{collection}\", תיקייה \"{folder}\", מקור {index}: חסר סוג מקור TMDB</string>
     <string name="web_import_error_source_missing_trakt_id">אוסף \"{collection}\", תיקייה \"{folder}\", מקור {index}: חסר מזהה רשימת Trakt</string>
-    <string name="web_import_success">יובאו {count} .אוספים. יש לסקור אותם וללחוץ על \"שמירת השינויים\" כדי להחיל</string>
+    <string name="web_import_success">יובאו {count} אוספים. יש לסקור אותם וללחוץ על \"שמירת השינויים\" כדי להחיל.</string>
     <string name="web_import_invalid_json">לא תקין JSON</string>
 
     <string name="home_no_addons">אין עדיין תוספים מותקנים. יש להוסיף תוסף כדי להתחיל לצפות.</string>
@@ -144,6 +143,15 @@
     <string name="cw_new_episode">פרק חדש</string>
     <string name="cw_new_episode_short">חדש</string>
     <string name="cw_new_season">עונה חדשה</string>
+    <string name="cw_premiere">בכורה</string>
+    <string name="cw_premiere_date">בכורה ב-%1$s</string>
+    <string name="cw_premiere_today">בכורה היום</string>
+    <string name="cw_premiere_tomorrow">בכורה מחר</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">בכורה בעוד יום אחד</item>
+        <item quantity="two">בכורה בעוד יומיים</item>
+        <item quantity="other">בכורה בעוד %d ימים</item>
+    </plurals>
     <string name="cw_resume">המשך</string>
     <string name="cw_percent_watched">%1$d%% נצפו</string>
     <string name="cw_hours_min_left">נותרו %1$d ש׳ %2$d דק׳</string>
@@ -666,7 +674,7 @@
     <string name="advanced_compose_highlighter">מדגיש Compose</string>
     <string name="advanced_compose_highlighter_subtitle">הבהב מסגרות סביב רכיבי ממשק המורכבים מחדש לצורך ניפוי ביצועים.</string>
     <string name="advanced_clear_cw_cache">ניקוי מטמון \"המשך צפייה\"</string>
-    <string name="advanced_clear_cw_cache_subtitle">הסרת Thumbnails, כותרות ונתוני העשרה שמורים עבור \"המשך צפייה\"</string>
+    <string name="advanced_clear_cw_cache_subtitle">הסרת Thumbnails, כותרות ונתוני העשרה שמורים עבור \"המשך צפייה\", ובדיקה חוזרת של לוחות הזמנים בלוח השנה</string>
     <string name="advanced_clear_cw_cache_done">המטמון נוקה</string>
     <string name="advanced_remember_last_profile">זכירת הפרופיל האחרון</string>
     <string name="advanced_remember_last_profile_subtitle">זכירת הפרופיל האחרון שנבחר</string>
@@ -915,6 +923,8 @@
     <string name="dv7_mode_strip_dv_desc">מסיר את שכבת ה-RPU של Dolby Vision מכל הזרמים.</string>
     <string name="audio_dv5_to_dv81_title">המרת DV5 ל-DV8.1</string>
     <string name="audio_dv5_to_dv81_sub">מסמן זרמי Profile 5 כ-Profile 8.1 לפלט תואם HDR10. עוזר במכשירים ללא מפענח DV5 מובנה.</string>
+    <string name="audio_zero_dovi_l5_title">התעלמות ממטא-דאטה של letterbox ב-Dolby Vision (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">איפוס היסטי אזור הפעילות L5 של Dolby Vision במהלך ההפעלה. מתקן פסים כהים או שקופים לאורך קצוות ה-letterbox בקבצים עם מטא-דאטה L5 פגום.</string>
     <string name="audio_strip_hdr10plus_title">הסרת מטא-דאטה של HDR10+&#x200E;</string>
     <string name="audio_strip_hdr10plus_sub">הסרת מטא-דאטה דינמי של HDR10+&#x200E; מהזרמים. כשגם \"המרה ל-DV8.1\" פעיל, ההסרה מתבצעת אחרי ההמרה.</string>
     <string name="audio_dv7_preserve_mapping_title">שמירה על מיפוי DV (מ-DV7 ל-DV8.1)</string>
@@ -961,6 +971,7 @@
     <string name="sub_use_forced_subtitles_desc">העדפת כתוביות כפויות כאשר השמע תואם לשפת הכתוביות; אם אינן זמינות, לא ייבחרו כתוביות כלל</string>
     <string name="sub_show_only_preferred_languages">הצגת שפות מועדפות בלבד</string>
     <string name="sub_show_only_preferred_languages_desc">הסתרת כל שאר שפות הכתוביות מרשימת הבחירה</string>
+    <string name="sub_show_only_preferred_languages_needs_language">יש לבחור תחילה שפת כתוביות מועדפת או משנית</string>
     <string name="sub_strip_sdh">הסרת כתוביות SDH</string>
     <string name="sub_strip_sdh_desc">הסתרת תיאורי קול ותוויות דוברים מכתוביות טקסט</string>
     <string name="sub_organization">ארגון כתוביות</string>
@@ -1129,6 +1140,7 @@
     <string name="layout_discover_location_in_sidebar_desc">כפתור הגילוי יופיע בסרגל בצד הימני.</string>
     <string name="layout_poster_labels">הצגת תוויות פוסטרים</string>
     <string name="layout_poster_labels_sub">הצגת כותרות מתחת לפוסטרים בשורות.</string>
+    <string name="layout_modern_poster_labels_sub">הצגת הכותרת והשנה מתחת לפוסטרים בשורות מסך הבית.</string>
     <string name="layout_addon_name">הצגת שם תוסף</string>
     <string name="layout_addon_name_sub">הצגת שם מקור מתחת לכותרות קטלוג.</string>
     <string name="layout_catalog_type">הצגת סוג קטלוג</string>
@@ -1153,6 +1165,8 @@
     <string name="layout_cw_enabled_sub">הצגת שורת המשך הצפייה במסך הבית.</string>
     <string name="layout_use_episode_thumbnails_cw">שימוש ב-Thumbnail של הפרק ב\"המשך צפייה\"</string>
     <string name="layout_use_episode_thumbnails_cw_sub">שימוש ב-Thumbnail של הפרק כתמונת ברירת המחדל. כשהאפשרות מושבתת, תוצג תמונת הרקע</string>
+    <string name="layout_use_episode_thumbnails_calendar">שימוש בתמונות ממוזערות של פרקים בלוח השנה</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">כרטיסי פוסטר אינם מציגים תמונות ממוזערות של פרקים, ולכן ההגדרה חלה רק על לוח השנה של הפרקים. כשהיא כבויה, מוצגת תמונת הרקע.</string>
     <string name="layout_season_posters">פוסטרים של עונות</string>
     <string name="layout_season_posters_sub">הצגת עונות כפוסטרים במקום כלשוניות טקסט, כשזמין.</string>
     <string name="layout_blur_unwatched">טשטוש פרקים שלא נצפו</string>
@@ -1167,6 +1181,8 @@
     <string name="layout_episode_options_overlay_blur_desc">שימוש בפריסת מסך מלא עם תמונת פרק מטושטשת.</string>
     <string name="layout_blur_cw_next_up">טשטוש פרקים שלא נצפו ב\"המשך צפייה\"</string>
     <string name="layout_blur_cw_next_up_sub">טשטוש Thumbnails של הפרק הבא ב\"המשך צפייה\" כדי למנוע ספוילרים</string>
+    <string name="layout_blur_calendar">טשטוש פרקים שלא נצפו בלוח השנה</string>
+    <string name="layout_blur_calendar_sub">כרטיסי פוסטר אינם מציגים תמונות ממוזערות של פרקים, ולכן ההגדרה חלה רק על לוח השנה של הפרקים.</string>
     <string name="layout_next_up_furthest_episode">הפרק הבא מוגדר לפי הפרק המתקדם ביותר שנצפה</string>
     <string name="layout_next_up_furthest_episode_sub">הפרק הבא יוצג בהתבסס על הפרק הרחוק ביותר שנצפה. השבתה תציג את הפרק האחרון שנצפה במקום זאת (מתאים לצפייה חוזרת).</string>
     <string name="layout_show_unaired_next_up">הצגת פרקים שטרם שודרו, גם כן</string>
@@ -1316,13 +1332,12 @@
     <string name="web_custom_poster_loading">טוען…</string>
     <string name="web_custom_poster_placeholders_info">מציינים: {id} מעביר את כל מזהי התוכן. {imdb_id}, {tmdb_id}, {tvdb_id}, {kitsu_id} מיועדים לסוג מזהה בודד - אם הוא לא זמין, הפוסטר המקורי נשמר. {imdb_id|tmdb_id|kitsu_id} מציין סוגי מזהים נתמכים - נעשה שימוש בסוג המתאים, או שהפוסטר המקורי נשמר. הוספת ? הופכת מציין לאופציונלי, כך שיוחלף בערך ריק במקום לדלג: {imdb_id?}. מציינים נוספים: {id_type}, {typed_id}, {type}, {shape}.</string>
     <string name="web_subtitle_font_title">גופני כתוביות</string>
-    <string name="web_subtitle_font_subtitle">.יש לבחור קובץ TTF או OTF לשימוש ככתוביות בטלוויזיה</string>
+    <string name="web_subtitle_font_subtitle">יש לבחור קובץ TTF או OTF לשימוש ככתוביות בטלוויזיה.</string>
     <string name="web_subtitle_font_choose">בחירת קובץ גופן</string>
-    <string name="web_subtitle_font_uploading">…מעלה</string>
+    <string name="web_subtitle_font_uploading">מעלה…</string>
     <string name="web_subtitle_font_added">נוסף לטלוויזיה שלך</string>
-    <string name="web_subtitle_font_error">.לא ניתן היה לייבא את הגופן הזה. יש לבחור קובץ TTF או OTF תקין בגודל של עד 10 MB</string>
+    <string name="web_subtitle_font_error">לא ניתן היה לייבא את הגופן הזה. יש לבחור קובץ TTF או OTF תקין בגודל של עד 10 MB.</string>
     <string name="web_subtitle_font_connection_error">שגיאת חיבור</string>
-    
 
     <string name="mdblist_name">MDBList</string>
     <string name="mdblist_tracking_description">סנכרון היסטוריית צפייה והתקדמות הפעלה בין מכשירים</string>
@@ -1513,6 +1528,8 @@
     <string name="debrid_formatter_configure">פתיחת עורך אינטרנטי</string>
     <string name="debrid_formatter_reset_title">איפוס עיצוב</string>
     <string name="debrid_formatter_reset_subtitle">שחזור עיצוב מקור לברירת מחדל.</string>
+    <string name="debrid_format_server_results">שימוש עבור שרתי מדיה</string>
+    <string name="debrid_format_server_results_description">הצגת תוצאות שרתי מדיה לפי התבניות האלה במקום הפרטים הרגילים שלהן.</string>
     <string name="debrid_formatter_qr_instruction">יש לסרוק את קוד ה-QR הזה בטלפון כדי להגדיר את הגדרות מקור ה-Debrid.</string>
     <string name="settings_stream_badges_section">סגנון Fusion</string>
     <string name="settings_stream_size_badges_title">תגי גודל</string>
@@ -1817,7 +1834,6 @@
     <string name="profile_pin_overlay_forgot_hint">שכחת את הסיסמה? אפשר לאפס אותה באתר של Nuvio.</string>
     <string name="profile_pin_overlay_back_hint">יש ללחוץ חזרה כדי לבטל</string>
 
-
     <!-- Essential addon setup wizard -->
     <string name="essential_addon_setup_title">הגדרת תוספים</string>
     <string name="essential_addon_setup_subtitle">התקנת תוסף אחד תאפשר צפייה. ניתן להוסיף עוד מאוחר יותר מתוך תוספים.</string>
@@ -1892,7 +1908,6 @@
     <string name="catalog_order_pinned_to_top">מוצמד לראש הרשימה</string>
     <string name="catalog_order_pin_to_move_toast">יש להסיר את ההצמדה לראש הרשימה מהאוסף כדי להזיז</string>
 
-
     <string name="stream_retry">ניסיון נוסף</string>
     <string name="stream_no_streams">לא נמצאו מקורות. לכו לקולנוע.</string>
     <string name="stream_no_streams_hint">ניתן להתקין תוספים נוספים למציאת מקורות</string>
@@ -1923,6 +1938,8 @@
     <string name="settings_p2p_profile_fast_description">שימוש ביותר חיבורי עמיתים עבור טורנטים קשים או בעלי קצב סיביות גבוה</string>
     <string name="settings_p2p_cache_size_title">גודל מטמון טורנט</string>
     <string name="settings_p2p_cache_size_description">נתוני טורנט שהורדו נשמרים במכשיר זה להפעלה חוזרת מהירה יותר</string>
+    <string name="settings_p2p_cache_memory_only">זיכרון בלבד</string>
+    <string name="settings_p2p_cache_memory_only_description">נתוני הטורנט נשארים ב-RAM ואינם נכתבים לאחסון לעולם. חזרה אחורה מורידה אותם מחדש.</string>
     <string name="settings_p2p_cache_none">ללא מטמון קבוע</string>
     <string name="settings_p2p_cache_2_gb">&#x200E;2 GB</string>
     <string name="settings_p2p_cache_5_gb">&#x200E;5 GB</string>
@@ -2011,7 +2028,6 @@
     <string name="player_more_open_external">פתיחה בנגן חיצוני</string>
     <string name="player_error_no_stream_url">לא סופקה כתובת URL למקור</string>
 
-
     <string name="stream_info_section_source">מקור</string>
     <string name="stream_info_section_file">קובץ</string>
     <string name="stream_info_section_video">וידאו</string>
@@ -2085,6 +2101,7 @@
     <string name="subtitle_dialog_title">כתוביות</string>
     <string name="subtitle_no_builtin">אין כתוביות מובנות זמינות</string>
     <string name="subtitle_loading_addon">הכתוביות מהתוספים נטענות…</string>
+    <string name="subtitle_no_subtitles_found">לא נמצאו כתוביות</string>
     <string name="subtitle_text_color">צבע טקסט</string>
     <string name="subtitle_outline_color">צבע קו מתאר</string>
     <string name="subtitle_reset_defaults">איפוס לברירות מחדל</string>
@@ -2166,7 +2183,6 @@
     <string name="display_mode_refresh">ריענון</string>
     <string name="display_mode_resolution">רזולוציה</string>
 
-
     <string name="search_keyboard_hint">יש ללחוץ על סיום במקלדת לחיפוש</string>
     <string name="search_placeholder">חיפוש סרט או סדרה</string>
     <string name="search_start_title">להתחיל לחפש</string>
@@ -2185,6 +2201,27 @@
 
     <string name="library_syncing">מסנכרן ספריית Trakt…</string>
     <string name="library_title">ספרייה</string>
+    <string name="calendar_title">לוח שנה</string>
+    <string name="calendar_today">היום</string>
+    <string name="calendar_tomorrow">מחר</string>
+    <string name="calendar_yesterday">אתמול</string>
+    <string name="calendar_updating">מתעדכן…</string>
+    <string name="calendar_empty_title">אין פרקים קרובים</string>
+    <string name="calendar_empty_subtitle">פרקים חדשים של סדרות בספרייה שלך ושל סדרות שבצפייה יופיעו כאן</string>
+    <string name="calendar_view_month">חודש</string>
+    <string name="calendar_view_agenda">סדר יום</string>
+    <string name="calendar_previous_month">החודש הקודם</string>
+    <string name="calendar_next_month">החודש הבא</string>
+    <string name="calendar_day_empty">אין שידורים</string>
+    <string name="calendar_aired">שודר</string>
+    <string name="calendar_upcoming">בקרוב</string>
+    <string name="calendar_premiere">בכורה</string>
+    <string name="calendar_next_airing">הבא: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">פרק אחד</item>
+        <item quantity="two">שני פרקים</item>
+        <item quantity="other">%d פרקים</item>
+    </plurals>
     <string name="library_filter_list">רשימה</string>
     <string name="library_filter_type">סוג</string>
     <string name="library_filter_sort">מיון</string>
@@ -2564,6 +2601,7 @@
     <string name="nav_discover">גילוי</string>
     <string name="nav_search">חיפוש</string>
     <string name="nav_library">ספרייה</string>
+    <string name="nav_calendar">לוח שנה</string>
     <string name="nav_addons">תוספים</string>
     <string name="nav_movies">סרטים</string>
     <string name="nav_series">סדרות</string>
@@ -2582,6 +2620,10 @@
     <string name="update_close">סגירה</string>
     <string name="update_open_settings">פתיחת הגדרות</string>
     <string name="update_install">התקנה</string>
+    <string name="update_optimized_install_title">האפליקציה נסגרת במהלך העדכון הזה</string>
+    <string name="update_optimized_install_message">כשההתקנה המותאמת מופעלת, האפליקציה נסגרת בזמן ש-Android מתקין ומבצע אופטימיזציה לעדכון, ואי אפשר לפתוח אותה עד שהתהליך מסתיים. זה יכול לקחת כדקה. זה תקין: יש להמתין ואז לפתוח את האפליקציה שוב.</string>
+    <string name="update_optimized_install_message_reopens">כשההתקנה המותאמת מופעלת, האפליקציה נסגרת בזמן ש-Android מתקין ומבצע אופטימיזציה לעדכון, ואי אפשר לפתוח אותה עד שהתהליך מסתיים. זה יכול לקחת כדקה. זה תקין: האפליקציה נפתחת שוב מעצמה בסיום.</string>
+    <string name="update_use_system_installer">שימוש במתקין של Android ללא אופטימיזציה</string>
     <string name="update_ignore">התעלמות</string>
 
     <!-- Update flow errors -->
@@ -3363,6 +3405,7 @@
     <string name="web_debrid_min_size_gb">גודל מינימלי ב-GB</string>
     <string name="web_debrid_max_size_gb">גודל מקסימלי ב-GB</string>
     <string name="web_debrid_restore_default">שחזור ברירת מחדל</string>
+    <string name="web_debrid_preset_detailed">הגדרה מוכנה מפורטת</string>
     <string name="web_debrid_save_settings">שמירת הגדרות</string>
     <string name="web_debrid_status_load_error">לא ניתן היה לטעון את הגדרות ה-Debrid</string>
 
@@ -3373,12 +3416,12 @@
 
     <!-- Web config page: stream badge import status -->
     <string name="web_stream_badge_importing">מייבא…</string>
-    <string name="web_stream_badge_imported">.כתובת URL של התג יובאה</string>
-    <string name="web_stream_badge_import_error">.ייבוא התג נכשל</string>
-    <string name="web_stream_badge_deleted">.כתובת URL של התג נמחקה</string>
+    <string name="web_stream_badge_imported">כתובת URL של התג יובאה.</string>
+    <string name="web_stream_badge_import_error">ייבוא התג נכשל.</string>
+    <string name="web_stream_badge_deleted">כתובת URL של התג נמחקה.</string>
     <string name="web_stream_badge_load_error">לא ניתן היה לטעון את הגדרות תגי המקורות</string>
-    <string name="web_stream_badge_error_url_required">.יש להזין כתובת URL של JSON לתג</string>
-    <string name="web_stream_badge_error_url_scheme">".כתובת ה-URL של התג חייבת להתחיל ב-http:// או https://</string>
+    <string name="web_stream_badge_error_url_required">יש להזין כתובת URL של JSON לתג.</string>
+    <string name="web_stream_badge_error_url_scheme">כתובת ה-URL של התג חייבת להתחיל ב-http:// או ב-https://.</string>
     <string name="web_stream_badge_error_import_limit">ניתן לייבא עד %1$d כתובות URL של תגים.</string>
 
     <!-- Playback — Buffer & Network settings -->
