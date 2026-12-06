@@ -34,6 +34,9 @@ internal class PlaybackSpeedAwareAudioSink(
     private var bluetoothForcePcm: Boolean = forcePcmForBluetooth
 
     @Volatile
+    private var keepPcmAtUnitSpeed: Boolean = false
+
+    @Volatile
     private var currentInputFormat: Format? = null
 
     @Volatile
@@ -42,6 +45,10 @@ internal class PlaybackSpeedAwareAudioSink(
     fun setInitialPlaybackSpeed(speed: Float) {
         playbackSpeed = normalizeSpeed(speed)
         markPcmFallbackIfNeeded(currentInputFormat, playbackSpeed)
+    }
+
+    fun setKeepPcmAtUnitSpeed(keep: Boolean) {
+        keepPcmAtUnitSpeed = keep
     }
 
     /**
@@ -57,7 +64,7 @@ internal class PlaybackSpeedAwareAudioSink(
         bluetoothForcePcm = enabled
         if (enabled) {
             forcePcmForCurrentSession = true
-        } else if (!startedWithForcedPcm && playbackSpeed == 1f) {
+        } else if (!startedWithForcedPcm && playbackSpeed == 1f && !keepPcmAtUnitSpeed) {
             // Session was not built as PCM-only; leaving Bluetooth can restore passthrough.
             forcePcmForCurrentSession = false
         }
@@ -81,8 +88,13 @@ internal class PlaybackSpeedAwareAudioSink(
         playbackSpeed = normalizeSpeed(playbackParameters.speed)
         var shouldNotify = markPcmFallbackIfNeeded(currentInputFormat, playbackSpeed)
         // Going above 1x latches forcePcm for the session. Clear it when back at 1.0x
-        // so passthrough can recover (unless recovery built us with forcePcm).
-        if (playbackSpeed == 1f && forcePcmForCurrentSession && !startedWithForcedPcm) {
+        // so passthrough can recover (unless recovery, Bluetooth, or Watch Party keeps PCM).
+        if (playbackSpeed == 1f &&
+            forcePcmForCurrentSession &&
+            !startedWithForcedPcm &&
+            !bluetoothForcePcm &&
+            !keepPcmAtUnitSpeed
+        ) {
             forcePcmForCurrentSession = false
             shouldNotify = true
         }
