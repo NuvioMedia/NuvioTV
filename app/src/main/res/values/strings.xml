@@ -1032,6 +1032,10 @@
 
     <string name="autoplay_preload_next_episode">Preload Next Episode Sources</string>
     <string name="autoplay_preload_next_episode_sub">Start searching for sources in the background before the next episode button appears.</string>
+    <string name="autoplay_preload_continue_watching">Preload Continue Watching Sources</string>
+    <string name="autoplay_preload_continue_watching_sub">Search sources in the background for the Continue Watching item you keep focused.</string>
+    <string name="autoplay_preload_detail">Preload Detail Page Sources</string>
+    <string name="autoplay_preload_detail_sub">Search sources in the background for the movie or episode the Play button opens.</string>
 
     <string name="autoplay_reuse_last_link">Reuse Last Link</string>
     <string name="autoplay_reuse_last_link_sub">Auto-play your last working stream for this same movie/episode when cache is still valid</string>

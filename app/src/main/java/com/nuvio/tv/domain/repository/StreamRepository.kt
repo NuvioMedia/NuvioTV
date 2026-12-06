@@ -10,6 +10,9 @@ interface StreamRepository {
     /** Suspends local plugin work while playback owns the device, then resumes the same search. */
     fun setLocalPluginSearchPaused(paused: Boolean)
 
+    /** True while playback owns the device and local plugin searches are suspended. */
+    fun isLocalPluginSearchPaused(): Boolean
+
     /**
      * Fetches streams from all installed addons for a given video ID
      * @param type The content type (movie, series, etc.)

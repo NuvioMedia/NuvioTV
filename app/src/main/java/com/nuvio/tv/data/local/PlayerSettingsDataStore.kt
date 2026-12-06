@@ -399,6 +399,8 @@ data class PlayerSettings(
     val streamAutoPlayReuseBingeGroup: Boolean = false,
     val streamAutoPlayTimeoutSeconds: Int = 10,
     val preloadNextEpisodeSources: Boolean = false,
+    val preloadContinueWatchingSources: Boolean = false,
+    val preloadDetailSources: Boolean = false,
     val stillWatchingEnabled: Boolean = false,
     val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
     val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
@@ -748,6 +750,8 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayReuseBingeGroupKey = booleanPreferencesKey("stream_auto_play_reuse_binge_group")
     private val streamAutoPlayTimeoutSecondsKey = intPreferencesKey("stream_auto_play_timeout_seconds")
     private val preloadNextEpisodeSourcesKey = booleanPreferencesKey("preload_next_episode_sources")
+    private val preloadContinueWatchingSourcesKey = booleanPreferencesKey("preload_continue_watching_sources")
+    private val preloadDetailSourcesKey = booleanPreferencesKey("preload_detail_sources")
     private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled")
     private val stillWatchingEpisodeThresholdKey = intPreferencesKey("still_watching_episode_threshold")
     private val nextEpisodeThresholdModeKey = stringPreferencesKey("next_episode_threshold_mode")
@@ -1190,6 +1194,8 @@ class PlayerSettingsDataStore @Inject constructor(
                     prefs[streamAutoPlayTimeoutSecondsKey]
                 ),
                 preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: false,
+                preloadContinueWatchingSources = prefs[preloadContinueWatchingSourcesKey] ?: false,
+                preloadDetailSources = prefs[preloadDetailSourcesKey] ?: false,
                 stillWatchingEnabled = prefs[stillWatchingEnabledKey] ?: false,
                 stillWatchingEpisodeThreshold = prefs[stillWatchingEpisodeThresholdKey]
                     ?.coerceIn(
@@ -1641,6 +1647,18 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setPreloadNextEpisodeSources(enabled: Boolean) {
         store().edit { prefs ->
             prefs[preloadNextEpisodeSourcesKey] = enabled
+        }
+    }
+
+    suspend fun setPreloadContinueWatchingSources(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[preloadContinueWatchingSourcesKey] = enabled
+        }
+    }
+
+    suspend fun setPreloadDetailSources(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[preloadDetailSourcesKey] = enabled
         }
     }
 
