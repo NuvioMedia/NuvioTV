@@ -251,6 +251,7 @@ internal class HardwareFirstVideoRenderer(
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         super.onQueueInputBuffer(buffer)
         if (!formatHasNoFrameRate || measuredFrameRate > 0f || buffer.isEndOfStream) return
+        if (!needsFrameRateFallback(codecInfo?.name)) return
         sampleTimesUs.add(buffer.timeUs)
         if (sampleTimesUs.size < FRAME_RATE_SAMPLE_COUNT) return
         val rate = estimateFrameRate(sampleTimesUs)
@@ -367,6 +368,13 @@ internal class HardwareFirstVideoRenderer(
 }
 
 private const val FRAME_RATE_TAG = "NuvioFrameRate"
+
+/**
+ * Decoders known to assume 60 fps when the codec is configured without a frame rate (measured on
+ * a MediaTek MT9689 / Android TV 14 projector, `c2.mtk.*`). Other decoders are left untouched.
+ */
+internal fun needsFrameRateFallback(decoderName: String?): Boolean =
+    decoderName?.startsWith("c2.mtk.") == true
 private const val FRAME_RATE_SAMPLE_COUNT = 96
 private const val FRAME_RATE_MAX_ATTEMPTS = 3
 private val STANDARD_FRAME_RATES = floatArrayOf(
