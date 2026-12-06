@@ -214,6 +214,20 @@ internal fun PlaybackStreamSelectionSection(
     )
 
     SettingsToggleRow(
+        title = stringResource(R.string.autoplay_preload_continue_watching),
+        subtitle = stringResource(R.string.autoplay_preload_continue_watching_sub),
+        checked = settings.preloadContinueWatchingSources,
+        onToggle = { onUpdate { setPreloadContinueWatchingSources(!settings.preloadContinueWatchingSources) } }
+    )
+
+    SettingsToggleRow(
+        title = stringResource(R.string.autoplay_preload_detail),
+        subtitle = stringResource(R.string.autoplay_preload_detail_sub),
+        checked = settings.preloadDetailSources,
+        onToggle = { onUpdate { setPreloadDetailSources(!settings.preloadDetailSources) } }
+    )
+
+    SettingsToggleRow(
         title = stringResource(R.string.autoplay_reuse_last_link),
         subtitle = stringResource(R.string.autoplay_reuse_last_link_sub),
         checked = settings.streamReuseLastLinkEnabled,

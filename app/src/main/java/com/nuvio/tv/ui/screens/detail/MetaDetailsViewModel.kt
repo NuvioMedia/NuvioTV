@@ -125,6 +125,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val episodeShuffleStore: com.nuvio.tv.data.local.EpisodeShuffleStore,
     private val episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffle,
     private val playerSettingsDataStore: PlayerSettingsDataStore,
+    private val streamSourcePreloader: com.nuvio.tv.core.streams.StreamSourcePreloader,
     private val profileManager: ProfileManager,
     private val metaDetailsSessionState: MetaDetailsSessionState,
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
@@ -209,6 +210,7 @@ class MetaDetailsViewModel @Inject constructor(
         observeEpisodeOptionsOverlayStyle()
         observeOverallRatingsVisibility()
         observeDetailImdbRatingsVisibility()
+        observeStreamPreload()
         viewModelScope.launch {
             layoutPreferenceDataStore.posterCardCornerRadiusDp
                 .collect { _posterCardCornerRadiusDp.value = it }
@@ -3543,6 +3545,24 @@ class MetaDetailsViewModel @Inject constructor(
         existing.forEach { trailer -> merged.putIfAbsent(keyOf(trailer), trailer) }
         incoming.forEach { trailer -> merged.putIfAbsent(keyOf(trailer), trailer) }
         return merged.values.toList()
+    }
+
+    /** Follows the Play/Resume target so its sources are searched before the user opens them. */
+    private fun observeStreamPreload() {
+        viewModelScope.launch {
+            combine(
+                uiState,
+                playerSettingsDataStore.playerSettings
+                    .map { it.preloadDetailSources }
+                    .distinctUntilChanged()
+            ) { state, enabled -> if (enabled) state.streamPreloadMedia() else null }
+                .collect { media ->
+                    streamSourcePreloader.preload(
+                        com.nuvio.tv.core.streams.StreamPreloadOrigin.DETAILS,
+                        media
+                    )
+                }
+        }
     }
 
     override fun onCleared() {
