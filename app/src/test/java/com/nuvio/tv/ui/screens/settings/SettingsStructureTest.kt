@@ -36,6 +36,16 @@ class SettingsStructureTest {
     }
 
     @Test
+    fun `buffer and network stays visible for libmpv when ipv4 only is enabled`() {
+        assertTrue(
+            PlaybackSection.BUFFER_NETWORK in visiblePlaybackSections(
+                PlayerSettings(internalPlayerEngine = InternalPlayerEngine.MVP_PLAYER),
+                ipv4Only = true
+            )
+        )
+    }
+
+    @Test
     fun `audio and video are separate sections`() {
         val sections = visiblePlaybackSections(PlayerSettings())
         assertTrue(PlaybackSection.AUDIO in sections)

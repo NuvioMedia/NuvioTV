@@ -3471,6 +3471,9 @@
     <string name="playback_reset_to_default">Reset to Default</string>
     <string name="playback_net_custom">Custom Network</string>
     <string name="playback_net_custom_sub">Use multiple parallel connections to fetch progressive streams. When off, a single connection is used.</string>
+    <string name="playback_net_ipv4_only">Use IPv4 only</string>
+    <string name="playback_net_ipv4_only_sub">Connect over IPv4 for addons and ExoPlayer when available. Keeps IPv6-only servers working. Does not affect libmpv or external players. Restarts the app.</string>
+    <string name="playback_net_ipv4_only_other_players">Libmpv and external players still use IPv6 when available, so links tied to the IP address that requested them may not start. Use ExoPlayer with this setting.</string>
     <string name="playback_net_parallel">Parallel Connections</string>
     <string name="playback_net_parallel_sub">Use multiple connections in parallel for fetching streams. Activate when you experience buffering although your download speed is definitely more than sufficient.</string>
     <string name="playback_net_connection_count">Connection Count</string>
