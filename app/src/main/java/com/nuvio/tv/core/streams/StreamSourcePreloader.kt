@@ -24,7 +24,7 @@ import javax.inject.Singleton
 
 /**
  * Starts source searches in the background for titles the user is likely to play next: the
- * cards shown in Continue Watching and the detail page's Play/Resume target.
+ * focused Continue Watching card and the detail page's Play/Resume target.
  *
  * Searches go through [StreamRepository.getStreamsFromAllAddons] with the same arguments as the
  * stream screen, so they warm the shared search session it observes and opening playback reuses

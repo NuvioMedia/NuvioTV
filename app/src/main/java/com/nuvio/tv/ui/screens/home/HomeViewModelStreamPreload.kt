@@ -22,8 +22,8 @@ internal fun ContinueWatchingItem.streamPreloadMedia(): StreamSourcePreloader.Me
     )
 }
 
-/** Called when a Continue Watching card is shown; searches its sources in the background. */
-fun HomeViewModel.onContinueWatchingCardShown(item: ContinueWatchingItem) {
+/** Called when a Continue Watching card keeps focus; searches its sources in the background. */
+fun HomeViewModel.onContinueWatchingCardFocused(item: ContinueWatchingItem) {
     if (!streamSourcePreloader.isEnabled(StreamPreloadOrigin.CONTINUE_WATCHING)) return
     streamSourcePreloader.preload(StreamPreloadOrigin.CONTINUE_WATCHING, item.streamPreloadMedia())
 }

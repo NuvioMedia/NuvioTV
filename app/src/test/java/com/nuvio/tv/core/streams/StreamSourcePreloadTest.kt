@@ -43,6 +43,7 @@ class StreamSourcePreloadTest {
 
         // Occupy both workers so later requests wait in the queue.
         queue.offer(target(StreamPreloadOrigin.CONTINUE_WATCHING, "busy-1"))
+        runCurrent()
         queue.offer(target(StreamPreloadOrigin.CONTINUE_WATCHING, "busy-2"))
         runCurrent()
         queue.offer(target(StreamPreloadOrigin.CONTINUE_WATCHING, "cw"))
@@ -65,6 +66,35 @@ class StreamSourcePreloadTest {
         runCurrent()
         assertEquals("cw", searched.last())
         assertEquals(5, searched.size)
+    }
+
+    @Test
+    fun `a newer focused card replaces an older one that has not started`() = runTest {
+        val searched = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val queue = StreamPreloadQueue(
+            scope = backgroundScope,
+            profileId = { 1 },
+            enabled = { true },
+            paused = { false },
+            search = { target ->
+                if (target.videoId.startsWith("busy")) gate.await()
+                searched += target.videoId
+                true
+            },
+            nowMs = { 0L }
+        )
+
+        queue.offer(target(StreamPreloadOrigin.DETAILS, "busy-1"))
+        runCurrent()
+        queue.offer(target(StreamPreloadOrigin.DETAILS, "busy-2"))
+        runCurrent()
+        queue.offer(target(StreamPreloadOrigin.CONTINUE_WATCHING, "first-card"))
+        queue.offer(target(StreamPreloadOrigin.CONTINUE_WATCHING, "second-card"))
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(setOf("busy-1", "busy-2", "second-card"), searched.toSet())
     }
 
     @Test

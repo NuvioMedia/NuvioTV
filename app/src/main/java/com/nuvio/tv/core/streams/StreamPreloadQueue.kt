@@ -18,9 +18,9 @@ enum class StreamPreloadOrigin {
  * Bounded background consumers of the repository's shared stream-search sessions.
  *
  * The queue never stores stream results itself: each search only warms the session the
- * stream screen and the player observe afterwards. Detail-page requests jump ahead of the
- * Continue Watching cards left behind while browsing, and a newer detail target replaces
- * an older one that has not started yet.
+ * stream screen and the player observe afterwards. Only the latest request of each origin
+ * waits in the queue (the focused Continue Watching card, the detail page's Play target),
+ * replacing an older one that has not started yet, and detail-page requests run first.
  */
 class StreamPreloadQueue(
     scope: CoroutineScope,
@@ -71,13 +71,10 @@ class StreamPreloadQueue(
         val key = Key(target.profileId, target.type, target.videoId, target.season, target.episode)
         synchronized(lock) {
             if (key in pending || (cooldownUntil[key] ?: 0L) > nowMs()) return
-            if (target.origin == StreamPreloadOrigin.DETAILS) {
-                val obsolete = queue.filter {
-                    it.target.origin == StreamPreloadOrigin.DETAILS && it.target.profileId == target.profileId
-                }
-                queue.removeAll(obsolete.toSet())
-                obsolete.forEach { pending.remove(it.key) }
-            }
+            // The user moved on: an older target of the same origin that has not started is obsolete.
+            val obsolete = queue.filter { it.target.origin == target.origin && it.target.profileId == target.profileId }
+            queue.removeAll(obsolete.toSet())
+            obsolete.forEach { pending.remove(it.key) }
             if (queue.size >= MAX_QUEUED) {
                 if (target.origin != StreamPreloadOrigin.DETAILS) return
                 val evicted = queue.indexOfLast { it.target.origin != StreamPreloadOrigin.DETAILS }

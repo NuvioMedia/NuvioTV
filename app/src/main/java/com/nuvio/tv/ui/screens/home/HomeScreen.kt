@@ -48,7 +48,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.isSeriesLikeType
 import com.nuvio.tv.ui.components.ErrorState
 import com.nuvio.tv.ui.components.LoadingIndicator
-import com.nuvio.tv.ui.components.LocalContinueWatchingCardShown
+import com.nuvio.tv.ui.components.LocalContinueWatchingCardFocused
 import com.nuvio.tv.ui.components.LocalStartupLoadingState
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.shouldShowHomeStartupLoader
@@ -272,10 +272,10 @@ fun HomeScreen(
         }
     }
 
-    val onContinueWatchingCardShown = remember(viewModel) {
-        { item: ContinueWatchingItem -> viewModel.onContinueWatchingCardShown(item) }
+    val onContinueWatchingCardFocused = remember(viewModel) {
+        { item: ContinueWatchingItem -> viewModel.onContinueWatchingCardFocused(item) }
     }
-    CompositionLocalProvider(LocalContinueWatchingCardShown provides onContinueWatchingCardShown) {
+    CompositionLocalProvider(LocalContinueWatchingCardFocused provides onContinueWatchingCardFocused) {
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
