@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.tv.ui.util.isRtlLayout
 
 // Each preview scrolls by a whole number of card periods per cycle so the RepeatMode.Restart loop
 // lands on a pixel-identical frame and the snap back is invisible.
@@ -357,7 +359,7 @@ fun CardCwStylePreview(
             .clip(RoundedCornerShape(NuvioTheme.radii.sm))
             .background(bgColor)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().mirrorInRtl()) {
             val w = size.width
             val h = size.height
             // Match real CARD: width = portraitBaseWidth * 1.24, height = width / 1.77.
@@ -434,7 +436,7 @@ fun WideCwStylePreview(
             .clip(RoundedCornerShape(NuvioTheme.radii.sm))
             .background(NuvioTheme.colors.Background)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().mirrorInRtl()) {
             val w = size.width
             val h = size.height
             // Match real WIDE: height = width * 0.4, so the card is 2.5:1 and must fit the panel.
@@ -519,7 +521,7 @@ fun PosterCwStylePreview(
             .clip(RoundedCornerShape(NuvioTheme.radii.sm))
             .background(bgColor)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize().mirrorInRtl()) {
             val w = size.width
             val h = size.height
             // Match real POSTER: 2:3 catalog card with a compact title block under the art.
@@ -595,6 +597,10 @@ private fun LayoutPreviewFrame(
             .clip(RoundedCornerShape(NuvioTheme.radii.sm))
             .background(background)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize(), onDraw = onDraw)
+        Canvas(modifier = Modifier.fillMaxSize().mirrorInRtl(), onDraw = onDraw)
     }
 }
+
+@Composable
+private fun Modifier.mirrorInRtl(): Modifier =
+    if (isRtlLayout()) graphicsLayer { scaleX = -1f } else this
