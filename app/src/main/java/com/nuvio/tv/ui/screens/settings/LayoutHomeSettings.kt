@@ -198,8 +198,12 @@ internal fun LayoutHomeContentSection(
             onEvent(LayoutSettingsEvent.SetHomeImdbRatingsVisibility(visibility))
         }
     )
-    // Classic and Grid only show descriptions in the hero carousel.
-    if (uiState.selectedLayout == HomeLayout.MODERN || uiState.heroSectionEnabled) {
+    // Grid only shows descriptions in the hero carousel, Classic also in expanded cards.
+    if (
+        uiState.selectedLayout == HomeLayout.MODERN ||
+        uiState.heroSectionEnabled ||
+        (uiState.selectedLayout == HomeLayout.CLASSIC && uiState.focusedPosterBackdropExpandEnabled)
+    ) {
         SettingsToggleRow(
             title = stringResource(R.string.layout_hero_description_auto_scroll),
             subtitle = stringResource(R.string.layout_hero_description_auto_scroll_sub),
@@ -249,6 +253,12 @@ internal fun LayoutSidebarSection(
         selectedLocation = uiState.discoverLocation,
         rememberedLocation = uiState.lastNonOffDiscoverLocation,
         onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_hide_calendar),
+        subtitle = stringResource(R.string.layout_hide_calendar_sub),
+        checked = uiState.hideCalendar,
+        onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
     )
 }
 

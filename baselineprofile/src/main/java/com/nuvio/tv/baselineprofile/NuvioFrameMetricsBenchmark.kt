@@ -69,7 +69,7 @@ class NuvioFrameMetricsBenchmark {
         var degraded: JourneyResult? = null
         // The labels of the journeys are the English ones, so the device locale is pinned for
         // the whole measurement, exactly like the profile generator does it.
-        device.withEnglishLocale {
+        device.withEnglishLocale(packageName) {
             benchmarkRule.measureRepeated(
                 packageName = packageName,
                 metrics = listOf(FrameTimingMetric()),

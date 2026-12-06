@@ -3,6 +3,7 @@ package com.nuvio.tv.data.local
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -136,6 +137,11 @@ val AVAILABLE_TMDB_LANGUAGES = AVAILABLE_SUBTITLE_LANGUAGES + listOf(
     SubtitleLanguage("en-GB", "English (United Kingdom)"),
 )
 
+private fun isSubtitleLanguageChoice(language: String?): Boolean {
+    val normalized = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+    return normalized != "none" && normalized != SUBTITLE_LANGUAGE_FORCED
+}
+
 /**
  * Data class representing subtitle style settings
  */
@@ -166,6 +172,12 @@ data class SubtitleStyleSettings(
     val fileColorBrightness: Float = 1f,
     val customizeAss: Boolean = false
 ) {
+    val hasPreferredSubtitleLanguage: Boolean
+        get() = isSubtitleLanguageChoice(preferredLanguage) || isSubtitleLanguageChoice(secondaryPreferredLanguage)
+
+    val filtersToPreferredLanguages: Boolean
+        get() = showOnlyPreferredLanguages && hasPreferredSubtitleLanguage
+
     /**
      * The style to render with: on HDR/Dolby Vision video with the override enabled, the HDR text
      * color replaces the text color and every subtitle color is dimmed by the HDR brightness.
@@ -366,7 +378,7 @@ data class PlayerSettings(
     /** The current chapter's title above the progress bar, when chapters are shown. */
     val chapterTitleEnabled: Boolean = true,
     val mpvHi10pGnextSoftwareFallbackEnabled: Boolean = false,
-    val mpvHardwareDecodeMode: MpvHardwareDecodeMode = MpvHardwareDecodeMode.AUTO_SAFE,
+    val mpvHardwareDecodeMode: MpvHardwareDecodeMode = MpvHardwareDecodeMode.HARDWARE_DIRECT,
     // Display settings
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
@@ -1716,7 +1728,7 @@ class PlayerSettingsDataStore @Inject constructor(
         return when (value) { "BY_LANGUAGE" -> SubtitleOrganizationMode.BY_LANGUAGE; "BY_ADDON" -> SubtitleOrganizationMode.BY_ADDON; else -> SubtitleOrganizationMode.NONE }
     }
     private fun parseMpvHardwareDecodeMode(value: String?): MpvHardwareDecodeMode {
-        return when (value) { "HARDWARE_COPY" -> MpvHardwareDecodeMode.HARDWARE_COPY; "HARDWARE_DIRECT" -> MpvHardwareDecodeMode.HARDWARE_DIRECT; "DISABLED" -> MpvHardwareDecodeMode.DISABLED; "LEGACY_DIRECT_COPY" -> MpvHardwareDecodeMode.LEGACY_DIRECT_COPY; else -> MpvHardwareDecodeMode.AUTO_SAFE }
+        return when (value) { "AUTO_SAFE" -> MpvHardwareDecodeMode.AUTO_SAFE; "HARDWARE_COPY" -> MpvHardwareDecodeMode.HARDWARE_COPY; "DISABLED" -> MpvHardwareDecodeMode.DISABLED; "LEGACY_DIRECT_COPY" -> MpvHardwareDecodeMode.LEGACY_DIRECT_COPY; else -> MpvHardwareDecodeMode.HARDWARE_DIRECT }
     }
 
     private fun normalizeSelectableLanguageCode(language: String): String {
@@ -1859,12 +1871,26 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setChapterTitleEnabled(enabled: Boolean) { store().edit { it[chapterTitleEnabledKey] = enabled } }
 
     // Subtitle styles
-    suspend fun setSubtitlePreferredLanguage(language: String) { store().edit { it[subtitlePreferredLanguageKey] = normalizeSelectableLanguageCode(language.ifBlank { SubtitleLanguageOption.DEVICE }) } }
+    suspend fun setSubtitlePreferredLanguage(language: String) {
+        store().edit { prefs ->
+            prefs[subtitlePreferredLanguageKey] = normalizeSelectableLanguageCode(language.ifBlank { SubtitleLanguageOption.DEVICE })
+            clearShowOnlyPreferredWithoutLanguage(prefs)
+        }
+    }
     suspend fun setSubtitleSecondaryLanguage(language: String?) {
         store().edit { prefs ->
             val normalizedLanguage = language?.takeIf { it.isNotBlank() }?.let(::normalizeSelectableLanguageCode)
             if (normalizedLanguage != null) prefs[subtitleSecondaryLanguageKey] = normalizedLanguage
             else prefs.remove(subtitleSecondaryLanguageKey)
+            clearShowOnlyPreferredWithoutLanguage(prefs)
+        }
+    }
+
+    private fun clearShowOnlyPreferredWithoutLanguage(prefs: MutablePreferences) {
+        if (!isSubtitleLanguageChoice(prefs[subtitlePreferredLanguageKey] ?: SubtitleLanguageOption.DEVICE) &&
+            !isSubtitleLanguageChoice(prefs[subtitleSecondaryLanguageKey])
+        ) {
+            prefs[subtitleShowOnlyPreferredLanguagesKey] = false
         }
     }
     suspend fun setSubtitleSize(size: Int, ass: Boolean = false) {
@@ -2009,7 +2035,9 @@ class PlayerSettingsDataStore @Inject constructor(
 
     suspend fun setSubtitleShowOnlyPreferredLanguages(enabled: Boolean) {
         store().edit { prefs ->
-            prefs[subtitleShowOnlyPreferredLanguagesKey] = enabled
+            prefs[subtitleShowOnlyPreferredLanguagesKey] = enabled &&
+                (isSubtitleLanguageChoice(prefs[subtitlePreferredLanguageKey] ?: SubtitleLanguageOption.DEVICE) ||
+                    isSubtitleLanguageChoice(prefs[subtitleSecondaryLanguageKey]))
         }
     }
 

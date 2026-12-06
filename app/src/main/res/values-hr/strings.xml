@@ -144,6 +144,15 @@
     <string name="cw_new_episode">Nova epizoda</string>
     <string name="cw_new_episode_short">Novo</string>
     <string name="cw_new_season">Nova sezona</string>
+    <string name="cw_premiere">Premijera</string>
+    <string name="cw_premiere_date">Premijera %1$s</string>
+    <string name="cw_premiere_today">Premijera danas</string>
+    <string name="cw_premiere_tomorrow">Premijera sutra</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premijera za %d dan</item>
+        <item quantity="few">Premijera za %d dana</item>
+        <item quantity="other">Premijera za %d dana</item>
+    </plurals>
     <string name="cw_resume">Nastavi</string>
     <string name="cw_percent_watched">Pogledano %1$d%%</string>
     <string name="cw_hours_min_left">Preostalo %1$dh %2$dm</string>
@@ -914,6 +923,8 @@
     <string name="dv7_mode_strip_dv_desc">Uklanja Dolby Vision RPU sloj iz svih streamova.</string>
     <string name="audio_dv5_to_dv81_title">Pretvori DV5 u DV8.1</string>
     <string name="audio_dv5_to_dv81_sub">Signaliziraj streamove profila 5 kao profil 8.1 za izlaz kompatibilan s HDR10. Pomaže na uređajima bez nativnog DV5 dekodera.</string>
+    <string name="audio_zero_dovi_l5_title">Zanemari Dolby Vision metapodatke o crnim trakama (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">Poništava pomake aktivnog područja Dolby Vision L5 tijekom reprodukcije. Ispravlja tamnije ili prozirne trake uz rubove crnih traka na datotekama s neispravnim L5 metapodacima.</string>
     <string name="audio_strip_hdr10plus_title">Ukloni HDR10+ metapodatke</string>
     <string name="audio_strip_hdr10plus_sub">Ukloni HDR10+ dinamičke metapodatke iz streamova. Kada je uključena i pretvorba u DV8.1, uklanjanje se izvodi nakon pretvorbe.</string>
     <string name="audio_dv7_preserve_mapping_title">Zadrži DV mapiranje (DV7 u DV8.1)</string>
@@ -946,6 +957,7 @@
     <string name="sub_use_forced_subtitles_desc">Preferiraj prisilne titlove kada se zvuk podudara s jezikom titlova; ako nisu dostupni, ne odabiri ništa</string>
     <string name="sub_show_only_preferred_languages">Prikaži samo preferirane jezike</string>
     <string name="sub_show_only_preferred_languages_desc">Sakrij sve ostale jezike titlova s popisa za odabir</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Najprije odaberi preferirani ili sekundarni jezik titlova</string>
     <string name="sub_strip_sdh">Ukloni SDH titlove</string>
     <string name="sub_strip_sdh_desc">Sakrij opise zvukova i oznake govornika iz tekstualnih titlova</string>
     <string name="sub_organization">Organizacija titlova</string>
@@ -1113,6 +1125,7 @@
     <string name="layout_discover_location_in_sidebar_desc">Otkrij dobiva vlastitu stavku u bočnoj traci.</string>
     <string name="layout_poster_labels">Prikaži natpise postera</string>
     <string name="layout_poster_labels_sub">Prikaži naslove ispod postera u redovima, mreži i prikazu svega.</string>
+    <string name="layout_modern_poster_labels_sub">Prikaži naslov i godinu ispod postera u redovima na Početnoj.</string>
     <string name="layout_addon_name">Prikaži naziv dodatka</string>
     <string name="layout_addon_name_sub">Prikaži naziv izvora ispod naslova kataloga.</string>
     <string name="layout_catalog_type">Prikaži vrstu kataloga</string>
@@ -1137,6 +1150,8 @@
     <string name="layout_cw_enabled_sub">Prikaži red Nastavi gledati na početnom zaslonu.</string>
     <string name="layout_use_episode_thumbnails_cw">Koristi sličice epizoda u Nastavi gledati</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Koristi sličice epizoda kao zadanu sliku. Kada je isključeno, koristi se pozadina.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Koristi sličice epizoda u kalendaru</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Kartice postera ne prikazuju sličice epizoda, pa se ovo odnosi samo na kalendar epizoda. Kada je isključeno, koristi se pozadina.</string>
     <string name="layout_season_posters">Posteri sezona</string>
     <string name="layout_season_posters_sub">Prikaži sezone kao postere umjesto tekstualnih kartica kada su dostupni.</string>
     <string name="layout_blur_unwatched">Zamuti nepogledane epizode</string>
@@ -1151,6 +1166,8 @@
     <string name="layout_episode_options_overlay_blur_desc">Koristi prikaz preko cijelog zaslona sa zamućenom grafikom epizode.</string>
     <string name="layout_blur_cw_next_up">Zamuti nepogledano u Nastavi gledati</string>
     <string name="layout_blur_cw_next_up_sub">Zamuti sličice nepogledanih epizoda u Nastavi gledati kako bi se izbjegli spojleri.</string>
+    <string name="layout_blur_calendar">Zamuti nepogledano u kalendaru</string>
+    <string name="layout_blur_calendar_sub">Kartice postera ne prikazuju sličice epizoda, pa se ovo odnosi samo na kalendar epizoda.</string>
     <string name="layout_next_up_furthest_episode">Sljedeće od najdalje epizode</string>
     <string name="layout_next_up_furthest_episode_sub">Prikaži sljedeću epizodu na temelju najdalje pogledane epizode. Isključi za ponovna gledanja kako bi se koristila zadnje gledana epizoda.</string>
     <string name="layout_show_unaired_next_up">Prikaži neemitirane sljedeće epizode</string>
@@ -1497,6 +1514,8 @@
     <string name="debrid_formatter_configure">Otvori web uređivač</string>
     <string name="debrid_formatter_reset_title">Poništi oblikovanje</string>
     <string name="debrid_formatter_reset_subtitle">Vrati zadano oblikovanje izvora.</string>
+    <string name="debrid_format_server_results">Koristi za medijske poslužitelje</string>
+    <string name="debrid_format_server_results_description">Prikaži rezultate medijskih poslužitelja s ovim predlošcima umjesto njihovih uobičajenih detalja.</string>
     <string name="debrid_formatter_qr_instruction">Skeniraj ovaj QR kôd mobitelom za konfiguraciju postavki Debrid izvora.</string>
     <string name="settings_stream_badges_section">Fusion stil</string>
     <string name="settings_stream_size_badges_title">Oznake veličine</string>
@@ -1907,6 +1926,8 @@
     <string name="settings_p2p_profile_fast_description">Koristi više veza s peerovima za zahtjevne torrente ili torrente visokog bitratea</string>
     <string name="settings_p2p_cache_size_title">Veličina torrent predmemorije</string>
     <string name="settings_p2p_cache_size_description">Preuzeti torrent podaci koji se čuvaju na ovom uređaju za brže ponovne reprodukcije</string>
+    <string name="settings_p2p_cache_memory_only">Samo memorija</string>
+    <string name="settings_p2p_cache_memory_only_description">Torrent podaci ostaju u RAM-u i nikad se ne zapisuju u pohranu. Premotavanje unatrag ponovno ih preuzima.</string>
     <string name="settings_p2p_cache_none">Bez trajne predmemorije</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -2069,7 +2090,7 @@
     <string name="subtitle_dialog_title">Titlovi</string>
     <string name="subtitle_no_builtin">Nema dostupnih ugrađenih titlova</string>
     <string name="subtitle_loading_addon">Učitavanje titlova iz dodataka\u2026</string>
-    <string name="subtitle_no_addon">Nema dostupnih titlova iz dodataka</string>
+    <string name="subtitle_no_subtitles_found">Nisu pronađeni titlovi</string>
     <string name="subtitle_text_color">Boja teksta</string>
     <string name="subtitle_outline_color">Boja obruba</string>
     <string name="subtitle_reset_defaults">Vrati zadano</string>
@@ -2170,6 +2191,27 @@
 
     <string name="library_syncing">Sinkronizacija Trakt biblioteke\u2026</string>
     <string name="library_title">Biblioteka</string>
+    <string name="calendar_title">Kalendar</string>
+    <string name="calendar_today">Danas</string>
+    <string name="calendar_tomorrow">Sutra</string>
+    <string name="calendar_yesterday">Jučer</string>
+    <string name="calendar_updating">Ažuriranje…</string>
+    <string name="calendar_empty_title">Nema nadolazećih epizoda</string>
+    <string name="calendar_empty_subtitle">Ovdje se prikazuju nove epizode serija iz tvoje biblioteke i serija koje gledaš</string>
+    <string name="calendar_view_month">Mjesec</string>
+    <string name="calendar_view_agenda">Raspored</string>
+    <string name="calendar_previous_month">Prethodni mjesec</string>
+    <string name="calendar_next_month">Sljedeći mjesec</string>
+    <string name="calendar_day_empty">Ništa se ne emitira</string>
+    <string name="calendar_aired">Emitirano</string>
+    <string name="calendar_upcoming">Uskoro</string>
+    <string name="calendar_premiere">Premijera</string>
+    <string name="calendar_next_airing">Sljedeće: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d epizoda</item>
+        <item quantity="few">%d epizode</item>
+        <item quantity="other">%d epizoda</item>
+    </plurals>
     <string name="library_filter_list">Popis</string>
     <string name="library_filter_type">Vrsta</string>
     <string name="library_filter_sort">Sortiranje</string>
@@ -2545,6 +2587,7 @@
     <string name="nav_discover">Otkrij</string>
     <string name="nav_search">Pretraži</string>
     <string name="nav_library">Biblioteka</string>
+    <string name="nav_calendar">Kalendar</string>
     <string name="nav_addons">Dodaci</string>
     <string name="nav_movies">Filmovi</string>
     <string name="nav_series">Serije</string>
@@ -2563,6 +2606,10 @@
     <string name="update_close">Zatvori</string>
     <string name="update_open_settings">Otvori postavke</string>
     <string name="update_install">Instaliraj</string>
+    <string name="update_optimized_install_title">Aplikacija se zatvara tijekom ovog ažuriranja</string>
+    <string name="update_optimized_install_message">Uz uključene optimizirane instalacije, aplikacija se zatvara dok Android instalira i optimizira ažuriranje te se ne može otvoriti dok to ne završi. To može potrajati otprilike minutu. To je normalno: pričekaj, a zatim ponovno otvori aplikaciju.</string>
+    <string name="update_optimized_install_message_reopens">Uz uključene optimizirane instalacije, aplikacija se zatvara dok Android instalira i optimizira ažuriranje te se ne može otvoriti dok to ne završi. To može potrajati otprilike minutu. To je normalno: aplikacija se sama ponovno otvara kada završi.</string>
+    <string name="update_use_system_installer">Koristi Android instalacijski program bez optimizacije</string>
     <string name="update_ignore">Zanemari</string>
 
     <!-- Pogreške ažuriranja -->
@@ -3334,6 +3381,7 @@
     <string name="web_debrid_min_size_gb">Min. veličina GB</string>
     <string name="web_debrid_max_size_gb">Maks. veličina GB</string>
     <string name="web_debrid_restore_default">Vrati zadano</string>
+    <string name="web_debrid_preset_detailed">Detaljni predložak</string>
     <string name="web_debrid_save_settings">Spremi postavke</string>
     <string name="web_debrid_status_load_error">Nije moguće učitati Debrid postavke</string>
 

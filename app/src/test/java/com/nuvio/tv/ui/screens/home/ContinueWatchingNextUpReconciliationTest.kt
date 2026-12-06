@@ -16,7 +16,9 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(existing),
             resolvedItems = emptyList(),
             conclusivelyProcessedContentIds = emptySet(),
-            dismissedNextUpKeys = emptySet()
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = emptyMap(),
+            nextUpFromFurthestEpisode = true
         )
 
         assertEquals(listOf(existing), result)
@@ -32,7 +34,9 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(stale, unrelated, inProgress),
             resolvedItems = emptyList(),
             conclusivelyProcessedContentIds = setOf("completed"),
-            dismissedNextUpKeys = emptySet()
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = emptyMap(),
+            nextUpFromFurthestEpisode = true
         )
 
         assertFalse(result.contains(stale))
@@ -49,7 +53,9 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(stale),
             resolvedItems = listOf(resolved),
             conclusivelyProcessedContentIds = setOf("series"),
-            dismissedNextUpKeys = emptySet()
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
         )
 
         assertEquals(listOf(resolved), result)
@@ -64,10 +70,288 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(inProgress),
             resolvedItems = listOf(resolved),
             conclusivelyProcessedContentIds = setOf("series"),
-            dismissedNextUpKeys = emptySet()
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
         )
 
         assertEquals(listOf(inProgress), result)
+    }
+
+    @Test
+    fun `older seed resolution replaces stale unfinished episode`() {
+        val staleResume = inProgress("series", lastWatched = 100L)
+        val resolved = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L,
+            sortTimestamp = 50L
+        )
+
+        val result = reconcileConclusiveNextUpItems(
+            currentItems = listOf(staleResume),
+            resolvedItems = listOf(resolved),
+            conclusivelyProcessedContentIds = setOf("series"),
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
+        )
+
+        assertEquals(listOf(resolved), result)
+    }
+
+    @Test
+    fun `older seed resolution preserves a newer unfinished episode`() {
+        val activeResume = inProgress("series", lastWatched = 300L)
+        val resolved = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L
+        )
+
+        val result = reconcileConclusiveNextUpItems(
+            currentItems = listOf(activeResume),
+            resolvedItems = listOf(resolved),
+            conclusivelyProcessedContentIds = setOf("series"),
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
+        )
+
+        assertEquals(listOf(activeResume), result)
+    }
+
+    @Test
+    fun `older seed resolution preserves later episode resume`() {
+        val laterResume = inProgress(
+            contentId = "series",
+            season = 1,
+            episode = 5,
+            lastWatched = 100L
+        )
+        val resolvedFromEarlierCompletion = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 5,
+            seedSeason = 1,
+            seedEpisode = 4,
+            lastWatched = 200L
+        )
+
+        val result = reconcileConclusiveNextUpItems(
+            currentItems = listOf(laterResume),
+            resolvedItems = listOf(resolvedFromEarlierCompletion),
+            conclusivelyProcessedContentIds = setOf("series"),
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = completedSeedsByContent(resolvedFromEarlierCompletion),
+            nextUpFromFurthestEpisode = true
+        )
+
+        assertEquals(listOf(laterResume), result)
+    }
+
+    @Test
+    fun `dismissed older seed resolution still removes stale unfinished episode`() {
+        val staleResume = inProgress("series", lastWatched = 100L)
+        val resolved = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L
+        )
+
+        val result = reconcileConclusiveNextUpItems(
+            currentItems = listOf(staleResume),
+            resolvedItems = listOf(resolved),
+            conclusivelyProcessedContentIds = setOf("series"),
+            dismissedNextUpKeys = setOf(nextUpDismissKey("series", 1, 3)),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
+        )
+
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun `conclusive older seed without next up removes stale unfinished episode`() {
+        val staleResume = inProgress("series", lastWatched = 100L)
+
+        val result = reconcileConclusiveNextUpItems(
+            currentItems = listOf(staleResume),
+            resolvedItems = emptyList(),
+            conclusivelyProcessedContentIds = setOf("series"),
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = mapOf(
+                "series" to listOf(CompletedEpisodeSeed(season = 1, episode = 2, completedAt = 200L))
+            ),
+            nextUpFromFurthestEpisode = true
+        )
+
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun `newer completed episode next up replaces older unfinished episode`() {
+        val staleResume = inProgress("series", lastWatched = 100L)
+        val next = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(staleResume),
+            nextUpItems = listOf(next)
+        )
+
+        assertEquals(listOf(next), result)
+    }
+
+    @Test
+    fun `newer unfinished episode continues to suppress older next up`() {
+        val activeResume = inProgress("series", lastWatched = 300L)
+        val next = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(activeResume),
+            nextUpItems = listOf(next)
+        )
+
+        assertEquals(listOf(activeResume), result)
+    }
+
+    @Test
+    fun `newer completion on an earlier episode preserves a later resume`() {
+        val laterResume = inProgress(
+            contentId = "series",
+            season = 1,
+            episode = 5,
+            lastWatched = 100L
+        )
+        val nextFromEarlierCompletion = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 5,
+            seedSeason = 1,
+            seedEpisode = 4,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(laterResume),
+            nextUpItems = listOf(nextFromEarlierCompletion)
+        )
+
+        assertEquals(listOf(laterResume), result)
+    }
+
+    @Test
+    fun `a newer completion of the same episode replaces its resume`() {
+        val finishedElsewhere = inProgress(contentId = "series", season = 1, episode = 5, lastWatched = 100L)
+        val next = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 6,
+            seedSeason = 1,
+            seedEpisode = 5,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(finishedElsewhere),
+            nextUpItems = listOf(next)
+        )
+
+        assertEquals(listOf(next), result)
+    }
+
+    @Test
+    fun `without furthest episode a newer completion of any episode replaces the resume`() {
+        val laterResume = inProgress(contentId = "series", season = 1, episode = 5, lastWatched = 100L)
+        val nextFromRewatch = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 2,
+            seedSeason = 1,
+            seedEpisode = 1,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(laterResume),
+            nextUpItems = listOf(nextFromRewatch),
+            nextUpFromFurthestEpisode = false
+        )
+
+        assertEquals(listOf(nextFromRewatch), result)
+    }
+
+    @Test
+    fun `newer completion in a later season replaces an older resume`() {
+        val staleResume = inProgress(
+            contentId = "series",
+            season = 1,
+            episode = 10,
+            lastWatched = 100L
+        )
+        val next = nextUp(
+            contentId = "series",
+            season = 2,
+            episode = 2,
+            seedSeason = 2,
+            seedEpisode = 1,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(staleResume),
+            nextUpItems = listOf(next)
+        )
+
+        assertEquals(listOf(next), result)
+    }
+
+    @Test
+    fun `equal completion timestamp preserves the resume`() {
+        val activeResume = inProgress(
+            contentId = "series",
+            season = 1,
+            episode = 1,
+            lastWatched = 200L
+        )
+        val next = nextUp(
+            contentId = "series",
+            season = 1,
+            episode = 4,
+            seedSeason = 1,
+            seedEpisode = 3,
+            lastWatched = 200L
+        )
+
+        val result = mergeContinueWatchingItems(
+            inProgressItems = listOf(activeResume),
+            nextUpItems = listOf(next)
+        )
+
+        assertEquals(listOf(activeResume), result)
     }
 
     @Test
@@ -79,7 +363,9 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(stale),
             resolvedItems = listOf(resolved),
             conclusivelyProcessedContentIds = setOf("series"),
-            dismissedNextUpKeys = setOf(nextUpDismissKey("series", 1, 2))
+            dismissedNextUpKeys = setOf(nextUpDismissKey("series", 1, 2)),
+            completedSeedsByContent = completedSeedsByContent(resolved),
+            nextUpFromFurthestEpisode = true
         )
 
         assertTrue(result.isEmpty())
@@ -130,7 +416,9 @@ class ContinueWatchingNextUpReconciliationTest {
             currentItems = listOf(stale, retained, inProgress("movie")),
             resolvedItems = emptyList(),
             conclusivelyProcessedContentIds = setOf("completed"),
-            dismissedNextUpKeys = emptySet()
+            dismissedNextUpKeys = emptySet(),
+            completedSeedsByContent = emptyMap(),
+            nextUpFromFurthestEpisode = true
         )
 
         val snapshot = reconciled.toCachedNextUpSnapshot(setOf("broken"))
@@ -195,7 +483,9 @@ class ContinueWatchingNextUpReconciliationTest {
         episode: Int,
         seedSeason: Int,
         seedEpisode: Int,
-        thumbnail: String? = null
+        thumbnail: String? = null,
+        lastWatched: Long = 100L,
+        sortTimestamp: Long = lastWatched
     ) = ContinueWatchingItem.NextUp(
         NextUpInfo(
             contentId = contentId,
@@ -209,14 +499,33 @@ class ContinueWatchingNextUpReconciliationTest {
             episode = episode,
             episodeTitle = null,
             thumbnail = thumbnail,
-            lastWatched = 100L,
-            sortTimestamp = 100L,
+            lastWatched = lastWatched,
+            sortTimestamp = sortTimestamp,
             seedSeason = seedSeason,
             seedEpisode = seedEpisode
         )
     )
 
-    private fun inProgress(contentId: String) = ContinueWatchingItem.InProgress(
+    private fun completedSeedsByContent(
+        vararg items: ContinueWatchingItem.NextUp
+    ): Map<String, List<CompletedEpisodeSeed>> = items
+        .mapNotNull { item ->
+            val season = item.info.seedSeason ?: return@mapNotNull null
+            val episode = item.info.seedEpisode ?: return@mapNotNull null
+            item.info.contentId to CompletedEpisodeSeed(
+                season = season,
+                episode = episode,
+                completedAt = item.info.lastWatched
+            )
+        }
+        .groupBy(keySelector = { it.first }, valueTransform = { it.second })
+
+    private fun inProgress(
+        contentId: String,
+        season: Int = 1,
+        episode: Int = 1,
+        lastWatched: Long = 100L
+    ) = ContinueWatchingItem.InProgress(
         WatchProgress(
             contentId = contentId,
             contentType = "series",
@@ -224,13 +533,13 @@ class ContinueWatchingNextUpReconciliationTest {
             poster = null,
             backdrop = null,
             logo = null,
-            videoId = "$contentId:1:1",
-            season = 1,
-            episode = 1,
+            videoId = "$contentId:$season:$episode",
+            season = season,
+            episode = episode,
             episodeTitle = null,
             position = 40L,
             duration = 100L,
-            lastWatched = 100L
+            lastWatched = lastWatched
         )
     )
 }

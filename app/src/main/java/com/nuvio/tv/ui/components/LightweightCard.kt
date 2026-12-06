@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.components
 
 import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,6 +74,7 @@ fun LightweightCard(
     modifier: Modifier = Modifier,
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
+    focusedScale: Float = 1f,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -80,6 +83,14 @@ fun LightweightCard(
     val zIndex = animateFloatAsState(
         targetValue = if (focused) FOCUSED_Z_INDEX else NON_FOCUSED_Z_INDEX,
         label = "zIndex"
+    )
+    val scale = animateFloatAsState(
+        targetValue = if (focused && !pressed) focusedScale else 1f,
+        animationSpec = tween(
+            durationMillis = if (focused && !pressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS,
+            easing = SCALE_EASING
+        ),
+        label = "scale"
     )
     val border = if (focused || pressed) focusedBorder else Border.None
     val glow = if (focused && !pressed) focusedGlow else Glow.None
@@ -126,7 +137,10 @@ fun LightweightCard(
                     }
                     onLongClick { false }
                 }
-                .graphicsLayer(scaleX = 1f, scaleY = 1f)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }
                 .then(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         CardGlowElement(shape, glowBlurRadiusPx, glowColor)
@@ -156,6 +170,9 @@ fun LightweightCard(
 }
 
 private const val FOCUSED_Z_INDEX = 0.5f
+private const val FOCUS_SCALE_DURATION_MS = 300
+private const val UNFOCUS_SCALE_DURATION_MS = 150
+private val SCALE_EASING = CubicBezierEasing(0f, 0f, 0.2f, 1f)
 private const val NON_FOCUSED_Z_INDEX = 0f
 
 private val SELECT_KEY_CODES = intArrayOf(

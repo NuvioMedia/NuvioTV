@@ -838,7 +838,6 @@
     <string name="subtitle_dialog_title">Undertekster</string>
     <string name="subtitle_no_builtin">Ingen innebygde undertekster tilgjengelig</string>
     <string name="subtitle_loading_addon">Laster undertekster fra tillegg\u2026</string>
-    <string name="subtitle_no_addon">Ingen tilleggs-undertekster tilgjengelig</string>
     <string name="subtitle_text_color">Tekstfarge</string>
     <string name="subtitle_outline_color">Omriss farge</string>
     <string name="subtitle_reset_defaults">Tilbakestill til standardverdier</string>

@@ -1486,7 +1486,6 @@
     <string name="subtitle_dialog_title">Undertekster</string>
     <string name="subtitle_no_builtin">Ingen indbyggede undertekster tilgængelige</string>
     <string name="subtitle_loading_addon">Indlæser undertekster fra addons\u2026</string>
-    <string name="subtitle_no_addon">Ingen addon-undertekster tilgængelige</string>
     <string name="subtitle_text_color">Tekstfarve</string>
     <string name="subtitle_outline_color">Omridsfarve</string>
     <string name="subtitle_reset_defaults">Nulstil standarder</string>

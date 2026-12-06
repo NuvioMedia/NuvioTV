@@ -86,8 +86,9 @@ class PlaybackNetworkingSslVerificationTest {
             override fun withWriteTimeout(timeout: Int, unit: java.util.concurrent.TimeUnit): Interceptor.Chain = this
         }
 
-        // Find the fallback interceptor in primaryClient
-        val fallbackInterceptor = primaryClient.interceptors.firstOrNull()
+        // Find the SSL fallback interceptor in primaryClient (skip the UA fallback interceptor).
+        val fallbackInterceptor = primaryClient.interceptors
+            .firstOrNull { it !is PlayerPlaybackNetworking.UserAgentFallbackInterceptor }
         assertNotNull("Primary client must contain the SSLException fallback interceptor", fallbackInterceptor)
 
         var caughtThrowable: Throwable? = null
@@ -101,5 +102,10 @@ class PlaybackNetworkingSslVerificationTest {
 
         assertTrue("Primary chain must have been attempted", primaryAttempted)
         assertTrue("Fallback mechanism must be triggered upon SSLException", fallbackAttempted)
+        assertNotEquals(
+            "SSL fallback interceptor must catch the mocked SSLException instead of letting it bubble out",
+            "CertificateNotTrusted: Local self-signed certificate",
+            caughtThrowable?.message
+        )
     }
 }

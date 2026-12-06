@@ -63,7 +63,7 @@ internal class UsenetResultOrder(config: UsenetSourceConfiguration, seasonEpisod
             UsenetCriterion.SIZE -> numeric(config.smallestFirst) { it.episodeSize(seasonEpisodes) }
             UsenetCriterion.AGE -> numeric(config.oldestFirst) { it.publishedAt }
             UsenetCriterion.INDEXER_PRIORITY -> {
-                val order = config.indexers.mapIndexed { i, indexer -> indexer.id to i }.toMap()
+                val order = config.indexers.associate { it.id to it.priority }
                 compareBy { release: UsenetRelease -> order[release.indexerId] ?: Int.MAX_VALUE }
             }
             else -> rules.getValue(key).takeIf { it.preferred.isNotEmpty() }?.let { selected ->

@@ -135,7 +135,6 @@
     <string name="error_stream_tried_none">Addons de stream probados: %1$s. Ninguno de ellos devolvió streams para el id=%2$s (tipo=%3$s).</string>
     <string name="error_stream_tried_generic">Addons de stream probados: %1$s. No se pudieron cargar los streams para el id=%2$s (tipo=%3$s).</string>
     <string name="error_stream_tried_issues">Addons de stream probados: %1$s. No se pudieron cargar los streams para el id=%2$s (tipo=%3$s). Problemas: %4$s.</string>
-    
     <string name="continue_watching">Seguir Viendo</string>
     <string name="cw_upcoming">Próximos</string>
     <string name="cw_next_up">Siguiente</string>
@@ -911,6 +910,8 @@
     <string name="dv7_mode_strip_dv_desc">Elimina la capa RPU de Dolby Vision de todas las transmisiones.</string>
     <string name="audio_dv5_to_dv81_title">Convertir DV5 a DV8.1</string>
     <string name="audio_dv5_to_dv81_sub">Identifica los streams Perfil 5 como Perfil 8.1 para una salida compatible con HDR10. Ayuda en dispositivos que no cuentan con un decodificador DV5 nativo.</string>
+    <string name="audio_zero_dovi_l5_title">Ignorar metadatos de las barras negras de Dolby Vision (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">Establece en cero los desplazamientos del área activa L5 de Dolby Vision durante la reproducción. Corrige las bandas oscuras o translúcidas en los bordes de las barras negras en archivos con metadatos L5 incorrectos.</string>
     <string name="audio_strip_hdr10plus_title">Eliminar metadatos HDR10+</string>
     <string name="audio_strip_hdr10plus_sub">Elimina los metadatos dinámicos HDR10+ de las transmisiones. Si la opción Convertir a DV8.1 también está habilitada, la eliminación se realiza después de la conversión.</string>
     <string name="audio_dv7_preserve_mapping_title">Conservar mapeo DV (DV7 a DV8.1)</string>
@@ -1125,6 +1126,7 @@
     <string name="layout_discover_location_in_sidebar_desc">Descubrir obtiene su propio elemento en el panel lateral.</string>
     <string name="layout_poster_labels">Mostrar Etiquetas de Pósteres</string>
     <string name="layout_poster_labels_sub">Mostrar los títulos debajo de los pósteres en filas, cuadrículas y en "ver todo".</string>
+    <string name="layout_modern_poster_labels_sub">Muestra el título y el año debajo de los pósteres en las filas de Inicio.</string>
     <string name="layout_addon_name">Mostrar Nombre del Addon</string>
     <string name="layout_addon_name_sub">Mostrar el nombre de la fuente debajo de los títulos del catálogo.</string>
     <string name="layout_catalog_type">Mostrar Tipo de Catálogo</string>
@@ -1842,7 +1844,7 @@
     <string name="addon_installed_section">Instalados</string>
     <string name="addon_empty">No hay addons instalados. Agrega uno para empezar.</string>
     <string name="addon_remove">Eliminar</string>
-    <string name="addon_delete_confirm_title">¿Eliminar complemento?</string>
+    <string name="addon_delete_confirm_title">¿Eliminar addon?</string>
     <string name="addon_delete_confirm_message">¿Estás seguro de que quieres eliminarlo?</string>
     <string name="addon_delete_no">No</string>
     <string name="addon_delete_yes">Sí</string>
@@ -1919,6 +1921,8 @@
     <string name="settings_p2p_profile_fast_description">Usa más conexiones con pares para torrents difíciles o de alta tasa de bits</string>
     <string name="settings_p2p_cache_size_title">Tamaño de la caché de torrents</string>
     <string name="settings_p2p_cache_size_description">Datos de torrents descargados que se conservan en este dispositivo para reproducirlos más rápido</string>
+    <string name="settings_p2p_cache_memory_only">Solo en memoria</string>
+    <string name="settings_p2p_cache_memory_only_description">Los datos de Torrent se mantienen en la RAM y nunca se escriben en el almacenamiento. Si retrocedes, se vuelven a descargar.</string>
     <string name="settings_p2p_cache_none">Sin caché persistente</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -1938,7 +1942,6 @@
     <string name="stream_player_external">Externo</string>
     <string name="stream_filter_all">Todos</string>
     <string name="stream_episode_label">T%1$d E%2$d</string>
-    
     <string name="player_no_external_player">No se encontró un reproductor externo</string>
     <string name="player_loading_preparing">Preparando reproducción…</string>
     <string name="player_loading_detecting_format">Detectando formato del stream…</string>
@@ -2005,7 +2008,6 @@
     <string name="player_more_aspect_ratio">Relación de Aspecto</string>
     <string name="player_more_open_external">Abrir en reproductor externo</string>
     <string name="player_error_no_stream_url">No se proporcionó una URL de stream</string>
-    
 
     <string name="stream_info_section_source">ORIGEN</string>
     <string name="stream_info_section_file">ARCHIVO</string>
@@ -2028,7 +2030,6 @@
     <string name="stream_info_subtitle_source_addon">Addon</string>
     <string name="stream_info_subtitle_source_embedded">Integrado</string>
     <string name="stream_info_player_engine">Motor de reproducción</string>
-    
     <string name="sources_title">Fuentes</string>
     <string name="sources_reload">Recargar</string>
     <string name="sources_close">Cerrar</string>
@@ -2080,7 +2081,6 @@
     <string name="subtitle_dialog_title">Subtítulos</string>
     <string name="subtitle_no_builtin">No hay subtítulos integrados disponibles</string>
     <string name="subtitle_loading_addon">Cargando subtítulos de los addons\u2026</string>
-    <string name="subtitle_no_addon">No hay subtítulos de addons disponibles</string>
     <string name="subtitle_text_color">Color del Texto</string>
     <string name="subtitle_outline_color">Color del Contorno</string>
     <string name="subtitle_reset_defaults">Restablecer Valores</string>
@@ -2389,7 +2389,6 @@
     <string name="custom_server_save_failed">No se pudo guardar la configuración del servidor.</string>
     <string name="custom_server_session_clear_failed">No se pudo cerrar de forma segura la sesión actual. El servidor no se modificó.</string>
     <string name="custom_server_restart_failed">El servidor se guardó, pero la aplicación no pudo reiniciarse automáticamente. Reiníciala manualmente.</string>
-    
     <string name="auth_qr_title">Iniciar Sesión con QR</string>
     <string name="auth_qr_tagline">Disfruta tu biblioteca en cualquier lugar</string>
     <string name="auth_qr_finishing">Finalizando inicio de sesión\u2026</string>
@@ -2812,7 +2811,7 @@
     <string name="collections_editor_shape_poster">Póster</string>
     <string name="collections_editor_shape_wide">Panorámico</string>
     <string name="collections_editor_shape_square">Cuadrado</string>
-    <string name="collections_editor_addon_missing">Complemento no instalado: %1$s</string>
+    <string name="collections_editor_addon_missing">Addon no instalado: %1$s</string>
     <string name="collections_editor_catalog_missing">Catálogo no disponible</string>
     <string name="collections_editor_add_tmdb_source">Agregar fuente de TMDB</string>
     <string name="collections_editor_add_trakt_source">Agregar lista de Trakt</string>
@@ -3342,7 +3341,6 @@
     <!-- External playback keep-alive service -->
     <string name="external_playback_notification_text">Reproduciendo en reproductor externo</string>
     <string name="external_playback_channel_description">Mantiene la aplicación activa durante la reproducción en un reproductor externo</string>
-    
     <!-- Web config page: Direct Debrid formatter -->
     <string name="web_debrid_title">Configuración de Direct Debrid</string>
     <string name="web_debrid_intro_title">Personaliza las transmisiones de Debrid</string>
@@ -3575,4 +3573,46 @@
         <item quantity="one">Clip %d</item>
         <item quantity="other">Clips %d</item>
     </plurals>
+    <string name="cw_premiere">Estreno</string>
+    <string name="cw_premiere_date">Se estrena el %1$s</string>
+    <string name="cw_premiere_today">Se estrena hoy</string>
+    <string name="cw_premiere_tomorrow">Se estrena mañana</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Se estrena en %d día</item>
+        <item quantity="other">Se estrena en %d días</item>
+    </plurals>
+    <string name="sub_show_only_preferred_languages_needs_language">Primero elige un idioma de subtítulos preferido o secundario.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Usar miniaturas de episodios en el calendario</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Las tarjetas de póster no muestran miniaturas de episodios, así que esta opción solo se aplica al calendario de episodios. Si está desactivada, se usa el fondo.</string>
+    <string name="layout_blur_calendar">Desenfocar episodios no vistos en el calendario</string>
+    <string name="layout_blur_calendar_sub">Esta opción solo se aplica al calendario de episodios, porque las tarjetas de póster no muestran miniaturas de episodios.</string>
+    <string name="debrid_format_server_results">Usar en servidores multimedia</string>
+    <string name="debrid_format_server_results_description">Muestra los resultados de servidores multimedia con estas plantillas en lugar de sus detalles habituales.</string>
+    <string name="subtitle_no_subtitles_found">No se encontraron subtítulos</string>
+    <string name="calendar_title">Calendario</string>
+    <string name="calendar_today">Hoy</string>
+    <string name="calendar_tomorrow">Mañana</string>
+    <string name="calendar_yesterday">Ayer</string>
+    <string name="calendar_updating">Actualizando…</string>
+    <string name="calendar_empty_title">No hay próximos episodios</string>
+    <string name="calendar_empty_subtitle">Aquí aparecen los nuevos episodios de las series de tu biblioteca y de las que estás viendo.</string>
+    <string name="calendar_view_month">Mes</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Mes anterior</string>
+    <string name="calendar_next_month">Mes siguiente</string>
+    <string name="calendar_day_empty">No hay episodios programados</string>
+    <string name="calendar_aired">Emitido</string>
+    <string name="calendar_upcoming">Próximamente</string>
+    <string name="calendar_premiere">Estreno</string>
+    <string name="calendar_next_airing">Siguiente: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episodio</item>
+        <item quantity="other">%d episodios</item>
+    </plurals>
+    <string name="nav_calendar">Calendario</string>
+    <string name="update_optimized_install_title">La app se cierra durante esta actualización</string>
+    <string name="update_optimized_install_message">Con las instalaciones optimizadas activadas, la app se cierra mientras Android instala y optimiza la actualización. No podrás abrirla hasta que termine; puede tardar aproximadamente un minuto. Es normal: espera y vuelve a abrir la app.</string>
+    <string name="update_optimized_install_message_reopens">Con las instalaciones optimizadas activadas, la app se cierra mientras Android instala y optimiza la actualización. No podrás abrirla hasta que termine; puede tardar aproximadamente un minuto. Es normal: la app se abrirá de nuevo automáticamente cuando termine.</string>
+    <string name="update_use_system_installer">Usar el instalador de Android sin optimización</string>
+    <string name="web_debrid_preset_detailed">Preajuste detallado</string>
 </resources>

@@ -329,18 +329,26 @@ internal fun UiDevice.dpad(direction: String, steps: Int, delayMs: Long = 140L) 
 }
 
 /**
- * Runs [block] with the device locale pinned to `en-US`.
+ * Runs [block] with the device locale and the app locale of [packageName] pinned to `en-US`.
  *
  * The labels of the journeys are the English ones, so a device in another language degrades
  * every label lookup. The generator and the benchmark share this helper, otherwise only the
- * collection would run on an English device.
+ * collection would run on an English device. Devices that deny `setprop persist.sys.locale`
+ * to the shell still get the English labels through the per-app locale.
  */
-internal fun UiDevice.withEnglishLocale(block: () -> Unit) {
+internal fun UiDevice.withEnglishLocale(packageName: String, block: () -> Unit) {
     val originalLocale = runCatching {
         executeShellCommand("getprop persist.sys.locale").trim()
     }.getOrDefault("")
+    val originalAppLocales = runCatching {
+        executeShellCommand("cmd locale get-app-locales $packageName")
+            .substringAfter('[', "")
+            .substringBefore(']')
+            .trim()
+    }.getOrDefault("")
     runCatching { executeShellCommand("setprop persist.sys.locale en-US") }
     runCatching { executeShellCommand("settings put system system_locales en-US") }
+    runCatching { executeShellCommand("cmd locale set-app-locales $packageName --locales en-US") }
     try {
         block()
     } finally {
@@ -348,6 +356,8 @@ internal fun UiDevice.withEnglishLocale(block: () -> Unit) {
             runCatching { executeShellCommand("setprop persist.sys.locale $originalLocale") }
             runCatching { executeShellCommand("settings put system system_locales $originalLocale") }
         }
+        val restoreAppLocales = if (originalAppLocales.isBlank()) "" else " --locales $originalAppLocales"
+        runCatching { executeShellCommand("cmd locale set-app-locales $packageName$restoreAppLocales") }
     }
 }
 

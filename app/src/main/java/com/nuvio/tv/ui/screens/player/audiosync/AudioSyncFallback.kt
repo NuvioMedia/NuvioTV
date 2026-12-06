@@ -32,6 +32,7 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
 import com.nuvio.tv.ui.screens.player.commitPreparedSidecarSubtitle
 import com.nuvio.tv.ui.screens.player.currentSidecarGenerationFor
 import com.nuvio.tv.ui.screens.player.parseSidecarTimedCuesRobust
+import com.nuvio.tv.ui.screens.player.playingSubtitleEpisode
 import com.nuvio.tv.ui.screens.player.rememberAddonSubtitleSelection
 import com.nuvio.tv.ui.screens.player.setSubtitleDelayMs
 import com.nuvio.tv.ui.screens.player.audiosync.asr.AsrModel
@@ -161,7 +162,7 @@ internal class AudioSyncFallback private constructor(
             armed = true
             val type = runtime.contentType
             val videoId = runtime.videoId
-            if (!type.isNullOrBlank() && !videoId.isNullOrBlank()) controller.setContent(type, videoId)
+            if (!type.isNullOrBlank() && !videoId.isNullOrBlank()) controller.setContent(type, videoId, runtime.playingSubtitleEpisode())
         }
         // As on the phone, subtitles listed after AutoSync started join the search too.
         candidatesJob = scope.launch {
@@ -265,7 +266,11 @@ internal class AudioSyncFallback private constructor(
     private suspend fun downloadCues(url: String, headers: Map<String, String>): List<CuesWithTiming> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val body = AutomaticSubtitleSync.downloadSubtitleBody(url = url, headers = headers)
+                val body = AutomaticSubtitleSync.downloadSubtitleBody(
+                    url = url,
+                    headers = headers,
+                    episode = runtime.playingSubtitleEpisode(),
+                )
                 parseSidecarTimedCuesRobust(body, url).cues
             }.getOrDefault(emptyList())
         }

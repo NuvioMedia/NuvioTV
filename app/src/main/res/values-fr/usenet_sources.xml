@@ -78,7 +78,7 @@
     <string name="usenet_provider_test_refused">Le fournisseur a refusé la connexion. Il a peut-être atteint sa limite de connexions, ou le compte est peut-être inactif.</string>
     <string name="usenet_provider_test_private">Il s’agit d’une adresse de réseau local. Activez «&#160;Autoriser les serveurs auto-hébergés&#160;» pour l’utiliser.</string>
     <string name="usenet_provider_tune">Optimiser les connexions</string>
-    <string name="usenet_provider_tune_description">Trouve la limite de connexions, le port et le nombre de connexions autorisées qui fonctionnent le mieux sur ce réseau</string>
+    <string name="usenet_provider_tune_description">Trouve la limite de connexions, le port et le nombre de connexions autorisées qui fonctionnent le mieux sur ce réseau.</string>
     <string name="usenet_provider_tune_title">Optimiser %1$s</string>
     <string name="usenet_provider_tune_intro">Vérifie combien de connexions le compte accepte, puis mesure le débit de téléchargement sur les ports du fournisseur et avec un nombre croissant de connexions. L’opération prend environ deux minutes et télécharge beaucoup de données de test&#160;: souvent plus de 1 Go, et jusqu’à environ 4 Go sur une ligne rapide. Elle est décomptée d’un compte par blocs. Ne lancez aucune lecture pendant ce temps. Les autres appareils qui utilisent ce compte en même temps font baisser la limite trouvée. Rien n’est enregistré tant que vous n’appliquez pas le résultat.</string>
     <string name="usenet_provider_tune_start">Démarrer</string>
@@ -169,7 +169,7 @@
     <string name="usenet_stats_content_all">Tout</string>
     <string name="usenet_stats_content_movies">Films</string>
     <string name="usenet_stats_content_shows">Séries</string>
-    <string name="usenet_stats_no_data">Aucune donnée pour l’instant</string>
+    <string name="usenet_stats_no_data">Aucune donnée pour l’instant.</string>
     <string name="usenet_stats_searches">Recherches</string>
     <string name="usenet_stats_failed">%d en échec</string>
     <string name="usenet_stats_paused">%d en pause</string>
@@ -189,7 +189,7 @@
     <string name="usenet_stats_since">Depuis</string>
     <string name="usenet_stats_played_chart">Releases lues</string>
     <string name="usenet_stats_reset">Réinitialiser les statistiques</string>
-    <string name="usenet_stats_reset_desc">Efface les compteurs de tous les fournisseurs et indexeurs</string>
+    <string name="usenet_stats_reset_desc">Efface les compteurs de tous les fournisseurs et indexeurs.</string>
     <string name="usenet_stats_reset_confirm">Effacer toutes les statistiques des fournisseurs et des indexeurs&#160;? Cette action est irréversible.</string>
     <string name="usenet_stats_reset_action">Effacer</string>
     <string name="usenet_stats_articles">Articles servis</string>
