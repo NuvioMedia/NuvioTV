@@ -125,6 +125,14 @@ object PlayerNextEpisodeRules {
         }
     }
 
+    fun postCreditsSkipStartMs(
+        skipIntervals: List<SkipInterval>,
+        durationMs: Long
+    ): Long? =
+        skipIntervals
+            .filter { it.startTime.isFinite() && it.followingPostCreditsScene(skipIntervals, durationMs) != null }
+            .minOfOrNull { (it.startTime * 1_000.0).toLong() }
+
     /** True when a reading is clearly before the end and outside the next-episode window. */
     fun isAwayFromEnd(
         positionMs: Long,

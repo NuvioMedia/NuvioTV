@@ -90,7 +90,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.tv.ui.util.RtlKeyUtils
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
@@ -1525,21 +1527,34 @@ private fun SearchInputField(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
         }
 
+        // Hold the TextFieldValue here instead of using the String overload. That overload starts
+        // its selection at 0 whenever the field is recreated, which happens each time this
+        // LazyColumn item scrolls out and back in, so the cursor landed before the query.
+        var fieldValue by remember {
+            mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
+        }
+        if (fieldValue.text != query) {
+            // External change (voice, recent search, clear): keep the cursor at the end.
+            fieldValue = TextFieldValue(text = query, selection = TextRange(query.length))
+        }
+
         OutlinedTextField(
-            value = query,
-            onValueChange = { nextQuery ->
+            value = fieldValue,
+            onValueChange = { newValue ->
                 val nowMs = SystemClock.uptimeMillis()
-                if (!shouldIgnoreFocusRecompositionEmptyQuery(
+                if (shouldIgnoreFocusRecompositionEmptyQuery(
                         currentQuery = query,
-                        incomingQuery = nextQuery,
+                        incomingQuery = newValue.text,
                         isTextFieldFocused = isTextFieldFocused,
                         lastFocusTransitionAtMs = lastTextFieldFocusTransitionAtMs,
                         lastDeleteKeyAtMs = lastDeleteKeyAtMs,
                         nowMs = nowMs
                     )
                 ) {
-                    onQueryChanged(nextQuery)
+                    return@OutlinedTextField
                 }
+                fieldValue = newValue
+                if (newValue.text != query) onQueryChanged(newValue.text)
             },
             modifier = Modifier
                 .weight(1f)
