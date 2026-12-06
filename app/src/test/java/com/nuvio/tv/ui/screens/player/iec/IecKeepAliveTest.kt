@@ -1184,7 +1184,7 @@ class IecKeepAliveTest {
 
     @Test
     fun keepAliveWindow_preservesInvariantsAndDisablesOnTooSmallBuffers() {
-        // 1000 ms buffer -> exact defaults (120 ms cap / 80 ms low-water).
+        // 1000 ms buffer -> exact defaults (120 ms cap / 80 ms pause low-water / 40 ms playing low-water).
         val normal = iecKeepAliveWindow(
             bufferBytes = 50 * FRAME,
             frameSizeBytes = 16,
@@ -1193,6 +1193,7 @@ class IecKeepAliveTest {
         )!!
         assertEquals(120L * 192, normal.capFrames)
         assertEquals(80L * 192, normal.lowWaterFrames)
+        assertEquals(40L * 192, normal.playingLowWaterFrames)
 
         // 80 ms (4 MAT frames) -> scaled so a full frame fits at cap (60 ms) and live playback keeps 40 ms headroom above low-water (20 ms).
         val tight80 = iecKeepAliveWindow(
@@ -1203,6 +1204,7 @@ class IecKeepAliveTest {
         )!!
         assertEquals(60L * 192, tight80.capFrames)
         assertEquals(20L * 192, tight80.lowWaterFrames)
+        assertEquals(20L * 192, tight80.playingLowWaterFrames)
 
         // 60 ms (3 MAT frames) -> minimum viable TrueHD keep-alive buffer (40 ms cap / 20 ms low-water).
         val tight60 = iecKeepAliveWindow(
@@ -1213,6 +1215,7 @@ class IecKeepAliveTest {
         )!!
         assertEquals(40L * 192, tight60.capFrames)
         assertEquals(20L * 192, tight60.lowWaterFrames)
+        assertEquals(20L * 192, tight60.playingLowWaterFrames)
 
         // 40 ms (2 MAT frames) or 25 ms (1.25 MAT frames) -> too small for clean keep-alive -> disabled.
         assertEquals(null, iecKeepAliveWindow(2 * FRAME, 16, 192_000, FRAME))
@@ -1226,6 +1229,99 @@ class IecKeepAliveTest {
         assertTrue(dts60.capFrames - dts60.lowWaterFrames >= dtsFillerFrames)
         assertTrue(dts60.capFrames + dtsFillerFrames <= (3L * FRAME) / 16)
         assertEquals(null, iecKeepAliveWindow(30 * 192 * 16, 16, 192_000, dtsFillerBytes))
+    }
+
+    @Test
+    fun whilePlaying_toleratesJitterBelowPauseLowWaterWithoutInjectingTrueHdSilence() {
+        val writtenFrames = mutableListOf<ByteArray>()
+        val events = mutableListOf<String>()
+        val track = object : IecAudioTrack {
+            override val sampleRate: Int = 192_000
+            override val frameSizeBytes: Int = 16
+            override val payload: HbrPayload = HbrPayload.MAT
+            override val bufferSizeBytes: Int = 4 * 1024 * 1024
+            var written: Int = 0
+            var playHead: Int = 0
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                writtenFrames.add(data.copyOfRange(offset, offset + size))
+                written += size
+                return size
+            }
+            override fun play() = Unit
+            override fun pause() = Unit
+            override fun flush() = Unit
+            override fun release() = Unit
+            override fun playbackHeadFrames(): Long = (playHead / frameSizeBytes).toLong()
+            override fun setVolume(volume: Float) = Unit
+            override fun underrunCount(): Int = 0
+        }
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            nanoTime = { clock[0] },
+            onDiagnosticEvent = { events.add(it) },
+            keepAliveThreadEnabled = false,
+            trueHdSilenceEnabled = true
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        assertTrue(events.any { it.contains("capMs=120 lowWaterMs=80 playingLowWaterMs=40") })
+
+        // Feed until the live queue sits at the 120 ms cap (6 MAT frames). Major sync every 16 AUs
+        // so frames after frame 0 start with minor AUs.
+        var au = 0
+        while (au < 400) {
+            track.playHead = au * 16
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (au * 40) and 0xFFFF, major = au % 16 == 0)
+            if (!sink.handleBuffer(ByteBuffer.wrap(unit), au * AU_US, 1)) break
+            au++
+        }
+        val framesAtCap = writtenFrames.size
+        assertTrue("expected at least 6 MAT frames queued", framesAtCap >= 6)
+
+        // Simulate 60 ms and 80 ms of playback-thread / HAL DMA jitter (queue dips to 60 ms and 40 ms,
+        // both below the 80 ms pause low-water): keepAliveTick must NOT inject silence during playback.
+        track.playHead = track.written - 3 * FRAME // 60 ms queued
+        sink.keepAliveTick()
+        assertEquals("60 ms queued during live playback must not inject silence", framesAtCap, writtenFrames.size)
+
+        track.playHead = track.written - 2 * FRAME // 40 ms queued
+        sink.keepAliveTick()
+        assertEquals("40 ms queued during live playback must not inject silence", framesAtCap, writtenFrames.size)
+
+        // Resuming content writes must pass the next minor-AU-leading frame through untouched (not sanitized).
+        val nextCountBefore = writtenFrames.size
+        var added = 0
+        while (added < 48 && writtenFrames.size == nextCountBefore) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (au * 40) and 0xFFFF, major = au % 16 == 0)
+            if (sink.handleBuffer(ByteBuffer.wrap(unit), au * AU_US, 1)) {
+                au++
+                added++
+            } else {
+                track.playHead += FRAME
+            }
+        }
+        assertTrue("content frame written after jitter", writtenFrames.size > nextCountBefore)
+        val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
+        val postJitterFrame = writtenFrames[nextCountBefore]
+        assertTrue(
+            "leading minor AU must remain intact when no silence was injected",
+            postJitterFrame.copyOfRange(dataStart, dataStart + 16).any { it != 0.toByte() }
+        )
+
+        // True stall (only 20 ms = 1 frame left while playing): emergency guard writes just 1 silence frame
+        // to lift the queue back to 40 ms instead of dumping 60 ms of silence into live playback.
+        val beforeEmergency = writtenFrames.size
+        track.playHead = track.written - FRAME
+        sink.keepAliveTick()
+        assertEquals("emergency playing guard writes a single 20 ms silence frame", beforeEmergency + 1, writtenFrames.size)
+
+        // While paused, keep-alive still fills all the way up to the 80 ms pause low-water (4 frames).
+        sink.pause()
+        track.playHead = track.written
+        val beforePause = writtenFrames.size
+        sink.keepAliveTick()
+        assertEquals("paused hold still fills to 80 ms (4 MAT frames)", beforePause + 4, writtenFrames.size)
     }
 
     @Test

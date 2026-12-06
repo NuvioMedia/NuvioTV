@@ -51,6 +51,7 @@ internal class IecPassthroughAudioSink(
     private var discardedAuSinceReset: Int = 0
     private var writtenBytes: Long = 0L
     private var headAnchorFrames: Long = 0L
+    @Volatile
     private var playing: Boolean = false
     private var handledEndOfStream: Boolean = false
     private var audioSessionId: Int = 0
@@ -1052,8 +1053,9 @@ internal class IecPassthroughAudioSink(
         fillerOffset = 0
         val capMs = window.capFrames * 1000L / track.sampleRate
         val lowWaterMs = window.lowWaterFrames * 1000L / track.sampleRate
+        val playingLowWaterMs = window.playingLowWaterFrames * 1000L / track.sampleRate
         onDiagnosticEvent?.invoke(
-            "iec_keepalive_armed mode=$mode payload=${track.payload} capMs=$capMs lowWaterMs=$lowWaterMs"
+            "iec_keepalive_armed mode=$mode payload=${track.payload} capMs=$capMs lowWaterMs=$lowWaterMs playingLowWaterMs=$playingLowWaterMs"
         )
         if (keepAliveThreadEnabled) startKeepAliveThread()
     }
@@ -1200,7 +1202,12 @@ internal class IecPassthroughAudioSink(
             do {
                 if (fillerOffset == 0) {
                     val queued = writtenFrames - track.playbackHeadFrames()
-                    if (queued >= keepAliveLowWaterFrames(track)) return
+                    val lowWater = if (playing) {
+                        keepAlivePlayingLowWaterFrames(track)
+                    } else {
+                        keepAliveLowWaterFrames(track)
+                    }
+                    if (queued >= lowWater) return
                     trueHdFeeder?.let { feeder ->
                         if (!fillerFramePending) {
                             feeder.recycleFrame(fillerFrame)
@@ -1328,6 +1335,13 @@ internal class IecPassthroughAudioSink(
 
     private fun keepAliveLowWaterFrames(track: IecAudioTrack): Long =
         keepAliveWindow?.lowWaterFrames ?: (KEEP_ALIVE_LOW_WATER_MS * track.sampleRate / 1000L)
+
+    private fun keepAlivePlayingLowWaterFrames(track: IecAudioTrack): Long =
+        keepAliveWindow?.playingLowWaterFrames
+            ?: minOf(
+                keepAliveLowWaterFrames(track),
+                KEEP_ALIVE_PLAYING_LOW_WATER_MS * track.sampleRate / 1000L
+            )
 
     /**
      * The output went away under the track (HDMI hotplug, TV input switch). Opens a new IEC track and carries on
@@ -1612,8 +1626,11 @@ internal class IecPassthroughAudioSink(
         private const val NOT_HELD = Long.MIN_VALUE
         // Content queued in the track while playing; what is left of it after a seek plays out first.
         internal const val KEEP_ALIVE_CAP_MS = 120L
-        // Below this the keep-alive adds a padding-only MAT frame (20 ms) so the output never runs dry.
+        // Below this while paused/seeking the keep-alive adds filler frames so the output never runs dry.
         internal const val KEEP_ALIVE_LOW_WATER_MS = 80L
+        // Lower emergency threshold while actively playing so normal 40-80 ms playback-thread or HAL DMA
+        // jitter never injects silence frames into live audio.
+        internal const val KEEP_ALIVE_PLAYING_LOW_WATER_MS = 40L
         internal const val KEEP_ALIVE_TICK_MS = 10L
         internal const val FILLER_FRAMES_PER_TICK = 16
         internal const val WRITTEN_HISTORY_LIMIT = 64
@@ -1667,7 +1684,8 @@ internal class IecPassthroughAudioSink(
 
 internal data class IecKeepAliveWindow(
     val capFrames: Long,
-    val lowWaterFrames: Long
+    val lowWaterFrames: Long,
+    val playingLowWaterFrames: Long = lowWaterFrames
 )
 
 /**
@@ -1676,8 +1694,9 @@ internal data class IecKeepAliveWindow(
  *
  * Guarantees for every non-null window:
  * 1. `lowWaterFrames >= max(fillerFrames, 2 * tickFrames)` (survives tick jitter during pause)
- * 2. `capFrames + fillerFrames <= bufferFrames` (a full burst fits when writing at the cap)
- * 3. `capFrames - lowWaterFrames >= fillerFrames` (live playback stays above low-water)
+ * 2. `playingLowWaterFrames <= lowWaterFrames` (extra headroom during live playback before injecting silence)
+ * 3. `capFrames + fillerFrames <= bufferFrames` (a full burst fits when writing at the cap)
+ * 4. `capFrames - lowWaterFrames >= fillerFrames` (live playback stays above low-water)
  */
 internal fun iecKeepAliveWindow(
     bufferBytes: Int,
@@ -1686,6 +1705,7 @@ internal fun iecKeepAliveWindow(
     fillerBytes: Int,
     defaultCapMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_CAP_MS,
     defaultLowWaterMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_LOW_WATER_MS,
+    defaultPlayingLowWaterMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_PLAYING_LOW_WATER_MS,
     tickMs: Long = IecPassthroughAudioSink.KEEP_ALIVE_TICK_MS
 ): IecKeepAliveWindow? {
     if (bufferBytes <= 0 || frameSizeBytes <= 0 || sampleRate <= 0 || fillerBytes <= 0) return null
@@ -1698,8 +1718,14 @@ internal fun iecKeepAliveWindow(
 
     val defaultCap = defaultCapMs * sampleRate / 1000L
     val defaultLowWater = defaultLowWaterMs * sampleRate / 1000L
+    val defaultPlayingLowWater = defaultPlayingLowWaterMs * sampleRate / 1000L
     val defaultHeadroom = (defaultCap - defaultLowWater).coerceAtLeast(fillerFrames)
     val cap = minOf(defaultCap, bufferFrames - fillerFrames)
     val lowWater = minOf(defaultLowWater, (cap - defaultHeadroom).coerceAtLeast(minLowWater))
-    return IecKeepAliveWindow(capFrames = cap, lowWaterFrames = lowWater)
+    val playingLowWater = minOf(lowWater, defaultPlayingLowWater.coerceAtLeast(minLowWater))
+    return IecKeepAliveWindow(
+        capFrames = cap,
+        lowWaterFrames = lowWater,
+        playingLowWaterFrames = playingLowWater
+    )
 }
