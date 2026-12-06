@@ -49,5 +49,38 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
             onToggle = { AutoSyncPreferences.setAggressiveMode(context, !thorough) },
             enabled = enabled,
         )
+
+        val osdEnabled by AutoSyncPreferences.osdEnabled.collectAsStateWithLifecycle()
+        SettingsToggleRow(
+            title = stringResource(R.string.autosync_osd_title),
+            subtitle = stringResource(R.string.autosync_osd_description),
+            checked = osdEnabled,
+            onToggle = { AutoSyncPreferences.setOsdEnabled(context, !osdEnabled) },
+            enabled = enabled,
+        )
+
+        if (osdEnabled) {
+            val transparency by AutoSyncPreferences.osdTransparency.collectAsStateWithLifecycle()
+            val dotOnly by AutoSyncPreferences.osdDotOnly.collectAsStateWithLifecycle()
+
+            SliderSettingsItem(
+                title = stringResource(R.string.autosync_osd_transparency_title),
+                value = transparency,
+                valueText = stringResource(R.string.autosync_osd_transparency_value, transparency),
+                minValue = 0,
+                maxValue = AutoSyncPreferences.OSD_TRANSPARENCY_MAX,
+                step = AutoSyncPreferences.OSD_TRANSPARENCY_STEP,
+                onValueChange = { AutoSyncPreferences.setOsdTransparency(context, it) },
+                enabled = enabled,
+            )
+
+            SettingsToggleRow(
+                title = stringResource(R.string.autosync_osd_dot_only_title),
+                subtitle = stringResource(R.string.autosync_osd_dot_only_description),
+                checked = dotOnly,
+                onToggle = { AutoSyncPreferences.setOsdDotOnly(context, !dotOnly) },
+                enabled = enabled,
+            )
+        }
     }
 }

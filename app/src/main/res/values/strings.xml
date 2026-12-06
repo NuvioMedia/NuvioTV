@@ -3611,6 +3611,12 @@
     <string name="autosync_status_no_fit">May not match</string>
     <string name="autosync_status_no_reference">No embedded subtitles</string>
     <string name="autosync_status_failed">Failed</string>
+    <string name="autosync_osd_title">Show Auto Sync Status on Screen</string>
+    <string name="autosync_osd_description">Show the Auto Sync status over the video while it syncs. The result stays for 3 seconds, then disappears.</string>
+    <string name="autosync_osd_transparency_title">Status Transparency</string>
+    <string name="autosync_osd_transparency_value">%1$d%%</string>
+    <string name="autosync_osd_dot_only_title">Dot Only</string>
+    <string name="autosync_osd_dot_only_description">Show only a dot in the status colour instead of the icon and text.</string>
     <string name="stream_resume_from_time">Resume from %1$s</string>
     <string name="stream_resume_from_percent">Resume from %1$d%%</string>
     <string name="player_disc_titles">Disc titles</string>
