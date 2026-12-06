@@ -648,6 +648,10 @@
     <string name="sentry_turn_on">Turn on</string>
     <string name="advanced_section_cache">Cache</string>
     <string name="advanced_section_startup">Startup &amp; exit</string>
+    <string name="advanced_section_network">Network</string>
+    <string name="advanced_ipv4_only">Use IPv4 only</string>
+    <string name="advanced_ipv4_only_subtitle">Connect over IPv4 for addons and ExoPlayer when available. Keeps IPv6-only servers working. Does not affect libmpv or external players.</string>
+    <string name="advanced_ipv4_only_other_players">Libmpv and external players still use IPv6 when available, so links tied to the IP address that requested them may not start. Use ExoPlayer with this setting.</string>
     <string name="advanced_section_network_tests">Network tests</string>
     <string name="advanced_section_dv_diagnostics" translatable="false">DV Diagnostics</string>
     <string name="advanced_fast_horizontal_navigation">Fast Horizontal Navigation</string>

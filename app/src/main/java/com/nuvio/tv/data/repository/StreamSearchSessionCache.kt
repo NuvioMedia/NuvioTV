@@ -103,6 +103,18 @@ internal class StreamSearchSessionCache(
             ?: ordered.firstNotNullOfOrNull { snapshotData(it.value) }
     }
 
+    /** Drops every held search and cancels the running ones, so the next search starts fresh. */
+    suspend fun clear() {
+        mutex.withLock {
+            val iterator = sessions.entries.iterator()
+            while (iterator.hasNext()) {
+                val session = iterator.next().value
+                iterator.remove()
+                session.cancelAndComplete()
+            }
+        }
+    }
+
     private suspend fun acquireSession(
         key: StreamSearchRequestKey,
         forceRefresh: Boolean,
