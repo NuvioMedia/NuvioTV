@@ -58,9 +58,13 @@ fun LayoutSettingsContent(
     val streamBadgeUiState by viewModel.streamBadgeUiState.collectAsStateWithLifecycle()
     val customPosterQrState by viewModel.customPosterQrState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val launcherChannelsSupported = remember(context) {
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
     val sections = visibleLayoutSections(
         essentialMode = essentialMode,
-        focusedPosterHasOptions = uiState.focusedPosterHasOptions()
+        focusedPosterHasOptions = uiState.focusedPosterHasOptions(),
+        launcherChannelsSupported = launcherChannelsSupported
     )
     var expandedSections by rememberSaveable(essentialMode) {
         mutableStateOf(if (essentialMode) listOf(LayoutSection.HOME_LAYOUT.name) else emptyList())
@@ -196,5 +200,6 @@ private fun LayoutSectionContent(
             onPlayerBadgeSourceSelected = viewModel::setPlayerBadgeSource,
             configureBadgesFocusRequester = streamBadgeQrFocusRequester
         )
+        LayoutSection.LAUNCHER_CHANNELS -> LayoutLauncherChannelsSection()
     }
 }
