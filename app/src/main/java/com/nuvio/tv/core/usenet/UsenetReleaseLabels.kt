@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.core.streams.ITUNES_SOURCE_TAG
 import com.nuvio.tv.core.streams.ReleaseNameValues
 import com.nuvio.tv.core.streams.StreamRankingFacts
 import com.nuvio.tv.core.streams.StreamReleaseQuality
@@ -24,10 +25,10 @@ internal data class UsenetReleaseLabels(
         fun parse(title: String): UsenetReleaseLabels {
             val tags = tags(title.take(2048))
             // Case matters for iTunes: "iT" is its tag, "IT" or "ITA" Italian.
-            val service = ITUNES.find(tags)?.let { "iTunes" }
+            val service = ITUNES_SOURCE_TAG.find(tags)?.let { "iTunes" }
                 ?: SERVICES.firstNotNullOfOrNull { (name, pattern) -> name.takeIf { pattern.containsMatchIn(tags) } }
             return UsenetReleaseLabels(service, audio(tags),
-                StreamRankingFacts.languagesOf(ITUNES.replace(tags, " ")).map { it.uppercase(Locale.ROOT) },
+                StreamRankingFacts.languagesOf(tags).map { it.uppercase(Locale.ROOT) },
                 ReleaseNameValues.releaseGroup(title))
         }
 
@@ -137,7 +138,6 @@ internal data class UsenetReleaseLabels(
         private val YEAR = Regex("(?<![0-9a-zA-Z])(?:19|20)[0-9]{2}(?![0-9a-zA-Z])")
         private val EPISODE = Regex("(?i)(?<![a-z0-9])s[0-9]{1,3}(?:[ ._-]?e[0-9]{1,4})?(?![a-z0-9])")
         private val RESOLUTION = Regex("(?i)(?<![0-9a-z])(?:2160|1440|1080|720|576|480|360|240|144)[pi](?![a-z0-9])|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])")
-        private val ITUNES = Regex("(?<![A-Za-z0-9])iT(?![A-Za-z0-9])")
         private val SERVICES = listOf(
             "Prime" to token("amzn"), "Netflix" to token("nf"), "Apple TV+" to token("atvp"),
             "Disney+" to token("dsnp"), "Max" to token("hmax|max"), "Hulu" to token("hulu"),

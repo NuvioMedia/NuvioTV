@@ -23,6 +23,31 @@ class UsenetLanguageRulesTest {
             audioLanguageFilters = rules.copy(excluded = listOf("en", "nl")), subtitleLanguageFilters = null)))
     }
 
+    @Test fun `original is an alias for the matching track in audio and subtitle exclusions`() {
+        val original = english.copy(audioLanguages = setOf("en-US"), subtitleLanguages = setOf("en-US"), originalLanguage = "en")
+        val mixed = original.copy(nzbUrl = "mixed", audioLanguages = setOf("en-US", "nl"), subtitleLanguages = setOf("en-US", "nl"))
+        val explicit = original.copy(nzbUrl = "explicit", audioLanguages = setOf("original"), subtitleLanguages = setOf("original"))
+        val releases = listOf(original, mixed, explicit)
+        for (excluded in listOf("original", "en")) {
+            val rules = UsenetFilterRules(excluded = listOf(excluded))
+            assertEquals(listOf(mixed), NewznabProtocol.arrange(releases, UsenetSourceConfiguration(audioLanguageFilters = rules)))
+            assertEquals(listOf(mixed), NewznabProtocol.arrange(releases, UsenetSourceConfiguration(subtitleLanguageFilters = rules)))
+        }
+        val rules = UsenetFilterRules(required = listOf("original"))
+        assertEquals(releases.toSet(), NewznabProtocol.arrange(releases + unknown, UsenetSourceConfiguration(audioLanguageFilters = rules)).toSet())
+    }
+
+    @Test fun `iTunes source tags do not satisfy Italian audio filters`() {
+        val itunes = unknown.copy(title = "Film.2024.1080p.iT.WEB-DL")
+        val italian = itunes.copy(nzbUrl = "tagged", title = "Film.2024.1080p.iT.WEB-DL.IT")
+        val reported = itunes.copy(nzbUrl = "reported", audioLanguages = setOf("it"))
+        val rules = UsenetFilterRules(required = listOf("it"))
+        assertEquals(setOf(italian, reported), NewznabProtocol.arrange(listOf(itunes, italian, reported),
+            UsenetSourceConfiguration(audioLanguageFilters = rules)).toSet())
+        assertFalse("it" in itunes.rankingFacts.languages)
+        assertTrue("it" in italian.rankingFacts.languages)
+    }
+
     @Test fun `included subtitles bypass advisory filters but password and limit still apply`() {
         val included = dutch.copy(title = "Film.2024.CAM", size = Long.MAX_VALUE)
         val config = UsenetSourceConfiguration(minResolution = 2160, maxSizeGb = 1, maxAgeDays = 1, maxResults = 1,
@@ -47,11 +72,11 @@ class UsenetLanguageRulesTest {
 
     @Test fun `audio tags subtitle metadata unknown and original are separate`() {
         val tagged = unknown.copy(title = "Film.2024.MULTi.Dual-Audio.Dubbed.JPN.1080p", originalLanguage = "ja")
-        assertEquals(setOf("multi", "dual", "dubbed", "ja", "original"), tagged.audioTags)
+        assertEquals(setOf("multi", "dual", "dubbed", "ja"), tagged.audioTags)
         assertEquals(setOf("unknown"), tagged.subtitleTags)
         val multiSubs = unknown.copy(title = "Film.2024.MULTI.SUBS", subtitleLanguages = setOf("fr"), originalLanguage = "fr")
         assertEquals(setOf("unknown"), multiSubs.audioTags)
-        assertEquals(setOf("fr", "multi", "original"), multiSubs.subtitleTags)
+        assertEquals(setOf("fr", "multi"), multiSubs.subtitleTags)
         assertEquals(setOf("unknown"), unknown.copy(title = "The.French.Dispatch.2021.1080p").audioTags)
         assertEquals(setOf("nl"), dutch.copy(title = "Film.2024.English", originalLanguage = "en").audioTags)
         assertEquals(setOf("dual"), NewznabLanguages.parse(listOf("Dual Audio")))

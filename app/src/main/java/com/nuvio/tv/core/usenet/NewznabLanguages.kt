@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.core.streams.ITUNES_SOURCE_TAG
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
 import com.nuvio.tv.ui.util.LANGUAGE_NAME_ALIASES
 import com.nuvio.tv.ui.util.LANGUAGE_OVERRIDES
@@ -49,8 +50,9 @@ internal object NewznabLanguages {
             for ((code, pattern) in audioTags) if (pattern.containsMatchIn(audioTitle)) add(code)
             if (reported.isEmpty()) {
                 // Short language codes in a movie's own title are often just ordinary words.
-                val start = if (title != release.title) 0 else resolution.find(audioTitle)?.range?.last ?: audioTitle.length
-                for (word in words.findAll(audioTitle)) {
+                val languageTitle = ITUNES_SOURCE_TAG.replace(audioTitle, " ")
+                val start = if (title != release.title) 0 else resolution.find(languageTitle)?.range?.last ?: languageTitle.length
+                for (word in words.findAll(languageTitle)) {
                     val token = word.value.lowercase(Locale.ROOT)
                     if ((word.range.first >= start || token.length >= 3) && token !in audioTags && token != "original") {
                         aliases[token]?.let { add(it.lowercase(Locale.ROOT)) }
@@ -58,8 +60,6 @@ internal object NewznabLanguages {
                 }
             }
         }
-        val original = release.originalLanguage
-        if (original != null && any { languageMatches(it, original) }) add("original")
         if (isEmpty()) add("unknown")
     }
 
@@ -78,5 +78,9 @@ internal object NewznabLanguages {
     }
 }
 
-internal fun languageMatches(actual: String, selected: String): Boolean =
-    actual.equals(selected, ignoreCase = true) || actual.startsWith("$selected-", ignoreCase = true)
+/** Resolve Original against the same track for every rule, including exclusions. */
+internal fun languageMatches(actual: String, selected: String, originalLanguage: String?): Boolean {
+    val track = if (actual == "original" && originalLanguage != null) originalLanguage else actual
+    val choice = if (selected == "original" && originalLanguage != null) originalLanguage else selected
+    return track.equals(choice, ignoreCase = true) || track.startsWith("$choice-", ignoreCase = true)
+}

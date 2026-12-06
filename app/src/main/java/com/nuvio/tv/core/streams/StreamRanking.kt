@@ -137,6 +137,9 @@ data class StreamRankingFacts(
     }
 }
 
+// The case-sensitive iTunes source tag can appear alongside a separate Italian language tag.
+internal val ITUNES_SOURCE_TAG = Regex("(?<![A-Za-z0-9])iT(?![A-Za-z0-9])")
+
 /**
  * Its own fixed patterns run on java.util.regex, native on Android and about twice as fast as RE2J
  * for them; they stay linear in the bounded title, since none nests or leaves open a quantifier.
@@ -181,7 +184,10 @@ private object StreamReleaseParser {
         "dual" to token("dual|dual[ ._-]?audio")
     )
     private fun NativePattern.has(text: String) = matcher(text).find()
-    fun languages(title: String): Set<String> = languagePatterns.filterValues { it.has(title) }.keys.toSet()
+    fun languages(title: String): Set<String> {
+        val languageTitle = ITUNES_SOURCE_TAG.replace(title, " ")
+        return languagePatterns.filterValues { it.has(languageTitle) }.keys.toSet()
+    }
     fun parse(title: String): StreamRankingFacts {
         // Bound custom/indexer input before applying even linear-time matchers.
         val text = extension.matcher(title.take(2048)).replaceFirst("")

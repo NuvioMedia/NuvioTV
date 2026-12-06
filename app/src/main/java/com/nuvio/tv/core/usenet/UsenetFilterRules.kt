@@ -14,19 +14,20 @@ data class UsenetFilterRules(
     fun needsOriginal(sortActive: Boolean) = "original" in required || "original" in excluded ||
         "original" in included || (sortActive && "original" in preferred)
 
-    private fun matches(tags: Set<String>, choice: String, language: Boolean) =
-        if (language) tags.any { languageMatches(it, choice) } else choice in tags
+    private fun matches(tags: Set<String>, choice: String, language: Boolean, originalLanguage: String?) =
+        if (language) tags.any { languageMatches(it, choice, originalLanguage) } else choice in tags
 
-    internal fun includes(tags: Set<String>, language: Boolean) = included.any { matches(tags, it, language) }
+    internal fun includes(tags: Set<String>, language: Boolean, originalLanguage: String?) =
+        included.any { matches(tags, it, language, originalLanguage) }
 
-    internal fun allows(tags: Set<String>, language: Boolean): Boolean {
-        if (required.isNotEmpty() && required.none { matches(tags, it, language) }) return false
-        return if (language) tags.any { tag -> excluded.none { languageMatches(tag, it) } }
+    internal fun allows(tags: Set<String>, language: Boolean, originalLanguage: String?): Boolean {
+        if (required.isNotEmpty() && required.none { matches(tags, it, language, originalLanguage) }) return false
+        return if (language) tags.any { tag -> excluded.none { languageMatches(tag, it, originalLanguage) } }
             else tags.none { it in excluded }
     }
 
-    internal fun rank(tags: Set<String>, language: Boolean): Int =
-        preferred.indexOfFirst { matches(tags, it, language) }.let { if (it < 0) preferred.size else it }
+    internal fun rank(tags: Set<String>, language: Boolean, originalLanguage: String?): Int =
+        preferred.indexOfFirst { matches(tags, it, language, originalLanguage) }.let { if (it < 0) preferred.size else it }
 }
 
 enum class UsenetCriterion(val choices: List<String> = emptyList()) {
@@ -55,8 +56,12 @@ internal class UsenetResultOrder(config: UsenetSourceConfiguration, seasonEpisod
     private val include = rules.filterValues { it.included.isNotEmpty() }
     private val restrictions: Map<UsenetCriterion, UsenetFilterRules> = rules.filterValues { it.filters }
 
-    fun includes(release: UsenetRelease) = include.any { (key, rules) -> rules.includes(key.tags(release), key.language) }
-    fun allows(release: UsenetRelease) = restrictions.all { (key, rules) -> rules.allows(key.tags(release), key.language) }
+    fun includes(release: UsenetRelease) = include.any { (key, rules) ->
+        rules.includes(key.tags(release), key.language, release.originalLanguage)
+    }
+    fun allows(release: UsenetRelease) = restrictions.all { (key, rules) ->
+        rules.allows(key.tags(release), key.language, release.originalLanguage)
+    }
 
     val comparator: Comparator<UsenetRelease>? = config.effectivePriority.mapNotNull { key ->
         when (key) {
@@ -67,7 +72,7 @@ internal class UsenetResultOrder(config: UsenetSourceConfiguration, seasonEpisod
                 compareBy { release: UsenetRelease -> order[release.indexerId] ?: Int.MAX_VALUE }
             }
             else -> rules.getValue(key).takeIf { it.preferred.isNotEmpty() }?.let { selected ->
-                compareBy { release: UsenetRelease -> selected.rank(key.tags(release), key.language) }
+                compareBy { release: UsenetRelease -> selected.rank(key.tags(release), key.language, release.originalLanguage) }
             }
         }
     }.reduceOrNull { first, next -> first.then(next) }
