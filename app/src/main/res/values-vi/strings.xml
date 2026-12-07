@@ -1234,7 +1234,7 @@
     <string name="layout_autoplay_trailer">Tự động phát trailer</string>
     <string name="layout_autoplay_trailer_expanded">Tự động phát trailer trong Thẻ mở rộng</string>
     <string name="layout_autoplay_trailer_sub">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn.</string>
-    <string name="layout_autoplay_trailer_sub_direct_only">Phát xem trước trailer cho nội dung đang chọn khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Phát trailer bên trong phông nền mở rộng khi có sẵn.</string>
     <string name="layout_autoplay_trailer_expanded_sub_direct_only">Phát trailer trong phông nền mở rộng khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_trailer_muted">Phát trailer đã tắt tiếng</string>
