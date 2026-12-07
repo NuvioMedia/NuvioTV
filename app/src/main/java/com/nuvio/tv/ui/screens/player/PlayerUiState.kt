@@ -481,6 +481,7 @@ data class StreamInfoData(
     val fileSize: Long? = null,
     // Video
     val videoCodec: String? = null,
+    val videoDolbyVisionInfo: String? = null,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val videoFrameRate: Float? = null,

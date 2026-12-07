@@ -13,6 +13,7 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor as DvMatroskaExtractor
@@ -48,7 +49,13 @@ internal class DolbyVisionExtractorsFactory(
     private val config: DolbyVisionConversionConfig,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
-    private val zeroDoviLevel5: Boolean = false
+    private val zeroDoviLevel5: Boolean = false,
+    private val inspectDolbyVisionRpu: Boolean = false,
+    private val statsGeneration: Long? = null,
+    private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpuInVideoSample,
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = { metadata ->
+        DolbyVisionConversionStats.recordRpuMetadata(metadata, statsGeneration)
+    }
 ) : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> =
@@ -75,12 +82,35 @@ internal class DolbyVisionExtractorsFactory(
                     stripRpuOnly = stripDvRpu && !config.active,
                     stripHdr10PlusSei = stripHdr10PlusSei,
                     zeroDoviLevel5 = zeroDoviLevel5,
+                    canInspectRpu = { inspectDolbyVisionRpu },
+                    onRpuMetadataDetected = onRpuMetadataDetected,
+                    onBlSignalCompatibilityDetected = { id ->
+                        DolbyVisionConversionStats.recordBlSignalCompatibilityId(id, statsGeneration)
+                    },
+                    statsGeneration = statsGeneration,
                 )
             )
         }
-        if (!config.active && !stripDvRpu && !stripHdr10PlusSei && !zeroDoviLevel5) return extractor
+        val transformRequested = config.active || stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
         val nalFormat = nalFormatFor(extractor) ?: return extractor
-        return DolbyVisionExtractor(extractor, config, nalFormat, stripDvRpu, stripHdr10PlusSei, zeroDoviLevel5)
+        // Stock Media3 TsExtractor (H265Reader) never emits Dolby Vision format/codecs and
+        // delivers sampleData before format(), so only wrap MP4/fMP4 for inspection-only.
+        val supportsInspectionOnly = nalFormat == NalFormat.LENGTH_DELIMITED
+        if (!transformRequested && !(inspectDolbyVisionRpu && supportsInspectionOnly)) {
+            return extractor
+        }
+        return DolbyVisionExtractor(
+            delegate = extractor,
+            config = config,
+            nalFormat = nalFormat,
+            stripDvRpu = stripDvRpu,
+            stripHdr10PlusSei = stripHdr10PlusSei,
+            zeroDoviLevel5 = zeroDoviLevel5,
+            inspectDolbyVisionRpu = inspectDolbyVisionRpu && supportsInspectionOnly,
+            statsGeneration = statsGeneration,
+            inspectSampleRpu = inspectSampleRpu,
+            onRpuMetadataDetected = onRpuMetadataDetected
+        )
     }
 
     private fun nalFormatFor(extractor: Extractor): NalFormat? {
@@ -107,32 +137,74 @@ internal enum class NalFormat { ANNEX_B, LENGTH_DELIMITED }
  * by the player diagnostics. Reset per playback alongside the DoviBridge counters.
  */
 internal object DolbyVisionConversionStats {
+    private val generation = AtomicLong(0)
     private val codecStringRewriteCount = AtomicLong(0)
     @Volatile private var lastSourceProfile: Int? = null
     @Volatile private var lastConversionMode: Int? = null
+    @Volatile private var lastRpuMetadata: DolbyVisionRpuMetadata? = null
+    @Volatile private var lastBlSignalCompatibilityId: Int? = null
 
-    fun reset() {
+    /**
+     * Resets per-playback stats and advances the generation token so any background
+     * extractor thread still draining a previous playback cannot overwrite the new one.
+     */
+    @Synchronized
+    fun reset(): Long {
+        val nextGeneration = generation.incrementAndGet()
         codecStringRewriteCount.set(0)
         lastSourceProfile = null
         lastConversionMode = null
+        lastRpuMetadata = null
+        lastBlSignalCompatibilityId = null
+        return nextGeneration
     }
+
+    fun currentGeneration(): Long = generation.get()
+
+    private fun isCurrent(expectedGeneration: Long?): Boolean =
+        expectedGeneration == null || expectedGeneration == generation.get()
 
     /** Records the SOURCE DV profile (pre-conversion), e.g. 7. */
-    fun recordSourceProfile(profile: Int?) {
-        if (profile != null) lastSourceProfile = profile
+    @Synchronized
+    fun recordSourceProfile(profile: Int?, expectedGeneration: Long? = null) {
+        if (profile != null && isCurrent(expectedGeneration)) {
+            lastSourceProfile = profile
+        }
     }
 
-    fun recordConversionMode(mode: Int) {
-        lastConversionMode = mode
+    @Synchronized
+    fun recordConversionMode(mode: Int, expectedGeneration: Long? = null) {
+        if (isCurrent(expectedGeneration)) {
+            lastConversionMode = mode
+        }
     }
 
-    fun recordCodecStringRewrite() {
-        codecStringRewriteCount.incrementAndGet()
+    @Synchronized
+    fun recordCodecStringRewrite(expectedGeneration: Long? = null) {
+        if (isCurrent(expectedGeneration)) {
+            codecStringRewriteCount.incrementAndGet()
+        }
+    }
+
+    @Synchronized
+    fun recordRpuMetadata(metadata: DolbyVisionRpuMetadata?, expectedGeneration: Long? = null) {
+        if (metadata != null && isCurrent(expectedGeneration)) {
+            lastRpuMetadata = metadata
+        }
+    }
+
+    @Synchronized
+    fun recordBlSignalCompatibilityId(id: Int?, expectedGeneration: Long? = null) {
+        if (id != null && id > 0 && isCurrent(expectedGeneration)) {
+            lastBlSignalCompatibilityId = id
+        }
     }
 
     fun getCodecStringRewriteCount(): Long = codecStringRewriteCount.get()
     fun getLastSourceProfile(): Int? = lastSourceProfile
     fun getLastSelectedConversionMode(): Int? = lastConversionMode
+    fun getLastRpuMetadata(): DolbyVisionRpuMetadata? = lastRpuMetadata
+    fun getLastBlSignalCompatibilityId(): Int? = lastBlSignalCompatibilityId
 }
 
 /**
@@ -191,25 +263,45 @@ private class DolbyVisionExtractor(
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
-    private val zeroDoviLevel5: Boolean = false
+    private val zeroDoviLevel5: Boolean = false,
+    private val inspectDolbyVisionRpu: Boolean = false,
+    private val statsGeneration: Long? = null,
+    private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
 ) : Extractor {
 
+    private var extractorOutput: DolbyVisionExtractorOutput? = null
+
     override fun init(output: ExtractorOutput) {
-        delegate.init(
-            DolbyVisionExtractorOutput(
-                output, config, nalFormat, stripDvRpu, stripHdr10PlusSei, zeroDoviLevel5
-            )
+        val wrapped = DolbyVisionExtractorOutput(
+            delegate = output,
+            config = config,
+            nalFormat = nalFormat,
+            stripDvRpu = stripDvRpu,
+            stripHdr10PlusSei = stripHdr10PlusSei,
+            zeroDoviLevel5 = zeroDoviLevel5,
+            inspectDolbyVisionRpu = inspectDolbyVisionRpu,
+            statsGeneration = statsGeneration,
+            inspectSampleRpu = inspectSampleRpu,
+            onRpuMetadataDetected = onRpuMetadataDetected
         )
+        extractorOutput = wrapped
+        delegate.init(wrapped)
     }
 
     @Throws(IOException::class)
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
+    override fun getSniffFailureDetails(): List<SniffFailure> = delegate.sniffFailureDetails
+
     @Throws(IOException::class)
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int =
         delegate.read(input, seekPosition)
 
-    override fun seek(position: Long, timeUs: Long) = delegate.seek(position, timeUs)
+    override fun seek(position: Long, timeUs: Long) {
+        extractorOutput?.onSeek()
+        delegate.seek(position, timeUs)
+    }
 
     override fun release() = delegate.release()
 
@@ -224,8 +316,14 @@ private class DolbyVisionExtractorOutput(
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
-    private val zeroDoviLevel5: Boolean = false
+    private val zeroDoviLevel5: Boolean = false,
+    private val inspectDolbyVisionRpu: Boolean = false,
+    private val statsGeneration: Long? = null,
+    private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
 ) : ExtractorOutput {
+
+    private val videoTracks = mutableListOf<NativeOptimizedVideoTrackOutput>()
 
     override fun track(id: Int, type: Int): TrackOutput {
         val track = delegate.track(id, type)
@@ -236,11 +334,19 @@ private class DolbyVisionExtractorOutput(
                 nalFormat = nalFormat,
                 stripDvRpu = stripDvRpu,
                 stripHdr10PlusSei = stripHdr10PlusSei,
-                zeroDoviLevel5 = zeroDoviLevel5
-            )
+                zeroDoviLevel5 = zeroDoviLevel5,
+                inspectDolbyVisionRpu = inspectDolbyVisionRpu,
+                statsGeneration = statsGeneration,
+                inspectSampleRpu = inspectSampleRpu,
+                onRpuMetadataDetected = onRpuMetadataDetected
+            ).also { videoTracks += it }
         } else {
             track
         }
+    }
+
+    fun onSeek() {
+        videoTracks.forEach { it.onSeek() }
     }
 
     override fun endTracks() = delegate.endTracks()
@@ -255,11 +361,18 @@ private class NativeOptimizedVideoTrackOutput(
     private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
-    private val zeroDoviLevel5: Boolean = false
+    private val zeroDoviLevel5: Boolean = false,
+    private val inspectDolbyVisionRpu: Boolean = false,
+    private val statsGeneration: Long? = null,
+    private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata?,
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit
 ) : TrackOutput {
 
     private var pendingBuf = ByteArray(0)
     private var pendingLen = 0
+    private var observeBuf = ByteArray(0)
+    private var observeLen = 0
+    private var observeOverflow = false
     private var inputScratch = ByteArray(0)
     private val scratch = ParsableByteArray()
 
@@ -267,9 +380,20 @@ private class NativeOptimizedVideoTrackOutput(
     private var rewriteSamples = false
     private var shouldZeroL5 = false
     private var shouldProcess = false
+    private var shouldInspectRpu = false
+    private var rpuInspectionFinalized = false
+    private var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
+    private var rpuInspectSamplesChecked = 0
+    private var melSamplesSeen = 0
     private var profile: Int? = null
     private var codecs: String? = null
     private var nalLengthFieldLength = 4
+
+    fun onSeek() {
+        pendingLen = 0
+        observeLen = 0
+        observeOverflow = false
+    }
 
     private fun ensurePendingCapacity(extra: Int) {
         val need = pendingLen + extra
@@ -277,6 +401,68 @@ private class NativeOptimizedVideoTrackOutput(
             var newSize = if (pendingBuf.isEmpty()) 16 * 1024 else pendingBuf.size
             while (newSize < need) newSize = newSize shl 1
             pendingBuf = pendingBuf.copyOf(newSize)
+        }
+    }
+
+    private fun appendObserveBytes(src: ByteArray, offset: Int, length: Int) {
+        if (observeOverflow || length <= 0) return
+        val need = observeLen + length
+        if (need > MAX_OBSERVE_SAMPLE_BYTES) {
+            observeOverflow = true
+            observeLen = 0
+            return
+        }
+        if (observeBuf.size < need) {
+            var newSize = if (observeBuf.isEmpty()) 16 * 1024 else observeBuf.size
+            while (newSize < need) newSize = newSize shl 1
+            observeBuf = observeBuf.copyOf(minOf(newSize, MAX_OBSERVE_SAMPLE_BYTES))
+        }
+        System.arraycopy(src, offset, observeBuf, observeLen, length)
+        observeLen += length
+    }
+
+    private fun releaseObserverBuffers() {
+        observeLen = 0
+        observeOverflow = false
+        if (observeBuf.isNotEmpty()) observeBuf = ByteArray(0)
+        if (!shouldProcess) {
+            if (inputScratch.isNotEmpty()) inputScratch = ByteArray(0)
+            scratch.reset(ByteArray(0))
+        }
+    }
+
+    private fun inspectObservedSample(sampleBuf: ByteArray, sampleEnd: Int) {
+        if (!shouldInspectRpu || rpuInspectionFinalized || sampleEnd <= 0) return
+        // Stock Media3 Mp4Extractor / FragmentedMp4Extractor write Annex-B start codes
+        // (00 00 00 01) into TrackOutput.sampleData, so RPU inspection always scans Annex-B.
+        val metadata = inspectSampleRpu(sampleBuf, sampleEnd, NAL_FORMAT_ANNEX_B, nalLengthFieldLength)
+        rpuInspectSamplesChecked++
+        if (metadata != null) {
+            val previous = detectedRpuMetadata
+            val upgraded = previous == null ||
+                (previous.enhancementLayer != DolbyVisionEnhancementLayer.FEL &&
+                    metadata.enhancementLayer == DolbyVisionEnhancementLayer.FEL) ||
+                (previous.cmVersion == null && metadata.cmVersion != null)
+            if (upgraded) {
+                detectedRpuMetadata = metadata
+                onRpuMetadataDetected(metadata)
+            }
+
+            val isMelCandidate = metadata.profile == 7 &&
+                metadata.enhancementLayer == DolbyVisionEnhancementLayer.MEL
+            if (isMelCandidate) {
+                melSamplesSeen++
+                if (melSamplesSeen >= MEL_CONFIRM_SAMPLE_LIMIT) {
+                    rpuInspectionFinalized = true
+                    shouldInspectRpu = false
+                }
+            } else {
+                rpuInspectionFinalized = true
+                shouldInspectRpu = false
+            }
+        }
+        if (rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) {
+            shouldInspectRpu = false
         }
     }
 
@@ -300,13 +486,13 @@ private class NativeOptimizedVideoTrackOutput(
 
         var outFormat = format
         if (converting) {
-            DolbyVisionConversionStats.recordSourceProfile(profile)
-            DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile))
+            DolbyVisionConversionStats.recordSourceProfile(profile, statsGeneration)
+            DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile), statsGeneration)
         }
         if (codecsToUse != null && codecsToUse != format.codecs) {
             outFormat = format.buildUpon().setCodecs(codecsToUse).build()
             if (converting && strippedCodecs == null) {
-                DolbyVisionConversionStats.recordCodecStringRewrite()
+                DolbyVisionConversionStats.recordCodecStringRewrite(statsGeneration)
             }
         }
         if (stripDvRpu && strippedCodecs != null) {
@@ -330,6 +516,12 @@ private class NativeOptimizedVideoTrackOutput(
         shouldZeroL5 = zeroDoviLevel5 && isHevcDv && !shouldStripDovi
 
         shouldProcess = rewriteSamples || shouldStripDovi || stripHdr10PlusSei || shouldZeroL5
+        shouldInspectRpu = inspectDolbyVisionRpu &&
+            isHevcDv &&
+            !rpuInspectionFinalized &&
+            rpuInspectSamplesChecked < RPU_INSPECT_SAMPLE_LIMIT
+        observeLen = 0
+        observeOverflow = false
         codecs = outFormat.codecs
         delegate.format(outFormat)
     }
@@ -341,7 +533,24 @@ private class NativeOptimizedVideoTrackOutput(
         allowEndOfInput: Boolean,
         sampleDataPart: Int
     ): Int {
-        if (!shouldProcess) return delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
+        if (!shouldProcess) {
+            if (!shouldInspectRpu || sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
+                return delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
+            }
+            // Side-observer mode: forward main sample bytes immediately untouched so CENC
+            // encryption metadata and sample boundaries remain completely unaltered.
+            ensureInputScratch(length)
+            val read = input.read(inputScratch, 0, length)
+            if (read == C.RESULT_END_OF_INPUT) {
+                if (allowEndOfInput) return C.RESULT_END_OF_INPUT
+                throw EOFException()
+            }
+            if (read <= 0) return read
+            appendObserveBytes(inputScratch, 0, read)
+            scratch.reset(inputScratch, read)
+            delegate.sampleData(scratch, read, sampleDataPart)
+            return read
+        }
         ensureInputScratch(length)
         val read = input.read(inputScratch, 0, length)
         if (read == C.RESULT_END_OF_INPUT) {
@@ -365,7 +574,19 @@ private class NativeOptimizedVideoTrackOutput(
         length: Int,
         sampleDataPart: Int
     ) {
-        if (!shouldProcess || sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN || length <= 0) {
+        if (!shouldProcess) {
+            if (shouldInspectRpu && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
+                val startPos = data.position
+                val available = (data.limit() - startPos).coerceAtLeast(0)
+                val toCopy = minOf(length, available)
+                if (toCopy > 0) {
+                    appendObserveBytes(data.data, startPos, toCopy)
+                }
+            }
+            delegate.sampleData(data, length, sampleDataPart)
+            return
+        }
+        if (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN || length <= 0) {
             delegate.sampleData(data, length, sampleDataPart)
             return
         }
@@ -381,7 +602,35 @@ private class NativeOptimizedVideoTrackOutput(
         offset: Int,
         cryptoData: TrackOutput.CryptoData?
     ) {
-        if (!shouldProcess || pendingLen == 0) {
+        if (!shouldProcess) {
+            delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+            if (shouldInspectRpu) {
+                if (!observeOverflow && observeLen > 0) {
+                    val carrySize = offset.coerceIn(0, observeLen)
+                    val sampleEnd = observeLen - carrySize
+                    inspectObservedSample(observeBuf, sampleEnd)
+                    if (carrySize > 0 && shouldInspectRpu) {
+                        System.arraycopy(observeBuf, sampleEnd, observeBuf, 0, carrySize)
+                        observeLen = carrySize
+                    } else {
+                        observeLen = 0
+                    }
+                } else {
+                    observeLen = 0
+                    observeOverflow = false
+                    rpuInspectSamplesChecked++
+                    if (rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) {
+                        shouldInspectRpu = false
+                    }
+                }
+                if (!shouldInspectRpu) {
+                    releaseObserverBuffers()
+                }
+            }
+            return
+        }
+
+        if (pendingLen == 0) {
             delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
             return
         }
@@ -392,7 +641,11 @@ private class NativeOptimizedVideoTrackOutput(
         val mode = if (converting) config.conversionMode(profile) else 1
         val formatVal = if (nalFormat == NalFormat.LENGTH_DELIMITED) 1 else 0
 
-        // Process in native C++ layer
+        // Inspect source RPU metadata before any conversion or stripping runs.
+        if (shouldInspectRpu) {
+            inspectObservedSample(pendingBuf, sampleEnd)
+        }
+
         val written = DoviBridge.processVideoSampleNonAllocating(
             sample = pendingBuf,
             sampleLen = sampleEnd,
@@ -421,6 +674,10 @@ private class NativeOptimizedVideoTrackOutput(
     }
 
     private companion object {
+        const val NAL_FORMAT_ANNEX_B = 0
+        const val RPU_INSPECT_SAMPLE_LIMIT = 5
+        const val MEL_CONFIRM_SAMPLE_LIMIT = 3
+        const val MAX_OBSERVE_SAMPLE_BYTES = 4 * 1024 * 1024
         fun parseDvProfile(codecs: String?): Int? {
             if (codecs.isNullOrBlank()) return null
             val m = Regex("^(?:dvhe|dvav|dvh1|dva1)\\.(\\d+)\\.")
