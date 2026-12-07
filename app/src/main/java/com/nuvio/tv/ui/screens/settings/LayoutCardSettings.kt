@@ -150,6 +150,12 @@ internal fun LayoutContinueWatchingSection(
             checked = uiState.showUnairedNextUp,
             onToggle = { onEvent(LayoutSettingsEvent.SetShowUnairedNextUp(!uiState.showUnairedNextUp)) }
         )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_show_premieres_in_cw),
+            subtitle = stringResource(R.string.layout_show_premieres_in_cw_sub),
+            checked = uiState.showPremieresInCw,
+            onToggle = { onEvent(LayoutSettingsEvent.SetShowPremieresInCw(!uiState.showPremieresInCw)) }
+        )
         SettingsActionRow(
             title = stringResource(R.string.layout_cw_click_action),
             subtitle = stringResource(R.string.layout_cw_click_action_sub),
@@ -242,7 +248,12 @@ internal fun LayoutFocusedPosterSection(
                 if (isModern) R.string.layout_autoplay_trailer else R.string.layout_autoplay_trailer_expanded
             ),
             subtitle = stringResource(
-                if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                when {
+                    AppFeaturePolicy.youTubeTrailerPlaybackEnabled ->
+                        if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                    isModern -> R.string.layout_autoplay_trailer_sub_direct_only
+                    else -> R.string.layout_autoplay_trailer_expanded_sub_direct_only
+                }
             ),
             checked = uiState.focusedPosterBackdropTrailerEnabled,
             onToggle = {
