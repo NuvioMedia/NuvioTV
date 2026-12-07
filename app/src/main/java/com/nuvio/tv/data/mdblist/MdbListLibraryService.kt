@@ -63,7 +63,7 @@ class MdbListLibraryService(
     fun observeMembership(id: String, type: String) = projection.map { it.membership(id, type) }.distinctUntilChanged()
 
     fun observeMembershipLookup() = projection.map { projection ->
-        LibraryMembershipLookup { id, type -> projection.membership(id, type).isNotEmpty() }
+        LibraryMembershipLookup { id, type -> projection.isSaved(id, type) }
     }.onStart { refreshAsync() }
 
     private fun projectionOf(library: MdbListLibrarySnapshot?): MdbListLibraryProjection {
