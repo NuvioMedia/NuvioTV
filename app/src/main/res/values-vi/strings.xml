@@ -867,7 +867,8 @@
     <string name="playback_chapter_title_sub">Hiển thị tên chương hiện tại phía trên thanh tiến trình.</string>
     <string name="audio_trailer_section">Trailer</string>
     <string name="audio_autoplay_trailers">Tự động phát trailer</string>
-    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trên màn hình chi tiết sau một khoảng thời gian không hoạt động</string>
+    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="audio_trailer_delay">Độ trễ trailer</string>
     <string name="audio_section">Âm thanh</string>
     <string name="audio_lang_default">Mặc định (tệp phương tiện)</string>
@@ -1114,6 +1115,8 @@
     <string name="layout_section_custom_poster_desc">Sử dụng ảnh hiển thị từ dịch vụ poster bên ngoài.</string>
     <string name="layout_collapse_sidebar">Thu gọn thanh bên</string>
     <string name="layout_collapse_sidebar_sub">Ẩn thanh bên theo mặc định; hiển thị khi đang chọn.</string>
+    <string name="layout_hide_calendar">Ẩn Lịch</string>
+    <string name="layout_hide_calendar_sub">Xóa Lịch khỏi thanh bên.</string>
     <string name="layout_hide_floating_pill">Ẩn thanh điều hướng nổi</string>
     <string name="layout_hide_floating_pill_sub">Ẩn chỉ báo điều hướng nổi trên màn hình chính.</string>
     <string name="layout_modern_sidebar">Thanh bên hiện đại</string>
@@ -1183,6 +1186,8 @@
     <string name="layout_next_up_furthest_episode_sub">Hiển thị tập tiếp theo dựa trên tập xa nhất đã xem. Tắt khi xem lại để dùng tập vừa xem gần nhất.</string>
     <string name="layout_show_unaired_next_up">Hiển thị tập tiếp theo chưa phát sóng</string>
     <string name="layout_show_unaired_next_up_sub">Bao gồm các tập sắp phát sóng trong Tiếp tục xem trước khi phát sóng.</string>
+    <string name="layout_show_premieres_in_cw">Hiển thị mục Ra mắt trong Tiếp tục xem</string>
+    <string name="layout_show_premieres_in_cw_sub">Hiển thị tập đầu tiên của các loạt phim mới từ thư viện của bạn trong Tiếp tục xem.</string>
     <string name="layout_cw_card_style_card">Thẻ</string>
     <string name="layout_cw_card_style_wide">Ngang</string>
     <string name="layout_cw_card_style_poster">Poster</string>
@@ -1229,7 +1234,9 @@
     <string name="layout_autoplay_trailer">Tự động phát trailer</string>
     <string name="layout_autoplay_trailer_expanded">Tự động phát trailer trong Thẻ mở rộng</string>
     <string name="layout_autoplay_trailer_sub">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Phát trailer bên trong phông nền mở rộng khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Phát trailer trong phông nền mở rộng khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_trailer_muted">Phát trailer đã tắt tiếng</string>
     <string name="layout_trailer_muted_sub_preview">Tắt âm thanh trailer khi tự động phát bản xem trước.</string>
     <string name="layout_trailer_muted_sub_expanded">Tắt âm thanh trailer trong thẻ mở rộng.</string>
