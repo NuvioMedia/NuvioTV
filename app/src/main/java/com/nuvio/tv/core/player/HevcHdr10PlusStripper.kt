@@ -29,6 +29,141 @@ internal object HevcHdr10PlusStripper {
         0xB5.toByte(), 0x00, 0x3C.toByte(), 0x00, 0x01
     )
 
+    // SMPTE ST 2094-40 HDR10+ requires application_identifier=0x04 after provider_oriented_code.
+    private val HDR10_PLUS_ST2094_40_SIGNATURE = byteArrayOf(
+        0xB5.toByte(), 0x00, 0x3C.toByte(), 0x00, 0x01, 0x04
+    )
+
+    const val SEI_STATE_UNKNOWN = -1
+    const val SEI_STATE_ABSENT = 0
+    const val SEI_STATE_PRESENT = 1
+
+    /**
+     * Inspects a length-delimited HEVC sample slice for an HDR10+ (ST 2094-40)
+     * user_data_registered_itu_t_t35 SEI message in any Prefix/Suffix SEI NAL unit.
+     *
+     * Returns [SEI_STATE_PRESENT] when a valid ST 2094-40 HDR10+ SEI is found,
+     * [SEI_STATE_UNKNOWN] if the sample or any Prefix/Suffix SEI NAL is malformed/truncated
+     * without finding HDR10+, or [SEI_STATE_ABSENT] when the sample parsed cleanly without HDR10+.
+     */
+    fun inspectHdr10PlusSeiLengthDelimited(
+        sample: ByteArray,
+        offset: Int,
+        length: Int,
+        nalLengthFieldLength: Int
+    ): Int {
+        if (nalLengthFieldLength !in 1..4 ||
+            offset < 0 ||
+            length < nalLengthFieldLength ||
+            length > sample.size - offset
+        ) {
+            return SEI_STATE_UNKNOWN
+        }
+        val end = offset + length
+        var pos = offset
+        var sawMalformed = false
+        while (pos <= end - nalLengthFieldLength) {
+            var nalSize = 0
+            for (i in 0 until nalLengthFieldLength) {
+                nalSize = (nalSize shl 8) or (sample[pos + i].toInt() and 0xFF)
+            }
+            val nalStart = pos + nalLengthFieldLength
+            if (nalSize < 2 || nalSize > end - nalStart) {
+                return SEI_STATE_UNKNOWN
+            }
+            val nalType = (sample[nalStart].toInt() ushr 1) and 0x3F
+            val layerId = ((sample[nalStart].toInt() and 0x01) shl 5) or
+                ((sample[nalStart + 1].toInt() ushr 3) and 0x1F)
+            if (layerId == 0 && (nalType == NAL_TYPE_PREFIX_SEI || nalType == NAL_TYPE_SUFFIX_SEI)) {
+                when (inspectHdr10PlusSeiInNal(sample, nalStart, nalSize)) {
+                    SEI_STATE_PRESENT -> return SEI_STATE_PRESENT
+                    SEI_STATE_UNKNOWN -> sawMalformed = true
+                }
+            }
+            pos = nalStart + nalSize
+        }
+        if (pos != end) {
+            return SEI_STATE_UNKNOWN
+        }
+        return if (sawMalformed) SEI_STATE_UNKNOWN else SEI_STATE_ABSENT
+    }
+
+    /**
+     * Returns true if a length-delimited HEVC sample slice contains an HDR10+ (ST 2094-40)
+     * user_data_registered_itu_t_t35 SEI message in any Prefix/Suffix SEI NAL unit.
+     */
+    fun containsHdr10PlusSeiLengthDelimited(
+        sample: ByteArray,
+        offset: Int,
+        length: Int,
+        nalLengthFieldLength: Int
+    ): Boolean = inspectHdr10PlusSeiLengthDelimited(sample, offset, length, nalLengthFieldLength) ==
+        SEI_STATE_PRESENT
+
+    internal fun inspectHdr10PlusSeiInNal(data: ByteArray, nalOffset: Int, nalSize: Int): Int {
+        if (nalSize < 3 || nalOffset < 0 || nalSize > data.size - nalOffset) {
+            return SEI_STATE_UNKNOWN
+        }
+        val rbsp = ByteArray(nalSize)
+        rbsp[0] = data[nalOffset]
+        rbsp[1] = data[nalOffset + 1]
+        var rbspLen = 2
+        var i = nalOffset + 2
+        val end = nalOffset + nalSize
+        while (i < end) {
+            if (i + 2 < end && data[i].toInt() == 0 && data[i + 1].toInt() == 0 && data[i + 2].toInt() == 3) {
+                rbsp[rbspLen++] = 0
+                rbsp[rbspLen++] = 0
+                i += 3
+            } else {
+                rbsp[rbspLen++] = data[i++]
+            }
+        }
+
+        var pos = 2
+        while (pos < rbspLen) {
+            if (rbspLen - pos == 1 && (rbsp[pos].toInt() and 0xFF) == 0x80) break
+            var payloadType = 0
+            var typeTerminated = false
+            while (pos < rbspLen) {
+                val b = rbsp[pos++].toInt() and 0xFF
+                if (payloadType > Int.MAX_VALUE - b) return SEI_STATE_UNKNOWN
+                payloadType += b
+                if (b != 0xFF) {
+                    typeTerminated = true
+                    break
+                }
+            }
+            if (!typeTerminated || pos >= rbspLen) return SEI_STATE_UNKNOWN
+
+            var payloadSize = 0
+            var sizeTerminated = false
+            while (pos < rbspLen) {
+                val b = rbsp[pos++].toInt() and 0xFF
+                if (payloadSize > Int.MAX_VALUE - b) return SEI_STATE_UNKNOWN
+                payloadSize += b
+                if (b != 0xFF) {
+                    sizeTerminated = true
+                    break
+                }
+            }
+            if (!sizeTerminated || payloadSize < 0 || payloadSize > rbspLen - pos) {
+                return SEI_STATE_UNKNOWN
+            }
+            if (payloadType == SEI_PAYLOAD_TYPE_USER_DATA_REGISTERED &&
+                payloadSize >= HDR10_PLUS_ST2094_40_SIGNATURE.size &&
+                matchesSignature(rbsp, pos, HDR10_PLUS_ST2094_40_SIGNATURE)
+            ) {
+                return SEI_STATE_PRESENT
+            }
+            pos += payloadSize
+        }
+        return SEI_STATE_ABSENT
+    }
+
+    internal fun containsHdr10PlusSeiInNal(data: ByteArray, nalOffset: Int, nalSize: Int): Boolean =
+        inspectHdr10PlusSeiInNal(data, nalOffset, nalSize) == SEI_STATE_PRESENT
+
     /**
      * Rewrites a length-delimited (MP4/fMP4) sample, removing HDR10+ SEI messages.
      * Returns the rewritten bytes, or null if nothing was stripped.

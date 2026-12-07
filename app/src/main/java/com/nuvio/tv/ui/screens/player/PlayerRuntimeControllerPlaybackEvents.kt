@@ -2494,9 +2494,11 @@ internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
             colorTransfer = effectiveColorTransfer,
             convertedToDv81 = DoviBridge.getConversionSuccessCount() > 0L ||
                 DolbyVisionConversionStats.getCodecStringRewriteCount() > 0L,
-            playingBaseLayerFallback = isMapDv7ToHevcActiveForCurrentPlayback,
+            playingBaseLayerFallback = isMapDv7ToHevcActiveForCurrentPlayback ||
+                DolbyVisionConversionStats.wasFelFallbackApplied(),
             conversionMode = DolbyVisionConversionStats.getLastSelectedConversionMode(),
-            activeVideoDecoderName = currentVideoDecoderName
+            activeVideoDecoderName = currentVideoDecoderName,
+            playingHdr10PlusFallback = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
         )
     } else {
         null

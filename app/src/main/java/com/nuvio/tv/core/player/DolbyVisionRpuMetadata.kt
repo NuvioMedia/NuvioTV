@@ -125,7 +125,8 @@ internal object DolbyVisionMetadataFormatter {
         convertedToDv81: Boolean,
         playingBaseLayerFallback: Boolean,
         conversionMode: Int? = null,
-        activeVideoDecoderName: String? = null
+        activeVideoDecoderName: String? = null,
+        playingHdr10PlusFallback: Boolean = false
     ): String? {
         val effectiveProfile = rpuMetadata?.profile
             ?: sourceProfile
@@ -161,10 +162,11 @@ internal object DolbyVisionMetadataFormatter {
 
         val targetSuffix = when {
             isPlayingHevcBaseLayer -> {
-                val fallbackFormat = when (colorTransfer) {
-                    C.COLOR_TRANSFER_HLG -> "HLG"
-                    C.COLOR_TRANSFER_SDR -> "SDR"
-                    C.COLOR_TRANSFER_ST2084 -> "HDR10"
+                val fallbackFormat = when {
+                    playingHdr10PlusFallback -> "HDR10+"
+                    colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+                    colorTransfer == C.COLOR_TRANSFER_SDR -> "SDR"
+                    colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
                     else -> when (blSignalCompatibilityId) {
                         4 -> "HLG"
                         2 -> "SDR"
