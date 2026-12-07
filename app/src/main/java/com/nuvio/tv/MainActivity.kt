@@ -737,8 +737,13 @@ open class MainActivity : ComponentActivity() {
                         brandWordmarkRes = resolvedTheme.brandWordmarkResource
                     )
                 }
-                val libraryMembershipLookup = remember { libraryRepository.membershipLookup }
-                    .collectAsState(initial = com.nuvio.tv.core.tracking.LibraryMembershipLookup { _, _ -> false })
+                val libraryMembershipLookup = remember {
+                    val noLibraryMembership = com.nuvio.tv.core.tracking.LibraryMembershipLookup { _, _ -> false }
+                    kotlinx.coroutines.flow.combine(
+                        libraryRepository.membershipLookup,
+                        layoutPreferenceDataStore.showLibraryBadge
+                    ) { lookup, showLibraryBadge -> if (showLibraryBadge) lookup else noLibraryMembership }
+                }.collectAsState(initial = com.nuvio.tv.core.tracking.LibraryMembershipLookup { _, _ -> false })
                 CompositionLocalProvider(
                     com.nuvio.tv.ui.components.LocalLibraryMembershipLookup provides libraryMembershipLookup,
                     LocalDensity provides clampedFontScaleDensity,

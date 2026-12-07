@@ -338,6 +338,12 @@ internal fun LayoutPosterCardSection(
         checked = uiState.alwaysShowLandscapeClearlogo,
         onToggle = { onEvent(LayoutSettingsEvent.SetAlwaysShowLandscapeClearlogo(!uiState.alwaysShowLandscapeClearlogo)) }
     )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_show_library_badge),
+        subtitle = stringResource(R.string.layout_show_library_badge_sub),
+        checked = uiState.showLibraryBadge,
+        onToggle = { onEvent(LayoutSettingsEvent.SetShowLibraryBadge(!uiState.showLibraryBadge)) }
+    )
     SettingsResetButton(
         text = stringResource(R.string.layout_reset_default),
         onClick = { onEvent(LayoutSettingsEvent.ResetPosterCardStyle) }
