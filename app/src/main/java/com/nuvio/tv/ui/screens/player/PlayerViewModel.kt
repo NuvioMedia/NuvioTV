@@ -245,6 +245,9 @@ class PlayerViewModel @Inject constructor(
 
     internal fun getAudioRoutingSnapshot(): AudioRoutingSnapshot? = controller.getAudioRoutingSnapshot()
 
+    internal fun getDebugTunnelState(): DebugTunnelState? =
+        exoPlayer?.let { controller.debugTunnelState(it.audioFormat) }
+
     fun stopAndRelease() {
         postPlayRecommendationController.stop()
         controller.stopAndRelease()

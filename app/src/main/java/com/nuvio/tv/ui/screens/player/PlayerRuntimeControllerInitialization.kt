@@ -856,6 +856,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 setParameters(buildUponParameters().setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true))
                 isTunnelingActiveForCurrentPlayback = tunnelingActive &&
                     !safeAudioModeEnabled && !tunnelingDisabledStreamUrls.contains(currentStreamUrl)
+                tunnelingSettingOn = playerSettings.effectiveTunnelingEnabled
+                tunnelLosslessSettingOn = playerSettings.tunnelLosslessAudio
                 if (isTunnelingActiveForCurrentPlayback) {
                     setParameters(buildUponParameters().setTunnelingEnabled(true))
                 } else if (safeAudioModeEnabled) {
