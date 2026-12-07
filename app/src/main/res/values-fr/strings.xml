@@ -868,6 +868,7 @@
     <string name="audio_trailer_section">Bande-annonce</string>
     <string name="audio_autoplay_trailers">Lecture automatique des bandes-annonces</string>
     <string name="audio_autoplay_trailers_sub">Lire automatiquement les bandes-annonces sur les écrans de détail et de fin de lecture.</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Lire automatiquement les bandes-annonces sur les écrans de détail et de fin de lecture. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="audio_trailer_delay">Délai de la bande-annonce</string>
     <string name="audio_section">Audio</string>
     <string name="audio_lang_default">Par défaut (fichier média)</string>
@@ -1114,6 +1115,8 @@
     <string name="layout_section_custom_poster_desc">Utiliser les visuels d’un service d’affiches externe.</string>
     <string name="layout_collapse_sidebar">Réduire la barre latérale</string>
     <string name="layout_collapse_sidebar_sub">Masquer la barre latérale par défaut&#160;; l’afficher lorsqu’elle est sélectionnée.</string>
+    <string name="layout_hide_calendar">Masquer le calendrier</string>
+    <string name="layout_hide_calendar_sub">Retirer le calendrier de la barre latérale.</string>
     <string name="layout_hide_floating_pill">Masquer la pastille flottante</string>
     <string name="layout_hide_floating_pill_sub">Masquer l’indicateur de navigation flottant sur l’écran d’accueil.</string>
     <string name="layout_modern_sidebar">Barre latérale moderne</string>
@@ -1183,6 +1186,8 @@
     <string name="layout_next_up_furthest_episode_sub">Affiche l’épisode suivant à partir de l’épisode le plus avancé que vous avez regardé. Désactivez cette option pour les revisionnages afin d’utiliser plutôt l’épisode regardé le plus récemment.</string>
     <string name="layout_show_unaired_next_up">Afficher les prochains épisodes non diffusés</string>
     <string name="layout_show_unaired_next_up_sub">Inclure les épisodes à venir dans Continuer à regarder avant leur diffusion.</string>
+    <string name="layout_show_premieres_in_cw">Afficher les premières dans Continuer à regarder</string>
+    <string name="layout_show_premieres_in_cw_sub">Afficher le premier épisode des nouvelles séries de votre bibliothèque dans Continuer à regarder.</string>
     <string name="layout_cw_card_style_card">Carte</string>
     <string name="layout_cw_card_style_wide">Large</string>
     <string name="layout_cw_card_style_poster">Affiche</string>
@@ -1229,7 +1234,9 @@
     <string name="layout_autoplay_trailer">Lecture automatique de la bande-annonce</string>
     <string name="layout_autoplay_trailer_expanded">Lecture automatique de la bande-annonce dans la carte étendue</string>
     <string name="layout_autoplay_trailer_sub">Lire un aperçu de la bande-annonce pour le contenu sélectionné lorsqu’elle est disponible.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Lire un aperçu de la bande-annonce pour le contenu sélectionné lorsqu’elle est disponible. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Lire la bande-annonce dans l’arrière-plan étendu lorsqu’elle est disponible.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Lire la bande-annonce dans l’arrière-plan étendu lorsqu’elle est disponible. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="layout_trailer_muted">Lire la bande-annonce sans le son</string>
     <string name="layout_trailer_muted_sub_preview">Couper le son de la bande-annonce pendant l’aperçu automatique.</string>
     <string name="layout_trailer_muted_sub_expanded">Couper le son de la bande-annonce dans les cartes étendues.</string>
