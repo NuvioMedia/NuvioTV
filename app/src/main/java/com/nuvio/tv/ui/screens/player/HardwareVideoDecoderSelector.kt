@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -192,11 +193,17 @@ internal class HardwareFirstVideoRenderer(
     private val onFrameRateMeasured: () -> Unit = {},
 ) : MediaCodecVideoRenderer(builder) {
     private val sampleTimesUs = ArrayList<Long>()
-    private var formatHasNoFrameRate = false
+    /** MIME type and size of the stream being measured; null while the format declares a rate. */
+    private var rateLessStreamKey: String? = null
     private var measuredFrameRate = Format.NO_VALUE.toFloat()
-    private var reconfigurePending = false
-    private var reconfigureRequested = false
     private var measureAttempts = 0
+    private var gaveUp = false
+    /** Measured rate the current codec was configured with, or [Format.NO_VALUE]. */
+    private var codecMeasuredFrameRate = Format.NO_VALUE.toFloat()
+    private var configuringMeasuredFrameRate = Format.NO_VALUE.toFloat()
+    private var reconfigurePending = false
+    private var reconfigureRequestedAtMs = 0L
+    private var reconfigureRequests = 0
 
     private val startupGate = HardwareVideoStartupGate(
         onSurfaceWaitTimeout = { waitedMs ->
@@ -217,15 +224,15 @@ internal class HardwareFirstVideoRenderer(
 
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         val format = formatHolder.format
-        val noRate = format != null && !(format.frameRate > 0f)
-        if (noRate != formatHasNoFrameRate || !noRate) {
-            sampleTimesUs.clear()
-            measureAttempts = 0
-            measuredFrameRate = Format.NO_VALUE.toFloat()
-            reconfigurePending = false
-            reconfigureRequested = false
+        if (format != null) {
+            // Measure again only when the stream itself changes (declared rate, MIME type or size),
+            // so a rate measured or given up on is kept across period and variant boundaries.
+            val key = if (format.frameRate > 0f) null else "${format.sampleMimeType} ${format.width}x${format.height}"
+            if (key != rateLessStreamKey) {
+                rateLessStreamKey = key
+                resetFrameRateMeasurement()
+            }
         }
-        formatHasNoFrameRate = noRate
         return super.onInputFormatChanged(formatHolder)
     }
 
@@ -241,8 +248,10 @@ internal class HardwareFirstVideoRenderer(
             format, codecMimeType, codecMaxValues, codecOperatingRate,
             deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId
         )
+        configuringMeasuredFrameRate = Format.NO_VALUE.toFloat()
         if (!(format.frameRate > 0f) && measuredFrameRate > 0f) {
             mediaFormat.setFloat(MediaFormat.KEY_FRAME_RATE, measuredFrameRate)
+            configuringMeasuredFrameRate = measuredFrameRate
             Log.i(FRAME_RATE_TAG, "Codec configured with measured frame rate $measuredFrameRate fps")
         }
         return mediaFormat
@@ -250,46 +259,81 @@ internal class HardwareFirstVideoRenderer(
 
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         super.onQueueInputBuffer(buffer)
-        if (!formatHasNoFrameRate || measuredFrameRate > 0f || buffer.isEndOfStream) return
+        if (buffer.isEndOfStream || rateLessStreamKey == null || gaveUp) return
         if (!needsFrameRateFallback(codecInfo?.name)) return
+        if (measuredFrameRate > 0f) {
+            maybeRequestCodecReconfiguration()
+            return
+        }
         sampleTimesUs.add(buffer.timeUs)
         if (sampleTimesUs.size < FRAME_RATE_SAMPLE_COUNT) return
+        val spanUs = sampleTimesUs.max() - sampleTimesUs.min()
+        if (spanUs < FRAME_RATE_MIN_SPAN_US && sampleTimesUs.size < FRAME_RATE_MAX_SAMPLE_COUNT) return
         val rate = estimateFrameRate(sampleTimesUs)
         sampleTimesUs.clear()
         if (rate == null) {
             measureAttempts++
             Log.i(FRAME_RATE_TAG, "Could not measure a frame rate (attempt $measureAttempts)")
-            if (measureAttempts >= FRAME_RATE_MAX_ATTEMPTS) {
-                formatHasNoFrameRate = false // irregular timestamps: leave the stream alone
-            }
+            if (measureAttempts >= FRAME_RATE_MAX_ATTEMPTS) gaveUp = true // leave the stream alone
             return
         }
         measuredFrameRate = rate
         Log.i(FRAME_RATE_TAG, "Stream has no frame rate; measured $rate fps from sample timestamps")
-        if (!reconfigureRequested) {
-            reconfigureRequested = true
-            reconfigurePending = true
-            onFrameRateMeasured()
-        }
+        maybeRequestCodecReconfiguration()
     }
 
+    /**
+     * Asks for a seek so the codec is released and created again with [measuredFrameRate]
+     * (see [shouldReleaseCodecInsteadOfFlushing]). Asked again if no reset happened, since the
+     * seek can be dropped or refused (live or unseekable items).
+     */
+    private fun maybeRequestCodecReconfiguration() {
+        if (codecMeasuredFrameRate == measuredFrameRate) {
+            reconfigurePending = false
+            return
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (reconfigurePending && nowMs - reconfigureRequestedAtMs < FRAME_RATE_RECONFIGURE_RETRY_MS) return
+        if (reconfigureRequests >= FRAME_RATE_RECONFIGURE_MAX_REQUESTS) return
+        reconfigurePending = true
+        reconfigureRequests++
+        reconfigureRequestedAtMs = nowMs
+        onFrameRateMeasured()
+    }
+
+    /**
+     * While a reconfiguration is pending, the next position reset releases the codec instead of
+     * flushing it. It is created again by the normal initialization path in the next render call
+     * (with [measuredFrameRate] from [getMediaFormat]), so a release requested by the parent for
+     * the same reset cannot initialize it twice.
+     */
     override fun onPositionReset(positionUs: Long, joining: Boolean) {
         if (reconfigurePending && codec != null) {
-            reconfigurePending = false
+            Log.i(FRAME_RATE_TAG, "Releasing the video codec to configure it with $measuredFrameRate fps")
             releaseCodec()
-            maybeInitCodecOrBypass()
         }
         super.onPositionReset(positionUs, joining)
     }
 
+    override fun releaseCodec() {
+        super.releaseCodec()
+        codecMeasuredFrameRate = Format.NO_VALUE.toFloat()
+    }
+
     override fun onDisabled() {
+        // The codec (already configured with the measured rate) can outlive a disable, so the
+        // measurement is kept; only a partial sample window is dropped.
+        sampleTimesUs.clear()
+        super.onDisabled()
+    }
+
+    private fun resetFrameRateMeasurement() {
         sampleTimesUs.clear()
         measureAttempts = 0
-        formatHasNoFrameRate = false
+        gaveUp = false
         measuredFrameRate = Format.NO_VALUE.toFloat()
         reconfigurePending = false
-        reconfigureRequested = false
-        super.onDisabled()
+        reconfigureRequests = 0
     }
 
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
@@ -305,6 +349,8 @@ internal class HardwareFirstVideoRenderer(
         initializationDurationMs: Long,
     ) {
         super.onCodecInitialized(name, codecConfiguration, initializedTimestampMs, initializationDurationMs)
+        codecMeasuredFrameRate = configuringMeasuredFrameRate
+        if (measuredFrameRate > 0f && codecMeasuredFrameRate == measuredFrameRate) reconfigurePending = false
         startupGate.onCodecInitialized()
     }
 
@@ -367,15 +413,20 @@ internal class HardwareFirstVideoRenderer(
     }
 }
 
-private const val FRAME_RATE_TAG = "NuvioFrameRate"
+internal const val FRAME_RATE_TAG = "NuvioFrameRate"
 
 /**
  * Decoders known to assume 60 fps when the codec is configured without a frame rate (measured on
  * a MediaTek MT9689 / Android TV 14 projector, `c2.mtk.*`). Other decoders are left untouched.
  */
 internal fun needsFrameRateFallback(decoderName: String?): Boolean =
-    decoderName?.startsWith("c2.mtk.") == true
+    decoderName?.startsWith(MTK_CODEC2_DECODER_PREFIX, ignoreCase = true) == true
 private const val FRAME_RATE_SAMPLE_COUNT = 96
+private const val FRAME_RATE_MAX_SAMPLE_COUNT = 400
+/** Long enough for millisecond-rounded timestamps to tell 59.94 from 60 (and 29.97 from 30). */
+private const val FRAME_RATE_MIN_SPAN_US = 4_000_000L
+private const val FRAME_RATE_RECONFIGURE_RETRY_MS = 2_000L
+private const val FRAME_RATE_RECONFIGURE_MAX_REQUESTS = 3
 private const val FRAME_RATE_MAX_ATTEMPTS = 3
 private val STANDARD_FRAME_RATES = floatArrayOf(
     24000f / 1001f, 24f, 25f, 30000f / 1001f, 30f, 50f, 60000f / 1001f, 60f
@@ -397,8 +448,13 @@ internal fun estimateFrameRate(timesUs: List<Long>): Float? {
     val regular = deltas.filter { it > median * 0.5f && it < median * 1.5f }
     if (regular.size < deltas.size * 3 / 4) return null
     val fps = 1_000_000f * regular.size / regular.sum().toFloat()
-    val nearest = STANDARD_FRAME_RATES.minByOrNull { kotlin.math.abs(fps - it) / it } ?: return null
-    return if (kotlin.math.abs(fps - nearest) / nearest < 0.01f) nearest else null
+    val byDistance = STANDARD_FRAME_RATES.sortedBy { kotlin.math.abs(fps - it) }
+    val nearest = byDistance[0]
+    if (kotlin.math.abs(fps - nearest) / nearest >= 0.01f) return null
+    // Not clearly closer to one rate than to its neighbour (59.94 vs 60): measure again.
+    val gap = kotlin.math.abs(byDistance[1] - nearest)
+    if (gap < nearest * 0.01f && kotlin.math.abs(fps - nearest) > gap * 0.35f) return null
+    return nearest
 }
 
 internal fun isSoftwareDecoder(info: MediaCodecInfo): Boolean =

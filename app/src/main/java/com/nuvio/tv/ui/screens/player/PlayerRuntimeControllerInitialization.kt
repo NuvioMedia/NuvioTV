@@ -23,6 +23,7 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderCounters
@@ -986,11 +987,23 @@ internal fun PlayerRuntimeController.initializePlayer(
                 onVideoFrameRateMeasured = {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         _exoPlayer?.let { player ->
-                            // ExoPlayer ignores a seek to the very same millisecond, so move by 1 ms.
-                            val position = player.currentPosition
-                            val target = if (position > 0L) position - 1L else position + 1L
-                            Log.i("NuvioFrameRate", "Seeking to $target ms to reconfigure the video codec")
+                            if (!player.isCurrentMediaItemSeekable || player.isCurrentMediaItemLive ||
+                                _playbackTimeline.value.isLive
+                            ) {
+                                // A seek would restart unseekable progressive items from 0.
+                                Log.i(FRAME_RATE_TAG, "Not seekable or live: video codec keeps its frame rate")
+                                return@let
+                            }
+                            // Step back far enough that the playback thread never drops the seek as a
+                            // seek to its current position, and seek exactly: the last user seek may
+                            // have left a keyframe-snapping SeekParameters on the player.
+                            val target = (player.currentPosition - FRAME_RATE_RECONFIGURE_SEEK_BACK_MS)
+                                .coerceAtLeast(0L)
+                            val userSeekParameters = player.seekParameters
+                            Log.i(FRAME_RATE_TAG, "Seeking to $target ms to reconfigure the video codec")
+                            player.setSeekParameters(SeekParameters.EXACT)
                             player.seekTo(target)
+                            player.setSeekParameters(userSeekParameters)
                         }
                     }
                 }
@@ -3012,3 +3025,5 @@ private fun PlayerView.videoBoundsFraction(aspectRatio: Float): RectF? {
         top + frameHeight / viewHeight,
     )
 }
+
+private const val FRAME_RATE_RECONFIGURE_SEEK_BACK_MS = 100L

@@ -8,9 +8,22 @@ import org.junit.Test
 
 class FrameRateEstimationTest {
 
-    /** Presentation times of [count] frames at [fps], rounded to the millisecond like MKV. */
-    private fun mkvTimes(fps: Double, count: Int, startUs: Long = 1_000_000L): List<Long> =
-        (0 until count).map { startUs + Math.round(it * 1000.0 / fps) * 1000L }
+    /** Presentation times of [count] frames at [fps] from frame [firstFrame], rounded to the millisecond like MKV. */
+    private fun mkvTimes(fps: Double, count: Int, firstFrame: Int = 24): List<Long> =
+        (firstFrame until firstFrame + count).map { Math.round(it * 1000.0 / fps) * 1000L }
+
+    /** Every start phase of the millisecond rounding gives the exact rate, or no rate (never a neighbour). */
+    private fun assertNeverNeighbour(fps: Double, expected: Float, count: Int) {
+        var exact = 0
+        for (firstFrame in 0 until 200) {
+            val rate = estimateFrameRate(mkvTimes(fps, count, firstFrame))
+            if (rate != null) {
+                assertEquals("start frame $firstFrame", expected, rate, 0.0001f)
+                exact++
+            }
+        }
+        assertTrue("exact rate found for only $exact of 200 phases", exact >= 180)
+    }
 
     /** Decode order of a simple IBBP GOP: each P frame is queued before the two B frames it follows. */
     private fun decodeOrder(times: List<Long>): List<Long> {
@@ -58,5 +71,30 @@ class FrameRateEstimationTest {
         assertFalse(needsFrameRateFallback("c2.android.hevc.decoder"))
         assertFalse(needsFrameRateFallback("OMX.amlogic.hevc.decoder.awesome2"))
         assertFalse(needsFrameRateFallback(null))
+    }
+
+    @Test
+    fun `59_94 is never taken for 60 over a 4 s window`() {
+        assertNeverNeighbour(60000.0 / 1001.0, 60000f / 1001f, 240)
+    }
+
+    @Test
+    fun `60 is never taken for 59_94 over a 4 s window`() {
+        assertNeverNeighbour(60.0, 60f, 240)
+    }
+
+    @Test
+    fun `29_97 is never taken for 30 over a 4 s window`() {
+        assertNeverNeighbour(30000.0 / 1001.0, 30000f / 1001f, 120)
+    }
+
+    @Test
+    fun `23_976 is never taken for 24 over a 4 s window`() {
+        assertNeverNeighbour(24000.0 / 1001.0, 24000f / 1001f, 96)
+    }
+
+    @Test
+    fun `gate ignores case like the other MediaTek gate`() {
+        assertTrue(needsFrameRateFallback("C2.MTK.hevc.decoder"))
     }
 }
