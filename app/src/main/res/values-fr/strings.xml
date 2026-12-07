@@ -143,6 +143,14 @@
     <string name="cw_new_episode">Nouvel épisode</string>
     <string name="cw_new_episode_short">Nouveau</string>
     <string name="cw_new_season">Nouvelle saison</string>
+    <string name="cw_premiere">Première</string>
+    <string name="cw_premiere_date">Première le %1$s</string>
+    <string name="cw_premiere_today">Première aujourd’hui</string>
+    <string name="cw_premiere_tomorrow">Première demain</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Première dans %d jour</item>
+        <item quantity="other">Première dans %d jours</item>
+    </plurals>
     <string name="cw_resume">Reprendre</string>
     <string name="cw_percent_watched">Regardé à %1$d&#160;%%</string>
     <string name="cw_hours_min_left">Il reste %1$d h %2$d min</string>
@@ -662,7 +670,7 @@
     <string name="advanced_compose_highlighter">Surligneur Compose</string>
     <string name="advanced_compose_highlighter_subtitle">Faire clignoter les bordures autour des éléments d’interface en recomposition, pour le débogage des performances.</string>
     <string name="advanced_clear_cw_cache">Vider le cache de Continuer à regarder</string>
-    <string name="advanced_clear_cw_cache_subtitle">Supprimer les miniatures, les titres et les données d’enrichissement en cache de Continuer à regarder.</string>
+    <string name="advanced_clear_cw_cache_subtitle">Supprimer les miniatures, les titres et les données d’enrichissement en cache de Continuer à regarder, et vérifier à nouveau les programmations du calendrier.</string>
     <string name="advanced_clear_cw_cache_done">Cache vidé</string>
     <string name="advanced_remember_last_profile">Mémoriser le dernier profil</string>
     <string name="advanced_remember_last_profile_subtitle">Mémoriser le dernier profil sélectionné au démarrage.</string>
@@ -860,6 +868,7 @@
     <string name="audio_trailer_section">Bande-annonce</string>
     <string name="audio_autoplay_trailers">Lecture automatique des bandes-annonces</string>
     <string name="audio_autoplay_trailers_sub">Lire automatiquement les bandes-annonces sur les écrans de détail et de fin de lecture.</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Lire automatiquement les bandes-annonces sur les écrans de détail et de fin de lecture. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="audio_trailer_delay">Délai de la bande-annonce</string>
     <string name="audio_section">Audio</string>
     <string name="audio_lang_default">Par défaut (fichier média)</string>
@@ -1106,6 +1115,8 @@
     <string name="layout_section_custom_poster_desc">Utiliser les visuels d’un service d’affiches externe.</string>
     <string name="layout_collapse_sidebar">Réduire la barre latérale</string>
     <string name="layout_collapse_sidebar_sub">Masquer la barre latérale par défaut&#160;; l’afficher lorsqu’elle est sélectionnée.</string>
+    <string name="layout_hide_calendar">Masquer le calendrier</string>
+    <string name="layout_hide_calendar_sub">Retirer le calendrier de la barre latérale.</string>
     <string name="layout_hide_floating_pill">Masquer la pastille flottante</string>
     <string name="layout_hide_floating_pill_sub">Masquer l’indicateur de navigation flottant sur l’écran d’accueil.</string>
     <string name="layout_modern_sidebar">Barre latérale moderne</string>
@@ -1153,6 +1164,8 @@
     <string name="layout_cw_enabled_sub">Afficher la rangée Continuer à regarder sur l’écran d’accueil.</string>
     <string name="layout_use_episode_thumbnails_cw">Utiliser les miniatures d’épisodes dans Continuer à regarder</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Utiliser les miniatures d’épisodes comme image par défaut. Si cette option est désactivée, l’arrière-plan est utilisé.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Utiliser les miniatures d’épisodes dans le calendrier</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Les cartes d’affiche n’affichent pas les miniatures d’épisodes, donc ce réglage s’applique uniquement au calendrier des épisodes. Si cette option est désactivée, l’arrière-plan est utilisé.</string>
     <string name="layout_season_posters">Affiches de saison</string>
     <string name="layout_season_posters_sub">Afficher les saisons sous forme d’affiches plutôt que d’onglets de texte lorsqu’elles sont disponibles.</string>
     <string name="layout_blur_unwatched">Flouter les épisodes non vus</string>
@@ -1167,10 +1180,14 @@
     <string name="layout_episode_options_overlay_blur_desc">Utiliser la disposition plein écran avec le visuel de l’épisode flouté.</string>
     <string name="layout_blur_cw_next_up">Flouter les non vus dans Continuer à regarder</string>
     <string name="layout_blur_cw_next_up_sub">Flouter les miniatures des épisodes non vus dans Continuer à regarder pour éviter les spoilers.</string>
+    <string name="layout_blur_calendar">Flouter les non vus dans le calendrier</string>
+    <string name="layout_blur_calendar_sub">Les cartes d’affiche n’affichent pas les miniatures d’épisodes, donc ce réglage s’applique uniquement au calendrier des épisodes.</string>
     <string name="layout_next_up_furthest_episode">Suite à partir de l’épisode le plus avancé</string>
     <string name="layout_next_up_furthest_episode_sub">Affiche l’épisode suivant à partir de l’épisode le plus avancé que vous avez regardé. Désactivez cette option pour les revisionnages afin d’utiliser plutôt l’épisode regardé le plus récemment.</string>
     <string name="layout_show_unaired_next_up">Afficher les prochains épisodes non diffusés</string>
     <string name="layout_show_unaired_next_up_sub">Inclure les épisodes à venir dans Continuer à regarder avant leur diffusion.</string>
+    <string name="layout_show_premieres_in_cw">Afficher les premières dans Continuer à regarder</string>
+    <string name="layout_show_premieres_in_cw_sub">Afficher le premier épisode des nouvelles séries de votre bibliothèque dans Continuer à regarder.</string>
     <string name="layout_cw_card_style_card">Carte</string>
     <string name="layout_cw_card_style_wide">Large</string>
     <string name="layout_cw_card_style_poster">Affiche</string>
@@ -1209,7 +1226,7 @@
     <string name="layout_show_full_release_date">Afficher la date de sortie complète</string>
     <string name="layout_show_full_release_date_sub">Pour les films, afficher la date de sortie complète plutôt que l’année seule.</string>
     <string name="layout_section_focused">Affiche sélectionnée</string>
-    <string name="layout_section_focused_desc">Comportement avancé des cartes d’affiches sélectionnées</string>
+    <string name="layout_section_focused_desc">Comportement avancé des cartes d’affiche sélectionnées</string>
     <string name="layout_expand_poster">Étendre l’affiche sélectionnée en arrière-plan</string>
     <string name="layout_expand_poster_sub">Étendre l’affiche sélectionnée après un délai d’inactivité.</string>
     <string name="layout_expand_delay">Délai d’extension de l’arrière-plan</string>
@@ -1217,7 +1234,9 @@
     <string name="layout_autoplay_trailer">Lecture automatique de la bande-annonce</string>
     <string name="layout_autoplay_trailer_expanded">Lecture automatique de la bande-annonce dans la carte étendue</string>
     <string name="layout_autoplay_trailer_sub">Lire un aperçu de la bande-annonce pour le contenu sélectionné lorsqu’elle est disponible.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Lire un aperçu de la bande-annonce pour le contenu sélectionné lorsqu’elle est disponible. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Lire la bande-annonce dans l’arrière-plan étendu lorsqu’elle est disponible.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Lire la bande-annonce dans l’arrière-plan étendu lorsqu’elle est disponible. Nécessite un addon de métadonnées qui renvoie des flux directs de bandes-annonces. Les bandes-annonces YouTube ne sont pas prises en charge dans cette version.</string>
     <string name="layout_trailer_muted">Lire la bande-annonce sans le son</string>
     <string name="layout_trailer_muted_sub_preview">Couper le son de la bande-annonce pendant l’aperçu automatique.</string>
     <string name="layout_trailer_muted_sub_expanded">Couper le son de la bande-annonce dans les cartes étendues.</string>
@@ -1513,6 +1532,8 @@
     <string name="debrid_formatter_configure">Ouvrir l’éditeur web</string>
     <string name="debrid_formatter_reset_title">Réinitialiser la mise en forme</string>
     <string name="debrid_formatter_reset_subtitle">Rétablir la mise en forme par défaut des sources.</string>
+    <string name="debrid_format_server_results">Utiliser pour les serveurs multimédias</string>
+    <string name="debrid_format_server_results_description">Afficher les résultats des serveurs multimédias avec ces modèles à la place de leurs détails habituels.</string>
     <string name="debrid_formatter_qr_instruction">Scannez ce code QR avec votre téléphone pour configurer les paramètres des sources debrid.</string>
     <string name="settings_stream_badges_section">Style Fusion</string>
     <string name="settings_stream_size_badges_title">Badges de taille</string>
@@ -2187,6 +2208,26 @@
 
     <string name="library_syncing">Synchronisation de la bibliothèque Trakt…</string>
     <string name="library_title">Bibliothèque</string>
+    <string name="calendar_title">Calendrier</string>
+    <string name="calendar_today">Aujourd’hui</string>
+    <string name="calendar_tomorrow">Demain</string>
+    <string name="calendar_yesterday">Hier</string>
+    <string name="calendar_updating">Mise à jour…</string>
+    <string name="calendar_empty_title">Aucun épisode à venir</string>
+    <string name="calendar_empty_subtitle">Les nouveaux épisodes des séries de votre bibliothèque et de celles que vous regardez apparaissent ici.</string>
+    <string name="calendar_view_month">Mois</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Mois précédent</string>
+    <string name="calendar_next_month">Mois suivant</string>
+    <string name="calendar_day_empty">Aucune diffusion</string>
+    <string name="calendar_aired">Diffusé</string>
+    <string name="calendar_upcoming">À venir</string>
+    <string name="calendar_premiere">Première</string>
+    <string name="calendar_next_airing">Suivant&#160;: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d épisode</item>
+        <item quantity="other">%d épisodes</item>
+    </plurals>
     <string name="library_filter_list">Liste</string>
     <string name="library_filter_type">Type</string>
     <string name="library_filter_sort">Tri</string>
@@ -2566,6 +2607,7 @@
     <string name="nav_discover">Découvrir</string>
     <string name="nav_search">Rechercher</string>
     <string name="nav_library">Bibliothèque</string>
+    <string name="nav_calendar">Calendrier</string>
     <string name="nav_addons">Addons</string>
     <string name="nav_movies">Films</string>
     <string name="nav_series">Séries</string>
@@ -3369,6 +3411,7 @@
     <string name="web_debrid_min_size_gb">Taille min. (Go)</string>
     <string name="web_debrid_max_size_gb">Taille max. (Go)</string>
     <string name="web_debrid_restore_default">Rétablir les valeurs par défaut</string>
+    <string name="web_debrid_preset_detailed">Préréglage détaillé</string>
     <string name="web_debrid_save_settings">Enregistrer les paramètres</string>
     <string name="web_debrid_status_load_error">Impossible de charger les paramètres debrid.</string>
 

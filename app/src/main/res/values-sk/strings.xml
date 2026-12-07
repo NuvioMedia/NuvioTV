@@ -3635,4 +3635,12 @@
     <string name="update_optimized_install_message_reopens">Pri zapnutej optimalizovanej inštalácii sa aplikácia zatvorí, kým Android aktualizáciu nainštaluje a optimalizuje, a nedá sa otvoriť, kým sa to nedokončí. Môže to trvať približne minútu. Je to normálne: po dokončení sa aplikácia sama znova otvorí.</string>
     <string name="update_use_system_installer">Použiť inštalátor Androidu bez optimalizácie</string>
     <string name="web_debrid_preset_detailed">Podrobná predvoľba</string>
+
+    <string name="audio_autoplay_trailers_sub_direct_only">Automaticky prehrávať upútavky na obrazovkách detailov a po prehratí. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
+    <string name="layout_hide_calendar">Skryť kalendár</string>
+    <string name="layout_hide_calendar_sub">Odstrániť kalendár z bočného panela.</string>
+    <string name="layout_show_premieres_in_cw">Zobrazovať premiéry v sekcii Pokračovať v sledovaní</string>
+    <string name="layout_show_premieres_in_cw_sub">Zobrazí prvú epizódu nových seriálov z vašej knižnice v sekcii Pokračovať v sledovaní.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Prehrávať ukážku upútavky pre označený obsah, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Prehrávať upútavku v rozbalenom pozadí, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
 </resources>

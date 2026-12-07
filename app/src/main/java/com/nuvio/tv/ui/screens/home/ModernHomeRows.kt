@@ -1121,13 +1121,14 @@ private fun ModernCarouselCard(
     } else {
         cardWidth
     }
-    val animatedCardWidthState = if (focusedPosterBackdropExpandEnabled) {
-        animateDpAsState(
+    var isFocused by remember { mutableStateOf(false) }
+    val animatedCardWidthState = when {
+        !focusedPosterBackdropExpandEnabled -> rememberUpdatedState(cardWidth)
+        !isFocused && !isBackdropExpanded -> rememberUpdatedState(cardWidth)
+        else -> animateDpAsState(
             targetValue = targetCardWidth,
             label = "modernCardWidth"
         )
-    } else {
-        rememberUpdatedState(cardWidth)
     }
     // Freeze the logo URL for row cards - enrichment updates must not cause flickering.
     // The first non-blank value wins and is never replaced.
@@ -1163,7 +1164,6 @@ private fun ModernCarouselCard(
         frozenBackdropUrl.value = enrichedBackdropUrl
     }
     val effectiveBackdropUrl = frozenBackdropUrl.value?.takeIf { !it.isPlaceholder() }
-    var isFocused by remember { mutableStateOf(false) }
     val payload = item.payload as? ModernPayload.CollectionFolder
     val isCollectionFolder = item.payload is ModernPayload.CollectionFolder
     val effectiveIgnoreLandscapePoster = alwaysShowLandscapeClearlogo
