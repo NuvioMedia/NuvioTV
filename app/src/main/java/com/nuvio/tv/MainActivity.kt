@@ -291,6 +291,9 @@ open class MainActivity : ComponentActivity() {
     lateinit var memberAccessRepository: MemberAccessRepository
 
     @Inject
+    lateinit var libraryRepository: com.nuvio.tv.domain.repository.LibraryRepository
+
+    @Inject
     lateinit var addonRepository: AddonRepository
 
     @Inject
@@ -734,7 +737,10 @@ open class MainActivity : ComponentActivity() {
                         brandWordmarkRes = resolvedTheme.brandWordmarkResource
                     )
                 }
+                val libraryMembershipLookup = remember { libraryRepository.membershipLookup }
+                    .collectAsState(initial = com.nuvio.tv.core.tracking.LibraryMembershipLookup { _, _ -> false })
                 CompositionLocalProvider(
+                    com.nuvio.tv.ui.components.LocalLibraryMembershipLookup provides libraryMembershipLookup,
                     LocalDensity provides clampedFontScaleDensity,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
