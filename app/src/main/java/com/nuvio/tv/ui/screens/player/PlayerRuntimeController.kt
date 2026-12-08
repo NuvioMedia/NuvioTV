@@ -745,6 +745,11 @@ class PlayerRuntimeController(
     @Volatile internal var hasObservedPlayerSettings: Boolean = false
 
     internal val dv7ToHevcForcedStreamUrls: MutableSet<String> = mutableSetOf()
+    // Streams whose HDR10+ to Dolby Vision 8.1 promotion failed: they replay as plain HEVC.
+    internal val hdr10PlusToDv81DisarmedStreamUrls: MutableSet<String> = mutableSetOf()
+    // Stats generation of the current playback when HDR10+ to DV8.1 is armed, else null.
+    @Volatile internal var hdr10PlusToDv81ArmedGeneration: Long? = null
+    @Volatile internal var hdr10PlusToDv81LastDisarmReason: String? = null
     // Streams where manual Convert-to-DV8.1 mode 2 failed to play, so the next
     // attempt is forced to libdovi mode 1 before falling back to HDR10 base layer.
     internal val dv7Mode1ForcedStreamUrls: MutableSet<String> = mutableSetOf()

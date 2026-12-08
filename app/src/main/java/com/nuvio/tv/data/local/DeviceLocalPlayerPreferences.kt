@@ -42,6 +42,7 @@ enum class Hdr10PlusToDv81Mode {
  *  - transparentLetterbox  (true-black bars; device compositor behavior)
  *  - zeroDoviLevel5  (ignore Dolby Vision L5 letterbox offsets; TV/device DV pipeline workaround)
  *  - dv7FelFallbackMode  (device-local DV Profile 7 FEL MKV fallback policy: OFF, HDR10_PLUS_ONLY, ALL_FEL)
+ *  - hdr10PlusToDv81Mode  (device-local HDR10+ MKV to Dolby Vision 8.1 conversion: OFF, AUTO, ON)
  *  - tunneledSurfaceFill  (ExoPlayer surface fill while tunneling; does not affect aspectMode)
  *  - playerStatsHudButtonEnabled  (whether stats overlay button is available in stream info)
  *  - playerStatsHudActive  (whether playback stats HUD is turned on by the user)
@@ -63,6 +64,7 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     private val transparentLetterboxKey = booleanPreferencesKey("transparent_letterbox")
     private val zeroDoviLevel5Key = booleanPreferencesKey("zero_dovi_level5")
     private val dv7FelFallbackModeKey = stringPreferencesKey("dv7_fel_fallback_mode")
+    private val hdr10PlusToDv81ModeKey = stringPreferencesKey("hdr10_plus_to_dv81_mode")
     private val tunneledSurfaceFillKey = booleanPreferencesKey("tunneled_surface_fill")
     private val playerStatsHudButtonEnabledKey = booleanPreferencesKey("player_stats_hud_enabled")
     private val playerStatsHudActiveKey = booleanPreferencesKey("player_stats_hud_active")
@@ -109,6 +111,18 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     suspend fun setDv7FelFallbackMode(mode: Dv7FelFallbackMode) {
         store.edit { prefs ->
             prefs[dv7FelFallbackModeKey] = mode.name
+        }
+    }
+
+    val hdr10PlusToDv81Mode: Flow<Hdr10PlusToDv81Mode> = store.data.map { prefs ->
+        prefs[hdr10PlusToDv81ModeKey]?.let {
+            runCatching { Hdr10PlusToDv81Mode.valueOf(it) }.getOrDefault(Hdr10PlusToDv81Mode.OFF)
+        } ?: Hdr10PlusToDv81Mode.OFF
+    }
+
+    suspend fun setHdr10PlusToDv81Mode(mode: Hdr10PlusToDv81Mode) {
+        store.edit { prefs ->
+            prefs[hdr10PlusToDv81ModeKey] = mode.name
         }
     }
 

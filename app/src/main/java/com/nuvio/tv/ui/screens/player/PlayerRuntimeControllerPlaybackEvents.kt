@@ -2485,7 +2485,10 @@ internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
         val effectiveCodecs = activeVideoFormat?.codecs ?: currentVideoTrackCodecs
         val effectiveColorTransfer =
             activeVideoFormat?.colorInfo?.colorTransfer ?: currentVideoTrackColorTransfer
-        DolbyVisionMetadataFormatter.formatStreamInfoLabel(
+        Hdr10PlusDv81Playback.streamInfoLabel(
+            promoted = DolbyVisionConversionStats.isHdr10PlusToDv81Promoted(),
+            activeVideoMimeType = effectiveMime
+        ) ?: DolbyVisionMetadataFormatter.formatStreamInfoLabel(
             rpuMetadata = DolbyVisionConversionStats.getLastRpuMetadata(),
             sourceProfile = DolbyVisionConversionStats.getLastSourceProfile(),
             blSignalCompatibilityId = DolbyVisionConversionStats.getLastBlSignalCompatibilityId(),

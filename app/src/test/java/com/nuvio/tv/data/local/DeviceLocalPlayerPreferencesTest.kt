@@ -89,6 +89,34 @@ class DeviceLocalPlayerPreferencesTest {
     }
 
     @Test
+    fun hdr10PlusToDv81ModeDefaultsToOffAndPersistsOnDevice() = runTest {
+        assertEquals(Hdr10PlusToDv81Mode.OFF, preferences.hdr10PlusToDv81Mode.first())
+
+        preferences.setHdr10PlusToDv81Mode(Hdr10PlusToDv81Mode.AUTO)
+        assertEquals(Hdr10PlusToDv81Mode.AUTO, preferences.hdr10PlusToDv81Mode.first())
+
+        preferences.setHdr10PlusToDv81Mode(Hdr10PlusToDv81Mode.ON)
+        assertEquals(Hdr10PlusToDv81Mode.ON, preferences.hdr10PlusToDv81Mode.first())
+
+        preferences.setHdr10PlusToDv81Mode(Hdr10PlusToDv81Mode.OFF)
+        assertEquals(Hdr10PlusToDv81Mode.OFF, preferences.hdr10PlusToDv81Mode.first())
+    }
+
+    @Test
+    fun unknownPersistedHdr10PlusToDv81ModeFallsBackToOff() = runTest {
+        val storeField = DeviceLocalPlayerPreferences::class.java.getDeclaredField("store")
+        storeField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val store = storeField.get(preferences) as androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+        store.updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.stringPreferencesKey("hdr10_plus_to_dv81_mode")] = "FUTURE_MODE"
+            }
+        }
+        assertEquals(Hdr10PlusToDv81Mode.OFF, preferences.hdr10PlusToDv81Mode.first())
+    }
+
+    @Test
     fun enablingButtonDoesNotAutoEnableHud() = runTest {
         preferences.setPlayerStatsHudButtonEnabled(true)
 

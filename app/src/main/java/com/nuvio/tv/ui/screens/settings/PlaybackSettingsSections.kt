@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.data.local.Dv7FelFallbackMode
+import com.nuvio.tv.data.local.Hdr10PlusToDv81Mode
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.ui.components.P2pConsentDialog
 
@@ -33,6 +34,7 @@ internal fun PlaybackSettingsSections(
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
     dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
+    hdr10PlusToDv81Mode: Hdr10PlusToDv81Mode = Hdr10PlusToDv81Mode.OFF,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -75,6 +77,7 @@ internal fun PlaybackSettingsSections(
                         transparentLetterbox = transparentLetterbox,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         dv7FelFallbackMode = dv7FelFallbackMode,
+                        hdr10PlusToDv81Mode = hdr10PlusToDv81Mode,
                         releaseDecoderOnBackground = releaseDecoderOnBackground,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
@@ -96,6 +99,7 @@ private fun PlaybackSectionContent(
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
     dv7FelFallbackMode: Dv7FelFallbackMode,
+    hdr10PlusToDv81Mode: Hdr10PlusToDv81Mode,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -115,6 +119,7 @@ private fun PlaybackSectionContent(
             transparentLetterbox,
             zeroDoviLevel5,
             dv7FelFallbackMode,
+            hdr10PlusToDv81Mode,
             onUpdate,
             onOpenDialog
         )
@@ -128,6 +133,7 @@ internal fun PlaybackSettingsDialogs(
     dialog: PlaybackDialog?,
     settings: PlayerSettings,
     dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
+    hdr10PlusToDv81Mode: Hdr10PlusToDv81Mode = Hdr10PlusToDv81Mode.OFF,
     p2p: P2pSettingsUi,
     installedAddonNames: List<String>,
     enabledPluginNames: List<String>,
@@ -163,7 +169,7 @@ internal fun PlaybackSettingsDialogs(
             AutoPlaySettingsDialogs(dialog, settings, installedAddonNames, enabledPluginNames, onUpdate, onDismiss)
             AudioSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             SubtitleSettingsDialogs(dialog, settings, onUpdate, onDismiss)
-            VideoSettingsDialogs(dialog, settings, dv7FelFallbackMode, onUpdate, onDismiss)
+            VideoSettingsDialogs(dialog, settings, dv7FelFallbackMode, hdr10PlusToDv81Mode, onUpdate, onDismiss)
             P2pSettingsDialogs(dialog, p2p, onUpdate, onDismiss)
         }
     }
