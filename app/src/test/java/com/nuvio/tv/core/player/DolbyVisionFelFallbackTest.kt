@@ -583,7 +583,7 @@ class DolbyVisionFelFallbackTest {
             playingBaseLayerFallback = true,
             playingHdr10PlusFallback = false
         )
-        assertEquals("Profile 7 FEL → HDR10 · CMv4.0", hdr10Label)
+        assertEquals("Profile 7 FEL (CMv4.0) → HDR10 base", hdr10Label)
 
         val hdr10PlusLabel = DolbyVisionMetadataFormatter.formatStreamInfoLabel(
             rpuMetadata = felMeta,
@@ -596,7 +596,24 @@ class DolbyVisionFelFallbackTest {
             playingBaseLayerFallback = true,
             playingHdr10PlusFallback = true
         )
-        assertEquals("Profile 7 FEL → HDR10+ · CMv4.0", hdr10PlusLabel)
+        assertEquals("Profile 7 FEL (CMv4.0) + HDR10+ → HDR10+", hdr10PlusLabel)
+
+        val hdr10PlusNoCmLabel = DolbyVisionMetadataFormatter.formatStreamInfoLabel(
+            rpuMetadata = DolbyVisionRpuMetadata(
+                profile = 7,
+                enhancementLayer = DolbyVisionEnhancementLayer.FEL,
+                cmVersion = null
+            ),
+            sourceProfile = 7,
+            blSignalCompatibilityId = 1,
+            activeVideoMimeType = MimeTypes.VIDEO_H265,
+            activeVideoCodecs = "hvc1.2.4.L153.B0",
+            colorTransfer = C.COLOR_TRANSFER_ST2084,
+            convertedToDv81 = false,
+            playingBaseLayerFallback = true,
+            playingHdr10PlusFallback = true
+        )
+        assertEquals("Profile 7 FEL + HDR10+ → HDR10+", hdr10PlusNoCmLabel)
     }
 
     @Test

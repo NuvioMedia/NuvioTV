@@ -111,7 +111,8 @@ internal object DolbyVisionMetadataFormatter {
      * Examples:
      * - `Profile 7 FEL · CMv4.0`
      * - `Profile 7 MEL → 8.1 · CMv2.9`
-     * - `Profile 7 FEL → HDR10 · CMv4.0`
+     * - `Profile 7 FEL (CMv4.0) → HDR10 base`
+     * - `Profile 7 FEL (CMv2.9) + HDR10+ → HDR10+`
      * - `Profile 8.1 · CMv2.9`
      * - `Profile 5 · CMv2.9`
      */
@@ -160,29 +161,34 @@ internal object DolbyVisionMetadataFormatter {
                 (playingBaseLayerFallback && effectiveProfile == 7) ||
                 isNonDolbyVisionHevcDecoder(activeVideoDecoderName)
 
-        val targetSuffix = when {
-            isPlayingHevcBaseLayer -> {
-                val fallbackFormat = when {
-                    playingHdr10PlusFallback -> "HDR10+"
-                    colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
-                    colorTransfer == C.COLOR_TRANSFER_SDR -> "SDR"
-                    colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
-                    else -> when (blSignalCompatibilityId) {
-                        4 -> "HLG"
-                        2 -> "SDR"
-                        else -> "HDR10"
-                    }
+        val cmLabel = rpuMetadata?.cmVersion?.label
+
+        if (isPlayingHevcBaseLayer) {
+            val sourceWithCm = if (cmLabel != null) "$profilePart ($cmLabel)" else profilePart
+            if (playingHdr10PlusFallback) {
+                return "$sourceWithCm + HDR10+ → HDR10+"
+            }
+            val fallbackFormat = when (colorTransfer) {
+                C.COLOR_TRANSFER_HLG -> "HLG"
+                C.COLOR_TRANSFER_SDR -> "SDR"
+                C.COLOR_TRANSFER_ST2084 -> "HDR10"
+                else -> when (blSignalCompatibilityId) {
+                    4 -> "HLG"
+                    2 -> "SDR"
+                    else -> "HDR10"
                 }
-                " → $fallbackFormat"
             }
-            convertedToDv81 && conversionMode != 0 -> {
-                val targetProfile = if (conversionMode == 3) "8.4" else "8.1"
-                if (effectiveProfile != 8 || targetProfile == "8.4") " → $targetProfile" else ""
-            }
-            else -> ""
+            return "$sourceWithCm → $fallbackFormat base"
         }
 
-        val cmSuffix = rpuMetadata?.cmVersion?.label?.let { " · $it" }.orEmpty()
+        val targetSuffix = if (convertedToDv81 && conversionMode != 0) {
+            val targetProfile = if (conversionMode == 3) "8.4" else "8.1"
+            if (effectiveProfile != 8 || targetProfile == "8.4") " → $targetProfile" else ""
+        } else {
+            ""
+        }
+
+        val cmSuffix = cmLabel?.let { " · $it" }.orEmpty()
         return "$profilePart$targetSuffix$cmSuffix"
     }
 
