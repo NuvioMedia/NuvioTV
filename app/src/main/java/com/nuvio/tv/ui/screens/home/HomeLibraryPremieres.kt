@@ -18,8 +18,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import java.text.Normalizer
 import java.time.LocalDate
@@ -161,40 +164,46 @@ internal fun normalizePremiereName(name: String?): String {
 private data class PremiereCardInputs(
     val series: List<CalendarSeries>,
     val dismissed: Set<String>,
-    val showUnaired: Boolean,
-    val enabled: Boolean
+    val showUnaired: Boolean
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun HomeViewModel.libraryPremiereCardsFlow(): Flow<List<ContinueWatchingItem.NextUp>> = combine(
-    calendarRepository.premieres,
-    traktSettingsDataStore.dismissedNextUpKeys,
-    layoutPreferenceDataStore.showUnairedNextUp,
-    layoutPreferenceDataStore.showPremieresInCw,
-    libraryPremiereRecompute
-) { series, dismissed, showUnaired, enabled, _ ->
-    PremiereCardInputs(series, dismissed, showUnaired, enabled)
-}.transformLatest { (series, dismissed, showUnaired, enabled) ->
-    if (!enabled) {
-        emit(emptyList())
-        return@transformLatest
-    }
-    fun cards() = libraryPremiereCards(
-        series, System.currentTimeMillis(), dismissed, showUnaired, ::formatEpisodeAirDateLabel
-    )
-    emit(cards())
-    while (true) {
-        val nowMs = System.currentTimeMillis()
-        val nextMs = nextLibraryPremiereChangeMs(series, nowMs) ?: break
-        val waitMs = nextMs - nowMs + CW_RELEASE_REFRESH_MARGIN_MS
-        if (waitMs > CW_RELEASE_REFRESH_MAX_WAIT_MS) {
-            delay(CW_RELEASE_REFRESH_MAX_WAIT_MS)
-            continue
+internal fun HomeViewModel.libraryPremiereCardsFlow(): Flow<List<ContinueWatchingItem.NextUp>> =
+    layoutPreferenceDataStore.showPremieresInCw
+        .distinctUntilChanged()
+        .flatMapLatest { enabled ->
+            if (!enabled) {
+                flowOf(emptyList())
+            } else {
+                combine(
+                    calendarRepository.premieres,
+                    traktSettingsDataStore.dismissedNextUpKeys,
+                    layoutPreferenceDataStore.showUnairedNextUp,
+                    libraryPremiereRecompute
+                ) { series, dismissed, showUnaired, _ ->
+                    PremiereCardInputs(series, dismissed, showUnaired)
+                }.transformLatest { (series, dismissed, showUnaired) ->
+                    fun cards() = libraryPremiereCards(
+                        series, System.currentTimeMillis(), dismissed, showUnaired, ::formatEpisodeAirDateLabel
+                    )
+                    emit(cards())
+                    while (true) {
+                        val nowMs = System.currentTimeMillis()
+                        val nextMs = nextLibraryPremiereChangeMs(series, nowMs) ?: break
+                        val waitMs = nextMs - nowMs + CW_RELEASE_REFRESH_MARGIN_MS
+                        if (waitMs > CW_RELEASE_REFRESH_MAX_WAIT_MS) {
+                            delay(CW_RELEASE_REFRESH_MAX_WAIT_MS)
+                            continue
+                        }
+                        delay(waitMs)
+                        emit(cards())
+                    }
+                }
+            }
         }
-        delay(waitMs)
-        emit(cards())
-    }
-}.distinctUntilChanged().flowOn(Dispatchers.Default)
+        .flowOn(Dispatchers.Default)
+        .onStart { emit(emptyList()) }
+        .distinctUntilChanged()
 
 internal fun HomeViewModel.observeLibraryPremiereRefresh() {
     viewModelScope.launch {
