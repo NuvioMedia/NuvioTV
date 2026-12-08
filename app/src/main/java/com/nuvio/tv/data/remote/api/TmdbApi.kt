@@ -305,7 +305,8 @@ data class TmdbMovieNamesResponse(
     @Json(name = "original_title") val originalTitle: String? = null,
     @Json(name = "release_date") val releaseDate: String? = null,
     @Json(name = "alternative_titles") val alternativeTitles: TmdbAlternativeTitlesResponse? = null,
-    @Json(name = "translations") val translations: TmdbTranslationsResponse? = null
+    @Json(name = "translations") val translations: TmdbTranslationsResponse? = null,
+    @Json(name = "original_language") val originalLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)
