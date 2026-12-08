@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamRankingSettings
 import java.net.URI
 import java.net.URLEncoder
@@ -60,7 +61,10 @@ data class UsenetIndexer(
      */
     val apiPath: String = "",
     /** Null uses the global fetch setting; zero reads all pages. Independent of the display limit. */
-    val fetchResultsLimit: Int? = null
+    val fetchResultsLimit: Int? = null,
+    val searchMode: UsenetSearchMode = UsenetSearchMode.AUTO,
+    val strictTitleMatching: Boolean = false,
+    val rejectConflictingIds: Boolean = true
 ) {
     /**
      * The Newznab endpoint: [apiUrl] with [apiPath] appended, keeping the URL's query parameters.
@@ -95,6 +99,9 @@ data class UsenetIndexer(
 
     override fun toString() = "UsenetIndexer(id=$id, enabled=$enabled)"
 }
+
+@Serializable
+enum class UsenetSearchMode { AUTO, FORCED_QUERY, BOTH }
 
 @Serializable
 enum class UsenetSort { QUALITY, LARGEST, SMALLEST, NEWEST, INDEXER }
@@ -135,8 +142,49 @@ data class UsenetSourceConfiguration(
     /** On: results show as each indexer answers. Off: the list shows once all answered, or after a short wait. */
     val progressiveResults: Boolean = false,
     /** Null: after every addon. Otherwise the URLs of the addons placed above it; see [BuiltInUsenetOrder]. */
-    val addonsAbove: List<String>? = null
+    val addonsAbove: List<String>? = null,
+    // Single selections saved by older versions.
+    val preferredAudioLanguage: String? = null,
+    val preferredSubtitleLanguage: String? = null,
+    val audioLanguageFilters: UsenetFilterRules? = null,
+    val subtitleLanguageFilters: UsenetFilterRules? = null,
+    val categoryFilters: Map<UsenetCriterion, UsenetFilterRules> = emptyMap(),
+    val sortPriority: List<UsenetCriterion>? = null,
+    val smallestFirst: Boolean = false,
+    val oldestFirst: Boolean = false,
+    val addonNameFormat: String = DEFAULT_USENET_ADDON_NAME_FORMAT,
+    val customAddonName: String = ""
 ) {
+    val audioRules get() = audioLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredAudioLanguage))
+    val subtitleRules get() = subtitleLanguageFilters ?: UsenetFilterRules(preferred = listOfNotNull(preferredSubtitleLanguage))
+
+    fun rules(key: UsenetCriterion): UsenetFilterRules = when (key) {
+        UsenetCriterion.AUDIO_LANGUAGE -> audioRules
+        UsenetCriterion.SUBTITLE_LANGUAGE -> subtitleRules
+        UsenetCriterion.INDEXER -> categoryFilters[key]?.let { saved ->
+            val ids = indexers.map { it.id }.toSet()
+            saved.copy(required = saved.required.filter(ids::contains), excluded = saved.excluded.filter(ids::contains),
+                included = saved.included.filter(ids::contains), preferred = saved.preferred.filter(ids::contains))
+        } ?: UsenetFilterRules()
+        else -> categoryFilters[key] ?: UsenetFilterRules()
+    }
+
+    val effectivePriority: List<UsenetCriterion> get() = sortPriority?.distinct() ?: (
+        listOf(UsenetCriterion.AUDIO_LANGUAGE, UsenetCriterion.SUBTITLE_LANGUAGE) +
+            UsenetCriterion.entries.filter { it.categorical && !it.language }
+        ).filter { rules(it).let { rule -> rule.sortEnabled && rule.preferred.isNotEmpty() } }
+
+    fun withRules(key: UsenetCriterion, value: UsenetFilterRules): UsenetSourceConfiguration {
+        val updated = when (key) {
+            UsenetCriterion.AUDIO_LANGUAGE -> copy(audioLanguageFilters = value, preferredAudioLanguage = null)
+            UsenetCriterion.SUBTITLE_LANGUAGE -> copy(subtitleLanguageFilters = value, preferredSubtitleLanguage = null)
+            else -> copy(categoryFilters = categoryFilters + (key to value))
+        }
+        // A newly chosen preference joins the end of an explicitly ordered list.
+        return if (sortPriority != null && key !in sortPriority && rules(key).preferred.isEmpty() && value.preferred.isNotEmpty())
+            updated.copy(sortPriority = sortPriority + key) else updated
+    }
+
     val ready: Boolean get() = enabled && providers.any { it.enabled } && indexers.any { it.enabled }
 
     /** Has a provider and an indexer, so it can be listed among the addons even while switched off. */
@@ -200,5 +248,55 @@ internal fun <T> List<T>.replaceOrAdd(value: T, id: (T) -> String): List<T> =
 
 /** 1 is the highest priority. */
 val USENET_PRIORITIES = 1..5
+
+internal const val DEFAULT_USENET_ADDON_NAME_FORMAT = "{indexer.name}"
+internal const val LEGACY_USENET_INDEXER_NAME_TOKEN = "{indexer}"
+
+@Serializable
+data class UsenetIndexerMetadata(
+    val name: String? = null,
+    val aggregator: String? = null,
+    val host: String? = null,
+    val url: String? = null,
+    val tagline: String? = null
+)
+
+internal enum class UsenetIndexerVariable(val token: String, val descriptionRes: Int) {
+    CUSTOM_NAME("{indexer.customName}", R.string.usenet_indexer_variable_custom_name),
+    NAME(DEFAULT_USENET_ADDON_NAME_FORMAT, R.string.usenet_indexer_variable_name),
+    AGGREGATOR("{indexer.aggregator}", R.string.usenet_indexer_variable_aggregator),
+    HOST("{indexer.host}", R.string.usenet_indexer_variable_host),
+    URL("{indexer.url}", R.string.usenet_indexer_variable_url),
+    TAGLINE("{indexer.tagline}", R.string.usenet_indexer_variable_tagline)
+}
+
+internal fun usenetIndexerPreviewMetadata(tagline: String) = UsenetIndexerMetadata(
+    name = "altHUB",
+    aggregator = "NZBHydra2",
+    host = "hydra.example.com",
+    url = "https://hydra.example.com",
+    tagline = tagline
+)
+
+private val indexerVariablePattern = Regex("\\{indexer(?:\\.[a-zA-Z]+)?\\}")
+
+internal fun normalizeUsenetAddonNameFormat(format: String): String =
+    format.trim().ifEmpty { DEFAULT_USENET_ADDON_NAME_FORMAT }
+
+internal fun formatUsenetAddonName(format: String, customName: String, indexer: UsenetIndexerMetadata): String {
+    val name = indexer.name ?: customName
+    val template = normalizeUsenetAddonNameFormat(format)
+    return indexerVariablePattern.replace(template) { match ->
+        when (match.value) {
+            LEGACY_USENET_INDEXER_NAME_TOKEN, UsenetIndexerVariable.CUSTOM_NAME.token -> customName
+            UsenetIndexerVariable.NAME.token -> name
+            UsenetIndexerVariable.AGGREGATOR.token -> indexer.aggregator.orEmpty()
+            UsenetIndexerVariable.HOST.token -> indexer.host.orEmpty()
+            UsenetIndexerVariable.URL.token -> indexer.url.orEmpty()
+            UsenetIndexerVariable.TAGLINE.token -> indexer.tagline.orEmpty()
+            else -> match.value
+        }
+    }.trim().ifEmpty { name }
+}
 
 private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

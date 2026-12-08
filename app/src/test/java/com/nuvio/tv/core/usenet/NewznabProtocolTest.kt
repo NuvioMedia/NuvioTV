@@ -1,6 +1,8 @@
 package com.nuvio.tv.core.usenet
 
 import java.net.URI
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -105,6 +107,7 @@ class NewznabProtocolTest {
         assertEquals("0", url.queryParameter("season"))
         assertEquals("2", url.queryParameter("ep"))
         assertEquals("tvsearch", url.queryParameter("t"))
+        assertEquals("1", url.queryParameter("extended"))
         assertEquals("secret &+key", url.queryParameter("apikey"))
         assertEquals("value", url.queryParameter("custom"))
         assertNull(NewznabProtocol.searchUrl(indexer, UsenetSearchRequest(imdbId = "tt123", series = true), NewznabCapabilities()))
@@ -176,16 +179,79 @@ class NewznabProtocolTest {
             <newznab:response offset="0" total="8"/>
             <item><title>Movie.2020.2160p</title><pubDate>Fri, 09 Oct 2026 12:00:00 +0000</pubDate>
             <enclosure type="application/x-nzb" url="/get?id=1&amp;apikey=secret" length="1000"/>
+            <newznab:attr name="imdb" value="tt0012345"/><newznab:attr name="imdbid" value="12345"/>
+            <newznab:attr name="tvdb" value="0"/><newznab:attr name="tmdbid" value="55"/><newznab:attr name="tmdb" value="56"/>
             <newznab:attr name="size" value="2000"/><newznab:attr name="password" value="1"/></item>
             </channel></rss>
         """.trimIndent(), indexer)
         val release = page.releases.single()
         assertEquals(8, page.total)
+        assertEquals(12345L, release.imdbId)
+        assertNull(release.tvdbId)
+        assertNull(release.tmdbId)
         assertEquals(2000L, release.size)
         assertEquals(2160, release.resolution)
         assertTrue(release.passworded)
         assertTrue(release.publishedAt > 0)
         assertEquals("https://indexer.test/get?id=1&apikey=secret", release.nzbUrl)
+    }
+
+    @Test fun `indexer audio and subtitle attributes retain repeated and comma separated languages`() {
+        val releases = NewznabProtocol.releases("""
+            <rss xmlns:n="urn:newznab"><channel>
+              <item><title>Release</title><link>/one</link>
+                <n:attr name="language" value="Japanese, ENG"/>
+                <n:attr name="language" value="jpn"/>
+                <n:attr name="subs" value="Arabic (SA), Dutch"/>
+                <n:attr name="subs" value="Portuguese (BR), Spanish (Latin America), nld, zh-TW"/>
+              </item>
+              <item><title>Release.English.MULTi</title><link>/two</link></item>
+            </channel></rss>
+        """.trimIndent(), indexer).releases
+        assertEquals(setOf("ja", "en"), releases.first().audioLanguages)
+        assertEquals(setOf("ar", "nl", "pt-br", "es-419", "zh-tw"), releases.first().subtitleLanguages)
+        assertTrue(releases.last().audioLanguages.isEmpty())
+        assertTrue(releases.last().subtitleLanguages.isEmpty())
+    }
+
+    @Test fun `old profiles default to any language and new preferences persist independently`() {
+        val old = Json.decodeFromString<UsenetSourceConfiguration>("""{"sort":"LARGEST","maxResults":5}""")
+        assertNull(old.preferredAudioLanguage)
+        assertNull(old.preferredSubtitleLanguage)
+        val saved = old.copy(preferredAudioLanguage = "ja", preferredSubtitleLanguage = "nl")
+        assertEquals(saved, Json.decodeFromString<UsenetSourceConfiguration>(Json.encodeToString(saved)))
+        val onlySubs = saved.copy(preferredAudioLanguage = null)
+        assertEquals(old.copy(preferredSubtitleLanguage = "nl"),
+            Json.decodeFromString<UsenetSourceConfiguration>(Json.encodeToString(onlySubs)))
+    }
+
+    @Test fun `language matches precede every sort and the limit without hiding unknowns`() {
+        val plain = UsenetRelease("Movie.2160p", "unknown", size = 10)
+        val audio = plain.copy(nzbUrl = "audio", audioLanguages = setOf("ja"))
+        val subs = plain.copy(nzbUrl = "subs", subtitleLanguages = setOf("nl"))
+        val both = audio.copy(nzbUrl = "both", subtitleLanguages = setOf("nl"), size = 1)
+        val largerBoth = both.copy(nzbUrl = "larger", size = 2)
+        val releases = listOf(plain, audio, subs, both)
+        val config = UsenetSourceConfiguration(preferredAudioLanguage = "ja", preferredSubtitleLanguage = "nl")
+        for (sort in UsenetSort.entries) {
+            assertEquals(listOf(both, audio, subs, plain), NewznabProtocol.arrange(releases, config.copy(sort = sort)))
+        }
+        assertEquals(listOf(largerBoth, both), NewznabProtocol.arrange(releases + largerBoth,
+            config.copy(sort = UsenetSort.LARGEST, maxResults = 2)))
+        assertEquals(subs, NewznabProtocol.arrange(listOf(audio, subs), config.copy(preferredAudioLanguage = null)).first())
+        assertEquals(audio, NewznabProtocol.arrange(listOf(subs, audio), config.copy(preferredSubtitleLanguage = null)).first())
+        assertEquals(plain, NewznabProtocol.arrange(listOf(plain, both), UsenetSourceConfiguration(sort = UsenetSort.LARGEST)).first())
+    }
+
+    @Test fun `duplicate selection prefers a playable copy with the requested subtitle language`() {
+        val second = indexer.copy(id = "two")
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer, second), preferredSubtitleLanguage = "zh-TW")
+        val firstCopy = UsenetRelease("Movie", "a", indexerId = indexer.id, subtitleLanguages = setOf("zh"))
+        val match = firstCopy.copy(nzbUrl = "b", indexerId = second.id, subtitleLanguages = setOf("zh-tw"))
+        val candidates = listOf(firstCopy, match)
+        assertEquals(listOf(match), NewznabProtocol.withoutDuplicates(candidates, config))
+        assertEquals(listOf(firstCopy), NewznabProtocol.withoutDuplicates(candidates, config.copy(preferredSubtitleLanguage = "zh")))
+        assertEquals(listOf(firstCopy), NewznabProtocol.withoutDuplicates(listOf(firstCopy, match.copy(passworded = true)), config))
     }
 
     @Test fun `repeated releases keep the highest priority copy that passes the filters`() {
@@ -198,6 +264,37 @@ class NewznabProtocolTest {
         // A passworded preferred copy is filtered out later; the repeat must survive instead.
         assertEquals(listOf(repeat, other),
             NewznabProtocol.withoutDuplicates(listOf(preferred.copy(passworded = true), repeat, other), config))
+    }
+
+    @Test fun `direct indexer variables use advertised metadata and strip credentials from the website`() {
+        val caps = NewznabProtocol.capabilities("""
+            <caps><server title="altHUB" url="https://user:password@althub.example/site?apikey=secret#account"
+                strapline="Usenet search"/></caps>
+        """.trimIndent())
+        val rss = """
+            <rss><channel><title>RSS feed</title><link>https://feed.example</link>
+            <item><title>Movie.2020.1080p</title><link>/get</link></item>
+            </channel></rss>
+        """.trimIndent()
+        val release = NewznabProtocol.releases(rss, indexer, caps).releases.single()
+        val metadata = release.indexerMetadata
+        assertEquals("altHUB", metadata.name)
+        assertEquals("althub.example", metadata.host)
+        assertEquals("https://althub.example/site", metadata.url)
+        assertEquals("Usenet search", metadata.tagline)
+        assertNull(metadata.aggregator)
+        assertEquals(
+            "altHUB (Indexer) at althub.example",
+            formatUsenetAddonName("{indexer.name} ({indexer.customName}) at {indexer.host} {indexer.aggregator}", release.indexerName, metadata)
+        )
+        assertEquals("Indexer", formatUsenetAddonName("{indexer}", release.indexerName, metadata))
+        assertEquals("nuvio usenet", formatUsenetAddonName("nuvio usenet", release.indexerName, metadata))
+
+        val feedOnly = NewznabProtocol.releases(rss, indexer).releases.single().indexerMetadata
+        assertEquals("RSS feed", feedOnly.name)
+        assertEquals("https://feed.example/", feedOnly.url)
+        assertNull(feedOnly.tagline)
+        assertEquals("Indexer", formatUsenetAddonName(UsenetSourceConfiguration().addonNameFormat, "Indexer", UsenetIndexerMetadata()))
     }
 
     @Test fun `sort filters duplicates and is stable regardless of response order`() {
@@ -437,6 +534,59 @@ class NewznabProtocolTest {
 
         assertTrue(movie("Money Heist", "La.Casa.de.Papel.2017.1080p", 2017, original = "La casa de papel"))
         assertFalse(movie("Money Heist", "La.Casa.de.Papel.2017.1080p", 2017))
+    }
+
+    @Test fun `explicit episode labels never turn a single episode into a season pack`() {
+        val show = UsenetSearchRequest(title = "House", series = true, season = 1, episode = 3)
+        for (name in listOf("House.Season.1.Episode.4.1080p", "House_S01_Ep04_720p", "House_Season_1_Episode_04", "House-Season-1-Episode-4")) {
+            val release = UsenetRelease(name, "url")
+            assertTrue(name, release.packSeasons.isEmpty())
+            for (byId in listOf(true, false)) {
+                assertFalse(name, NewznabProtocol.matches(release, show, byId))
+                assertTrue(name, NewznabProtocol.matches(release, show.copy(episode = 4), byId))
+            }
+        }
+        fun holds(name: String) = NewznabProtocol.matches(UsenetRelease(name, "url"), show, idSearch = false)
+        assertTrue(holds("House.Season.1.Episode.2-Episode.4.1080p"))
+        assertTrue(holds("House.Season.1.Episodes.2-4.1080p"))
+        assertTrue(holds("House Season 1 Episodes 2 to 4 1080p"))
+        assertTrue(holds("House Season 1 Episodes 2 and 3 1080p"))
+        assertFalse(holds("House Season 1 Episodes 2 & 4 1080p"))
+        assertFalse(holds("House.Season.1.Episode.2.Episode.4.1080p"))
+        assertTrue(holds("House.Season.1.Complete.1080p"))
+    }
+
+    @Test fun `ambiguous query titles need a known name or corroborating id only in strict mode`() {
+        val house = UsenetSearchRequest(title = "House", series = true, season = 1, episode = 3)
+        val scream = UsenetSearchRequest(imdbId = "tt11245972", tmdbId = "646385", title = "Scream", year = 2022)
+        fun check(request: UsenetSearchRequest, release: UsenetRelease, strictMatch: Boolean) {
+            assertTrue(release.title, NewznabProtocol.matches(release, request, idSearch = false))
+            assertEquals(release.title, strictMatch, NewznabProtocol.filterQueryResults(request, listOf(release),
+                rejectConflictingIds = false, strictTitleMatching = true).isNotEmpty())
+        }
+        check(house, UsenetRelease("Full.House.S01E03.1080p", "url"), false)
+        check(house, UsenetRelease("House.S01E03.1080p", "url"), true)
+        val sequel = UsenetRelease("Scream.VI.2023.1080p", "url")
+        check(scream, sequel, false)
+        check(scream, UsenetRelease("Scream.2023.1080p", "url"), true)
+        val subtitle = UsenetRelease("Star.Wars.Episode.IV.A.New.Hope.1977.1080p", "url")
+        check(UsenetSearchRequest(title = "Star Wars", year = 1977,
+            otherTitles = listOf("Star Wars: Episode IV - A New Hope")), subtitle, true)
+        val prefixed = UsenetRelease("Marvels.Daredevil.S01E03.1080p", "url", tmdbId = 61889)
+        val daredevil = house.copy(title = "Daredevil", tmdbId = "61889", tvdbId = "281662")
+        check(daredevil, prefixed, true)
+        check(daredevil, prefixed.copy(tvdbId = 123), false)
+    }
+
+    @Test fun `a conflicting known id rejects an exact title even if another id agrees`() {
+        val movie = UsenetSearchRequest(title = "The Perfect Lie", imdbId = "tt00123", tmdbId = "456")
+        val exact = UsenetRelease("The.Perfect.Lie.1080p", "url")
+        val accepted = listOf(exact, exact.copy(imdbId = 123), exact.copy(tvdbId = 789))
+        val conflicting = listOf(exact.copy(imdbId = 999), exact.copy(imdbId = 123, tmdbId = 999))
+        for (strict in listOf(false, true)) {
+            assertEquals(accepted, NewznabProtocol.filterQueryResults(movie, accepted + conflicting,
+                rejectConflictingIds = true, strictTitleMatching = strict))
+        }
     }
 
     @Test fun `text fallback rejects wrong title year and episode but allows season packs`() {

@@ -33,8 +33,12 @@ object StreamAutoPlaySelector {
             it.streams.any { stream -> stream.isDirectDebrid() }
         }
         if (installedOrder.isEmpty()) return directDebridEntries + remainingEntries
-        val (addonEntries, pluginEntries) = remainingEntries.partition { it.addonName in addonRankByName }
-        val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(it.addonName) }
+        fun orderName(group: AddonStreams): String =
+            if (group.streams.isNotEmpty() && group.streams.all { it.builtInUsenetRank != null }) {
+                BuiltInUsenetService.GROUP_NAME
+            } else group.addonName
+        val (addonEntries, pluginEntries) = remainingEntries.partition { orderName(it) in addonRankByName }
+        val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(orderName(it)) }
         return directDebridEntries + orderedAddons + pluginEntries
     }
 
@@ -117,8 +121,10 @@ object StreamAutoPlaySelector {
         }
 
         // Built-in Usenet is a source the user set up like an addon, not a plugin.
+        fun sourceName(stream: Stream) =
+            if (stream.builtInUsenetRank != null) BuiltInUsenetService.GROUP_NAME else stream.addonName
         fun isAddonStream(stream: Stream) =
-            stream.addonName in installedAddonNames || stream.addonName == BuiltInUsenetService.GROUP_NAME
+            sourceName(stream) in installedAddonNames || sourceName(stream) == BuiltInUsenetService.GROUP_NAME
         val sourceScopedStreams = when (effectiveSource) {
             StreamAutoPlaySource.ALL_SOURCES -> streams
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
@@ -128,7 +134,7 @@ object StreamAutoPlaySelector {
             if (stream.serverTarget != null) {
                 true
             } else if (isAddonStream(stream)) {
-                selectedAddons.isEmpty() || stream.addonName in selectedAddons
+                selectedAddons.isEmpty() || sourceName(stream) in selectedAddons
             } else {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
             }

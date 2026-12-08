@@ -31,7 +31,7 @@ class SimklLibraryService @Inject constructor(
         .distinctUntilChanged()
     override val items = syncRepository.projection.map { projection ->
         projection.library.items
-    }.onStart { syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+    }.onStart { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
         .distinctUntilChanged()
     override val tabs = isAuthenticated.map { authenticated ->
         if (authenticated) {
@@ -55,7 +55,7 @@ class SimklLibraryService @Inject constructor(
             projection.membershipKey(itemId, itemType.normalizedContentType())
                 ?.let(::setOf)
                 .orEmpty()
-        }.onStart { syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+        }.onStart { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
             .distinctUntilChanged()
 
     override fun toggledDefaultMembership(
