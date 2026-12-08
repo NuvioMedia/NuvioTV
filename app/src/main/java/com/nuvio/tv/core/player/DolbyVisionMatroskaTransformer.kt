@@ -43,7 +43,15 @@ internal class DolbyVisionMatroskaTransformer(
     private val onFelFallbackApplied: (preservedHdr10Plus: Boolean) -> Unit = { preservedHdr10Plus ->
         DolbyVisionConversionStats.recordFelFallbackApplied(preservedHdr10Plus, statsGeneration)
     },
+    /**
+     * Immutable HDR10+ to Dolby Vision 8.1 configuration. Carried here (not in the extractor) so it
+     * survives the libass swap, which keeps only this transformer; per-track state stays in the
+     * extractor instance.
+     */
+    private val hdr10PlusToDv81Config: Hdr10PlusToDv81Config? = null,
 ) : MatroskaExtractor.DolbyVisionSampleTransformer {
+
+    override fun getHdr10PlusToDv81Config(): Hdr10PlusToDv81Config? = hdr10PlusToDv81Config
 
     private class TrackState {
         var rpuInspectionFinalized = false

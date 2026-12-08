@@ -54,6 +54,8 @@ internal class DolbyVisionExtractorsFactory(
     private val inspectDolbyVisionRpu: Boolean = false,
     private val dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
     private val statsGeneration: Long? = null,
+    /** Set only when HDR10+ to Dolby Vision 8.1 conversion is armed for this playback (MKV only). */
+    private val hdr10PlusToDv81Config: Hdr10PlusToDv81Config? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpuInVideoSample,
     private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = { metadata ->
         DolbyVisionConversionStats.recordRpuMetadata(metadata, statsGeneration)
@@ -94,6 +96,7 @@ internal class DolbyVisionExtractorsFactory(
                     onFelFallbackApplied = { preservedHdr10Plus ->
                         DolbyVisionConversionStats.recordFelFallbackApplied(preservedHdr10Plus, statsGeneration)
                     },
+                    hdr10PlusToDv81Config = hdr10PlusToDv81Config,
                 )
             )
         }
@@ -151,6 +154,7 @@ internal object DolbyVisionConversionStats {
     @Volatile private var lastBlSignalCompatibilityId: Int? = null
     @Volatile private var felFallbackApplied: Boolean = false
     @Volatile private var felFallbackPreservedHdr10Plus: Boolean = false
+    @Volatile private var hdr10PlusToDv81: Hdr10PlusToDv81Stats? = null
 
     /**
      * Resets per-playback stats and advances the generation token so any background
@@ -166,8 +170,61 @@ internal object DolbyVisionConversionStats {
         lastBlSignalCompatibilityId = null
         felFallbackApplied = false
         felFallbackPreservedHdr10Plus = false
+        hdr10PlusToDv81 = null
         return nextGeneration
     }
+
+    /** Records an HDR10+ track promoted to Dolby Vision Profile 8.1 (before `endTracks()`). */
+    @Synchronized
+    fun recordHdr10PlusToDv81Promoted(
+        statsGeneration: Long,
+        trackNumber: Int,
+        codecs: String?,
+        decoderName: String?,
+        decoderCodecMimeType: String?,
+        sourcePqSummary: String,
+    ) {
+        if (!isCurrent(statsGeneration)) return
+        hdr10PlusToDv81 = Hdr10PlusToDv81Stats(
+            promoted = true,
+            trackNumber = trackNumber,
+            codecs = codecs,
+            decoderName = decoderName,
+            decoderCodecMimeType = decoderCodecMimeType,
+            sourcePqSummary = sourcePqSummary,
+            rejectionReason = null,
+            lastL1Method = Dv81L1Method.STATIC_FALLBACK.label,
+        )
+    }
+
+    /** Records why an HDR10+ candidate track stayed HEVC (diagnostics only). */
+    @Synchronized
+    fun recordHdr10PlusToDv81Rejected(statsGeneration: Long, trackNumber: Int, reason: String) {
+        if (!isCurrent(statsGeneration)) return
+        if (hdr10PlusToDv81?.promoted == true) return
+        hdr10PlusToDv81 = Hdr10PlusToDv81Stats(
+            promoted = false,
+            trackNumber = trackNumber,
+            codecs = null,
+            decoderName = null,
+            decoderCodecMimeType = null,
+            sourcePqSummary = null,
+            rejectionReason = reason,
+            lastL1Method = null,
+        )
+    }
+
+    /** Records the provenance of the L1 of the latest emitted RPU when it changes. */
+    fun recordHdr10PlusL1Method(statsGeneration: Long, method: String) {
+        if (!isCurrent(statsGeneration)) return
+        val current = hdr10PlusToDv81 ?: return
+        if (current.lastL1Method != method) {
+            hdr10PlusToDv81 = current.copy(lastL1Method = method)
+        }
+    }
+
+    fun getHdr10PlusToDv81(): Hdr10PlusToDv81Stats? = hdr10PlusToDv81
+    fun isHdr10PlusToDv81Promoted(): Boolean = hdr10PlusToDv81?.promoted == true
 
     fun currentGeneration(): Long = generation.get()
 
@@ -241,6 +298,20 @@ internal object DolbyVisionConversionStats {
     fun wasFelFallbackApplied(): Boolean = felFallbackApplied
     fun wasFelFallbackHdr10Plus(): Boolean = felFallbackApplied && felFallbackPreservedHdr10Plus
 }
+
+/** Per-playback HDR10+ to Dolby Vision 8.1 diagnostics. */
+internal data class Hdr10PlusToDv81Stats(
+    val promoted: Boolean,
+    val trackNumber: Int,
+    val codecs: String?,
+    val decoderName: String?,
+    val decoderCodecMimeType: String?,
+    /** `source_min_pq/source_max_pq` with their provenance. */
+    val sourcePqSummary: String?,
+    val rejectionReason: String?,
+    /** Provenance of the L1 in the latest RPU (histogram, inherited, static_fallback, ...). */
+    val lastL1Method: String?,
+)
 
 /**
  * Drives the per-stream conversion decision. Mirrors the auto-pick used by the

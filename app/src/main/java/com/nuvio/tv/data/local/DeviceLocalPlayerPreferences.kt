@@ -24,6 +24,15 @@ enum class Dv7FelFallbackMode {
     ALL_FEL
 }
 
+enum class Hdr10PlusToDv81Mode {
+    /** Play HDR10+ streams natively without conversion. */
+    OFF,
+    /** Convert HDR10+ MKV streams to Dolby Vision 8.1 only on Dolby Vision displays without HDR10+ (API 29+). */
+    AUTO,
+    /** Convert HDR10+ MKV streams to Dolby Vision 8.1 whenever the device and display support Profile 8. */
+    ON
+}
+
 /**
  * Device-local player preferences that are NOT tied to any profile.
  * These values stay on the device and are never synced across devices or profiles.
