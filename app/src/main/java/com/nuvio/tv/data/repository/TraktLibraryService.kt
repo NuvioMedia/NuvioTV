@@ -1,11 +1,18 @@
 package com.nuvio.tv.data.repository
 
 import android.content.Context
+import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.trakt.traktBestBackdropUrl
 import com.nuvio.tv.core.trakt.traktBestLogoUrl
 import com.nuvio.tv.core.trakt.traktBestPosterUrl
+import com.nuvio.tv.data.local.CachedTraktLibraryEntry
+import com.nuvio.tv.data.local.CachedTraktListTab
+import com.nuvio.tv.data.local.TraktAuthDataStore
+import com.nuvio.tv.data.local.TraktAuthState
+import com.nuvio.tv.data.local.TraktLibraryDiskSnapshot
+import com.nuvio.tv.data.local.TraktLibraryStore
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktCreateOrUpdateListRequestDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
@@ -23,15 +30,21 @@ import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -44,12 +57,21 @@ import javax.inject.Singleton
 import retrofit2.Response
 
 @Singleton
+@OptIn(ExperimentalCoroutinesApi::class)
 class TraktLibraryService @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val traktApi: TraktApi,
     private val traktAuthService: TraktAuthService,
-    private val profileManager: ProfileManager
+    private val profileManager: ProfileManager,
+    private val traktAuthDataStore: TraktAuthDataStore,
+    private val libraryStore: TraktLibraryStore
 ) {
+    private data class LibraryAuthScope(
+        val profileId: Int,
+        val authenticated: Boolean,
+        val accountKey: String?
+    )
+
     private data class Snapshot(
         val listTabs: List<LibraryListTab> = emptyList(),
         val entriesByList: Map<String, List<LibraryEntry>> = emptyMap(),
@@ -58,12 +80,32 @@ class TraktLibraryService @Inject constructor(
         val updatedAtMs: Long = 0L
     )
 
+    private data class PersistedContentKey(
+        val profileId: Int,
+        val accountKey: String?,
+        val listTabs: List<LibraryListTab>,
+        val entriesByList: Map<String, List<LibraryEntry>>
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val snapshotState = MutableStateFlow(Snapshot())
     private val refreshingState = MutableStateFlow(false)
     private val refreshMutex = Mutex()
+    private val initialScopeLoaded = CompletableDeferred<Unit>()
     @Volatile
-    private var lastRefreshMs: Long = 0L
+    private var lastRefreshAttemptMs: Long = 0L
+    private var hasInitializedScope = false
+    @Volatile
+    private var activeProfileId: Int = profileManager.activeProfileId.value
+    @Volatile
+    private var activeAuthenticated: Boolean = false
+    @Volatile
+    private var activeAccountKey: String? = null
+    @Volatile
+    private var loadedSnapshotAccountKey: String? = null
+    @Volatile
+    private var lastPersistedContent: PersistedContentKey? = null
+    private var profileRefreshJob: Job? = null
 
     private val cacheTtlMs = 60_000L
     private val listFetchConcurrency = 3
@@ -71,9 +113,24 @@ class TraktLibraryService @Inject constructor(
     init {
         scope.launch {
             profileManager.activeProfileId
-                .collectLatest {
-                    resetProfileScopedState()
-                    refresh(force = true)
+                .flatMapLatest { profileId ->
+                    traktAuthDataStore.stateForProfile(profileId)
+                        .map { auth ->
+                            LibraryAuthScope(
+                                profileId = profileId,
+                                authenticated = auth.isAuthenticated,
+                                accountKey = auth.accountKey()
+                            )
+                        }
+                        .distinctUntilChanged()
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Failed to observe Trakt auth scope: ${error.message}")
+                    initialScopeLoaded.complete(Unit)
+                }
+                .collect { current ->
+                    handleAuthScopeChange(current)
                 }
         }
     }
@@ -167,6 +224,9 @@ class TraktLibraryService @Inject constructor(
         description: String?,
         privacy: LibraryListPrivacy
     ) {
+        initialScopeLoaded.await()
+        val mutationProfileId = activeProfileId
+        val mutationAccountKey = activeAccountKey ?: loadedSnapshotAccountKey
         val response = traktAuthService.executeAuthorizedRequest { authHeader ->
             traktApi.createUserList(
                 authorization = authHeader,
@@ -185,19 +245,27 @@ class TraktLibraryService @Inject constructor(
 
         val createdTab = response.body()?.let(::mapListTab)
         if (createdTab == null) {
-            refresh(force = true)
+            refresh(force = true, expectedProfileId = mutationProfileId, expectedAccountKey = mutationAccountKey)
             return
         }
-        val current = snapshotState.value
-        val existingTabKeys = current.listTabs.map { it.key }.toSet()
-        val nonDuplicateTabs = current.listTabs.filterNot { it.key == createdTab.key }
-        val updatedTabs = nonDuplicateTabs + createdTab
-        val updatedEntries = if (createdTab.key in existingTabKeys) {
-            current.entriesByList
-        } else {
-            current.entriesByList + (createdTab.key to emptyList())
+        refreshMutex.withLock {
+            if (!isSameMutationScope(mutationProfileId, mutationAccountKey)) return@withLock
+            val current = snapshotState.value
+            val hadBaseSnapshot = current.updatedAtMs > 0L
+            val existingTabKeys = current.listTabs.map { it.key }.toSet()
+            val nonDuplicateTabs = current.listTabs.filterNot { it.key == createdTab.key }
+            val updatedTabs = nonDuplicateTabs + createdTab
+            val updatedEntries = if (createdTab.key in existingTabKeys) {
+                current.entriesByList
+            } else {
+                current.entriesByList + (createdTab.key to emptyList())
+            }
+            val updatedSnapshot = rebuildSnapshot(updatedTabs, updatedEntries)
+            snapshotState.value = updatedSnapshot
+            if (hadBaseSnapshot) {
+                persistSnapshot(mutationProfileId, activeAccountKey ?: mutationAccountKey, updatedSnapshot)
+            }
         }
-        snapshotState.value = rebuildSnapshot(updatedTabs, updatedEntries)
     }
 
     suspend fun updatePersonalList(
@@ -206,6 +274,7 @@ class TraktLibraryService @Inject constructor(
         description: String?,
         privacy: LibraryListPrivacy
     ) {
+        initialScopeLoaded.await()
         performOptimisticMutation(
             optimistic = { snapshot ->
                 val updatedTabs = snapshot.listTabs.map { tab ->
@@ -238,6 +307,7 @@ class TraktLibraryService @Inject constructor(
     }
 
     suspend fun deletePersonalList(listId: String) {
+        initialScopeLoaded.await()
         performOptimisticMutation(
             optimistic = { snapshot ->
                 val removedKeys = snapshot.listTabs
@@ -264,6 +334,7 @@ class TraktLibraryService @Inject constructor(
     }
 
     suspend fun reorderPersonalLists(orderedListIds: List<String>) {
+        initialScopeLoaded.await()
         val rank = orderedListIds.mapNotNull { raw ->
             raw.removePrefix(PERSONAL_KEY_PREFIX).toLongOrNull()
         }
@@ -299,43 +370,179 @@ class TraktLibraryService @Inject constructor(
     }
 
     suspend fun refreshNow() {
+        initialScopeLoaded.await()
         refresh(force = true)
     }
 
+    private suspend fun handleAuthScopeChange(current: LibraryAuthScope) {
+        val wasInitialized = hasInitializedScope
+        val previousProfileId = activeProfileId
+        val wasAuthenticated = activeAuthenticated
+        val previousSnapshotAccountKey = loadedSnapshotAccountKey
+
+        hasInitializedScope = true
+        activeProfileId = current.profileId
+        activeAuthenticated = current.authenticated
+        activeAccountKey = current.accountKey
+
+        if (!current.authenticated) {
+            profileRefreshJob?.cancel()
+            profileRefreshJob = null
+            loadedSnapshotAccountKey = null
+            resetProfileScopedState()
+            lastPersistedContent = null
+            libraryStore.clear(current.profileId)
+            initialScopeLoaded.complete(Unit)
+            return
+        }
+
+        val sameAuthenticatedProfile = wasInitialized && wasAuthenticated && previousProfileId == current.profileId
+        val accountMismatch = previousSnapshotAccountKey != null &&
+            current.accountKey != null &&
+            previousSnapshotAccountKey != current.accountKey
+
+        if (sameAuthenticatedProfile && !accountMismatch) {
+            if (loadedSnapshotAccountKey == null && current.accountKey != null) {
+                refreshMutex.withLock {
+                    if (activeProfileId == current.profileId && activeAuthenticated && loadedSnapshotAccountKey == null) {
+                        loadedSnapshotAccountKey = current.accountKey
+                        val currentSnapshot = snapshotState.value
+                        if (currentSnapshot.updatedAtMs > 0L) {
+                            persistSnapshot(current.profileId, current.accountKey, currentSnapshot)
+                        }
+                    }
+                }
+            }
+            initialScopeLoaded.complete(Unit)
+            return
+        }
+
+        profileRefreshJob?.cancel()
+        profileRefreshJob = null
+        if (sameAuthenticatedProfile && accountMismatch) {
+            loadedSnapshotAccountKey = null
+            resetProfileScopedState()
+            lastPersistedContent = null
+            libraryStore.clear(current.profileId)
+        } else {
+            restoreDiskSnapshotForProfile(current)
+        }
+        initialScopeLoaded.complete(Unit)
+
+        profileRefreshJob = scope.launch {
+            refresh(
+                force = false,
+                expectedProfileId = current.profileId,
+                expectedAccountKey = current.accountKey
+            )
+        }
+    }
+
+    private suspend fun restoreDiskSnapshotForProfile(current: LibraryAuthScope) {
+        // Hold refreshMutex across clear -> read -> restore so concurrent ensureFreshAsync
+        // calls cannot start a network fetch or overwrite fresh data with stale disk contents.
+        refreshMutex.withLock {
+            snapshotState.value = Snapshot()
+            refreshingState.value = false
+            lastRefreshAttemptMs = 0L
+            loadedSnapshotAccountKey = null
+            lastPersistedContent = null
+
+            if (activeProfileId != current.profileId || !activeAuthenticated) return@withLock
+
+            val cached = libraryStore.read(current.profileId)
+            val incompatibleAccount = cached?.accountKey != null &&
+                (current.accountKey == null || cached.accountKey != current.accountKey)
+            if (cached?.accountKey != null && current.accountKey != null && cached.accountKey != current.accountKey) {
+                libraryStore.clear(current.profileId)
+            }
+            val restored = if (cached != null && !incompatibleAccount) {
+                restoreSnapshot(cached)
+            } else {
+                null
+            }
+            if (activeProfileId != current.profileId || !activeAuthenticated) return@withLock
+            if (restored != null) {
+                val resolvedAccountKey = cached?.accountKey ?: current.accountKey
+                snapshotState.value = restored
+                loadedSnapshotAccountKey = resolvedAccountKey
+                lastPersistedContent = PersistedContentKey(
+                    profileId = current.profileId,
+                    accountKey = resolvedAccountKey,
+                    listTabs = restored.listTabs,
+                    entriesByList = restored.entriesByList
+                )
+            }
+        }
+    }
 
     private suspend fun resetProfileScopedState() {
         refreshMutex.withLock {
             snapshotState.value = Snapshot()
             refreshingState.value = false
-            lastRefreshMs = 0L
+            lastRefreshAttemptMs = 0L
         }
     }
+
     private fun ensureFreshAsync() {
         if (refreshingState.value) return
         val now = System.currentTimeMillis()
-        if (now - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) return
+        if (lastRefreshAttemptMs > 0L && now - lastRefreshAttemptMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) return
         scope.launch { ensureFresh() }
     }
 
     suspend fun ensureFresh() {
+        initialScopeLoaded.await()
         refresh(force = false)
     }
 
-    private suspend fun refresh(force: Boolean): Boolean {
+    internal fun shutdownForTest() {
+        scope.cancel()
+    }
+
+    private suspend fun refresh(
+        force: Boolean,
+        expectedProfileId: Int = activeProfileId,
+        expectedAccountKey: String? = activeAccountKey
+    ): Boolean {
+        if (!activeAuthenticated || activeProfileId != expectedProfileId) return false
         val now = System.currentTimeMillis()
         return refreshMutex.withLock {
-            if (!force && now - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) {
+            if (!activeAuthenticated || activeProfileId != expectedProfileId) {
+                return@withLock false
+            }
+            if (!force && lastRefreshAttemptMs > 0L && now - lastRefreshAttemptMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) {
                 return@withLock true
             }
 
             refreshingState.value = true
             try {
                 val previous = snapshotState.value
-                val refreshed = runCatching { fetchSnapshot() }.getOrNull()
-                val snapshotToUse = refreshed ?: previous
-                snapshotState.value = snapshotToUse
-                lastRefreshMs = now
-                refreshed != null
+                val refreshed = try {
+                    fetchSnapshot()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    null
+                }
+                if (!activeAuthenticated || activeProfileId != expectedProfileId) {
+                    return@withLock false
+                }
+                val attemptCompletedAt = System.currentTimeMillis()
+                if (refreshed != null) {
+                    val resolvedAccountKey = activeAccountKey ?: expectedAccountKey ?: loadedSnapshotAccountKey
+                    snapshotState.value = refreshed
+                    loadedSnapshotAccountKey = resolvedAccountKey
+                    lastRefreshAttemptMs = attemptCompletedAt
+                    persistSnapshot(expectedProfileId, resolvedAccountKey, refreshed)
+                    true
+                } else {
+                    snapshotState.value = previous
+                    if (previous.updatedAtMs > 0L) {
+                        lastRefreshAttemptMs = attemptCompletedAt
+                    }
+                    false
+                }
             } finally {
                 refreshingState.value = false
             }
@@ -346,16 +553,84 @@ class TraktLibraryService @Inject constructor(
         optimistic: (Snapshot) -> Snapshot,
         mutation: suspend () -> Unit
     ) {
+        val mutationProfileId = activeProfileId
+        val mutationAccountKey = activeAccountKey ?: loadedSnapshotAccountKey
         val before = snapshotState.value
         val optimisticSnapshot = optimistic(before)
         snapshotState.value = optimisticSnapshot
         try {
             mutation()
         } catch (error: Throwable) {
-            snapshotState.value = before
+            if (isSameMutationScope(mutationProfileId, mutationAccountKey)) {
+                snapshotState.value = before
+            }
             throw error
         }
+        refreshMutex.withLock {
+            if (!isSameMutationScope(mutationProfileId, mutationAccountKey)) return@withLock
+            if (before.updatedAtMs == 0L) return@withLock
+            persistSnapshot(
+                profileId = mutationProfileId,
+                accountKey = activeAccountKey ?: mutationAccountKey,
+                snapshot = snapshotState.value
+            )
+        }
     }
+
+    private fun isSameMutationScope(expectedProfileId: Int, expectedAccountKey: String?): Boolean {
+        if (!activeAuthenticated || activeProfileId != expectedProfileId) return false
+        val currentKey = activeAccountKey ?: loadedSnapshotAccountKey
+        return expectedAccountKey == null || currentKey == null || currentKey == expectedAccountKey
+    }
+
+    private suspend fun persistSnapshot(
+        profileId: Int,
+        accountKey: String?,
+        snapshot: Snapshot
+    ) {
+        if (!activeAuthenticated || activeProfileId != profileId) return
+        val contentKey = PersistedContentKey(
+            profileId = profileId,
+            accountKey = accountKey,
+            listTabs = snapshot.listTabs,
+            entriesByList = snapshot.entriesByList
+        )
+        if (lastPersistedContent == contentKey) return
+        libraryStore.write(
+            profileId = profileId,
+            snapshot = TraktLibraryDiskSnapshot(
+                version = TraktLibraryStore.CURRENT_VERSION,
+                accountKey = accountKey,
+                updatedAtMs = snapshot.updatedAtMs,
+                listTabs = snapshot.listTabs.map(CachedTraktListTab::fromDomain),
+                entriesByList = snapshot.entriesByList.mapValues { (_, entries) ->
+                    entries.map(CachedTraktLibraryEntry::fromDomain)
+                }
+            )
+        )
+        if (activeAuthenticated && activeProfileId == profileId) {
+            lastPersistedContent = contentKey
+        }
+    }
+
+    private fun restoreSnapshot(disk: TraktLibraryDiskSnapshot): Snapshot {
+        val watchlistTitle = runCatching {
+            appContext.getString(R.string.library_watchlist)
+        }.getOrNull()
+        val tabs = disk.listTabs.map { it.toDomain(watchlistTitleOverride = watchlistTitle) }
+        val entriesByList = disk.entriesByList.mapValues { (_, entries) ->
+            entries.map(CachedTraktLibraryEntry::toDomain)
+        }
+        return rebuildSnapshot(
+            tabs = tabs,
+            rawEntriesByList = entriesByList,
+            updatedAtMs = disk.updatedAtMs
+        )
+    }
+
+    private fun TraktAuthState.accountKey(): String? =
+        userSlug?.trim()?.takeIf { it.isNotEmpty() }
+            ?: username?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun addItemToList(snapshot: Snapshot, item: LibraryEntryInput, listKey: String): Snapshot {
         val key = contentKey(item.itemId, item.itemType)
@@ -402,7 +677,8 @@ class TraktLibraryService @Inject constructor(
 
     private fun rebuildSnapshot(
         tabs: List<LibraryListTab>,
-        rawEntriesByList: Map<String, List<LibraryEntry>>
+        rawEntriesByList: Map<String, List<LibraryEntry>>,
+        updatedAtMs: Long = System.currentTimeMillis()
     ): Snapshot {
         val membership = mutableMapOf<String, MutableSet<String>>()
         rawEntriesByList.forEach { (listKey, entries) ->
@@ -433,9 +709,9 @@ class TraktLibraryService @Inject constructor(
         return Snapshot(
             listTabs = tabs,
             entriesByList = entriesByList,
-            allEntries = allEntriesByContent.values.toList(),
+            allEntries = allEntriesByContent.values.sortedByDescending { it.listedAt },
             membershipByContent = membership.mapValues { it.value.toSet() },
-            updatedAtMs = System.currentTimeMillis()
+            updatedAtMs = updatedAtMs
         )
     }
 
@@ -897,5 +1173,6 @@ class TraktLibraryService @Inject constructor(
         const val WATCHLIST_KEY = "watchlist"
         const val PERSONAL_KEY_PREFIX = "personal:"
         private const val ME_PATH = "me"
+        private const val TAG = "TraktLibraryService"
     }
 }

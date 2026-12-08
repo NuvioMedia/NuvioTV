@@ -8,6 +8,7 @@ import com.nuvio.tv.data.local.CalendarStore
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.ProfileLockStateDataStore
+import com.nuvio.tv.data.local.TraktLibraryStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -53,6 +54,7 @@ class AccountLocalDataResetService @Inject constructor(
     private fun isAccountFile(file: File): Boolean {
         return file.name == "cw_enrichment" ||
             file.name == CalendarStore.DIRECTORY ||
+            file.name == TraktLibraryStore.DIRECTORY ||
             file.name == "plugin_code" ||
             file.name.startsWith("plugin_code_p")
     }

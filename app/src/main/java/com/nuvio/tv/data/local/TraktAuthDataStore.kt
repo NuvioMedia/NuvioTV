@@ -72,7 +72,7 @@ class TraktAuthDataStore @Inject constructor(
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
         factory.get(profileId, FEATURE)
 
-    val state: Flow<TraktAuthState> = profileManager.activeProfileId.flatMapLatest { profileId ->
+    fun stateForProfile(profileId: Int): Flow<TraktAuthState> =
         store(profileId).data.map { preferences ->
             TraktAuthState(
                 accessToken = preferences[accessTokenKey],
@@ -89,7 +89,8 @@ class TraktAuthDataStore @Inject constructor(
                 pollInterval = preferences[pollIntervalKey]
             )
         }
-    }
+
+    val state: Flow<TraktAuthState> = profileManager.activeProfileId.flatMapLatest(::stateForProfile)
 
     val isAuthenticated: Flow<Boolean> = state.map { it.isAuthenticated }
 

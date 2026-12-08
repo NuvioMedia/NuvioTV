@@ -4,6 +4,7 @@ import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
+import com.nuvio.tv.data.local.TraktLibraryStore
 import com.nuvio.tv.domain.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -168,6 +169,13 @@ class ProfileManager @Inject constructor(
         // Continue Watching cache that Home shows before its pipeline has run.
         File(context.filesDir, "cw_enrichment").listFiles()?.forEach { file ->
             if (file.name == "inprogress_$profileId.json" || file.name == "nextup_$profileId.json") {
+                file.delete()
+            }
+        }
+
+        val traktLibraryFileName = TraktLibraryStore.fileName(profileId)
+        File(context.filesDir, TraktLibraryStore.DIRECTORY).listFiles()?.forEach { file ->
+            if (file.name == traktLibraryFileName || file.name == "$traktLibraryFileName.tmp") {
                 file.delete()
             }
         }
