@@ -398,6 +398,22 @@ object DoviBridge {
         return DolbyVisionRpuMetadata.fromPackedNativeResult(packed)
     }
 
+    /**
+     * Test hook: the fields libdovi parses from an UNSPEC 62 RPU NAL (`dovi_parse_unspec62_nalu`),
+     * or null when parsing fails, reports an error or the bridge is unavailable. Order:
+     * guessed_profile, el_type present, rpu_type, rpu_format, vdr_rpu_profile, vdr_rpu_level,
+     * coefficient_log2_denom, bl/el/vdr bit depth minus 8, disable_residual_flag,
+     * vdr_dm_metadata_present_flag, scene_refresh_flag, source_min_pq, source_max_pq,
+     * source_diagonal, signal_eotf, signal_bit_depth, signal_color_space, signal_chroma_format,
+     * signal_full_range_flag, 9 ycc_to_rgb coefficients, 3 offsets, 9 rgb_to_lms coefficients,
+     * num_ext_blocks, L1 (present, min, max, avg), L5 (present, 4 offsets), L6 (present, 4 fields),
+     * L254 present.
+     */
+    fun describeRpuForTesting(nal: ByteArray): LongArray? {
+        if (!isLibraryLoaded) return null
+        return runCatching { nativeDescribeRpu(nal) }.getOrNull()
+    }
+
     private fun loadNativeLibrary(): Boolean {
         if (!isNativeEnabledInBuild) {
             return false
@@ -461,6 +477,9 @@ object DoviBridge {
         stripHdr10Plus: Boolean,
         zeroDoviLevel5: Boolean
     ): Long
+
+    @JvmStatic
+    private external fun nativeDescribeRpu(nal: ByteArray): LongArray?
 
     @JvmStatic
     private external fun nativeInspectRpu(

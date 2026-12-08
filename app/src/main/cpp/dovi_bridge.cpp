@@ -1031,3 +1031,113 @@ Java_com_nuvio_tv_core_player_DoviBridge_nativeInspectRpuInVideoSample(
 #endif
 }
 
+
+// Read-only field dump of an UNSPEC 62 RPU NAL parsed by dovi_parse_unspec62_nalu(), used to
+// verify the app's Profile 8.1 RPU serializer against libdovi. Returns null when parsing fails
+// or dovi_rpu_get_error() reports an error. Layout documented in DoviBridge.describeRpuForTesting.
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_nuvio_tv_core_player_DoviBridge_nativeDescribeRpu(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jbyteArray nal
+) {
+#if DOVI_REAL_LINKED
+    if (nal == nullptr) return nullptr;
+    const jsize len = env->GetArrayLength(nal);
+    if (len <= 2) return nullptr;
+    std::vector<uint8_t> input(static_cast<size_t>(len));
+    env->GetByteArrayRegion(nal, 0, len, reinterpret_cast<jbyte*>(input.data()));
+
+    DoviRpuOpaque* rpu = dovi_parse_unspec62_nalu(input.data(), input.size());
+    if (rpu == nullptr) return nullptr;
+    if (dovi_rpu_get_error(rpu) != nullptr) {
+        dovi_rpu_free(rpu);
+        return nullptr;
+    }
+    const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
+    const DoviVdrDmData* dm = dovi_rpu_get_vdr_dm_data(rpu);
+    if (header == nullptr || dm == nullptr) {
+        if (header != nullptr) dovi_rpu_free_header(header);
+        if (dm != nullptr) dovi_rpu_free_vdr_dm_data(dm);
+        dovi_rpu_free(rpu);
+        return nullptr;
+    }
+
+    std::vector<jlong> out;
+    out.reserve(64);
+    out.push_back(header->guessed_profile);
+    out.push_back(header->el_type != nullptr ? 1 : 0);
+    out.push_back(header->rpu_type);
+    out.push_back(header->rpu_format);
+    out.push_back(header->vdr_rpu_profile);
+    out.push_back(header->vdr_rpu_level);
+    out.push_back(static_cast<jlong>(header->coefficient_log2_denom));
+    out.push_back(static_cast<jlong>(header->bl_bit_depth_minus8));
+    out.push_back(static_cast<jlong>(header->el_bit_depth_minus8));
+    out.push_back(static_cast<jlong>(header->vdr_bit_depth_minus8));
+    out.push_back(header->disable_residual_flag ? 1 : 0);
+    out.push_back(header->vdr_dm_metadata_present_flag ? 1 : 0);
+    out.push_back(static_cast<jlong>(dm->scene_refresh_flag));
+    out.push_back(dm->source_min_pq);
+    out.push_back(dm->source_max_pq);
+    out.push_back(dm->source_diagonal);
+    out.push_back(dm->signal_eotf);
+    out.push_back(dm->signal_bit_depth);
+    out.push_back(dm->signal_color_space);
+    out.push_back(dm->signal_chroma_format);
+    out.push_back(dm->signal_full_range_flag);
+    out.push_back(dm->ycc_to_rgb_coef0);
+    out.push_back(dm->ycc_to_rgb_coef1);
+    out.push_back(dm->ycc_to_rgb_coef2);
+    out.push_back(dm->ycc_to_rgb_coef3);
+    out.push_back(dm->ycc_to_rgb_coef4);
+    out.push_back(dm->ycc_to_rgb_coef5);
+    out.push_back(dm->ycc_to_rgb_coef6);
+    out.push_back(dm->ycc_to_rgb_coef7);
+    out.push_back(dm->ycc_to_rgb_coef8);
+    out.push_back(dm->ycc_to_rgb_offset0);
+    out.push_back(dm->ycc_to_rgb_offset1);
+    out.push_back(dm->ycc_to_rgb_offset2);
+    out.push_back(dm->rgb_to_lms_coef0);
+    out.push_back(dm->rgb_to_lms_coef1);
+    out.push_back(dm->rgb_to_lms_coef2);
+    out.push_back(dm->rgb_to_lms_coef3);
+    out.push_back(dm->rgb_to_lms_coef4);
+    out.push_back(dm->rgb_to_lms_coef5);
+    out.push_back(dm->rgb_to_lms_coef6);
+    out.push_back(dm->rgb_to_lms_coef7);
+    out.push_back(dm->rgb_to_lms_coef8);
+    out.push_back(static_cast<jlong>(dm->dm_data.num_ext_blocks));
+    const DoviExtMetadataBlockLevel1* l1 = dm->dm_data.level1;
+    out.push_back(l1 != nullptr ? 1 : 0);
+    out.push_back(l1 != nullptr ? l1->min_pq : -1);
+    out.push_back(l1 != nullptr ? l1->max_pq : -1);
+    out.push_back(l1 != nullptr ? l1->avg_pq : -1);
+    const DoviExtMetadataBlockLevel5* l5 = dm->dm_data.level5;
+    out.push_back(l5 != nullptr ? 1 : 0);
+    out.push_back(l5 != nullptr ? l5->active_area_left_offset : -1);
+    out.push_back(l5 != nullptr ? l5->active_area_right_offset : -1);
+    out.push_back(l5 != nullptr ? l5->active_area_top_offset : -1);
+    out.push_back(l5 != nullptr ? l5->active_area_bottom_offset : -1);
+    const DoviExtMetadataBlockLevel6* l6 = dm->dm_data.level6;
+    out.push_back(l6 != nullptr ? 1 : 0);
+    out.push_back(l6 != nullptr ? l6->max_display_mastering_luminance : -1);
+    out.push_back(l6 != nullptr ? l6->min_display_mastering_luminance : -1);
+    out.push_back(l6 != nullptr ? l6->max_content_light_level : -1);
+    out.push_back(l6 != nullptr ? l6->max_frame_average_light_level : -1);
+    out.push_back(dm->dm_data.level254 != nullptr ? 1 : 0);
+
+    dovi_rpu_free_header(header);
+    dovi_rpu_free_vdr_dm_data(dm);
+    dovi_rpu_free(rpu);
+
+    jlongArray result = env->NewLongArray(static_cast<jsize>(out.size()));
+    if (result == nullptr) return nullptr;
+    env->SetLongArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
+    return result;
+#else
+    (void) env;
+    (void) nal;
+    return nullptr;
+#endif
+}

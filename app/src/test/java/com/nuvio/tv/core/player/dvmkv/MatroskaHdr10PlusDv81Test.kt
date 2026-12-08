@@ -441,6 +441,85 @@ class MatroskaHdr10PlusDv81Test {
     }
 
     @Test
+    fun `resuming with a new DefaultExtractorInput at the committed position after an IOException`() {
+        val mixed = prefixSeiNal(captionMessage(0x10), st2094Message(st2094Payload(windowB)), captionMessage(0x20))
+        val mkv = buildMkv(
+            samples = listOf(
+                lengthDelimited(hvcCSps(), pps, seiA, idr),
+                lengthDelimited(mixed, trail),
+                lengthDelimited(trail, suffixSeiNal(st2094Message(st2094Payload(windowC)))),
+                lengthDelimited(cra, eos, eob),
+            ),
+            samplesPerCluster = 2,
+        )
+        val baseline = extract(mkv, transformer())
+        val firstCluster = clusterOffsets(mkv).first()
+        var failures = 0
+        for (k in firstCluster until mkv.size) {
+            generation = DolbyVisionConversionStats.reset()
+            val extractor = MatroskaExtractor(
+                DefaultSubtitleParserFactory(),
+                MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES,
+                transformer()
+            )
+            var ended = false
+            val output = RecordingTrackOutput { ended }
+            extractor.init(object : ExtractorOutput {
+                override fun track(id: Int, type: Int): TrackOutput = output
+                override fun endTracks() {
+                    ended = true
+                }
+                override fun seekMap(seekMap: SeekMap) = Unit
+            })
+            var failed = false
+            fun openAt(position: Long): DefaultExtractorInput {
+                val reader = object : DataReader {
+                    var pos = position.toInt()
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (pos >= mkv.size) return C.RESULT_END_OF_INPUT
+                        var toRead = minOf(length, mkv.size - pos)
+                        if (!failed && ended && k >= pos && k < pos + toRead) {
+                            if (k == pos) {
+                                failed = true
+                                throw IOException("simulated transient failure at $k")
+                            }
+                            toRead = k - pos
+                        }
+                        System.arraycopy(mkv, pos, buffer, offset, toRead)
+                        pos += toRead
+                        return toRead
+                    }
+                }
+                return DefaultExtractorInput(reader, position, mkv.size.toLong())
+            }
+            var input = openAt(0L)
+            val positionHolder = PositionHolder()
+            var guard = 0
+            while (guard++ < 100_000) {
+                val res = try {
+                    extractor.read(input, positionHolder)
+                } catch (e: Hdr10PlusConversionException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (e is EOFException) throw e
+                    // Media3 reopens the source at the committed position and keeps the extractor.
+                    failures++
+                    input = openAt(input.position)
+                    continue
+                }
+                if (res == Extractor.RESULT_END_OF_INPUT) break
+                if (res == Extractor.RESULT_SEEK) input = openAt(positionHolder.position)
+            }
+            assertEquals("k=$k", baseline.samples.size, output.samples.size)
+            for (i in baseline.samples.indices) {
+                assertArrayEquals("k=$k sample $i", baseline.samples[i], output.samples[i])
+            }
+            assertEquals("k=$k", baseline.sampleSizes, output.sampleSizes)
+        }
+        assertTrue(failures > 0)
+    }
+
+    @Test
     fun `re-reading the TrackEntry after seek(0) republishes the identical promoted format`() {
         val mkv = buildMkvWithSeekHeadAndCues(samples = listOf(lengthDelimited(seiA, idr), lengthDelimited(trail)))
         val result = extract(mkv, transformer(), flags = 0, seekAfterSamples = 2, seekTo = 0)
