@@ -1,10 +1,10 @@
 package com.nuvio.tv.core.player
 
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
-import android.util.Log
 
 /**
  * Everything the early peek knows about one HEVC Matroska track that may be promoted from
@@ -31,7 +31,7 @@ internal class Hdr10PlusDv81Candidate(
     hasContentEncryption: Boolean,
     hasContentCompression: Boolean,
     hasStrippedHeaderBytes: Boolean,
-    maxBlockAdditionId: Int,
+    maxBlockAdditionId: Long,
     hasOriginalDolbyVisionSignaling: Boolean,
 ) {
     var rejectReason: String? = null
@@ -59,7 +59,7 @@ internal class Hdr10PlusDv81Candidate(
             hasContentEncryption -> "encrypted"
             hasContentCompression -> "content compression"
             hasStrippedHeaderBytes -> "header stripping"
-            maxBlockAdditionId > 0 -> "MaxBlockAdditionID > 0"
+            maxBlockAdditionId != 0L -> "MaxBlockAdditionID $maxBlockAdditionId"
             nalUnitLengthFieldLength !in 1..4 -> "invalid NAL length size"
             width !in 1..DolbyVisionLevelResolver.MAX_WIDTH || height <= 0 -> "unsupported dimensions ${width}x$height"
             frameDurationNs <= 0L -> "unknown cadence (no DefaultDuration)"
@@ -372,8 +372,10 @@ internal object Hdr10PlusDv81Promoter {
         if (!candidate.pqSignalled) {
             return Hdr10PlusDv81TrackDecision.rejected(trackNumber, "PQ transfer not signalled")
         }
-        val width = maxOf(candidate.width, candidate.spsWidth)
-        val height = maxOf(candidate.height, candidate.spsHeight)
+        // The coded picture from the SPS (not the container display size) drives the level and the
+        // decoder probe, so letterboxed or cropped containers are judged on what is decoded.
+        val width = if (candidate.spsWidth > 0) candidate.spsWidth else candidate.width
+        val height = if (candidate.spsHeight > 0) candidate.spsHeight else candidate.height
         val level = DolbyVisionLevelResolver.resolveLevel(width, height, candidate.frameDurationNs)
         if (level !in 1..13) {
             return Hdr10PlusDv81TrackDecision.rejected(
@@ -408,7 +410,13 @@ internal object Hdr10PlusDv81Promoter {
             Hdr10PlusToDolbyVisionMapper.mapDynamic(it, staticMetadata, staticMetadata.staticL1.maxPq)?.l1
         }
         val verifiedFrameRate = DolbyVisionLevelResolver.verifiedFrameRate(candidate.frameDurationNs)
-        val marker = Hdr10PlusPromotedFormatMarker(config.statsGeneration, trackNumber, verifiedFrameRate)
+        val marker = Hdr10PlusPromotedFormatMarker(
+            statsGeneration = config.statsGeneration,
+            trackNumber = trackNumber,
+            verifiedFrameRate = verifiedFrameRate,
+            verifiedWidth = width,
+            verifiedHeight = height,
+        )
         val base = candidate.baseFormat
         val existingColor = base.colorInfo
         val colorInfo = ColorInfo.Builder()
@@ -457,7 +465,8 @@ internal object Hdr10PlusDv81Promoter {
             TAG,
             "HDR10PLUS_DV81 PROMOTED track=$trackNumber codecs=${promotedFormat.codecs} " +
                 "level=$level fps=$verifiedFrameRate decoder=${preCheck.decoderName} " +
-                "codecMime=${preCheck.decoderCodecMimeType} L6=${staticMetadata.l6} " +
+                "mime=${preCheck.decoderMimeType} codecMime=${preCheck.decoderCodecMimeType} " +
+                "probe=${width}x$height L6=${staticMetadata.l6} " +
                 "sourcePq=${staticMetadata.sourceMinPq}/${staticMetadata.sourceMaxPq} " +
                 "maxSrc=${staticMetadata.maxMasteringSource} minSrc=${staticMetadata.minMasteringSource} " +
                 "seed=${seedL1 != null}"
@@ -627,7 +636,7 @@ internal class Hdr10PlusDv81TrackSession(
             )
             if (decision != null) {
                 lastDynamicL1 = decision.l1
-                if (decision.v0DistributionRepaired) v0RepairCount++
+                if (decision.v0DistributionRepaired) onV0DistributionRepaired()
                 return decision
             }
         }
@@ -669,4 +678,21 @@ internal class Hdr10PlusDv81TrackSession(
     }
 
     fun rpuBuffer(): ByteArray = rpuBuffer
+
+    private fun onV0DistributionRepaired() {
+        v0RepairCount++
+        if (v0RepairCount == 1L || v0RepairCount % V0_REPAIR_REPORT_INTERVAL == 0L) {
+            if (v0RepairCount == 1L) {
+                Log.i(
+                    "Hdr10PlusDv81",
+                    "HDR10PLUS_DV81 track=$trackNumber v0 distribution repaired (reserved nodes 1/2 skipped)"
+                )
+            }
+            DolbyVisionConversionStats.recordHdr10PlusV0Repairs(statsGeneration, v0RepairCount)
+        }
+    }
+
+    private companion object {
+        const val V0_REPAIR_REPORT_INTERVAL = 240L
+    }
 }

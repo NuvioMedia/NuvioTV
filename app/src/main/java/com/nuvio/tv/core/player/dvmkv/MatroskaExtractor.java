@@ -1737,6 +1737,7 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_MAX_BLOCK_ADDITION_ID:
         getCurrentTrack(id).maxBlockAdditionId = (int) value;
+        getCurrentTrack(id).maxBlockAdditionIdRaw = value;
         break;
       case ID_BLOCK_ADD_ID_TYPE:
         if (value == BLOCK_ADD_ID_TYPE_DVCC
@@ -2039,13 +2040,21 @@ public class MatroskaExtractor implements Extractor {
       case ID_COLOUR_MATRIX_COEFFICIENTS:
         {
           // Raw value only: never turns on hasColorInfo, so the published Format is unchanged.
-          Track matrixTrack = getCurrentTrack(id);
-          if (contentSize >= 1 && contentSize <= 8) {
-            byte[] valueBytes = new byte[contentSize];
-            input.readFully(valueBytes, 0, contentSize);
+          Track matrixTrack = currentTrack;
+          if (matrixTrack == null) {
+            // Outside a TrackEntry: ignore it instead of failing the parse.
+            input.skipFully(contentSize);
+            break;
+          }
+          if (contentSize >= 0 && contentSize <= 8) {
+            // An empty unsigned integer is 0 (RFC 8794, section 7.2).
             long matrix = 0;
-            for (byte valueByte : valueBytes) {
-              matrix = (matrix << 8) | (valueByte & 0xFF);
+            if (contentSize > 0) {
+              byte[] valueBytes = new byte[contentSize];
+              input.readFully(valueBytes, 0, contentSize);
+              for (byte valueByte : valueBytes) {
+                matrix = (matrix << 8) | (valueByte & 0xFF);
+              }
             }
             matrixTrack.ebmlMatrixCoefficients = rawIsoValue(matrix);
           } else {
@@ -3967,7 +3976,7 @@ public class MatroskaExtractor implements Extractor {
         track.hasContentEncryption,
         track.contentCompressionAlgorithm != CONTENT_COMPRESSION_NONE,
         track.sampleStrippedBytes != null,
-        track.maxBlockAdditionId,
+        track.maxBlockAdditionIdRaw,
         track.hasOriginalDolbyVisionSignaling);
   }
 
@@ -4257,11 +4266,11 @@ public class MatroskaExtractor implements Extractor {
         }
         continue;
       }
+      input.skipFully(lengthSize);
+      sampleBytesRead += lengthSize;
       if (nalType < 32) {
         sampleSawVclLayer0 = true;
       }
-      input.skipFully(lengthSize);
-      sampleBytesRead += lengthSize;
       writeNalStartCode(output);
       sampleCurrentNalBytesRemaining = nalLength;
     }
@@ -4639,6 +4648,8 @@ public class MatroskaExtractor implements Extractor {
 
     // HDR10+ to Dolby Vision 8.1: raw container values (never turn on hasColorInfo).
     public long defaultSampleDurationNsLong;
+    /** Original MaxBlockAdditionID (the int field above truncates values of 2^31 and more). */
+    public long maxBlockAdditionIdRaw;
     public int ebmlColorPrimaries = Format.NO_VALUE;
     public int ebmlColorTransfer = Format.NO_VALUE;
     public int ebmlColorRange = Format.NO_VALUE;

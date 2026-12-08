@@ -1056,9 +1056,11 @@ Java_com_nuvio_tv_core_player_DoviBridge_nativeDescribeRpu(
     }
     const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
     const DoviVdrDmData* dm = dovi_rpu_get_vdr_dm_data(rpu);
-    if (header == nullptr || dm == nullptr) {
+    const DoviRpuDataMapping* mapping = dovi_rpu_get_data_mapping(rpu);
+    if (header == nullptr || dm == nullptr || mapping == nullptr) {
         if (header != nullptr) dovi_rpu_free_header(header);
         if (dm != nullptr) dovi_rpu_free_vdr_dm_data(dm);
+        if (mapping != nullptr) dovi_rpu_free_data_mapping(mapping);
         dovi_rpu_free(rpu);
         return nullptr;
     }
@@ -1127,8 +1129,40 @@ Java_com_nuvio_tv_core_player_DoviBridge_nativeDescribeRpu(
     out.push_back(l6 != nullptr ? l6->max_frame_average_light_level : -1);
     out.push_back(dm->dm_data.level254 != nullptr ? 1 : 0);
 
+    // rpu_data_mapping(): partition / colour fields, then 14 values per component curve.
+    out.push_back(static_cast<jlong>(mapping->vdr_rpu_id));
+    out.push_back(static_cast<jlong>(mapping->mapping_color_space));
+    out.push_back(static_cast<jlong>(mapping->mapping_chroma_format_idc));
+    out.push_back(static_cast<jlong>(mapping->num_x_partitions_minus1));
+    out.push_back(static_cast<jlong>(mapping->num_y_partitions_minus1));
+    out.push_back(mapping->nlq != nullptr ? 1 : 0);
+    for (size_t cmp = 0; cmp < DoviNUM_COMPONENTS; ++cmp) {
+        const DoviReshapingCurve& curve = mapping->curves[cmp];
+        out.push_back(static_cast<jlong>(curve.num_pivots_minus2));
+        out.push_back(static_cast<jlong>(curve.pivots.len));
+        out.push_back(curve.pivots.len > 0U ? curve.pivots.data[0] : -1);
+        out.push_back(curve.pivots.len > 0U ? curve.pivots.data[curve.pivots.len - 1U] : -1);
+        out.push_back(curve.mapping_idc);
+        const DoviPolynomialCurve* poly = curve.polynomial;
+        out.push_back(poly != nullptr ? 1 : 0);
+        out.push_back(poly != nullptr ? static_cast<jlong>(poly->poly_order_minus1.len) : -1);
+        out.push_back(poly != nullptr && poly->poly_order_minus1.len > 0U
+            ? static_cast<jlong>(poly->poly_order_minus1.data[0]) : -1);
+        const DoviI64Data* coefInt =
+            (poly != nullptr && poly->poly_coef_int.len > 0U) ? poly->poly_coef_int.list[0] : nullptr;
+        const DoviU64Data* coef =
+            (poly != nullptr && poly->poly_coef.len > 0U) ? poly->poly_coef.list[0] : nullptr;
+        out.push_back(coefInt != nullptr ? static_cast<jlong>(coefInt->len) : -1);
+        out.push_back(coefInt != nullptr && coefInt->len > 0U ? coefInt->data[0] : -1);
+        out.push_back(coefInt != nullptr && coefInt->len > 1U ? coefInt->data[1] : -1);
+        out.push_back(coef != nullptr && coef->len > 0U ? static_cast<jlong>(coef->data[0]) : -1);
+        out.push_back(coef != nullptr && coef->len > 1U ? static_cast<jlong>(coef->data[1]) : -1);
+        out.push_back(curve.mmr != nullptr ? 1 : 0);
+    }
+
     dovi_rpu_free_header(header);
     dovi_rpu_free_vdr_dm_data(dm);
+    dovi_rpu_free_data_mapping(mapping);
     dovi_rpu_free(rpu);
 
     jlongArray result = env->NewLongArray(static_cast<jsize>(out.size()));

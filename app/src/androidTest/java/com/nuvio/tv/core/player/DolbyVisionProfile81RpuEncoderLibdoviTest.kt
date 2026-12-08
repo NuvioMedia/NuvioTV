@@ -91,6 +91,29 @@ class DolbyVisionProfile81RpuEncoderLibdoviTest {
             assertEquals("L6 MaxCLL", case.l6.maxContentLightLevel.toLong(), next())
             assertEquals("L6 MaxFALL", case.l6.maxFrameAverageLightLevel.toLong(), next())
             assertEquals("L254 (CM v4.0) absent", 0L, next())
+            // Identity mapping as parsed by libdovi (independent of the lossless rewrite below).
+            assertEquals("vdr_rpu_id", 0L, next())
+            assertEquals("mapping_color_space", 0L, next())
+            assertEquals("mapping_chroma_format_idc", 0L, next())
+            assertEquals("num_x_partitions_minus1", 0L, next())
+            assertEquals("num_y_partitions_minus1", 0L, next())
+            assertEquals("NLQ absent", 0L, next())
+            repeat(3) { cmp ->
+                assertEquals("cmp $cmp num_pivots_minus2", 0L, next())
+                assertEquals("cmp $cmp pivot count", 2L, next())
+                assertEquals("cmp $cmp first pivot", 0L, next())
+                assertEquals("cmp $cmp last pivot", 1023L, next())
+                assertEquals("cmp $cmp mapping_idc (polynomial)", 0L, next())
+                assertEquals("cmp $cmp polynomial present", 1L, next())
+                assertEquals("cmp $cmp polynomial pieces", 1L, next())
+                assertEquals("cmp $cmp poly_order_minus1 (linear)", 0L, next())
+                assertEquals("cmp $cmp coefficient count", 2L, next())
+                assertEquals("cmp $cmp poly_coef_int[0]", 0L, next())
+                assertEquals("cmp $cmp poly_coef_int[1]", 1L, next())
+                assertEquals("cmp $cmp poly_coef[0]", 0L, next())
+                assertEquals("cmp $cmp poly_coef[1]", 0L, next())
+                assertEquals("cmp $cmp MMR absent", 0L, next())
+            }
             assertEquals(fields.size, i)
         }
     }

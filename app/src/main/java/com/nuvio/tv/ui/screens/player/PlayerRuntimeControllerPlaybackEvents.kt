@@ -2486,7 +2486,8 @@ internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
         val effectiveColorTransfer =
             activeVideoFormat?.colorInfo?.colorTransfer ?: currentVideoTrackColorTransfer
         Hdr10PlusDv81Playback.streamInfoLabel(
-            promoted = DolbyVisionConversionStats.isHdr10PlusToDv81Promoted(),
+            // Per active format: in a multi-video MKV only the promoted track is DV 8.1.
+            promoted = Hdr10PlusDv81DecoderSelection.isPromoted(activeVideoFormat),
             activeVideoMimeType = effectiveMime
         ) ?: DolbyVisionMetadataFormatter.formatStreamInfoLabel(
             rpuMetadata = DolbyVisionConversionStats.getLastRpuMetadata(),

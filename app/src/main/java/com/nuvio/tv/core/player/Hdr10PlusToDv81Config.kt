@@ -36,18 +36,27 @@ data class Hdr10PlusToDv81Config(
 )
 
 /**
- * `Format.customData` of a promoted HDR10+ track. [verifiedFrameRate] is only used to rebuild a
- * probe format for decoder capability checks; it is never published as `Format.frameRate` so the
- * app's frame-rate matching and the codec's operating rate are unchanged.
+ * `Format.customData` of a promoted HDR10+ track. [verifiedFrameRate] and the coded picture size
+ * from the SPS ([verifiedWidth] x [verifiedHeight]) are only used to rebuild a probe format for
+ * decoder capability checks; they are never published on the `Format`, so the app's frame-rate
+ * matching, the codec's operating rate and the reported size are unchanged.
  */
 data class Hdr10PlusPromotedFormatMarker(
     val statsGeneration: Long,
     val trackNumber: Int,
     val verifiedFrameRate: Float,
+    val verifiedWidth: Int = Format.NO_VALUE,
+    val verifiedHeight: Int = Format.NO_VALUE,
 ) {
     /** The probe format used by every capability check of a promoted format. */
-    fun probeFormat(format: Format): Format =
-        if (verifiedFrameRate > 0f) format.buildUpon().setFrameRate(verifiedFrameRate).build() else format
+    fun probeFormat(format: Format): Format {
+        val builder = format.buildUpon()
+        if (verifiedFrameRate > 0f) builder.setFrameRate(verifiedFrameRate)
+        if (verifiedWidth > 0 && verifiedHeight > 0) {
+            builder.setWidth(verifiedWidth).setHeight(verifiedHeight)
+        }
+        return builder.build()
+    }
 }
 
 /**

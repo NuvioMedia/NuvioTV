@@ -3100,7 +3100,8 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
                 currentVideoTrackColorTransfer,
                 effectiveModeForHdrType,
                 dvConversionOccurred,
-                hdr10PlusToDv81Promoted = DolbyVisionConversionStats.isHdr10PlusToDv81Promoted()
+                // Per active format: in a multi-video MKV only the promoted track is DV 8.1.
+                hdr10PlusToDv81Promoted = Hdr10PlusDv81DecoderSelection.isPromoted(player.videoFormat)
             )
         },
         videoBitrate = run {

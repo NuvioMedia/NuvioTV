@@ -265,8 +265,10 @@ internal object HevcSpsColorParser {
             if (interPrediction) {
                 val previousNumDeltaPocs = previousNumNegative + previousNumPositive
                 val deltaRpsSign = if (r.readBit()) 1 else 0
-                val absDeltaRps = r.readUe() + 1
-                if (absDeltaRps > (1 shl 15)) return false
+                // Checked before adding 1 so readUe() == Int.MAX_VALUE cannot wrap negative.
+                val rawAbsDeltaRps = r.readUe()
+                if (rawAbsDeltaRps >= (1 shl 15)) return false
+                val absDeltaRps = rawAbsDeltaRps + 1
                 val deltaRps = (1 - 2 * deltaRpsSign) * absDeltaRps
                 val useDelta = BooleanArray(previousNumDeltaPocs + 1)
                 for (j in 0..previousNumDeltaPocs) {
@@ -304,15 +306,17 @@ internal object HevcSpsColorParser {
                 if (numNegative > MAX_DELTA_POCS || numPositive > MAX_DELTA_POCS) return false
                 deltaPocS0 = IntArray(numNegative)
                 for (k in 0 until numNegative) {
-                    val delta = r.readUe() + 1
-                    if (delta > (1 shl 15)) return false
+                    val rawDelta = r.readUe()
+                    if (rawDelta >= (1 shl 15)) return false
+                    val delta = rawDelta + 1
                     deltaPocS0[k] = (if (k > 0) deltaPocS0[k - 1] else 0) - delta
                     r.skipBits(1) // used_by_curr_pic_s0_flag
                 }
                 deltaPocS1 = IntArray(numPositive)
                 for (k in 0 until numPositive) {
-                    val delta = r.readUe() + 1
-                    if (delta > (1 shl 15)) return false
+                    val rawDelta = r.readUe()
+                    if (rawDelta >= (1 shl 15)) return false
+                    val delta = rawDelta + 1
                     deltaPocS1[k] = (if (k > 0) deltaPocS1[k - 1] else 0) + delta
                     r.skipBits(1) // used_by_curr_pic_s1_flag
                 }

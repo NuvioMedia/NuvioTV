@@ -230,6 +230,10 @@ internal object Dv81TestBitstreams {
         val chromaLoc: Boolean = false,
         val layerId: Int = 0,
         val truncateAfterVui: Boolean = false,
+        /** Raw ue(v) overrides used to probe signed-overflow guards. */
+        val rawFirstDeltaPocS0Minus1: Int? = null,
+        val rawFirstDeltaPocS1Minus1: Int? = null,
+        val rawAbsDeltaRpsMinus1: Int? = null,
     )
 
     fun spsNal(p: SpsParams = SpsParams()): ByteArray {
@@ -298,7 +302,7 @@ internal object Dv81TestBitstreams {
             if (idx != 0) b.flag(deltaRps != null)
             if (deltaRps != null && idx != 0) {
                 b.bit(if (deltaRps < 0) 1 else 0)
-                b.ue(kotlin.math.abs(deltaRps) - 1)
+                b.ue(p.rawAbsDeltaRpsMinus1 ?: (kotlin.math.abs(deltaRps) - 1))
                 val numDelta = prevS0.size + prevS1.size
                 for (j in 0..numDelta) {
                     // Alternate used_by_curr_pic_flag = 1 and (0, use_delta_flag = 1): all used.
@@ -331,12 +335,12 @@ internal object Dv81TestBitstreams {
                 b.ue(p.explicitNegative).ue(p.explicitPositive)
                 val s0 = IntArray(p.explicitNegative)
                 repeat(p.explicitNegative) {
-                    b.ue(it).bit(1)
+                    b.ue(if (it == 0) p.rawFirstDeltaPocS0Minus1 ?: it else it).bit(1)
                     s0[it] = (if (it > 0) s0[it - 1] else 0) - (it + 1)
                 }
                 val s1 = IntArray(p.explicitPositive)
                 repeat(p.explicitPositive) {
-                    b.ue(it).bit(1)
+                    b.ue(if (it == 0) p.rawFirstDeltaPocS1Minus1 ?: it else it).bit(1)
                     s1[it] = (if (it > 0) s1[it - 1] else 0) + (it + 1)
                 }
                 prevS0 = s0

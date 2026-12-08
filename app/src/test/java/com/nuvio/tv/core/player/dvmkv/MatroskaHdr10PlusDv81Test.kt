@@ -448,11 +448,13 @@ class MatroskaHdr10PlusDv81Test {
                 lengthDelimited(hvcCSps(), pps, seiA, idr),
                 lengthDelimited(mixed, trail),
                 lengthDelimited(trail, suffixSeiNal(st2094Message(st2094Payload(windowC)))),
-                lengthDelimited(cra, eos, eob),
+                // An empty NAL length field closes the last block of the file.
+                lengthDelimited(cra, eos, eob) + byteArrayOf(0, 0, 0, 0),
             ),
             samplesPerCluster = 2,
         )
         val baseline = extract(mkv, transformer())
+        assertArrayEquals(annexB(cra, rpu(l1For(windowC)), eos, eob), baseline.samples[3])
         val firstCluster = clusterOffsets(mkv).first()
         var failures = 0
         for (k in firstCluster until mkv.size) {
@@ -623,6 +625,193 @@ class MatroskaHdr10PlusDv81Test {
         assertFalse(DolbyVisionConversionStats.isHdr10PlusToDv81Promoted())
         DolbyVisionConversionStats.recordHdr10PlusToDv81Rejected(next, 1, "no HDR10+")
         assertEquals("no HDR10+", DolbyVisionConversionStats.getHdr10PlusToDv81()!!.rejectionReason)
+    }
+
+    @Test
+    fun `container ISO codes that Media3 collapses are rejected without turning on hasColorInfo`() {
+        val good = listOf(lengthDelimited(seiA, idr), lengthDelimited(trail))
+        // Primaries 12 (P3-D65) and transfer 14 (BT.2020 10-bit) both map to NO_VALUE in ColorInfo.
+        for ((primaries, transfer) in listOf(12 to 16, 9 to 14)) {
+            generation = DolbyVisionConversionStats.reset()
+            val mkv = buildMkv(samples = good, primaries = primaries, transfer = transfer)
+            val armed = extract(mkv, transformer())
+            assertEquals(MimeTypes.VIDEO_H265, armed.formatsBeforeEndTracks.last().sampleMimeType)
+            assertFalse(DolbyVisionConversionStats.getHdr10PlusToDv81()!!.promoted)
+            val off = extract(mkv, transformer(armed = false))
+            val legacy = extract(mkv, null)
+            assertEquals(legacy.formatsBeforeEndTracks.last(), off.formatsBeforeEndTracks.last())
+            assertEquals(legacy.formatsBeforeEndTracks.last(), armed.formatsBeforeEndTracks.last())
+        }
+        // Transfer, matrix and range alone never turn on hasColorInfo, armed or not.
+        val noColorInfo = buildMkv(samples = good, primaries = null, transfer = 14, masteringMax = null, masteringMin = null)
+        assertNull(extract(noColorInfo, transformer(armed = false)).formatsBeforeEndTracks.last().colorInfo)
+        assertNull(extract(noColorInfo, transformer()).formatsBeforeEndTracks.last().colorInfo)
+    }
+
+    @Test
+    fun `a second incompatible SPS in hvcC rejects the track`() {
+        val mkv = buildMkv(
+            samples = listOf(lengthDelimited(seiA, idr)),
+            extraSps = spsNal(SpsParams(colourPrimaries = 1)),
+        )
+        val result = extract(mkv, transformer())
+        assertEquals(MimeTypes.VIDEO_H265, result.formatsBeforeEndTracks.last().sampleMimeType)
+        assertTrue(DolbyVisionConversionStats.getHdr10PlusToDv81()!!.rejectionReason!!.contains("hvcC SPS incompatible"))
+    }
+
+    @Test
+    fun `BlockAddIdType and MaxBlockAdditionID are judged on their original 64-bit values`() {
+        val good = listOf(lengthDelimited(seiA, idr))
+        // 0x1_64766343 only looks like dvcC once truncated to 32 bits: not Dolby Vision signalling.
+        val wide = extract(buildMkv(samples = good, blockAddMappings = listOf(0x1_64766343L to null)), transformer())
+        assertEquals(MimeTypes.VIDEO_DOLBY_VISION, wide.formatsBeforeEndTracks.last().sampleMimeType)
+        for (mkv in listOf(
+            buildMkv(samples = good, blockAddMappings = listOf(0x64767743L to null)), // dvwC
+            buildMkv(samples = good, maxBlockAdditionId = 0x8000_0000L),
+            buildMkv(samples = good, maxBlockAdditionId = 0x1_0000_0000L),
+        )) {
+            generation = DolbyVisionConversionStats.reset()
+            assertEquals(MimeTypes.VIDEO_H265, extract(mkv, transformer()).formatsBeforeEndTracks.last().sampleMimeType)
+        }
+    }
+
+    @Test
+    fun `nested SeekHead without Cues still publishes the promoted format`() {
+        val ebmlHeader = ebmlElement(0x1A45DFA3, ebmlElement(0x4282, "matroska".toByteArray(Charsets.US_ASCII)))
+        val info = ebmlElement(0x1549A966, ebmlUInt(0x2AD7B1, 1_000_000L))
+        val tracks = ebmlElement(
+            0x1654AE6B,
+            buildTrackEntry(
+                SpsParams(width = 3840, height = 2160), null, 41_708_333L, null, emptyList(), 3840, 2160,
+                9, 16, 9, null, 1, 1000L, 400L, 1000f, 0.005f
+            )
+        )
+        val cluster = buildClusters(listOf(lengthDelimited(seiA, idr), lengthDelimited(trail)), emptySet(), Int.MAX_VALUE)
+        fun seekHead(seekId: ByteArray, position: Long) = ebmlElement(
+            0x114D9B74,
+            ebmlElement(0x4DBB, ebmlElement(0x53AB, seekId) + ebmlUIntFixed4(0x53AC, position))
+        )
+        val seekHeadId = byteArrayOf(0x11, 0x4D, 0x9B.toByte(), 0x74)
+        val infoId = byteArrayOf(0x15, 0x49, 0xA9.toByte(), 0x66)
+        val firstSize = seekHead(seekHeadId, 0).size
+        // The trailing SeekHead only names Info: there are no Cues anywhere.
+        val trailing = seekHead(infoId, firstSize.toLong())
+        val trailingOffset = (firstSize + info.size + tracks.size + cluster.size).toLong()
+        val mkv = ebmlHeader + ebmlElement(0x18538067, seekHead(seekHeadId, trailingOffset) + info + tracks + cluster + trailing)
+
+        val result = extract(mkv, transformer(), flags = 0)
+        assertTrue(result.allFormats.any { it.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION })
+        assertEquals(MimeTypes.VIDEO_DOLBY_VISION, result.allFormats.last().sampleMimeType)
+        assertEquals(2, result.samples.size)
+        assertArrayEquals(annexB(idr, rpu(l1For(windowA))), result.samples[0])
+    }
+
+    @Test
+    fun `conversion failures near the end escape the truncated tail heuristics, on any video track`() {
+        val ebmlHeader = ebmlElement(0x1A45DFA3, ebmlElement(0x4282, "matroska".toByteArray(Charsets.US_ASCII)))
+        val info = ebmlElement(0x1549A966, ebmlUInt(0x2AD7B1, 1_000_000L))
+        fun entry(number: Int) = buildTrackEntry(
+            SpsParams(width = 3840, height = 2160), null, 41_708_333L, null, emptyList(), 3840, 2160,
+            9, 16, 9, null, 1, 1000L, 400L, 1000f, 0.005f, trackNumber = number
+        )
+        val tracks = ebmlElement(0x1654AE6B, entry(1) + entry(2))
+        val clusterPayload = ByteArrayOutputStream()
+        clusterPayload.write(ebmlUInt(0xE7, 0))
+        val blocks = listOf(
+            1 to lengthDelimited(idr),
+            2 to lengthDelimited(seiA, idr),
+            1 to lengthDelimited(trail),
+            2 to lengthDelimited(trail),
+            2 to lengthDelimited(nal(62, byteArrayOf(1, 2, 3)), trail),
+        )
+        blocks.forEachIndexed { i, (track, sample) ->
+            clusterPayload.write(ebmlElement(0xA3, blockPayload(i * 42, i < 2, sample, false, trackNumber = track)))
+        }
+        val mkv = ebmlHeader + ebmlElement(0x18538067, info + tracks + ebmlElement(0x1F43B675, clusterPayload.toByteArray()))
+        try {
+            // FLAG_DISABLE_SEEK_FOR_CUES sends the seek map at the first Cluster; the failing block is
+            // within the truncated-tail budget at the very end of the file.
+            extract(mkv, transformer())
+            fail("expected Hdr10PlusConversionException")
+        } catch (e: Hdr10PlusConversionException) {
+            assertEquals(2, e.trackNumber)
+            assertEquals(generation, e.statsGeneration)
+        }
+    }
+
+    @Test
+    fun `BlockGroup blocks are promoted exactly like SimpleBlocks`() {
+        val samples = listOf(lengthDelimited(seiA, idr), lengthDelimited(trail), lengthDelimited(seiB, trail))
+        val simple = extract(buildMkv(samples = samples), transformer())
+        val grouped = extract(buildMkv(samples = samples, blockGroups = true), transformer())
+        assertEquals(MimeTypes.VIDEO_DOLBY_VISION, grouped.formatsBeforeEndTracks.last().sampleMimeType)
+        assertEquals(simple.samples.size, grouped.samples.size)
+        for (i in simple.samples.indices) assertArrayEquals(simple.samples[i], grouped.samples[i])
+    }
+
+    @Test
+    fun `invalid or conflicting ST 2094-40 at runtime are removed without failing and keep the inherited L1`() {
+        val invalid = prefixSeiNal(st2094Message(st2094Payload(windowB, applicationVersion = 3)))
+        val seiC = prefixSeiNal(st2094Message(st2094Payload(windowC)))
+        val mkv = buildMkv(
+            samples = listOf(
+                lengthDelimited(seiA, idr),
+                lengthDelimited(invalid, trail),
+                // Two valid but different payloads in two SEI NALs of the same AU.
+                lengthDelimited(seiB, seiC, trail),
+            )
+        )
+        val result = extract(mkv, transformer())
+        val rpuA = rpu(l1For(windowA))
+        assertArrayEquals(annexB(trail, rpuA), result.samples[1])
+        assertArrayEquals(annexB(trail, rpuA), result.samples[2])
+    }
+
+    @Test
+    fun `strip_hdr10plus_sei never reaches a promoted track and is active again once disarmed`() {
+        val samples = listOf(lengthDelimited(seiA, idr), lengthDelimited(trail))
+        val mkv = buildMkv(samples = samples)
+        val promotedExtractor = MatroskaExtractor(
+            DefaultSubtitleParserFactory(), MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES, transformer(stripHdr10PlusSei = true)
+        )
+        val promoted = extractWith(promotedExtractor, mkv)
+        assertEquals(MimeTypes.VIDEO_DOLBY_VISION, promoted.formatsBeforeEndTracks.last().sampleMimeType)
+        assertFalse(requiresDolbyVisionTransform(promotedExtractor))
+        val plain = extract(mkv, transformer())
+        for (i in plain.samples.indices) assertArrayEquals(plain.samples[i], promoted.samples[i])
+
+        // After the circuit breaker the stream is rebuilt without the configuration.
+        val disarmedExtractor = MatroskaExtractor(
+            DefaultSubtitleParserFactory(), MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES,
+            transformer(armed = false, stripHdr10PlusSei = true)
+        )
+        val disarmed = extractWith(disarmedExtractor, mkv)
+        assertEquals(MimeTypes.VIDEO_H265, disarmed.formatsBeforeEndTracks.last().sampleMimeType)
+        assertTrue(requiresDolbyVisionTransform(disarmedExtractor))
+        assertArrayEquals(annexB(idr), disarmed.samples[0])
+    }
+
+    @Test
+    fun `MatrixCoefficients outside a TrackEntry or empty never fails the parse`() {
+        val good = listOf(lengthDelimited(seiA, idr))
+        val stray = buildMkv(samples = good, segmentExtra = ebmlElement(0x55B1, byteArrayOf(9)))
+        assertEquals(MimeTypes.VIDEO_DOLBY_VISION, extract(stray, transformer()).formatsBeforeEndTracks.last().sampleMimeType)
+        assertEquals(MimeTypes.VIDEO_H265, extract(stray, transformer(armed = false)).formatsBeforeEndTracks.last().sampleMimeType)
+
+        // An empty unsigned integer is 0 (GBR / identity matrix): incompatible, rejected.
+        generation = DolbyVisionConversionStats.reset()
+        val empty = buildMkv(samples = good, matrixBytes = ByteArray(0))
+        assertEquals(MimeTypes.VIDEO_H265, extract(empty, transformer()).formatsBeforeEndTracks.last().sampleMimeType)
+        assertTrue(DolbyVisionConversionStats.getHdr10PlusToDv81()!!.rejectionReason!!.contains("container matrix 0"))
+        assertEquals(MimeTypes.VIDEO_H265, extract(empty, transformer(armed = false)).formatsBeforeEndTracks.last().sampleMimeType)
+    }
+
+    private fun requiresDolbyVisionTransform(extractor: MatroskaExtractor): Boolean {
+        val tracksField = MatroskaExtractor::class.java.getDeclaredField("tracks").apply { isAccessible = true }
+        val track = (tracksField.get(extractor) as android.util.SparseArray<*>).get(1)!!
+        return track.javaClass.getDeclaredField("requiresDolbyVisionTransform")
+            .apply { isAccessible = true }
+            .getBoolean(track)
     }
 
     // ── Extraction harness ──
@@ -903,9 +1092,9 @@ class MatroskaHdr10PlusDv81Test {
 
     private fun hvcCSps(): ByteArray = spsNal(SpsParams(width = 3840, height = 2160))
 
-    private fun buildHvcC(sps: ByteArray, sei: ByteArray?): ByteArray {
-        val arrays = mutableListOf(33 to sps, 34 to pps)
-        if (sei != null) arrays += 39 to sei
+    private fun buildHvcC(sps: ByteArray, sei: ByteArray?, extraSps: ByteArray? = null): ByteArray {
+        val arrays = mutableListOf(33 to listOfNotNull(sps, extraSps), 34 to listOf(pps))
+        if (sei != null) arrays += 39 to listOf(sei)
         val out = ByteArrayOutputStream()
         out.write(
             byteArrayOf(
@@ -914,13 +1103,15 @@ class MatroskaHdr10PlusDv81Test {
                 0x0F, arrays.size.toByte()
             )
         )
-        for ((type, nal) in arrays) {
+        for ((type, nals) in arrays) {
             out.write(0x80 or type)
             out.write(0)
-            out.write(1)
-            out.write((nal.size ushr 8) and 0xFF)
-            out.write(nal.size and 0xFF)
-            out.write(nal)
+            out.write(nals.size)
+            for (nal in nals) {
+                out.write((nal.size ushr 8) and 0xFF)
+                out.write(nal.size and 0xFF)
+                out.write(nal)
+            }
         }
         return out.toByteArray()
     }
@@ -929,7 +1120,7 @@ class MatroskaHdr10PlusDv81Test {
         sps: SpsParams,
         hvcCSei: ByteArray?,
         defaultDurationNs: Long?,
-        maxBlockAdditionId: Int?,
+        maxBlockAdditionId: Long?,
         blockAddMappings: List<Pair<Long, ByteArray?>>,
         width: Int,
         height: Int,
@@ -942,6 +1133,8 @@ class MatroskaHdr10PlusDv81Test {
         maxFall: Long?,
         masteringMax: Float?,
         masteringMin: Float?,
+        trackNumber: Int = 1,
+        extraSps: ByteArray? = null,
     ): ByteArray {
         val colour = ByteArrayOutputStream()
         primaries?.let { colour.write(ebmlUInt(0x55BB, it.toLong())) }
@@ -970,12 +1163,12 @@ class MatroskaHdr10PlusDv81Test {
         }
         return ebmlElement(
             0xAE,
-            ebmlUInt(0xD7, 1) +
+            ebmlUInt(0xD7, trackNumber.toLong()) +
                 ebmlUInt(0x83, 1) +
                 ebmlElement(0x86, "V_MPEGH/ISO/HEVC".toByteArray(Charsets.US_ASCII)) +
-                ebmlElement(0x63A2, buildHvcC(spsNal(sps), hvcCSei)) +
+                ebmlElement(0x63A2, buildHvcC(spsNal(sps), hvcCSei, extraSps)) +
                 (defaultDurationNs?.let { ebmlUInt(0x23E383, it) } ?: ByteArray(0)) +
-                (maxBlockAdditionId?.let { ebmlUInt(0x55EE, it.toLong()) } ?: ByteArray(0)) +
+                (maxBlockAdditionId?.let { ebmlUInt(0x55EE, it) } ?: ByteArray(0)) +
                 video +
                 mappings
         )
@@ -986,7 +1179,7 @@ class MatroskaHdr10PlusDv81Test {
         sps: SpsParams = SpsParams(width = 3840, height = 2160),
         hvcCSei: ByteArray? = null,
         defaultDurationNs: Long? = 41_708_333L,
-        maxBlockAdditionId: Int? = null,
+        maxBlockAdditionId: Long? = null,
         blockAddMappings: List<Pair<Long, ByteArray?>> = emptyList(),
         width: Int = 3840,
         height: Int = 2160,
@@ -1001,6 +1194,9 @@ class MatroskaHdr10PlusDv81Test {
         masteringMin: Float? = 0.005f,
         lacedIndices: Set<Int> = emptySet(),
         samplesPerCluster: Int = Int.MAX_VALUE,
+        extraSps: ByteArray? = null,
+        blockGroups: Boolean = false,
+        segmentExtra: ByteArray = ByteArray(0),
     ): ByteArray {
         val ebmlHeader = ebmlElement(0x1A45DFA3, ebmlElement(0x4282, "matroska".toByteArray(Charsets.US_ASCII)))
         val info = ebmlElement(0x1549A966, ebmlUInt(0x2AD7B1, 1_000_000L))
@@ -1009,13 +1205,21 @@ class MatroskaHdr10PlusDv81Test {
             buildTrackEntry(
                 sps, hvcCSei, defaultDurationNs, maxBlockAdditionId, blockAddMappings, width, height,
                 primaries, transfer, if (matrixBytes != null) null else matrix, matrixBytes, range,
-                maxCll, maxFall, masteringMax, masteringMin
+                maxCll, maxFall, masteringMax, masteringMin, extraSps = extraSps
             )
         )
-        return ebmlHeader + ebmlElement(0x18538067, info + tracks + buildClusters(samples, lacedIndices, samplesPerCluster))
+        return ebmlHeader + ebmlElement(
+            0x18538067,
+            info + segmentExtra + tracks + buildClusters(samples, lacedIndices, samplesPerCluster, blockGroups)
+        )
     }
 
-    private fun buildClusters(samples: List<ByteArray>, lacedIndices: Set<Int>, samplesPerCluster: Int): ByteArray {
+    private fun buildClusters(
+        samples: List<ByteArray>,
+        lacedIndices: Set<Int>,
+        samplesPerCluster: Int,
+        blockGroups: Boolean = false,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         samples.chunked(samplesPerCluster.coerceAtMost(maxOf(samples.size, 1))).let { chunks ->
             var index = 0
@@ -1023,7 +1227,12 @@ class MatroskaHdr10PlusDv81Test {
                 val payload = ByteArrayOutputStream()
                 payload.write(ebmlUInt(0xE7, index * 42L))
                 chunk.forEachIndexed { i, sample ->
-                    payload.write(ebmlElement(0xA3, blockPayload(i * 42, index == 0, sample, index in lacedIndices)))
+                    val block = blockPayload(i * 42, index == 0, sample, index in lacedIndices)
+                    if (blockGroups) {
+                        payload.write(ebmlElement(0xA0, ebmlElement(0xA1, block)))
+                    } else {
+                        payload.write(ebmlElement(0xA3, block))
+                    }
                     index++
                 }
                 out.write(ebmlElement(0x1F43B675, payload.toByteArray()))
@@ -1057,9 +1266,15 @@ class MatroskaHdr10PlusDv81Test {
         return ebmlHeader + ebmlElement(0x18538067, seekHead(cuesOffset) + info + tracks + cluster + cues)
     }
 
-    private fun blockPayload(timecode: Int, keyframe: Boolean, sample: ByteArray, laced: Boolean): ByteArray {
+    private fun blockPayload(
+        timecode: Int,
+        keyframe: Boolean,
+        sample: ByteArray,
+        laced: Boolean,
+        trackNumber: Int = 1,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
-        out.write(0x81)
+        out.write(0x80 or trackNumber)
         out.write((timecode ushr 8) and 0xFF)
         out.write(timecode and 0xFF)
         if (laced) {

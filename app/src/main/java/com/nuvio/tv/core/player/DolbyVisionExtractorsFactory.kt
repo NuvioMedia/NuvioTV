@@ -215,12 +215,21 @@ internal object DolbyVisionConversionStats {
     }
 
     /** Records the provenance of the L1 of the latest emitted RPU when it changes. */
+    @Synchronized
     fun recordHdr10PlusL1Method(statsGeneration: Long, method: String) {
         if (!isCurrent(statsGeneration)) return
         val current = hdr10PlusToDv81 ?: return
         if (current.lastL1Method != method) {
             hdr10PlusToDv81 = current.copy(lastL1Method = method)
         }
+    }
+
+    /** Records how many access units needed the diagnosed v0 distribution repair. */
+    @Synchronized
+    fun recordHdr10PlusV0Repairs(statsGeneration: Long, count: Long) {
+        if (!isCurrent(statsGeneration)) return
+        val current = hdr10PlusToDv81 ?: return
+        hdr10PlusToDv81 = current.copy(v0RepairCount = count)
     }
 
     fun getHdr10PlusToDv81(): Hdr10PlusToDv81Stats? = hdr10PlusToDv81
@@ -311,6 +320,8 @@ internal data class Hdr10PlusToDv81Stats(
     val rejectionReason: String?,
     /** Provenance of the L1 in the latest RPU (histogram, inherited, static_fallback, ...). */
     val lastL1Method: String?,
+    /** Access units whose v0 distribution needed the reserved-node repair (0 when never). */
+    val v0RepairCount: Long = 0L,
 )
 
 /**

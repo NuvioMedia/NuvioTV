@@ -102,6 +102,19 @@ class HevcSpsColorParserTest {
     }
 
     @Test
+    fun `huge ue values in the reference picture sets cannot wrap negative`() {
+        val sets = listOf(null, -1)
+        assertNull(parse(spsNal(SpsParams(shortTermRefPicSets = sets, rawFirstDeltaPocS0Minus1 = Int.MAX_VALUE))))
+        assertNull(parse(spsNal(SpsParams(shortTermRefPicSets = sets, rawFirstDeltaPocS1Minus1 = Int.MAX_VALUE))))
+        assertNull(parse(spsNal(SpsParams(shortTermRefPicSets = sets, rawAbsDeltaRpsMinus1 = Int.MAX_VALUE))))
+        // The largest legal values (2^15 - 1) are still accepted, 2^15 is not.
+        assertNotNull(parse(spsNal(SpsParams(shortTermRefPicSets = listOf(null), rawFirstDeltaPocS0Minus1 = 32_767))))
+        assertNull(parse(spsNal(SpsParams(shortTermRefPicSets = listOf(null), rawFirstDeltaPocS0Minus1 = 32_768))))
+        assertNotNull(parse(spsNal(SpsParams(shortTermRefPicSets = sets, rawAbsDeltaRpsMinus1 = 32_767))))
+        assertNull(parse(spsNal(SpsParams(shortTermRefPicSets = sets, rawAbsDeltaRpsMinus1 = 32_768))))
+    }
+
+    @Test
     fun `truncated SPS and enhancement layer SPS are rejected`() {
         val full = spsNal()
         for (cut in listOf(3, 8, 14, full.size - 3)) {
