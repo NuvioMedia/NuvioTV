@@ -376,6 +376,185 @@ internal object HevcHdr10PlusStripper {
         return finalNal.toByteArray()
     }
 
+    // ── Strict variants (HDR10+ to Dolby Vision 8.1 promotion only) ──
+    //
+    // Used only for promoted tracks and their hvcC CSD. Unlike [filterSeiNal] they match the full
+    // 6-byte ST 2094-40 signature (application_identifier = 4), only touch base-layer SEI, walk
+    // every message with overflow / termination guards, honour rbsp_trailing_bits and re-escape
+    // from the start of the RBSP payload. The legacy 5-byte path above stays untouched.
+
+    /** [filterSeiNalStrictInto] result: no ST 2094-40 message, keep the NAL verbatim. */
+    const val STRICT_FILTER_KEEP = -1
+    /** [filterSeiNalStrictInto] result: the NAL only carried ST 2094-40 messages, drop it. */
+    const val STRICT_FILTER_DROP = 0
+    /** [filterSeiNalStrictInto] result: the SEI envelope cannot be split safely. */
+    const val STRICT_FILTER_MALFORMED = -2
+
+    /** Minimum [filterSeiNalStrictInto] output capacity for a SEI NAL of [nalLength] bytes. */
+    @JvmStatic
+    fun strictFilterOutputCapacity(nalLength: Int): Int = nalLength + nalLength / 2 + 3
+
+    /**
+     * Removes every ST 2094-40 message from the base-layer SEI NAL at `src[off, off + len)`
+     * (header included, still escaped), writing the re-escaped NAL into [out].
+     *
+     * @param rbsp Scratch buffer of at least [len] bytes; on return it holds the unescaped NAL.
+     * @param out Output buffer of at least [strictFilterOutputCapacity] bytes.
+     * @return [STRICT_FILTER_KEEP], [STRICT_FILTER_DROP], [STRICT_FILTER_MALFORMED] or the length
+     *     of the filtered NAL written to [out].
+     */
+    @JvmStatic
+    fun filterSeiNalStrictInto(src: ByteArray, off: Int, len: Int, rbsp: ByteArray, out: ByteArray): Int {
+        if (len < 3 || len > Hdr10PlusSeiParser.MAX_SEI_NAL_BYTES) return STRICT_FILTER_MALFORMED
+        val rbspLen = Hdr10PlusSeiParser.unescapeNal(src, off, len, rbsp)
+        return filterUnescapedSeiStrictInto(rbsp, rbspLen, out)
+    }
+
+    /** Same as [filterSeiNalStrictInto] over an already unescaped SEI NAL (`rbsp[0, rbspLen)`). */
+    @JvmStatic
+    fun filterUnescapedSeiStrictInto(rbsp: ByteArray, rbspLen: Int, out: ByteArray): Int {
+        if (rbspLen < 3) return STRICT_FILTER_MALFORMED
+        val nalType = (rbsp[0].toInt() ushr 1) and 0x3F
+        val layerId = ((rbsp[0].toInt() and 0x01) shl 5) or ((rbsp[1].toInt() ushr 3) and 0x1F)
+        if (layerId != 0 || (nalType != NAL_TYPE_PREFIX_SEI && nalType != NAL_TYPE_SUFFIX_SEI)) {
+            return STRICT_FILTER_KEEP
+        }
+        val header = IntArray(3)
+        // Pass 1: validate the envelope and count ST 2094-40 / other messages.
+        var st2094Count = 0
+        var keptCount = 0
+        var pos = 2
+        while (pos < rbspLen) {
+            if (Hdr10PlusSeiParser.isRbspTrailingBits(rbsp, pos, rbspLen)) break
+            if (!readSeiMessageHeader(rbsp, pos, rbspLen, header)) return STRICT_FILTER_MALFORMED
+            val payloadStart = header[0]
+            val payloadType = header[1]
+            val payloadSize = header[2]
+            if (Hdr10PlusSeiParser.isSt2094_40Message(payloadType, rbsp, payloadStart, payloadSize)) {
+                st2094Count++
+            } else {
+                keptCount++
+            }
+            pos = payloadStart + payloadSize
+        }
+        if (st2094Count == 0) return STRICT_FILTER_KEEP
+        if (keptCount == 0) return STRICT_FILTER_DROP
+        require(out.size >= strictFilterOutputCapacity(rbspLen)) { "Strict SEI output buffer too small" }
+        // Pass 2: header, kept messages verbatim (RBSP), stop bit, re-escaped from the payload start.
+        out[0] = rbsp[0]
+        out[1] = rbsp[1]
+        var o = 2
+        var zeros = 0
+        pos = 2
+        while (pos < rbspLen) {
+            if (Hdr10PlusSeiParser.isRbspTrailingBits(rbsp, pos, rbspLen)) break
+            readSeiMessageHeader(rbsp, pos, rbspLen, header)
+            val payloadStart = header[0]
+            val payloadType = header[1]
+            val payloadSize = header[2]
+            val messageEnd = payloadStart + payloadSize
+            if (!Hdr10PlusSeiParser.isSt2094_40Message(payloadType, rbsp, payloadStart, payloadSize)) {
+                for (i in pos until messageEnd) {
+                    val b = rbsp[i].toInt() and 0xFF
+                    if (zeros >= 2 && b <= 3) {
+                        out[o++] = 0x03
+                        zeros = 0
+                    }
+                    out[o++] = b.toByte()
+                    zeros = if (b == 0) zeros + 1 else 0
+                }
+            }
+            pos = messageEnd
+        }
+        // rbsp_trailing_bits: 0x80 never needs an emulation prevention byte.
+        out[o++] = 0x80.toByte()
+        return o
+    }
+
+    /**
+     * Strict Annex-B variant for `hvcC` CSD (`initializationData`): removes every ST 2094-40
+     * message from base-layer SEI NAL units, preserving all other NAL units and messages.
+     *
+     * @return The rewritten buffer, or `null` when nothing was removed.
+     * @throws IllegalArgumentException if a base-layer SEI envelope cannot be split safely.
+     */
+    @JvmStatic
+    fun stripSt2094_40AnnexBStrict(data: ByteArray): ByteArray? {
+        val out = ByteArrayOutputStream(data.size)
+        var changed = false
+        var scan = 0
+        while (scan < data.size) {
+            val startCode = findStartCode(data, scan, data.size)
+            if (startCode < 0) {
+                out.write(data, scan, data.size - scan)
+                break
+            }
+            if (startCode > scan) out.write(data, scan, startCode - scan)
+            val scLen = startCodeLength(data, startCode, data.size)
+            val nalBegin = startCode + scLen
+            val nextStartCode = findStartCode(data, nalBegin, data.size)
+            val nalEnd = if (nextStartCode < 0) data.size else nextStartCode
+            val nalSize = nalEnd - nalBegin
+            var handled = false
+            if (nalSize >= 2) {
+                val nalType = (data[nalBegin].toInt() ushr 1) and 0x3F
+                val layerId = ((data[nalBegin].toInt() and 0x01) shl 5) or
+                    ((data[nalBegin + 1].toInt() ushr 3) and 0x1F)
+                if (layerId == 0 && (nalType == NAL_TYPE_PREFIX_SEI || nalType == NAL_TYPE_SUFFIX_SEI)) {
+                    val rbsp = ByteArray(nalSize)
+                    val filtered = ByteArray(strictFilterOutputCapacity(nalSize))
+                    when (val result = filterSeiNalStrictInto(data, nalBegin, nalSize, rbsp, filtered)) {
+                        STRICT_FILTER_MALFORMED ->
+                            throw IllegalArgumentException("Malformed SEI envelope in hvcC")
+                        STRICT_FILTER_KEEP -> Unit
+                        STRICT_FILTER_DROP -> {
+                            changed = true
+                            handled = true
+                        }
+                        else -> {
+                            changed = true
+                            handled = true
+                            out.write(data, startCode, scLen)
+                            out.write(filtered, 0, result)
+                        }
+                    }
+                }
+            }
+            if (!handled) out.write(data, startCode, nalEnd - startCode)
+            scan = nalEnd
+        }
+        return if (changed) out.toByteArray() else null
+    }
+
+    /**
+     * Reads one SEI message header at [start] into [header] (`payloadStart`, `payloadType`,
+     * `payloadSize`); returns false when it is unterminated, overflows or is truncated.
+     */
+    private fun readSeiMessageHeader(rbsp: ByteArray, start: Int, rbspLen: Int, header: IntArray): Boolean {
+        var pos = start
+        var payloadType = 0
+        while (true) {
+            if (pos >= rbspLen) return false
+            val b = rbsp[pos++].toInt() and 0xFF
+            if (payloadType > Int.MAX_VALUE - b) return false
+            payloadType += b
+            if (b != 0xFF) break
+        }
+        var payloadSize = 0
+        while (true) {
+            if (pos >= rbspLen) return false
+            val b = rbsp[pos++].toInt() and 0xFF
+            if (payloadSize > Int.MAX_VALUE - b) return false
+            payloadSize += b
+            if (b != 0xFF) break
+        }
+        if (payloadSize > rbspLen - pos) return false
+        header[0] = pos
+        header[1] = payloadType
+        header[2] = payloadSize
+        return true
+    }
+
     private fun findStartCode(data: ByteArray, from: Int, limit: Int): Int {
         var i = from
         while (i + 2 < limit) {
