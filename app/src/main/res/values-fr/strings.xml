@@ -2042,6 +2042,7 @@
     <string name="stream_info_filename">Nom du fichier</string>
     <string name="stream_info_size">Taille</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Résolution</string>
     <string name="stream_info_frame_rate">Fréquence d’images</string>
     <string name="stream_info_bitrate">Débit binaire</string>
