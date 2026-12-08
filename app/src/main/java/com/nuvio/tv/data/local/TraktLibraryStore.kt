@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import java.io.File
 import javax.inject.Inject
@@ -162,9 +161,9 @@ class TraktLibraryStore @Inject constructor(
             val file = file(profileId)
             if (!file.exists()) return@withLock null
             runCatching {
-                file.inputStream().buffered().use {
-                    json.decodeFromStream(TraktLibraryDiskSnapshot.serializer(), it)
-                }
+                // Decoding from a String is markedly cheaper on ART than decodeFromStream, which
+                // runs its own UTF-8 reader; the file is small enough to read in one go.
+                json.decodeFromString(TraktLibraryDiskSnapshot.serializer(), file.readText())
             }.getOrElse { error ->
                 Log.w(TAG, "Failed to read Trakt library snapshot for profile $profileId: ${error.message}")
                 null

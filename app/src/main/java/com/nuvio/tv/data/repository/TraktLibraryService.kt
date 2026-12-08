@@ -680,35 +680,32 @@ class TraktLibraryService @Inject constructor(
         rawEntriesByList: Map<String, List<LibraryEntry>>,
         updatedAtMs: Long = System.currentTimeMillis()
     ): Snapshot {
+        // Key each entry once: contentKey parses ids and this runs over the whole library.
+        val keyedEntriesByList = rawEntriesByList.mapValues { (_, entries) ->
+            entries.map { entry -> contentKey(entry.id, entry.type) to entry }
+        }
+
         val membership = mutableMapOf<String, MutableSet<String>>()
-        rawEntriesByList.forEach { (listKey, entries) ->
-            entries.forEach { entry ->
-                val lists = membership.getOrPut(contentKey(entry.id, entry.type)) { mutableSetOf() }
-                lists.add(listKey)
-                for (alias in allContentKeys(entry)) {
+        keyedEntriesByList.forEach { (listKey, entries) ->
+            entries.forEach { (key, entry) ->
+                for (alias in allContentKeys(entry, key)) {
                     membership.getOrPut(alias) { mutableSetOf() }.add(listKey)
                 }
             }
         }
 
-        val allEntriesByContent = linkedMapOf<String, LibraryEntry>()
-        rawEntriesByList.values.flatten()
-            .sortedByDescending { it.listedAt }
-            .forEach { entry ->
-                val key = contentKey(entry.id, entry.type)
-                allEntriesByContent[key] = entry.copy(listKeys = membership[key].orEmpty())
-            }
-
-        val entriesByList = rawEntriesByList.mapValues { (_, entries) ->
-            entries.map { entry ->
-                val key = contentKey(entry.id, entry.type)
-                entry.copy(listKeys = membership[key].orEmpty())
-            }
+        val linkedEntriesByList = keyedEntriesByList.mapValues { (_, entries) ->
+            entries.map { (key, entry) -> key to entry.copy(listKeys = membership[key].orEmpty()) }
         }
+
+        val allEntriesByContent = linkedMapOf<String, LibraryEntry>()
+        linkedEntriesByList.values.flatten()
+            .sortedByDescending { (_, entry) -> entry.listedAt }
+            .forEach { (key, entry) -> allEntriesByContent[key] = entry }
 
         return Snapshot(
             listTabs = tabs,
-            entriesByList = entriesByList,
+            entriesByList = linkedEntriesByList.mapValues { (_, entries) -> entries.map { it.second } },
             allEntries = allEntriesByContent.values.sortedByDescending { it.listedAt },
             membershipByContent = membership.mapValues { it.value.toSet() },
             updatedAtMs = updatedAtMs
@@ -742,42 +739,7 @@ class TraktLibraryService @Inject constructor(
             }
         }
 
-        val membership = mutableMapOf<String, MutableSet<String>>()
-        rawEntriesByList.forEach { (listKey, entries) ->
-            entries.forEach { entry ->
-                val primaryKey = contentKey(entry.id, entry.type)
-                membership.getOrPut(primaryKey) { mutableSetOf() }.add(listKey)
-                for (alias in allContentKeys(entry)) {
-                    membership.getOrPut(alias) { mutableSetOf() }.add(listKey)
-                }
-            }
-        }
-
-        val allEntriesByContent = linkedMapOf<String, LibraryEntry>()
-        rawEntriesByList.values.flatten()
-            .sortedByDescending { it.listedAt }
-            .forEach { entry ->
-                val key = contentKey(entry.id, entry.type)
-                allEntriesByContent[key] = entry
-            }
-
-        val allEntries = allEntriesByContent.map { (key, entry) ->
-            entry.copy(listKeys = membership[key].orEmpty())
-        }.sortedByDescending { it.listedAt }
-
-        val entriesByList = rawEntriesByList.mapValues { (_, entries) ->
-            entries.map { entry ->
-                entry.copy(listKeys = membership[contentKey(entry.id, entry.type)].orEmpty())
-            }
-        }
-
-        return Snapshot(
-            listTabs = tabs,
-            entriesByList = entriesByList,
-            allEntries = allEntries,
-            membershipByContent = membership.mapValues { it.value.toSet() },
-            updatedAtMs = System.currentTimeMillis()
-        )
+        return rebuildSnapshot(tabs, rawEntriesByList)
     }
 
     private suspend fun fetchWatchlistEntries(): List<LibraryEntry> {
@@ -1134,9 +1096,9 @@ class TraktLibraryService @Inject constructor(
         return "$normalizedType:$stableId"
     }
 
-    private fun allContentKeys(entry: LibraryEntry): Set<String> {
+    private fun allContentKeys(entry: LibraryEntry, primaryKey: String): Set<String> {
         val type = normalizeItemType(entry.type)
-        val keys = mutableSetOf(contentKey(entry.id, entry.type))
+        val keys = mutableSetOf(primaryKey)
         entry.imdbId?.takeIf { it.isNotBlank() }?.let { keys.add("$type:$it") }
         entry.tmdbId?.let { keys.add("$type:tmdb:$it") }
         entry.traktId?.let { keys.add("$type:trakt:$it") }
