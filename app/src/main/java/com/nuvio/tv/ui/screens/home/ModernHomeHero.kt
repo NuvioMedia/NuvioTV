@@ -4,7 +4,9 @@ import com.nuvio.tv.ui.theme.NuvioMotion
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,8 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import coil3.request.transitionFactory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.TrailerPlayer
 import androidx.compose.ui.geometry.Rect
@@ -132,11 +136,13 @@ internal fun ModernHeroMediaLayer(
 ) {
     val shouldPlay by remember { derivedStateOf { shouldPlayHeroTrailer() } }
     val trailerRendered by remember { derivedStateOf { heroTrailerFirstFrameRendered() } }
-    val transitionProgressState = animateFloatAsState(
-        targetValue = if (shouldPlay && trailerRendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 480),
-        label = "heroBackdropTrailerCrossfadeProgress"
-    )
+    val transitionProgressState = remember { Animatable(0f) }
+    var loadedImageModel by remember { mutableStateOf<Any?>(null) }
+    var trailerBackdrop by remember { mutableStateOf<String?>(null) }
+    var releasingTrailer by remember { mutableStateOf(false) }
+    val trailerVisible by remember { derivedStateOf { transitionProgressState.value > 0f } }
+    val backgroundTrailerController = LocalBackgroundTrailerController.current
+    val retainedRequest = remember { arrayOfNulls<BackgroundTrailerRequest>(1) }
     val localContext = LocalContext.current
 
     // Backdrop URL is managed upstream (heroSceneStateLambda freezes it
@@ -160,9 +166,34 @@ internal fun ModernHeroMediaLayer(
                 .build()
         }
     }
+    val currentImageModel by rememberUpdatedState(imageModel)
     // Keep HeroBackdropState in sync for navigation transitions.
     LaunchedEffect(displayedBackdrop) {
         displayedBackdrop?.let { HeroBackdropState.update(it) }
+    }
+    LaunchedEffect(shouldPlay && trailerRendered) {
+        if (shouldPlay && trailerRendered) {
+            trailerBackdrop = displayedBackdrop
+            transitionProgressState.animateTo(1f, tween(durationMillis = 480))
+            return@LaunchedEffect
+        }
+        if (transitionProgressState.value == 0f) return@LaunchedEffect
+        if (backgroundTrailerController == null) {
+            transitionProgressState.animateTo(0f, tween(durationMillis = 480))
+            return@LaunchedEffect
+        }
+        releasingTrailer = true
+        try {
+            withTimeoutOrNull(HERO_TRAILER_HOLD_MS) {
+                snapshotFlow {
+                    displayedBackdrop != trailerBackdrop && loadedImageModel === currentImageModel
+                }.first { it }
+            }
+            transitionProgressState.animateTo(0f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
+            delay(HERO_TRAILER_RELEASE_DELAY_MS)
+        } finally {
+            releasingTrailer = false
+        }
     }
 
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
@@ -174,12 +205,13 @@ internal fun ModernHeroMediaLayer(
     ) {
         androidx.compose.animation.Crossfade(
             targetState = imageModel,
-            animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay),
+            animationSpec = if (trailerVisible) snap() else tween(durationMillis = NuvioMotion.tokens.durations.overlay),
             label = "heroBackdropCrossfade"
-        ) { model ->
+        ) { target ->
             AsyncImage(
-                model = model,
+                model = target,
                 contentDescription = null,
+                onSuccess = { loadedImageModel = target },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -190,7 +222,6 @@ internal fun ModernHeroMediaLayer(
                 alignment = Alignment.TopEnd
             )
         }
-        val backgroundTrailerController = LocalBackgroundTrailerController.current
         if (backgroundTrailerController != null) {
             val fullScreenVal = isFullScreen()
             val mediaRect = heroMediaRect
@@ -208,16 +239,24 @@ internal fun ModernHeroMediaLayer(
                         autoCropLetterbox = fullScreenVal,
                         bounds = if (fullScreenVal) null else mediaRect,
                         overscanZoom = if (fullScreenVal) 1f else MODERN_TRAILER_OVERSCAN_ZOOM,
-                        alpha = { transitionProgressState.value },
+                        alpha = { if (releasingTrailer) 1f else transitionProgressState.value },
                         onEnded = { latestOnTrailerEnded() },
                         onFirstFrameRendered = { latestOnFirstFrameRendered() }
                     )
                 }
             }
+            val keepRetainedRequest = trailerVisible || releasingTrailer
+            if (request != null) {
+                retainedRequest[0] = request
+            } else if (!keepRetainedRequest) {
+                retainedRequest[0] = null
+            } else if (releasingTrailer) {
+                retainedRequest[0] = retainedRequest[0]?.let { if (it.isPaused) it else it.paused() }
+            }
             BackgroundTrailerRequestEffect(
                 controller = backgroundTrailerController,
                 owner = HOME_HERO_TRAILER_OWNER,
-                request = request
+                request = request ?: retainedRequest[0]?.takeIf { keepRetainedRequest }
             )
         } else if (shouldPlay) {
             val trailerUrlVal = heroTrailerUrl()
@@ -722,3 +761,5 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+private const val HERO_TRAILER_HOLD_MS = 700L
+private const val HERO_TRAILER_RELEASE_DELAY_MS = 1000L
