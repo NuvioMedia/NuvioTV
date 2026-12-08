@@ -854,6 +854,7 @@ public class MatroskaExtractor implements Extractor {
   private int samplePartitionCount;
   private byte sampleSignalByte;
   private boolean sampleInitializationVectorRead;
+  private boolean deferSupplementalMainSampleSizePrefix;
 
   // Extractor outputs.
   private @MonotonicNonNull ExtractorOutput extractorOutput;
@@ -2321,7 +2322,6 @@ public class MatroskaExtractor implements Extractor {
       }
     }
 
-    boolean deferSupplementalMainSampleSizePrefix = false;
     if (CODEC_ID_SUBRIP.equals(track.codecId)) {
       writeSubtitleSampleData(input, SUBRIP_PREFIX, size);
       return finishWriteSampleData();
@@ -2474,7 +2474,8 @@ public class MatroskaExtractor implements Extractor {
             (bufferHevcForDolbyVision
                 || (CODEC_ID_AV1.equals(track.codecId)
                     && track.requiresDolbyVisionTransform
-                    && dolbyVisionSampleTransformer != null));
+                    && dolbyVisionSampleTransformer != null
+                    && sampleStrippedBytes.limit() == 0));
         if (!deferSupplementalMainSampleSizePrefix) {
           int sampleSize = size + sampleStrippedBytes.limit() - sampleBytesRead;
           writeSupplementalMainSampleSizePrefix(output, sampleSize);
@@ -2849,6 +2850,7 @@ public class MatroskaExtractor implements Extractor {
     samplePartitionCount = 0;
     sampleSignalByte = (byte) 0;
     sampleInitializationVectorRead = false;
+    deferSupplementalMainSampleSizePrefix = false;
     sampleStrippedBytes.reset(/* limit= */ 0);
   }
 

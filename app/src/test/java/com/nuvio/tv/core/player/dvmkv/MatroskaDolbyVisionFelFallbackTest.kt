@@ -8,6 +8,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
@@ -28,6 +29,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.IOException
+import java.nio.ByteBuffer
 
 @UnstableApi
 class MatroskaDolbyVisionFelFallbackTest {
@@ -608,6 +612,101 @@ class MatroskaDolbyVisionFelFallbackTest {
         assertArrayEquals(startCode + idrNal + startCode + felRpuNal, result.emittedSamples.single())
     }
 
+    @Test
+    fun `resuming after IOException mid-buffered HEVC sample with MaxBlockAdditionID preserves 4-byte supplemental size prefix`() {
+        val sample1 = lengthDelimited(idrNal, felElNal, felRpuNal)
+        val sample2 = lengthDelimited(nonIrapNal, felElNal, felRpuNal)
+        val mkvBytes = buildSingleTrackMkv(
+            dv7Config,
+            sample1,
+            sample2,
+            maxBlockAdditionId = 4
+        )
+
+        fun newTransformer(): DolbyVisionMatroskaTransformer {
+            val gen = DolbyVisionConversionStats.reset()
+            return DolbyVisionMatroskaTransformer(
+                config = DolbyVisionConversionConfig(active = true, manualDv81 = true),
+                canInspectRpu = { true },
+                inspectRpu = fakeInspectRpu,
+                onRpuMetadataDetected = { DolbyVisionConversionStats.recordRpuMetadata(it, gen) },
+                statsGeneration = gen,
+                dv7FelFallbackMode = Dv7FelFallbackMode.ALL_FEL
+            )
+        }
+
+        fun runWithFakeInput(failOnceOnReadLength: Int?): Pair<RecordingVideoTrackOutput, Int> {
+            val extractor = MatroskaExtractor(
+                DefaultSubtitleParserFactory(),
+                MatroskaExtractor.FLAG_DISABLE_SEEK_FOR_CUES,
+                newTransformer()
+            )
+            var ended = false
+            val videoOutput = RecordingVideoTrackOutput(isEnded = { ended })
+            val audioOutput = NullTrackOutput()
+            extractor.init(object : ExtractorOutput {
+                override fun track(id: Int, type: Int): TrackOutput =
+                    if (type == C.TRACK_TYPE_VIDEO) videoOutput else audioOutput
+
+                override fun endTracks() {
+                    ended = true
+                }
+
+                override fun seekMap(seekMap: SeekMap) = Unit
+            })
+
+            val input = InterruptingFakeExtractorInput(
+                data = mkvBytes,
+                failOnceOnReadFullyLength = failOnceOnReadLength
+            )
+            val positionHolder = PositionHolder()
+            var ioFailures = 0
+            var guard = 0
+            while (guard++ < 10_000) {
+                try {
+                    val res = extractor.read(input, positionHolder)
+                    if (res == Extractor.RESULT_END_OF_INPUT) {
+                        break
+                    } else if (res == Extractor.RESULT_SEEK) {
+                        input.seekTo(positionHolder.position.toInt())
+                    }
+                } catch (_: IOException) {
+                    // Simulate Media3 ProgressiveMediaPeriod retrying read() on the same extractor
+                    // instance from the uncommitted input position without calling seek().
+                    ioFailures++
+                }
+            }
+            return videoOutput to ioFailures
+        }
+
+        val (baseline, baselineFailures) = runWithFakeInput(failOnceOnReadLength = null)
+        val (resumed, resumedFailures) = runWithFakeInput(failOnceOnReadLength = sample1.size)
+
+        assertEquals(0, baselineFailures)
+        assertEquals(1, resumedFailures)
+        assertEquals(2, baseline.emittedRawSamples.size)
+        assertEquals(2, resumed.emittedRawSamples.size)
+
+        val expectedSample1Payload = startCode + idrNal
+        val expectedSample1Prefix = ByteBuffer.allocate(4).putInt(expectedSample1Payload.size).array()
+        val expectedSample1Raw = expectedSample1Prefix + expectedSample1Payload
+
+        assertTrue((resumed.sampleFlags[0] and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA) != 0)
+        assertTrue((resumed.sampleFlags[1] and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA) != 0)
+        assertArrayEquals(expectedSample1Raw, resumed.emittedRawSamples[0])
+        assertEquals(expectedSample1Raw.size, resumed.sampleMetadataSizes[0])
+
+        assertEquals(baseline.sampleFlags, resumed.sampleFlags)
+        assertEquals(baseline.sampleMetadataSizes, resumed.sampleMetadataSizes)
+        for (i in baseline.emittedRawSamples.indices) {
+            assertArrayEquals(
+                "Sample $i raw bytes differed after IOException resume",
+                baseline.emittedRawSamples[i],
+                resumed.emittedRawSamples[i]
+            )
+        }
+    }
+
     // ── Extraction harness ──
 
     private data class ExtractionResult(
@@ -722,10 +821,21 @@ class MatroskaDolbyVisionFelFallbackTest {
 
     // ── Synthetic MKV builders ──
 
-    private fun buildSingleTrackMkv(dvcC: ByteArray, vararg samples: ByteArray): ByteArray {
+    private fun buildSingleTrackMkv(
+        dvcC: ByteArray,
+        vararg samples: ByteArray,
+        maxBlockAdditionId: Int? = null
+    ): ByteArray {
         val ebmlHeader = ebmlElement(0x1A45DFA3, ebmlString(0x4282, "matroska"))
         val info = ebmlElement(0x1549A966, ebmlUInt(0x2AD7B1, 1_000_000L))
-        val tracks = ebmlElement(0x1654AE6B, buildHevcDvTrackEntry(trackNumber = 1, dvcC = dvcC))
+        val tracks = ebmlElement(
+            0x1654AE6B,
+            buildHevcDvTrackEntry(
+                trackNumber = 1,
+                dvcC = dvcC,
+                maxBlockAdditionId = maxBlockAdditionId
+            )
+        )
 
         val clusterPayload = ByteArrayOutputStream()
         clusterPayload.write(ebmlUInt(0xE7, 0))
@@ -922,13 +1032,15 @@ class MatroskaDolbyVisionFelFallbackTest {
     private fun buildHevcDvTrackEntry(
         trackNumber: Int,
         dvcC: ByteArray,
-        blockAddIdValue: Int? = null
+        blockAddIdValue: Int? = null,
+        maxBlockAdditionId: Int? = null
     ): ByteArray {
         val hvcC = buildMinimalMain10HvcC()
         val mappingBody = (blockAddIdValue?.let { ebmlUInt(0x41F0, it.toLong()) } ?: ByteArray(0)) +
             ebmlUInt(0x41E7, 0x64766343L) +
             ebmlBinary(0x41ED, dvcC)
         val blockAddMapping = ebmlElement(0x41E4, mappingBody)
+        val maxBlockAddIdElement = maxBlockAdditionId?.let { ebmlUInt(0x55EE, it.toLong()) } ?: ByteArray(0)
         val videoElement = ebmlElement(
             0xE0,
             ebmlUInt(0xB0, 3840) + ebmlUInt(0xBA, 2160)
@@ -939,6 +1051,7 @@ class MatroskaDolbyVisionFelFallbackTest {
                 ebmlUInt(0x83, 1) +
                 ebmlString(0x86, "V_MPEGH/ISO/HEVC") +
                 ebmlBinary(0x63A2, hvcC) +
+                maxBlockAddIdElement +
                 videoElement +
                 blockAddMapping
         )
@@ -1180,15 +1293,147 @@ class MatroskaDolbyVisionFelFallbackTest {
         }
     }
 
+    private class InterruptingFakeExtractorInput(
+        private val data: ByteArray,
+        private val failOnceOnReadFullyLength: Int?
+    ) : ExtractorInput {
+        private var position = 0
+        private var peekPosition = 0
+        private var failedOnce = false
+
+        fun seekTo(newPosition: Int) {
+            position = newPosition
+            peekPosition = newPosition
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position >= data.size) return C.RESULT_END_OF_INPUT
+            val toRead = minOf(length, data.size - position)
+            System.arraycopy(data, position, buffer, offset, toRead)
+            position += toRead
+            peekPosition = position
+            return toRead
+        }
+
+        override fun readFully(
+            target: ByteArray,
+            offset: Int,
+            length: Int,
+            allowEndOfInput: Boolean
+        ): Boolean {
+            if (length == 0) return true
+            if (failOnceOnReadFullyLength != null && !failedOnce && length == failOnceOnReadFullyLength) {
+                failedOnce = true
+                throw IOException("simulated transient read failure")
+            }
+            if (position >= data.size) {
+                if (allowEndOfInput) return false
+                throw EOFException()
+            }
+            if (position + length > data.size) {
+                throw EOFException()
+            }
+            System.arraycopy(data, position, target, offset, length)
+            position += length
+            peekPosition = position
+            return true
+        }
+
+        override fun readFully(target: ByteArray, offset: Int, length: Int) {
+            readFully(target, offset, length, false)
+        }
+
+        override fun skip(length: Int): Int {
+            if (position >= data.size) return C.RESULT_END_OF_INPUT
+            val skipped = minOf(length, data.size - position)
+            position += skipped
+            peekPosition = position
+            return skipped
+        }
+
+        override fun skipFully(length: Int, allowEndOfInput: Boolean): Boolean {
+            if (position + length > data.size) {
+                if (allowEndOfInput && position >= data.size) return false
+                throw EOFException()
+            }
+            position += length
+            peekPosition = position
+            return true
+        }
+
+        override fun skipFully(length: Int) {
+            skipFully(length, false)
+        }
+
+        override fun peek(target: ByteArray, offset: Int, length: Int): Int {
+            if (peekPosition >= data.size) return C.RESULT_END_OF_INPUT
+            val toPeek = minOf(length, data.size - peekPosition)
+            System.arraycopy(data, peekPosition, target, offset, toPeek)
+            peekPosition += toPeek
+            return toPeek
+        }
+
+        override fun peekFully(
+            target: ByteArray,
+            offset: Int,
+            length: Int,
+            allowEndOfInput: Boolean
+        ): Boolean {
+            if (peekPosition + length > data.size) {
+                if (allowEndOfInput && peekPosition >= data.size) return false
+                throw EOFException()
+            }
+            System.arraycopy(data, peekPosition, target, offset, length)
+            peekPosition += length
+            return true
+        }
+
+        override fun peekFully(target: ByteArray, offset: Int, length: Int) {
+            peekFully(target, offset, length, false)
+        }
+
+        override fun advancePeekPosition(length: Int, allowEndOfInput: Boolean): Boolean {
+            if (peekPosition + length > data.size) {
+                if (allowEndOfInput && peekPosition >= data.size) return false
+                throw EOFException()
+            }
+            peekPosition += length
+            return true
+        }
+
+        override fun advancePeekPosition(length: Int) {
+            advancePeekPosition(length, false)
+        }
+
+        override fun resetPeekPosition() {
+            peekPosition = position
+        }
+
+        override fun getPeekPosition(): Long = peekPosition.toLong()
+
+        override fun getPosition(): Long = position.toLong()
+
+        override fun getLength(): Long = data.size.toLong()
+
+        override fun <E : Throwable> setRetryPosition(position: Long, e: E) {
+            this.position = position.toInt()
+            peekPosition = this.position
+            throw e
+        }
+    }
+
     private class RecordingVideoTrackOutput(
         private val isEnded: () -> Boolean
     ) : TrackOutput {
         private val current = ByteArrayOutputStream()
+        private val currentRaw = ByteArrayOutputStream()
         val formatsBeforeEndTracks = mutableListOf<Format>()
         val formatsAfterEndTracks = mutableListOf<Format>()
         val emittedSamples = mutableListOf<ByteArray>()
+        val emittedRawSamples = mutableListOf<ByteArray>()
         val sampleMimes = mutableListOf<String?>()
         val sampleFlags = mutableListOf<Int>()
+        val sampleMetadataSizes = mutableListOf<Int>()
         private var currentMime: String? = null
         private var currentSampleMime: String? = null
 
@@ -1209,11 +1454,14 @@ class MatroskaDolbyVisionFelFallbackTest {
         ): Int {
             val buf = ByteArray(length)
             val read = input.read(buf, 0, length)
-            if (read > 0 && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN) {
-                if (current.size() == 0) {
-                    currentSampleMime = currentMime
+            if (read > 0) {
+                currentRaw.write(buf, 0, read)
+                if (sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN) {
+                    if (current.size() == 0) {
+                        currentSampleMime = currentMime
+                    }
+                    current.write(buf, 0, read)
                 }
-                current.write(buf, 0, read)
             }
             return read
         }
@@ -1221,6 +1469,7 @@ class MatroskaDolbyVisionFelFallbackTest {
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
             val buf = ByteArray(length)
             data.readBytes(buf, 0, length)
+            currentRaw.write(buf, 0, length)
             if (sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN) {
                 if (current.size() == 0) {
                     currentSampleMime = currentMime
@@ -1237,9 +1486,12 @@ class MatroskaDolbyVisionFelFallbackTest {
             cryptoData: TrackOutput.CryptoData?
         ) {
             emittedSamples += current.toByteArray()
+            emittedRawSamples += currentRaw.toByteArray()
             sampleMimes += currentSampleMime
             sampleFlags += flags
+            sampleMetadataSizes += size
             current.reset()
+            currentRaw.reset()
             currentSampleMime = null
         }
     }
