@@ -7,20 +7,27 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
+import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.domain.model.PersonDetail
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 @HiltViewModel
 class CastDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val tmdbMetadataService: TmdbMetadataService,
+    private val tmdbService: TmdbService,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val watchProgressRepository: com.nuvio.tv.domain.repository.WatchProgressRepository,
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
@@ -41,6 +48,11 @@ class CastDetailViewModel @Inject constructor(
     private val _watchedMovieIds = MutableStateFlow<Set<String>>(emptySet())
     val watchedMovieIds: StateFlow<Set<String>> = _watchedMovieIds.asStateFlow()
     val watchedSeriesIds: StateFlow<Set<String>> = watchedSeriesStateHolder.fullyWatchedSeriesIds
+
+    // Credit id ("tmdb:123") -> IMDb id. Local history keeps titles under their IMDb id, while
+    // TMDB credits carry TMDB ids, so the watched check needs both.
+    private val _creditImdbIds = MutableStateFlow<Map<String, String>>(emptyMap())
+    val creditImdbIds: StateFlow<Map<String, String>> = _creditImdbIds.asStateFlow()
 
     private val _posterCardCornerRadiusDp = MutableStateFlow(12)
     val posterCardCornerRadiusDp: StateFlow<Int> = _posterCardCornerRadiusDp.asStateFlow()
@@ -86,6 +98,7 @@ class CastDetailViewModel @Inject constructor(
                         )
                     } else detail
                     _uiState.value = CastDetailUiState.Success(overlaidDetail)
+                    resolveCreditImdbIds(overlaidDetail)
                 } else {
                     _uiState.value = CastDetailUiState.Error(
                         context.getString(R.string.cast_error_load_details_for, personName)
@@ -97,5 +110,41 @@ class CastDetailViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Looks up the IMDb id of each credit when history is kept locally. A tracking provider
+     * reports TMDB ids alongside IMDb ids, so no lookups are needed while one is active.
+     */
+    private fun resolveCreditImdbIds(detail: PersonDetail) {
+        if (watchProgressRepository.hasActiveTrackingProgressProvider()) return
+        viewModelScope.launch {
+            val watchedIds = watchProgressRepository.observeWatchedMovieIds().first() +
+                watchedSeriesStateHolder.fullyWatchedSeriesIds.value
+            if (watchedIds.none { it.startsWith("tt") }) return@launch
+
+            val lookups = Semaphore(CREDIT_IMDB_LOOKUP_CONCURRENCY)
+            val resolved = (detail.movieCredits + detail.tvCredits)
+                .distinctBy { it.id }
+                .map { credit ->
+                    async {
+                        val tmdbId = credit.id.removePrefix("tmdb:").toIntOrNull()
+                            ?: return@async null
+                        val mediaType = if (credit.apiType == "movie") "movie" else "tv"
+                        val imdbId = lookups.withPermit {
+                            runCatching { tmdbService.tmdbToImdb(tmdbId, mediaType) }.getOrNull()
+                        }
+                        imdbId?.takeIf { it.isNotBlank() }?.let { credit.id to it }
+                    }
+                }
+                .awaitAll()
+                .filterNotNull()
+                .toMap()
+            _creditImdbIds.value = resolved
+        }
+    }
+
+    private companion object {
+        const val CREDIT_IMDB_LOOKUP_CONCURRENCY = 4
     }
 }

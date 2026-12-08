@@ -36,9 +36,16 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -117,6 +125,7 @@ fun CastDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
     val watchedSeriesIds by viewModel.watchedSeriesIds.collectAsState()
+    val creditImdbIds by viewModel.creditImdbIds.collectAsState()
     var isBiographyExpanded by rememberSaveable(viewModel.personId) { mutableStateOf(false) }
 
     BackHandler {
@@ -155,8 +164,8 @@ fun CastDetailScreen(
                         posterOptions = viewModel.posterOptions,
                         posterCardCornerRadiusDp = viewModel.posterCardCornerRadiusDp.collectAsState().value,
                         isItemWatched = { item ->
-                            if (item.apiType == "movie") item.id in watchedMovieIds
-                            else item.id in watchedSeriesIds
+                            val watchedIds = if (item.apiType == "movie") watchedMovieIds else watchedSeriesIds
+                            item.id in watchedIds || creditImdbIds[item.id]?.let { it in watchedIds } == true
                         }
                     )
                 }
@@ -174,7 +183,7 @@ fun CastDetailScreen(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun CastDetailContent(
     person: PersonDetail,
@@ -217,6 +226,37 @@ private fun CastDetailContent(
     // Initial focus goes to the first poster once per screen visit, not on every filter change.
     val hasRequestedInitialFocus = remember { mutableStateOf(false) }
 
+    // Titles from this person's credits that the viewer has already watched. The watched check
+    // reads state, so derivedStateOf refilters whenever the watched ids change.
+    val knownFromMovies by remember(movieCredits, isItemWatched) {
+        derivedStateOf { movieCredits.filter(isItemWatched) }
+    }
+    val knownFromSeries by remember(seriesCredits, isItemWatched) {
+        derivedStateOf { seriesCredits.filter(isItemWatched) }
+    }
+    val knownFromAll by remember(allCredits, isItemWatched) {
+        derivedStateOf { allCredits.filter(isItemWatched) }
+    }
+    val showKnownFromFilter = knownFromMovies.isNotEmpty() && knownFromSeries.isNotEmpty()
+    var knownFromFilter by rememberSaveable(person.tmdbId) { mutableStateOf(FilmographyFilter.ALL) }
+    val knownFromTabFocusRequesters = remember { FilmographyFilter.entries.associateWith { FocusRequester() } }
+    val filmographyRowFocusRequester = remember { FocusRequester() }
+    // Without its own tabs, D-pad up goes back into the filmography row rather than its tabs.
+    val knownFromUpFocusRequester = if (showKnownFromFilter) {
+        knownFromTabFocusRequesters.getValue(knownFromFilter)
+    } else {
+        filmographyRowFocusRequester
+    }
+    val visibleKnownFrom = when {
+        !showKnownFromFilter -> knownFromAll
+        knownFromFilter == FilmographyFilter.MOVIES -> knownFromMovies
+        knownFromFilter == FilmographyFilter.SERIES -> knownFromSeries
+        else -> knownFromAll
+    }
+    // The "known from" row never takes the initial focus; that stays on the filmography.
+    val knownFromInitialFocusHandled = remember { mutableStateOf(true) }
+    val knownFromRowFocusRequester = remember { FocusRequester() }
+
     val globalLandscape = LocalLandscapePosterMode.current
     val filmographyPosterStyle = remember(posterCardCornerRadiusDp, globalLandscape) {
         if (globalLandscape) {
@@ -239,10 +279,13 @@ private fun CastDetailContent(
     }
 
     val firstPosterFocusRequester = remember { FocusRequester() }
+    val firstKnownFromFocusRequester = remember { FocusRequester() }
     var isBiographyTruncated by rememberSaveable(person.tmdbId) { mutableStateOf(false) }
 
-    // Focus restoration state for filmography row
+    // Focus restoration state for the credit rows. A title can appear in both rows, so the
+    // row that was clicked is remembered as well.
     var pendingRestoreItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRestoreInKnownFrom by rememberSaveable { mutableStateOf(false) }
     var restoreFocusToken by rememberSaveable { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -285,66 +328,173 @@ private fun CastDetailContent(
             visible = true,
             enter = fadeIn()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                HeroSection(
-                    person = person,
-                    isBiographyExpanded = isBiographyExpanded,
-                    isBiographyTruncated = isBiographyTruncated,
-                    onBiographyTruncationChanged = { isBiographyTruncated = it },
-                    onPortraitClick = {
-                        if (isBiographyExpanded || isBiographyTruncated) {
-                            onBiographyExpandedChange(!isBiographyExpanded)
-                        }
-                    },
-                    modifier = if (isBiographyExpanded) Modifier.weight(1f) else Modifier
-                )
-
-                AnimatedVisibility(
-                    visible = allCredits.isNotEmpty() && !isBiographyExpanded,
-                    enter = fadeIn() +
-                        expandVertically(expandFrom = Alignment.Top) +
-                        slideInVertically(initialOffsetY = { it / 2 }),
-                    exit = fadeOut() +
-                        shrinkVertically(shrinkTowards = Alignment.Top) +
-                        slideOutVertically(targetOffsetY = { it })
+            // The whole page scrolls, hero included, so the portrait and the section headers
+            // move together and never overlap. An expanded biography fills the screen instead.
+            // The page scrolls only as far as needed to show the focused item; the rows inside
+            // keep the app's own spec for horizontal scrolling.
+            val pageScrollState = rememberScrollState()
+            val rowBringIntoViewSpec = LocalBringIntoViewSpec.current
+            CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalBringIntoViewSpec) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isBiographyExpanded) Modifier else Modifier.verticalScroll(pageScrollState))
                 ) {
-                    Column {
-                        SectionHeader(
-                            title = stringResource(R.string.cast_detail_filmography),
-                            count = visibleCredits.size
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides rowBringIntoViewSpec) {
+                        // Focus on the portrait scrolls the page back to the very top.
+                        val heroBringIntoView = remember { BringIntoViewRequester() }
+                        val heroScrollScope = rememberCoroutineScope()
+                        HeroSection(
+                            person = person,
+                            isBiographyExpanded = isBiographyExpanded,
+                            isBiographyTruncated = isBiographyTruncated,
+                            onBiographyTruncationChanged = { isBiographyTruncated = it },
+                            onPortraitClick = {
+                                if (isBiographyExpanded || isBiographyTruncated) {
+                                    onBiographyExpandedChange(!isBiographyExpanded)
+                                }
+                            },
+                            modifier = (if (isBiographyExpanded) Modifier.weight(1f) else Modifier)
+                                .bringIntoViewRequester(heroBringIntoView)
+                                .onFocusChanged { state ->
+                                    if (state.hasFocus) {
+                                        heroScrollScope.launch { heroBringIntoView.bringIntoView() }
+                                    }
+                                }
+                        )
+
+                        AnimatedVisibility(
+                            visible = allCredits.isNotEmpty() && !isBiographyExpanded,
+                            enter = fadeIn() +
+                                expandVertically(expandFrom = Alignment.Top) +
+                                slideInVertically(initialOffsetY = { it / 2 }),
+                            exit = fadeOut() +
+                                shrinkVertically(shrinkTowards = Alignment.Top) +
+                                slideOutVertically(targetOffsetY = { it })
                         ) {
-                            if (showFilmographyFilter) {
-                                FilmographyFilterTabs(
-                                    selected = filmographyFilter,
-                                    tabFocusRequesters = filterTabFocusRequesters,
-                                    onSelect = { filmographyFilter = it }
-                                )
+                            // Each row scrolls fully into view, header included, when it gets focus.
+                            val creditsScrollScope = rememberCoroutineScope()
+                            val filmographyBringIntoView = remember { BringIntoViewRequester() }
+                            val knownFromBringIntoView = remember { BringIntoViewRequester() }
+                            Column {
+                                Column(
+                                    modifier = Modifier.onFocusChanged { state ->
+                                        if (state.hasFocus) {
+                                            creditsScrollScope.launch { filmographyBringIntoView.bringIntoView() }
+                                        }
+                                    }
+                                ) {
+                                    // Only the header is brought into view, so returning to this row
+                                    // shows it without pushing the hero further up than needed.
+                                    Box(modifier = Modifier.bringIntoViewRequester(filmographyBringIntoView)) {
+                                        SectionHeader(
+                                            title = stringResource(R.string.cast_detail_filmography),
+                                            count = visibleCredits.size
+                                        ) {
+                                            if (showFilmographyFilter) {
+                                                FilmographyFilterTabs(
+                                                    selected = filmographyFilter,
+                                                    tabFocusRequesters = filterTabFocusRequesters,
+                                                    onSelect = { filmographyFilter = it }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    // Recreate the row per filter so it starts scrolled to the beginning.
+                                    key(filmographyFilter) {
+                                        FilmographyRow(
+                                            credits = visibleCredits,
+                                            posterCardStyle = filmographyPosterStyle,
+                                            firstItemFocusRequester = firstPosterFocusRequester,
+                                            hasRequestedInitialFocus = hasRequestedInitialFocus,
+                                            rowFocusRequester = filmographyRowFocusRequester,
+                                            upFocusRequester = filmographyUpFocusRequester,
+                                            // Skip the "known from" tabs, which sit to the side of the posters.
+                                            downFocusRequester = if (visibleKnownFrom.isNotEmpty()) {
+                                                knownFromRowFocusRequester
+                                            } else {
+                                                FocusRequester.Default
+                                            },
+                                            restoreItemId = pendingRestoreItemId.takeUnless { pendingRestoreInKnownFrom },
+                                            restoreFocusToken = restoreFocusToken,
+                                            onRestoreFocusHandled = { pendingRestoreItemId = null },
+                                            onItemClick = { item ->
+                                                pendingRestoreItemId = item.id
+                                                pendingRestoreInKnownFrom = false
+                                                onNavigateToDetail(item.id, item.apiType, null)
+                                            },
+                                            onItemLongPress = { item ->
+                                                posterOptions.show(item, null)
+                                            },
+                                            isItemWatched = isItemWatched
+                                        )
+                                    }
+                                }
+                                if (knownFromAll.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .bringIntoViewRequester(knownFromBringIntoView)
+                                            .onFocusChanged { state ->
+                                                if (state.hasFocus) {
+                                                    creditsScrollScope.launch { knownFromBringIntoView.bringIntoView() }
+                                                }
+                                            }
+                                    ) {
+                                        SectionHeader(
+                                            title = stringResource(R.string.cast_detail_known_from),
+                                            count = visibleKnownFrom.size
+                                        ) {
+                                            if (showKnownFromFilter) {
+                                                FilmographyFilterTabs(
+                                                    selected = knownFromFilter,
+                                                    tabFocusRequesters = knownFromTabFocusRequesters,
+                                                    onSelect = { knownFromFilter = it }
+                                                )
+                                            }
+                                        }
+                                        key(knownFromFilter) {
+                                            FilmographyRow(
+                                                credits = visibleKnownFrom,
+                                                posterCardStyle = filmographyPosterStyle,
+                                                firstItemFocusRequester = firstKnownFromFocusRequester,
+                                                hasRequestedInitialFocus = knownFromInitialFocusHandled,
+                                                rowFocusRequester = knownFromRowFocusRequester,
+                                                upFocusRequester = knownFromUpFocusRequester,
+                                                restoreItemId = pendingRestoreItemId.takeIf { pendingRestoreInKnownFrom },
+                                                restoreFocusToken = restoreFocusToken,
+                                                onRestoreFocusHandled = { pendingRestoreItemId = null },
+                                                onItemClick = { item ->
+                                                    pendingRestoreItemId = item.id
+                                                    pendingRestoreInKnownFrom = true
+                                                    onNavigateToDetail(item.id, item.apiType, null)
+                                                },
+                                                onItemLongPress = { item ->
+                                                    posterOptions.show(item, null)
+                                                },
+                                                isItemWatched = isItemWatched
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        // Recreate the row per filter so it starts scrolled to the beginning.
-                        key(filmographyFilter) {
-                            FilmographyRow(
-                                credits = visibleCredits,
-                                posterCardStyle = filmographyPosterStyle,
-                                firstItemFocusRequester = firstPosterFocusRequester,
-                                hasRequestedInitialFocus = hasRequestedInitialFocus,
-                                upFocusRequester = filmographyUpFocusRequester,
-                                restoreItemId = pendingRestoreItemId,
-                                restoreFocusToken = restoreFocusToken,
-                                onRestoreFocusHandled = { pendingRestoreItemId = null },
-                                onItemClick = { item ->
-                                    pendingRestoreItemId = item.id
-                                    onNavigateToDetail(item.id, item.apiType, null)
-                                },
-                                onItemLongPress = { item ->
-                                    posterOptions.show(item, null)
-                                },
-                                isItemWatched = isItemWatched
-                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Scrolls only as far as needed to bring an item fully into view, and not at all if it is. */
+@OptIn(ExperimentalFoundationApi::class)
+@Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+private object MinimalBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val trailingEdge = offset + size
+        return when {
+            offset >= 0f && trailingEdge <= containerSize -> 0f
+            offset < 0f || size > containerSize -> offset
+            else -> trailingEdge - containerSize
         }
     }
 }
@@ -662,7 +812,9 @@ private fun FilmographyRow(
     posterCardStyle: PosterCardStyle,
     firstItemFocusRequester: FocusRequester,
     hasRequestedInitialFocus: androidx.compose.runtime.MutableState<Boolean>,
+    rowFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester = FocusRequester.Default,
+    downFocusRequester: FocusRequester = FocusRequester.Default,
     restoreItemId: String? = null,
     restoreFocusToken: Int = 0,
     onRestoreFocusHandled: () -> Unit = {},
@@ -691,6 +843,7 @@ private fun FilmographyRow(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (rowFocusRequester != null) Modifier.focusRequester(rowFocusRequester) else Modifier)
             .focusRestorer { if (restorePending) restoreFocusRequester else firstItemFocusRequester },
         state = lazyListState,
         contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xs),
@@ -714,7 +867,10 @@ private fun FilmographyRow(
                 onLongPress = { onItemLongPress(item) },
                 isWatched = isItemWatched(item),
                 modifier = Modifier
-                    .focusProperties { up = upFocusRequester }
+                    .focusProperties {
+                        up = upFocusRequester
+                        down = downFocusRequester
+                    }
                     .then(
                         if (isFirstItem) {
                             Modifier.onGloballyPositioned {
