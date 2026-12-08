@@ -48,7 +48,7 @@ class SimklLibraryService @Inject constructor(
             LibraryMembershipLookup { itemId, itemType ->
                 projection.membershipKey(itemId, itemType.normalizedContentType()) != null
             }
-        }.onStart { syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+        }.onStart { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
 
     override fun observeMembership(itemId: String, itemType: String): Flow<Set<String>> =
         syncRepository.projection.map { projection ->

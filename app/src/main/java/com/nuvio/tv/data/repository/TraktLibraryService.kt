@@ -100,7 +100,7 @@ class TraktLibraryService @Inject constructor(
                     snapshot.membershipByContent[contentKey(itemId = itemId, itemType = itemType)].orEmpty().isNotEmpty()
                 }
             }
-            .onStart { ensureFresh() }
+            .onStart { ensureFreshAsync() }
     }
 
     fun observeMembership(itemId: String, itemType: String): Flow<Set<String>> {
