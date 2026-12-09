@@ -1,11 +1,7 @@
 package com.nuvio.tv.core.image
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 
 /**
  * Returns a key that increments when [imageUrl] gets a fresh version
@@ -13,17 +9,10 @@ import androidx.compose.runtime.setValue
  */
 @Composable
 fun rememberImageRevalidationKey(imageUrl: String?): Int {
-    var version by remember(imageUrl) { mutableIntStateOf(0) }
-
-    if (imageUrl != null) {
-        LaunchedEffect(imageUrl) {
-            ImageInvalidationBus.events.collect { invalidatedUrl ->
-                if (invalidatedUrl == imageUrl) {
-                    version++
-                }
-            }
-        }
+    if (imageUrl == null) return 0
+    val (counterState, baseline) = remember(imageUrl) {
+        val state = ImageInvalidationBus.counterFor(imageUrl)
+        state to state.intValue
     }
-
-    return version
+    return counterState.intValue - baseline
 }

@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,21 +43,25 @@ fun StartupSplashScreen(
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         if (!profileBackgroundUrl.isNullOrBlank()) {
-            val imageData: Any = if (profileBackgroundUrl.startsWith("file:")) {
-                java.io.File(java.net.URI(profileBackgroundUrl))
-            } else {
-                profileBackgroundUrl
-            }
-            val request = ImageRequest.Builder(LocalContext.current)
-                .data(imageData)
-                .crossfade(false)
-            if (backgroundCacheKey != null) {
-                request.memoryCacheKey(backgroundCacheKey)
-                    .diskCacheKey(backgroundCacheKey)
-                    .placeholderMemoryCacheKey(backgroundCacheKey)
+            val context = LocalContext.current
+            val imageRequest = remember(context, profileBackgroundUrl, backgroundCacheKey) {
+                val imageData: Any = if (profileBackgroundUrl.startsWith("file:")) {
+                    java.io.File(java.net.URI(profileBackgroundUrl))
+                } else {
+                    profileBackgroundUrl
+                }
+                val request = ImageRequest.Builder(context)
+                    .data(imageData)
+                    .crossfade(false)
+                if (backgroundCacheKey != null) {
+                    request.memoryCacheKey(backgroundCacheKey)
+                        .diskCacheKey(backgroundCacheKey)
+                        .placeholderMemoryCacheKey(backgroundCacheKey)
+                }
+                request.build()
             }
             AsyncImage(
-                model = request.build(),
+                model = imageRequest,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -73,7 +76,6 @@ fun StartupSplashScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .background(
                         brush = Brush.verticalGradient(
                             colorStops = arrayOf(
