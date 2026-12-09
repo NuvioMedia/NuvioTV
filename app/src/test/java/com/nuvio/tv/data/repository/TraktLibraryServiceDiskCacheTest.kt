@@ -116,7 +116,10 @@ class TraktLibraryServiceDiskCacheTest {
             traktApi = traktApi,
             traktAuthService = traktAuthService,
             profileManager = profileManager,
-            storage = store
+            storage = store,
+            syncRepository = mockk(relaxed = true) {
+                every { state } returns kotlinx.coroutines.flow.MutableStateFlow(com.nuvio.tv.data.trakt.TraktSyncState())
+            }
         )
     }
 

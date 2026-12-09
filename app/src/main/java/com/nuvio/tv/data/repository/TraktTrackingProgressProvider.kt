@@ -1,36 +1,65 @@
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.TraktAuthDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.data.trakt.TraktHistoryService
+import com.nuvio.tv.data.trakt.TraktSyncRepository
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class TraktTrackingProgressProvider @Inject constructor(
-    private val service: TraktProgressService,
+    private val syncRepository: TraktSyncRepository,
+    private val historyService: TraktHistoryService,
+    private val episodeMappingService: TraktEpisodeMappingService,
     private val layoutPreferences: LayoutPreferenceDataStore,
+    private val profileManager: ProfileManager,
+    settingsDataStore: TraktSettingsDataStore,
     authDataStore: TraktAuthDataStore
 ) : TrackingProgressProvider {
+    private val addonEpisodes = ConcurrentHashMap<String, AddonEpisode>()
+    private val mappingSemaphore = Semaphore(MAPPING_CONCURRENCY)
+
     override val providerId = TrackingProviderId.TRAKT
     override val isAuthenticated = authDataStore.isEffectivelyAuthenticated
     override val ownsCompletedHistoryProjection = true
     override val clearsLocalProgressOnSelection = true
-    override val allProgress = service.observeAllProgress()
-    override val remoteProgressLoaded = service.observeRemoteProgressLoaded()
-    override val watchedMovieIds = service.observeAllWatchedMovieIds()
-    override val reportedWatchedMovieIds = service.observeReportedWatchedMovieIds()
+    override val allProgress = combine(
+        syncRepository.projection,
+        settingsDataStore.continueWatchingDaysCap
+    ) { projection, daysCap ->
+        projection.progress.withinContinueWatchingWindow(daysCap, System.currentTimeMillis())
+    }.distinctUntilChanged().inAddonNumbering().loadOnStart()
+    override val remoteProgressLoaded = syncRepository.state.map { state ->
+        state.hasLoaded && state.snapshot.isInitialized
+    }.distinctUntilChanged()
+    override val watchedMovieIds = syncRepository.projection.map { it.watchedMovieIds }.loadOnStart()
     override val nextUpSeeds = combine(
-        service.observeWatchedShowSeeds(),
-        service.observeAllProgress().map { items ->
+        syncRepository.projection,
+        allProgress.map { items ->
             val now = System.currentTimeMillis()
             items.filter { progress ->
                 progress.source == WatchProgress.SOURCE_TRAKT_HISTORY ||
@@ -38,13 +67,21 @@ class TraktTrackingProgressProvider @Inject constructor(
             }
         },
         layoutPreferences.nextUpFromFurthestEpisode
-    ) { canonical, optimistic, useFurthest ->
-        mergeTrackingNextUpSeeds(canonical, optimistic, useFurthest)
-    }
+    ) { projection, recent, useFurthest ->
+        mergeTrackingNextUpSeeds(projection.nextUp(useFurthest), recent, useFurthest)
+    }.distinctUntilChanged()
 
-    override fun episodeProgress(contentId: String) = service.observeEpisodeProgress(contentId)
+    override fun episodeProgress(contentId: String): Flow<Map<Pair<Int, Int>, WatchProgress>> =
+        syncRepository.projection.map { it.episodeProgress(contentId) }
+            .distinctUntilChanged()
+            .transformLatest { progress ->
+                val items = progress.values.toList()
+                emit(items.map(::withKnownAddonEpisode).toEpisodeMap())
+                if (resolveAddonEpisodes(items)) emit(items.map(::withKnownAddonEpisode).toEpisodeMap())
+            }
+            .loadOnStart()
 
-    override fun airedEpisodeOrder(contentId: String) = service.observeAiredEpisodes(contentId)
+    override fun airedEpisodeOrder(contentId: String): Flow<List<Pair<Int, Int>>> = flowOf(emptyList())
 
     override fun isWatched(
         contentId: String,
@@ -52,30 +89,32 @@ class TraktTrackingProgressProvider @Inject constructor(
         season: Int?,
         episode: Int?
     ): Flow<Boolean> = if (season != null && episode != null) {
-        service.observeEpisodeProgress(contentId).map { progress ->
-            progress[season to episode]?.isCompleted() == true
-        }
+        episodeProgress(contentId).map { progress -> progress[season to episode]?.isCompleted() == true }
+            .distinctUntilChanged()
     } else {
-        service.observeMovieWatched(contentId, videoId)
+        syncRepository.projection.map { it.isMovieWatched(contentId, videoId) }.loadOnStart()
     }
 
-    override suspend fun watchedShowEpisodes() = service.getWatchedShowEpisodes()
+    override suspend fun watchedShowEpisodes(): Map<String, Set<Pair<Int, Int>>> {
+        syncRepository.ensureLoaded()
+        return syncRepository.projection.value.watchedShowEpisodes
+    }
 
-    override suspend fun showIdSiblings() = service.getShowIdSiblings()
+    override suspend fun showIdSiblings(): Map<String, Set<String>> {
+        syncRepository.ensureLoaded()
+        return syncRepository.projection.value.showIdSiblings
+    }
 
-    override suspend fun refresh(intent: TrackingRefreshIntent) = service.refreshNow()
+    override suspend fun refresh(intent: TrackingRefreshIntent) = syncRepository.refresh(intent)
 
     override suspend fun removeProgress(contentId: String, season: Int?, episode: Int?) =
-        service.removeProgress(contentId, season, episode)
+        historyService.removePlayback(contentId, season, episode)
 
-    override fun applyOptimisticProgress(progress: WatchProgress, quiet: Boolean) {
-        if (quiet) service.updateOptimisticProgressQuietly(progress) else service.applyOptimisticProgress(progress)
-    }
+    override fun applyOptimisticProgress(progress: WatchProgress, quiet: Boolean) = Unit
 
-    override fun applyOptimisticRemoval(contentId: String, season: Int?, episode: Int?) =
-        service.applyOptimisticRemoval(contentId, season, episode)
+    override fun applyOptimisticRemoval(contentId: String, season: Int?, episode: Int?) = Unit
 
-    override fun clearOptimistic() = service.clearOptimistic()
+    override fun clearOptimistic() = Unit
 
     override fun retainsLocalProgress(contentId: String): Boolean =
         shouldRetainTraktLocalProgress(contentId)
@@ -84,7 +123,7 @@ class TraktTrackingProgressProvider @Inject constructor(
         shouldRetainTraktLocalWatchedEpisode(item)
 
     override fun isHiddenFromProgress(contentId: String): Boolean =
-        service.isShowHiddenFromProgress(contentId)
+        syncRepository.projection.value.isHidden(contentId)
 
     override fun continueWatchingCutoffEpochMs(daysCap: Int, nowEpochMs: Long): Long? =
         traktContinueWatchingCutoffEpochMs(daysCap, nowEpochMs)
@@ -98,21 +137,116 @@ class TraktTrackingProgressProvider @Inject constructor(
     override suspend fun prepareNextUpSeed(progress: WatchProgress): WatchProgress {
         val season = progress.season ?: return progress
         val episode = progress.episode ?: return progress
-        return service.remapEpisodeSeedToAddon(
-            contentId = progress.contentId,
-            contentType = progress.contentType,
-            season = season,
-            episode = episode,
-            episodeTitle = progress.episodeTitle
-        )?.let { remapped ->
-            progress.copy(
-                season = remapped.season,
-                episode = remapped.episode,
-                videoId = remapped.videoId ?: progress.videoId
+        val addon = addonEpisode(progress.contentId, season, episode, progress.episodeTitle) ?: return progress
+        return progress.copy(
+            season = addon.season,
+            episode = addon.episode,
+            videoId = addon.videoId ?: progress.videoId
+        )
+    }
+
+    private fun Flow<List<WatchProgress>>.inAddonNumbering(): Flow<List<WatchProgress>> =
+        transformLatest { items ->
+            emit(items.map(::withKnownAddonEpisode))
+            if (resolveAddonEpisodes(items)) emit(items.map(::withKnownAddonEpisode))
+        }
+
+    private suspend fun resolveAddonEpisodes(items: List<WatchProgress>): Boolean {
+        val pending = items.filter { progress ->
+            val season = progress.season ?: return@filter false
+            val episode = progress.episode ?: return@filter false
+            !addonEpisodes.containsKey(addonEpisodeKey(progress.contentId, season, episode))
+        }
+        if (pending.isEmpty()) return false
+        val resolved = coroutineScope {
+            pending.map { progress ->
+                async {
+                    mappingSemaphore.withPermit {
+                        addonEpisode(progress.contentId, progress.season!!, progress.episode!!, progress.episodeTitle)
+                    }
+                }
+            }.awaitAll()
+        }
+        return resolved.any { it != null }
+    }
+
+    private suspend fun addonEpisode(
+        contentId: String,
+        season: Int,
+        episode: Int,
+        episodeTitle: String?
+    ): EpisodeMappingEntry? {
+        val key = addonEpisodeKey(contentId, season, episode)
+        addonEpisodes[key]?.let { return it.entry }
+        val resolution = try {
+            episodeMappingService.resolveAddonEpisode(
+                contentId = contentId,
+                contentType = "series",
+                season = season,
+                episode = episode,
+                episodeTitle = episodeTitle
             )
-        } ?: progress
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return null
+        }
+        val entry = when (resolution) {
+            AddonEpisodeResolution.Unavailable -> return null
+            AddonEpisodeResolution.Unchanged -> null
+            is AddonEpisodeResolution.Mapped -> resolution.entry
+        }
+        addonEpisodes[key] = AddonEpisode(entry)
+        return entry
+    }
+
+    private fun withKnownAddonEpisode(progress: WatchProgress): WatchProgress {
+        val season = progress.season ?: return progress
+        val episode = progress.episode ?: return progress
+        val addon = addonEpisodes[addonEpisodeKey(progress.contentId, season, episode)]?.entry ?: return progress
+        return progress.copy(
+            season = addon.season,
+            episode = addon.episode,
+            episodeTitle = addon.title ?: progress.episodeTitle,
+            videoId = addon.videoId ?: "${progress.contentId}:${addon.season}:${addon.episode}"
+        )
+    }
+
+    private fun <T> Flow<T>.loadOnStart(): Flow<T> = onStart {
+        syncRepository.ensureLoaded()
+        syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC)
+    }.distinctUntilChanged()
+
+    private fun addonEpisodeKey(contentId: String, season: Int, episode: Int): String =
+        "${profileManager.activeProfileId.value}|${contentId.trim()}|$season|$episode"
+
+    private data class AddonEpisode(val entry: EpisodeMappingEntry?)
+
+    private companion object {
+        val MAPPING_CONCURRENCY = maxOf(2, minOf(Runtime.getRuntime().availableProcessors() * 2, 16))
     }
 }
+
+
+private fun List<WatchProgress>.toEpisodeMap(): Map<Pair<Int, Int>, WatchProgress> =
+    mapNotNull { progress ->
+        val season = progress.season ?: return@mapNotNull null
+        val episode = progress.episode ?: return@mapNotNull null
+        (season to episode) to progress
+    }.toMap()
+
+internal fun List<WatchProgress>.withinContinueWatchingWindow(daysCap: Int, nowEpochMs: Long): List<WatchProgress> {
+    val cutoff = traktContinueWatchingCutoffEpochMs(daysCap, nowEpochMs)
+    var historyCount = 0
+    return filter { progress ->
+        if (cutoff != null && progress.lastWatched < cutoff) return@filter false
+        if (progress.source != WatchProgress.SOURCE_TRAKT_HISTORY) return@filter true
+        historyCount += 1
+        historyCount <= MAX_RECENT_HISTORY_SHOWS
+    }
+}
+
+private const val MAX_RECENT_HISTORY_SHOWS = 300
 
 internal fun shouldRetainTraktLocalProgress(contentId: String): Boolean =
     !isTraktCompatibleId(contentId)
