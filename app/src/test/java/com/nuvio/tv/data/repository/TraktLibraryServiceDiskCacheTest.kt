@@ -3,9 +3,6 @@ package com.nuvio.tv.data.repository
 import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
-import com.nuvio.tv.data.local.TraktAuthDataStore
-import com.nuvio.tv.data.local.TraktAuthState
-import com.nuvio.tv.data.local.TraktLibraryStore
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListIdsDto
@@ -24,17 +21,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -42,28 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class TraktLibraryServiceDiskCacheTest {
 
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    private val createdServices = mutableListOf<TraktLibraryService>()
-
-    @After
-    fun tearDown() {
-        createdServices.forEach(TraktLibraryService::shutdownForTest)
-        createdServices.clear()
-    }
-
-    private fun newStore(): TraktLibraryStore {
-        val context = mockk<Context> { every { filesDir } returns folder.root }
-        return TraktLibraryStore(context)
-    }
-
-    private fun authState(slug: String? = "alice"): TraktAuthState = TraktAuthState(
-        accessToken = "access-token",
-        refreshToken = "refresh-token",
-        username = slug,
-        userSlug = slug
-    )
+    private fun newStore() = FakeTraktLibraryStorage()
 
     private fun showItem(
         imdb: String,
@@ -90,9 +64,8 @@ class TraktLibraryServiceDiskCacheTest {
     }
 
     private fun createService(
-        store: TraktLibraryStore,
+        store: FakeTraktLibraryStorage,
         activeProfileId: MutableStateFlow<Int> = MutableStateFlow(1),
-        authByProfile: Map<Int, MutableStateFlow<TraktAuthState>>,
         watchlistShows: suspend () -> Response<List<TraktListItemDto>>,
         personalLists: suspend () -> Response<List<TraktListSummaryDto>> = { Response.success(emptyList()) },
         traktApiExtra: (TraktApi) -> Unit = {}
@@ -138,43 +111,74 @@ class TraktLibraryServiceDiskCacheTest {
         val profileManager = mockk<ProfileManager> {
             every { this@mockk.activeProfileId } returns activeProfileId
         }
-        val traktAuthDataStore = mockk<TraktAuthDataStore> {
-            every { stateForProfile(any()) } answers {
-                authByProfile[firstArg()] ?: MutableStateFlow(TraktAuthState())
-            }
-        }
         return TraktLibraryService(
             appContext = appContext,
             traktApi = traktApi,
             traktAuthService = traktAuthService,
             profileManager = profileManager,
-            traktAuthDataStore = traktAuthDataStore,
-            libraryStore = store
-        ).also { createdServices += it }
+            storage = store
+        )
+    }
+
+    @Test
+    fun `profile switch hides the previous profile library while its refresh is still running`() = runBlocking {
+        val store = newStore()
+        val activeProfileId = MutableStateFlow(1)
+        val fetches = AtomicInteger(0)
+        val secondFetchStarted = CompletableDeferred<Unit>()
+        val releaseSecondFetch = CompletableDeferred<Unit>()
+        val service = createService(
+            store = store,
+            activeProfileId = activeProfileId,
+            watchlistShows = {
+                when (fetches.incrementAndGet()) {
+                    1 -> Response.success(listOf(showItem("tt0000001", "Alice Show")))
+                    2 -> {
+                        secondFetchStarted.complete(Unit)
+                        releaseSecondFetch.await()
+                        Response.success(listOf(showItem("tt0000001", "Alice Show")))
+                    }
+                    else -> Response.success(emptyList())
+                }
+            }
+        )
+        assertEquals(
+            listOf("tt0000001"),
+            withTimeout(2_000) { service.observeAllItems().first { it.isNotEmpty() } }.map { it.id }
+        )
+
+        val pendingRefresh = launch { service.refreshNow() }
+        withTimeout(2_000) { secondFetchStarted.await() }
+
+        activeProfileId.value = 2
+
+        assertTrue(withTimeout(1_000) { service.observeAllItems().first { it.isEmpty() } }.isEmpty())
+        assertTrue(
+            withTimeout(1_000) { service.observeMembership("tt0000001", "series").first { it.isEmpty() } }.isEmpty()
+        )
+
+        releaseSecondFetch.complete(Unit)
+        pendingRefresh.join()
+        assertTrue(store.read(2)?.entriesByList?.values.orEmpty().flatten().none { it.id == "tt0000001" })
     }
 
     @Test
     fun `persisted snapshot emits immediately while network is pending and survives offline restart`() = runBlocking {
         val store = newStore()
-        val auth1 = MutableStateFlow(authState("alice"))
         val firstService = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = { Response.success(listOf(showItem("tt0000001", "Cached Show"))) }
         )
 
         val initial = withTimeout(2_000) { firstService.observeAllItems().first { it.isNotEmpty() } }
         assertEquals(listOf("tt0000001"), initial.map { it.id })
         waitUntil { store.read(1)?.entriesByList?.get(TraktLibraryService.WATCHLIST_KEY)?.map { it.id } == listOf("tt0000001") }
-        assertEquals("alice", store.read(1)?.accountKey)
-        firstService.shutdownForTest()
 
         // Cold start with a pending network fetch: observers must immediately emit the disk snapshot.
         val fetchStarted = CompletableDeferred<Unit>()
         val releaseNetwork = CompletableDeferred<Unit>()
         val pendingService = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = {
                 fetchStarted.complete(Unit)
                 releaseNetwork.await()
@@ -192,7 +196,6 @@ class TraktLibraryServiceDiskCacheTest {
         )
         releaseNetwork.complete(Unit)
         waitUntil { store.read(1)?.entriesByList?.get(TraktLibraryService.WATCHLIST_KEY)?.map { it.id } == listOf("tt0000003") }
-        pendingService.shutdownForTest()
 
         // Cold start while offline: disk cache populates immediately, failed attempt throttles ensureFresh,
         // and explicit refreshNow still fetches once online.
@@ -200,7 +203,6 @@ class TraktLibraryServiceDiskCacheTest {
         val offlineFetches = AtomicInteger(0)
         val offlineService = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = {
                 offlineFetches.incrementAndGet()
                 if (offline.get()) throw IOException("offline")
@@ -239,7 +241,6 @@ class TraktLibraryServiceDiskCacheTest {
     @Test
     fun `service round trip preserves multi-list membership, aliases, and ordering across restart`() = runBlocking {
         val store = newStore()
-        val auth1 = MutableStateFlow(authState("alice"))
         val personalTabDto = TraktListSummaryDto(
             name = "Favorites",
             description = "Best shows",
@@ -254,7 +255,6 @@ class TraktLibraryServiceDiskCacheTest {
 
         val firstService = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = { Response.success(listOf(sharedShow, olderShow)) },
             personalLists = { Response.success(listOf(personalTabDto)) },
             traktApiExtra = { api ->
@@ -288,11 +288,9 @@ class TraktLibraryServiceDiskCacheTest {
         )
 
         waitUntil { store.read(1)?.listTabs?.size == 2 }
-        firstService.shutdownForTest()
 
         val offlineRestart = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = { throw IOException("offline") }
         )
 
@@ -309,21 +307,18 @@ class TraktLibraryServiceDiskCacheTest {
     }
 
     @Test
-    fun `logout clears memory state and deletes the disk cache for the profile`() = runBlocking {
+    fun `disconnect clears memory state and the stored snapshot for the profile`() = runBlocking {
         val store = newStore()
-        val auth1 = MutableStateFlow(authState("alice"))
         val service = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = { Response.success(listOf(showItem("tt0000001", "Show"))) }
         )
 
         waitUntil { store.read(1) != null }
         assertNotNull(store.read(1))
 
-        auth1.value = TraktAuthState()
+        service.clearCurrentProfile()
 
-        waitUntil { store.read(1) == null }
         assertNull(store.read(1))
         assertTrue(withTimeout(2_000) { service.observeAllItems().first { it.isEmpty() } }.isEmpty())
     }
@@ -332,8 +327,6 @@ class TraktLibraryServiceDiskCacheTest {
     fun `profile switching isolates cached snapshots and cancels stale in-flight refreshes`() = runBlocking {
         val store = newStore()
         val activeProfile = MutableStateFlow(1)
-        val auth1 = MutableStateFlow(authState("alice"))
-        val auth2 = MutableStateFlow(authState("bob"))
         val profile1SlowFetchStarted = CompletableDeferred<Unit>()
         val releaseProfile1SlowFetch = CompletableDeferred<Unit>()
         val blockProfile1 = AtomicBoolean(false)
@@ -341,7 +334,6 @@ class TraktLibraryServiceDiskCacheTest {
         val service = createService(
             store = store,
             activeProfileId = activeProfile,
-            authByProfile = mapOf(1 to auth1, 2 to auth2),
             watchlistShows = {
                 if (activeProfile.value == 1) {
                     if (blockProfile1.get()) {
@@ -392,61 +384,10 @@ class TraktLibraryServiceDiskCacheTest {
     }
 
     @Test
-    fun `account mismatch discards stale cache and unknown login account does not restore another users cache`() = runBlocking {
-        val store = newStore()
-        val auth1 = MutableStateFlow(authState(slug = null))
-        val fetches = AtomicInteger(0)
-        val service = createService(
-            store = store,
-            authByProfile = mapOf(1 to auth1),
-            watchlistShows = {
-                val n = fetches.incrementAndGet()
-                val imdb = if (n == 1) "tt1000001" else "tt2000002"
-                Response.success(listOf(showItem(imdb, "Show $n")))
-            }
-        )
-
-        withTimeout(2_000) { service.observeAllItems().first { it.firstOrNull()?.id == "tt1000001" } }
-        assertEquals(1, fetches.get())
-
-        // Resolving username/slug after token login tags the snapshot without re-fetching.
-        auth1.value = authState(slug = "alice")
-        waitUntil { store.read(1)?.accountKey == "alice" }
-        assertEquals(1, fetches.get())
-
-        // Switching to a different Trakt account on the same profile discards Alice's cache and refetches.
-        auth1.value = authState(slug = "bob")
-        waitUntil {
-            store.read(1)?.accountKey == "bob" &&
-                store.read(1)?.entriesByList?.get(TraktLibraryService.WATCHLIST_KEY)?.map { it.id } == listOf("tt2000002")
-        }
-        service.shutdownForTest()
-
-        // A brand-new login with null accountKey must not display Bob's cached library before fetching.
-        val releaseNewLoginFetch = CompletableDeferred<Unit>()
-        val newLoginFetchStarted = CompletableDeferred<Unit>()
-        val freshLoginService = createService(
-            store = store,
-            authByProfile = mapOf(1 to MutableStateFlow(authState(slug = null))),
-            watchlistShows = {
-                newLoginFetchStarted.complete(Unit)
-                releaseNewLoginFetch.await()
-                Response.success(emptyList())
-            }
-        )
-        withTimeout(2_000) { newLoginFetchStarted.await() }
-        assertTrue(withTimeout(1_000) { freshLoginService.observeAllItems().first() }.isEmpty())
-        releaseNewLoginFetch.complete(Unit)
-        Unit
-    }
-
-    @Test
     fun `confirmed mutations persist to disk while failed mutations roll back memory and keep disk intact`() = runBlocking {
         val store = newStore()
-        val auth1 = MutableStateFlow(authState("alice"))
         val service = createService(
             store = store,
-            authByProfile = mapOf(1 to auth1),
             watchlistShows = { Response.success(listOf(showItem("tt0000001", "Original Show"))) },
             traktApiExtra = { api ->
                 coEvery { api.createUserList(any(), any(), any()) } returns Response.success(

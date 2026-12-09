@@ -1,28 +1,19 @@
 package com.nuvio.tv.data.local
 
-import android.content.Context
-import android.util.Log
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.PosterShape
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToStream
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
 data class TraktLibraryDiskSnapshot(
     val version: Int,
-    val accountKey: String? = null,
     val updatedAtMs: Long = 0L,
     val listTabs: List<CachedTraktListTab> = emptyList(),
     val entriesByList: Map<String, List<CachedTraktLibraryEntry>> = emptyMap()
@@ -145,75 +136,33 @@ data class CachedTraktLibraryEntry(
     }
 }
 
-@OptIn(ExperimentalSerializationApi::class)
+interface TraktLibraryStorage {
+    suspend fun load(profileId: Int): String?
+    suspend fun save(profileId: Int, payload: String)
+    suspend fun remove(profileId: Int)
+}
+
 @Singleton
-class TraktLibraryStore @Inject constructor(
-    @param:ApplicationContext private val context: Context
-) {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-    }
-    private val mutex = Mutex()
+class AndroidTraktLibraryStorage @Inject constructor(
+    private val factory: ProfileDataStoreFactory
+) : TraktLibraryStorage {
+    override suspend fun load(profileId: Int): String? =
+        factory.get(profileId, FEATURE_NAME).data.first()[SNAPSHOT_KEY]
 
-    suspend fun read(profileId: Int): TraktLibraryDiskSnapshot? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val file = file(profileId)
-            if (!file.exists()) return@withLock null
-            runCatching {
-                // Decoding from a String is markedly cheaper on ART than decodeFromStream, which
-                // runs its own UTF-8 reader; the file is small enough to read in one go.
-                json.decodeFromString(TraktLibraryDiskSnapshot.serializer(), file.readText())
-            }.getOrElse { error ->
-                Log.w(TAG, "Failed to read Trakt library snapshot for profile $profileId: ${error.message}")
-                null
-            }?.takeIf { it.version == CURRENT_VERSION }
+    override suspend fun save(profileId: Int, payload: String) {
+        factory.get(profileId, FEATURE_NAME).edit { preferences ->
+            preferences[SNAPSHOT_KEY] = payload
         }
     }
 
-    suspend fun write(profileId: Int, snapshot: TraktLibraryDiskSnapshot) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            runCatching {
-                val target = file(profileId)
-                target.parentFile?.mkdirs()
-                val temporary = File(target.parentFile, "${target.name}.tmp")
-                temporary.outputStream().use { rawOut ->
-                    val buffered = rawOut.buffered()
-                    json.encodeToStream(TraktLibraryDiskSnapshot.serializer(), snapshot, buffered)
-                    buffered.flush()
-                    rawOut.fd.sync()
-                }
-                if (!temporary.renameTo(target)) {
-                    temporary.copyTo(target, overwrite = true)
-                    temporary.delete()
-                }
-            }.onFailure { error ->
-                Log.w(TAG, "Failed to write Trakt library snapshot for profile $profileId: ${error.message}")
-            }
+    override suspend fun remove(profileId: Int) {
+        factory.get(profileId, FEATURE_NAME).edit { preferences ->
+            preferences.remove(SNAPSHOT_KEY)
         }
     }
 
-    suspend fun clear(profileId: Int) = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            runCatching {
-                val target = file(profileId)
-                if (target.exists()) target.delete()
-                val temporary = File(target.parentFile, "${target.name}.tmp")
-                if (temporary.exists()) temporary.delete()
-            }.onFailure { error ->
-                Log.w(TAG, "Failed to clear Trakt library snapshot for profile $profileId: ${error.message}")
-            }
-        }
-    }
-
-    private fun file(profileId: Int): File =
-        File(File(context.filesDir, DIRECTORY), fileName(profileId))
-
-    companion object {
-        const val DIRECTORY = "trakt_library"
-        const val CURRENT_VERSION = 1
-        private const val TAG = "TraktLibraryStore"
-
-        fun fileName(profileId: Int): String = "library_p$profileId.json"
+    private companion object {
+        const val FEATURE_NAME = "trakt_library"
+        val SNAPSHOT_KEY = stringPreferencesKey("snapshot")
     }
 }

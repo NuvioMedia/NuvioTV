@@ -99,8 +99,6 @@ class ProfileManagerRemovedProfileDataTest {
         "datastore/trakt_auth_store_p$id.preferences_pb.bak",
         "cw_enrichment/inprogress_$id.json",
         "cw_enrichment/nextup_$id.json",
-        "trakt_library/library_p$id.json",
-        "trakt_library/library_p$id.json.tmp",
         "plugin_code_p$id/scraper.js"
     ).map(::file)
 

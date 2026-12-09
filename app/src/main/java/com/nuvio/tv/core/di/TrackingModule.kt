@@ -8,6 +8,8 @@ import com.nuvio.tv.data.simkl.SimklSyncRemote
 import com.nuvio.tv.data.simkl.SimklSyncStorage
 import com.nuvio.tv.core.tracking.TrackingLibraryProvider
 import com.nuvio.tv.core.tracking.TrackingProvider
+import com.nuvio.tv.data.local.AndroidTraktLibraryStorage
+import com.nuvio.tv.data.local.TraktLibraryStorage
 import com.nuvio.tv.data.repository.TraktTrackingLibraryProvider
 import com.nuvio.tv.data.repository.TraktTrackingProvider
 import com.nuvio.tv.data.simkl.SimklLibraryService
@@ -72,6 +74,10 @@ abstract class TrackingModule {
     @Binds
     @Singleton
     abstract fun bindSimklSyncStorage(storage: AndroidSimklSyncStorage): SimklSyncStorage
+
+    @Binds
+    @Singleton
+    abstract fun bindTraktLibraryStorage(storage: AndroidTraktLibraryStorage): TraktLibraryStorage
 
     @Binds
     @Singleton

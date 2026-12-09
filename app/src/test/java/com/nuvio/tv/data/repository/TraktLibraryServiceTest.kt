@@ -3,9 +3,6 @@ package com.nuvio.tv.data.repository
 import android.content.Context
 import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
-import com.nuvio.tv.data.local.TraktAuthDataStore
-import com.nuvio.tv.data.local.TraktAuthState
-import com.nuvio.tv.data.local.TraktLibraryStore
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListItemDto
@@ -21,15 +18,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 
 class TraktLibraryServiceTest {
-
-    @get:Rule
-    val folder = TemporaryFolder()
 
     @Test
     fun `observe flows emit immediately while initial Trakt fetch is still pending`() = runBlocking {
@@ -39,15 +31,9 @@ class TraktLibraryServiceTest {
         val traktAuthService = mockk<TraktAuthService>()
         val appContext = mockk<Context>(relaxed = true) {
             every { getString(R.string.library_watchlist) } returns "Watchlist"
-            every { filesDir } returns folder.root
         }
         val profileManager = mockk<ProfileManager> {
             every { activeProfileId } returns MutableStateFlow(1)
-        }
-        val traktAuthDataStore = mockk<TraktAuthDataStore> {
-            every { stateForProfile(any()) } returns MutableStateFlow(
-                TraktAuthState(accessToken = "access", refreshToken = "refresh", userSlug = "test-user")
-            )
         }
 
         coEvery {
@@ -104,32 +90,28 @@ class TraktLibraryServiceTest {
             traktApi = traktApi,
             traktAuthService = traktAuthService,
             profileManager = profileManager,
-            traktAuthDataStore = traktAuthDataStore,
-            libraryStore = TraktLibraryStore(appContext)
+            storage = FakeTraktLibraryStorage()
         )
-        try {
-            withTimeout(2_000) { fetchStarted.await() }
 
-            assertTrue(withTimeout(1_000) { service.observeAllItems().first() }.isEmpty())
-            assertTrue(withTimeout(1_000) { service.observeListTabs().first() }.isEmpty())
-            assertTrue(withTimeout(1_000) { service.observeMembership("tt1234567", "series").first() }.isEmpty())
+        withTimeout(2_000) { fetchStarted.await() }
 
-            releaseNetwork.complete(Unit)
+        assertTrue(withTimeout(1_000) { service.observeAllItems().first() }.isEmpty())
+        assertTrue(withTimeout(1_000) { service.observeListTabs().first() }.isEmpty())
+        assertTrue(withTimeout(1_000) { service.observeMembership("tt1234567", "series").first() }.isEmpty())
 
-            val loadedItems = withTimeout(2_000) {
-                service.observeAllItems().first { it.isNotEmpty() }
-            }
-            assertEquals(listOf("tt1234567"), loadedItems.map { it.id })
-            assertEquals(
-                listOf(TraktLibraryService.WATCHLIST_KEY),
-                withTimeout(2_000) { service.observeListTabs().first { it.isNotEmpty() } }.map { it.key }
-            )
-            assertEquals(
-                setOf(TraktLibraryService.WATCHLIST_KEY),
-                withTimeout(2_000) { service.observeMembership("tt1234567", "series").first { it.isNotEmpty() } }
-            )
-        } finally {
-            service.shutdownForTest()
+        releaseNetwork.complete(Unit)
+
+        val loadedItems = withTimeout(2_000) {
+            service.observeAllItems().first { it.isNotEmpty() }
         }
+        assertEquals(listOf("tt1234567"), loadedItems.map { it.id })
+        assertEquals(
+            listOf(TraktLibraryService.WATCHLIST_KEY),
+            withTimeout(2_000) { service.observeListTabs().first { it.isNotEmpty() } }.map { it.key }
+        )
+        assertEquals(
+            setOf(TraktLibraryService.WATCHLIST_KEY),
+            withTimeout(2_000) { service.observeMembership("tt1234567", "series").first { it.isNotEmpty() } }
+        )
     }
 }
