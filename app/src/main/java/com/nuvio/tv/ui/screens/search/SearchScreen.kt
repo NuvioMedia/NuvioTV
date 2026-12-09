@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.nuvio.tv.ui.util.LeaveTextFieldKeyGate
 import com.nuvio.tv.ui.util.RtlKeyUtils
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -1197,6 +1198,7 @@ private fun SearchInputField(
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
+    val leaveFieldKeyGate = remember { LeaveTextFieldKeyGate() }
     val isRtl = isRtlLayout()
     Row(
         modifier = modifier
@@ -1355,6 +1357,7 @@ private fun SearchInputField(
                     canFocus = isScreenActive
                 }
                 .onFocusChanged { focusState ->
+                    if (!focusState.isFocused) leaveFieldKeyGate.reset()
                     onSearchFieldFocusChanged(focusState.isFocused)
                 }
                 .onPreviewKeyEvent { keyEvent ->
@@ -1369,7 +1372,7 @@ private fun SearchInputField(
 
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
                             if (canMoveToResults) {
-                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                if (leaveFieldKeyGate.shouldLeave(keyEvent.nativeKeyEvent)) {
                                     keyboardController?.hide()
                                     onMoveToResults()
                                 }
@@ -1381,7 +1384,7 @@ private fun SearchInputField(
                             val clearHistoryKey = RtlKeyUtils.getClearHistoryDpadKey(isRtl)
                             if (keyEvent.nativeKeyEvent.keyCode == clearHistoryKey) {
                                 if (clearHistoryFocusRequester != null) {
-                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                    if (leaveFieldKeyGate.shouldLeave(keyEvent.nativeKeyEvent)) {
                                         keyboardController?.hide()
                                         runCatching { clearHistoryFocusRequester.requestFocus() }
                                     }
