@@ -80,6 +80,7 @@
 
     <!-- MetaDetailsViewModel -->
     <string name="detail_added_to_library">Dodano do biblioteki</string>
+    <string name="cd_in_library">W bibliotece</string>
     <string name="detail_removed_from_library">Usunięto z biblioteki</string>
     <string name="detail_episode_marked_watched">Odcinek oznaczony jako obejrzany</string>
     <string name="detail_episode_marked_unwatched">Odcinek oznaczony jako nieobejrzany</string>
@@ -242,6 +243,7 @@
     <string name="audio_trailer_section">Zwiastun</string>
     <string name="audio_autoplay_trailers">Auto-odtwarzanie zwiastunów</string>
     <string name="audio_autoplay_trailers_sub">Automatycznie odtwarzaj zwiastuny na ekranie szczegółów po okresie bezczynności</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Automatycznie odtwarzaj zwiastuny na ekranie szczegółów i po zakończeniu odcinka. Wymaga addonu meta, który zwraca bezpośrednie strumienie zwiastunów, zwiastuny z YouTube nie są obsługiwane w tej wersji.</string>
     <string name="audio_trailer_delay">Opóźnienie zwiastuna</string>
     <string name="audio_section">Audio</string>
     <string name="audio_lang_default">Domyślny (plik multimedialny)</string>
@@ -434,6 +436,8 @@
     <string name="layout_section_content_desc">Kontroluj co pojawia się na stronie głównej i w wyszukiwarce.</string>
     <string name="layout_collapse_sidebar">Zwiń pasek boczny</string>
     <string name="layout_collapse_sidebar_sub">Ukryj pasek boczny domyślnie; pokaż po skupieniu.</string>
+    <string name="layout_hide_calendar">Ukryj kalendarz</string>
+    <string name="layout_hide_calendar_sub">Usuń Kalendarz z paska bocznego.</string>
     <string name="layout_hide_floating_pill">Ukryj pływający wskaźnik</string>
     <string name="layout_hide_floating_pill_sub">Ukryj pływający wskaźnik nawigacji na ekranie głównym.</string>
     <string name="layout_modern_sidebar">Nowoczesny pasek boczny</string>
@@ -475,6 +479,8 @@
     <string name="layout_next_up_furthest_episode_sub">Pokazuj następny odcinek na podstawie najdalszego obejrzanego. Wyłącz przy ponownym oglądaniu, aby używać ostatnio obejrzanego odcinka.</string>
     <string name="layout_show_unaired_next_up">Pokaż niewyemitowane odcinki</string>
     <string name="layout_show_unaired_next_up_sub">Uwzględnij nadchodzące odcinki w Kontynuuj oglądanie przed ich emisją.</string>
+    <string name="layout_show_premieres_in_cw">Pokaż premiery w Kontynuuj oglądanie</string>
+    <string name="layout_show_premieres_in_cw_sub">Pokaż pierwszy odcinek nowych seriali z biblioteki w Kontynuuj oglądanie.</string>
     <string name="layout_cw_card_style_card">Karta</string>
     <string name="layout_cw_card_style_wide">Szeroka</string>
     <string name="layout_cw_card_style_poster">Plakat</string>
@@ -495,7 +501,9 @@
     <string name="layout_fullscreen_hero_backdrop">Pełnoekranowe tło hero</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Rozciągnij tło hero na cały ekran.</string>
     <string name="layout_autoplay_trailer_sub">Odtwarzaj podgląd zwiastuna dla zaznaczonej treści gdy dostępny.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Odtwarzaj podgląd zwiastuna dla zaznaczonej treści gdy dostępny. Wymaga addonu meta, który zwraca bezpośrednie strumienie zwiastunów, zwiastuny z YouTube nie są obsługiwane w tej wersji.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Odtwarzaj zwiastun w rozszerzonym tle gdy dostępny.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Odtwarzaj zwiastun w rozszerzonym tle gdy dostępny. Wymaga addonu meta, który zwraca bezpośrednie strumienie zwiastunów, zwiastuny z YouTube nie są obsługiwane w tej wersji.</string>
     <string name="layout_trailer_muted">Odtwarzaj zwiastun bez dźwięku</string>
     <string name="layout_trailer_muted_sub_preview">Wycisz audio zwiastuna podczas podglądu auto-play.</string>
     <string name="layout_trailer_muted_sub_expanded">Wycisz audio zwiastuna w rozszerzonych kartach.</string>
@@ -551,6 +559,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Zawsze tło z logo dla poziomych plakatów</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignoruj poziomy plakat z dodatku i użyj tła z nakładką logo.</string>
+    <string name="layout_show_library_badge">Pokaż znacznik \"W bibliotece\"</string>
+    <string name="layout_show_library_badge_sub">Oznaczaj plakaty tytułów z biblioteki znacznikiem zakładki.</string>
     <string name="layout_hero_description_auto_scroll">Automatyczne przewijanie opisów</string>
     <string name="layout_hero_description_auto_scroll_sub">Powoli przewijaj długie opisy na ekranie głównym zamiast je ucinać.</string>
     <string name="web_custom_poster_title">Niestandardowe źródło plakatów</string>

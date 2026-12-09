@@ -168,6 +168,9 @@
     <string name="cw_airs_tomorrow">يُعرض غدًا</string>
     <plurals name="cw_airs_in_days">
         <item quantity="one">يُعرض بعد يوم</item>
+        <item quantity="two">يُعرض بعد يومين</item>
+        <item quantity="few">يُعرض بعد %d أيام</item>
+        <item quantity="many">يُعرض بعد %d يومًا</item>
         <item quantity="other">يُعرض بعد %d يوم</item>
     </plurals>
     <!-- Short versions for compact card styles (wide/poster) -->
@@ -176,6 +179,9 @@
     <string name="cw_airs_tomorrow_short">غدًا</string>
     <plurals name="cw_airs_in_days_short">
         <item quantity="one">بعد يوم</item>
+        <item quantity="two">بعد يومين</item>
+        <item quantity="few">بعد %d أيام</item>
+        <item quantity="many">بعد %d يومًا</item>
         <item quantity="other">بعد %d يوم</item>
     </plurals>
     <string name="cw_action_go_to_details">التفاصيل</string>
@@ -3019,8 +3025,11 @@
     <!-- Debrid: selection count + size range labels -->
     <string name="debrid_selection_count_any">أي عدد</string>
     <plurals name="debrid_selection_count_value">
-        <item quantity="one">%d محددة</item>
-        <item quantity="other">%d محددة</item>
+        <item quantity="one">عنصر واحد محدد</item>
+        <item quantity="two">عنصران محددان</item>
+        <item quantity="few">%d عناصر محددة</item>
+        <item quantity="many">%d عنصرًا محددًا</item>
+        <item quantity="other">%d عنصر محدد</item>
     </plurals>
     <string name="debrid_size_range_any">أي حجم</string>
     <string name="debrid_size_range_up_to">حتى %1$d جيجابايت</string>
@@ -3068,7 +3077,10 @@
     <string name="ambient_mode_timeout_subtitle">مدة الانتظار قبل بدء الوضع المحيطي</string>
     <plurals name="ambient_mode_timeout_minutes">
         <item quantity="one">دقيقة واحدة</item>
-        <item quantity="other">%1$d دقائق</item>
+        <item quantity="two">دقيقتان</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
     </plurals>
     <string name="ambient_mode_catalogs">القوائم</string>
     <string name="ambient_mode_catalogs_subtitle">اختر حتى 3 قوائم لعرض صورها</string>
@@ -3343,7 +3355,10 @@
     <string name="player_report_loading_issue">الإبلاغ عن مشكلة تحميل</string>
     <plurals name="player_report_loading_issue_prompt">
         <item quantity="one">ما زال التحميل جاريًا بعد ثانية واحدة</item>
-        <item quantity="other">ما زال التحميل جاريًا بعد %1$d ثوانٍ</item>
+        <item quantity="two">ما زال التحميل جاريًا بعد ثانيتين</item>
+        <item quantity="few">ما زال التحميل جاريًا بعد %1$d ثوانٍ</item>
+        <item quantity="many">ما زال التحميل جاريًا بعد %1$d ثانية</item>
+        <item quantity="other">ما زال التحميل جاريًا بعد %1$d ثانية</item>
     </plurals>
     <string name="profile_avatar_category_supporter">داعم</string>
     <string name="profile_background_custom">مخصص</string>
@@ -3512,8 +3527,11 @@
     <string name="player_disc_title_subtitles">ترجمة %1$s</string>
     <string name="player_disc_title_failed">تعذّر تشغيل هذا العنوان</string>
     <plurals name="player_disc_title_clips">
-        <item quantity="one">%d مقطع</item>
-        <item quantity="other">%d مقاطع</item>
+        <item quantity="one">مقطع واحد</item>
+        <item quantity="two">مقطعان</item>
+        <item quantity="few">%d مقاطع</item>
+        <item quantity="many">%d مقطعًا</item>
+        <item quantity="other">%d مقطع</item>
     </plurals>
     <string name="stream_test_error_prefix">خطأ: %1$s</string>
     <string name="stream_test_label_baseline">اتصال مفرد قياسي (خط الأساس)</string>

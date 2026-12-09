@@ -6,7 +6,8 @@ import org.junit.Test
 
 /**
  * A series reports the runtime of the show, not of the episode, so the percentage must not be scaled
- * by it. Only a film may carry a duration of its own, the player scales an episode row itself.
+ * by it. Only a film may carry a duration of its own, and no row carries a position: the player scales
+ * the percentage itself.
  */
 class SimklEpisodeRuntimeTest {
     private fun media(runtime: Int?) = SimklMedia(
@@ -45,7 +46,7 @@ class SimklEpisodeRuntimeTest {
     }
 
     @Test
-    fun `a movie row keeps the runtime it really has`() {
+    fun `a movie row keeps the runtime for the time left but makes no position from it`() {
         val session = SimklPlaybackSession(
             id = 2,
             progress = 50.0,
@@ -54,6 +55,8 @@ class SimklEpisodeRuntimeTest {
         )
         val entry = requireNotNull(session.toWatchProgress())
         assertEquals(120 * 60_000L, entry.duration)
-        assertEquals(60 * 60_000L, entry.position)
+        // The player places the percentage on the duration of the file it opens.
+        assertEquals(0L, entry.position)
+        assertEquals(50f, entry.progressPercent)
     }
 }

@@ -77,6 +77,35 @@ class BdavDtsHdReaderTest {
         return header.copyOf(length)
     }
 
+    /** A DTS-HD extension substream with static fields carrying [sampleRateIndex] and [channelCount]. */
+    private fun extensionWithStaticFields(length: Int, sampleRateIndex: Int, channelCount: Int): ByteArray {
+        val header = Bits()
+            .put(0x64582025, 32)
+            .put(0, 8) // user bits
+            .put(0, 2) // nExtSSIndex = 0
+            .put(0, 1) // bHeaderSizeType = 0 (8-bit header size, 16-bit frame size)
+            .put(31, 8) // header size - 1
+            .put((length - 1).toLong(), 16) // frame size - 1
+            .put(1, 1) // bStaticFieldsPresent = 1
+            .put(2, 2) // nuRefClockCode = 2 (48 kHz)
+            .put(0, 3) // nuExSSFrameDurationCode = 0 (512 samples)
+            .put(0, 1) // bTimeStampFlag = 0
+            .put(0, 3) // nuNumAudioPresnt = 0 (1 presentation)
+            .put(0, 3) // nuNumAssets = 0 (1 asset)
+            .put(0, 1) // nuActiveExSSMask (nExtSSIndex + 1 = 1 bit)
+            .put(0, 1) // bMixMetadataEnbl = 0
+            .put(0, 16) // nuAssetFsize (16 bits when bHeaderSizeType == 0)
+            .put(0, 12) // descriptor header skip (nuAssetDescriptFsize + nuAssetIndex)
+            .put(0, 1) // bPerStreamStaticFields = 0
+            .put(0, 1) // bTextInfo = 0
+            .put(0, 1) // bEmbeddedStereoFlag / extra text skip = 0
+            .put(0, 5) // nuBitResolution + bMaxSampleRate padding
+            .put(sampleRateIndex.toLong(), 4) // nuMaxSampleRate index (e.g. 14 = 96 kHz)
+            .put((channelCount - 1).toLong(), 8) // nuTotalNumChs - 1
+            .bytes()
+        return header.copyOf(length)
+    }
+
     private fun reader(output: CapturingOutput) = BdavDtsHdReader("eng", 0).also {
         it.createTracks(output, TsPayloadReader.TrackIdGenerator(0, 1))
     }
@@ -108,7 +137,8 @@ class BdavDtsHdReaderTest {
         assertEquals(listOf(1_000_000L, 1_010_667L), output.samples.map { it.timeUs })
         assertEquals(listOf(1092, 1092), output.samples.map { it.size })
         assertTrue(output.samples.all { it.flags == C.BUFFER_FLAG_KEY_FRAME })
-        assertEquals("the format never switches to the extension substream", 1, output.formats.size)
+        assertEquals("the format is emitted once as DTS-HD", 1, output.formats.size)
+        assertEquals(MimeTypes.AUDIO_DTS_HD, output.formats.single().sampleMimeType)
     }
 
     @Test fun `frames without their own timestamp follow the previous frame`() {
@@ -150,5 +180,27 @@ class BdavDtsHdReaderTest {
         assertNotNull(factory.createPayloadReader(0x85, esInfo(0x85)))
         assertNotNull(factory.createPayloadReader(0x86, esInfo(0x86)))
         assertNotNull(factory.createPayloadReader(0x83, esInfo(0x83)))
+    }
+
+    @Test fun `96 kHz 7_1 extension substream keeps core sample rate and picks up 8 channels`() {
+        val output = CapturingOutput()
+        val reader = reader(output)
+        // SAMPLE_RATE_BY_INDEX[14] = 96000 Hz in Media3 DtsUtil.
+        val ext96k71 = extensionWithStaticFields(length = 68, sampleRateIndex = 14, channelCount = 8)
+        reader.pes(1_000_000, core(1024), ext96k71, core(1024), ext96k71, end = true)
+
+        val format = output.formats.single()
+        assertEquals(MimeTypes.AUDIO_DTS_HD, format.sampleMimeType)
+        assertEquals(48_000, format.sampleRate)
+        assertEquals(8, format.channelCount)
+        // Core 512 samples at 48 kHz = 10_666 us (not halved to 5_333 us).
+        assertEquals(listOf(1_000_000L, 1_010_666L), output.samples.map { it.timeUs })
+    }
+
+    @Test fun `bdav ts payload reader flags allow non-IDR H264 keyframes`() {
+        val flags = PlayerMediaSourceFactory.BDAV_TS_PAYLOAD_READER_FLAGS
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES != 0)
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS != 0)
+        assertTrue(flags and DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM != 0)
     }
 }

@@ -163,6 +163,14 @@
         <item quantity="one">Tra %d giorno</item>
         <item quantity="other">Tra %d giorni</item>
     </plurals>
+<string name="cw_premiere">Prima TV</string>
+<string name="cw_premiere_date">Prima TV il %1$s</string>
+<string name="cw_premiere_today">Prima TV oggi</string>
+<string name="cw_premiere_tomorrow">Prima TV domani</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Prima TV tra %d giorno</item>
+        <item quantity="other">Prima TV tra %d giorni</item>
+    </plurals>
 <string name="cw_action_go_to_details">Vai ai dettagli</string>
 <string name="cw_action_start_from_beginning">Comincia dall\'inizio</string>
 <string name="cw_action_remove">Rimuovi</string>
@@ -963,6 +971,8 @@
 <string name="layout_cw_enabled_sub">Mostra la riga Continua a guardare nella schermata home.</string>
 <string name="layout_use_episode_thumbnails_cw">Usa miniature episodi in \"Continua a guardare\"</string>
 <string name="layout_use_episode_thumbnails_cw_sub">Usa le miniature degli episodi come immagine predefinita. Se disattivato, usa lo sfondo.</string>
+<string name="layout_use_episode_thumbnails_calendar">Usa le miniature degli episodi nel Calendario</string>
+<string name="layout_use_episode_thumbnails_calendar_sub">Le schede poster non mostrano le miniature degli episodi, quindi vale solo per il calendario degli episodi. Se disattivato, usa lo sfondo.</string>
 <string name="layout_blur_unwatched">Sfoca episodi non visti</string>
 <string name="layout_blur_unwatched_sub">Sfoca le miniature degli episodi finché non vengono visti per evitare spoiler.</string>
 <string name="layout_episode_options_overlay">Overlay opzioni episodio</string>
@@ -975,6 +985,8 @@
 <string name="layout_episode_options_overlay_blur_desc">Usa il layout a schermo intero con l\'immagine dell\'episodio sfocata.</string>
 <string name="layout_blur_cw_next_up">Sfoca non visti in Continua a guardare</string>
 <string name="layout_blur_cw_next_up_sub">Sfoca le miniature del prossimo episodio in Continua a guardare per evitare spoiler.</string>
+<string name="layout_blur_calendar">Sfoca i non visti nel Calendario</string>
+<string name="layout_blur_calendar_sub">Le schede poster non mostrano le miniature degli episodi, quindi vale solo per il calendario degli episodi.</string>
 <string name="layout_next_up_furthest_episode">Prossimo episodio dall\'ultimo raggiunto</string>
 <string name="layout_next_up_furthest_episode_sub">Mostra l\'episodio successivo basandosi su quello più avanti nella visione. Disattiva per i rewatch per usare invece l\'episodio guardato più di recente.</string>
 <string name="layout_show_unaired_next_up">Mostra episodi non ancora trasmessi</string>
@@ -1219,6 +1231,8 @@
 <string name="debrid_formatter_configure">Apri editor web</string>
 <string name="debrid_formatter_reset_title">Ripristina formattazione</string>
 <string name="debrid_formatter_reset_subtitle">Ripristina la formattazione predefinita della sorgente.</string>
+<string name="debrid_format_server_results">Usa per i media server</string>
+<string name="debrid_format_server_results_description">Mostra i risultati dei media server con questi template invece dei soliti dettagli.</string>
 <string name="debrid_formatter_qr_instruction">Scansiona questo codice QR con il telefono per configurare le impostazioni della sorgente Debrid.</string>
 <string name="settings_stream_badges_section">Stile Fusion</string>
 <string name="settings_stream_size_badges_title">Badge dimensioni</string>
@@ -2203,6 +2217,26 @@
 <string name="audio_dv_sub">Mappa Dolby Vision Profile 7 in HEVC standard per i dispositivi senza supporto DV hardware</string>
 
     <!-- SidebarNavigation / MainActivity -->
+<string name="calendar_title">Calendario</string>
+<string name="calendar_today">Oggi</string>
+<string name="calendar_tomorrow">Domani</string>
+<string name="calendar_yesterday">Ieri</string>
+<string name="calendar_updating">Aggiornamento…</string>
+<string name="calendar_empty_title">Nessun episodio in arrivo</string>
+<string name="calendar_empty_subtitle">Qui compaiono i nuovi episodi delle serie nella tua libreria e delle serie che stai guardando</string>
+<string name="calendar_view_month">Mese</string>
+<string name="calendar_view_agenda">Agenda</string>
+<string name="calendar_previous_month">Mese precedente</string>
+<string name="calendar_next_month">Mese successivo</string>
+<string name="calendar_day_empty">Niente in programmazione</string>
+<string name="calendar_aired">Trasmesso</string>
+<string name="calendar_upcoming">In arrivo</string>
+<string name="calendar_premiere">Prima TV</string>
+<string name="calendar_next_airing">Prossimo: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episodio</item>
+        <item quantity="other">%d episodi</item>
+    </plurals>
 <string name="nav_home">Home</string>
 <string name="nav_discover">Scopri</string>
 <string name="nav_search">Cerca</string>
@@ -2211,6 +2245,7 @@
 <string name="nav_movies">Film</string>
 <string name="nav_series">Serie TV</string>
 <string name="nav_settings">Impostazioni</string>
+<string name="nav_calendar">Calendario</string>
 <string name="action_select">Seleziona</string>
 <string name="settings_rounded_ui">Interfaccia arrotondata</string>
 <string name="cd_expand_sidebar">Espandi barra laterale</string>
@@ -2971,6 +3006,7 @@
 <string name="web_debrid_min_size_gb">Dimensione minima GB</string>
 <string name="web_debrid_max_size_gb">Dimensione massima GB</string>
 <string name="web_debrid_restore_default">Ripristina predefinito</string>
+<string name="web_debrid_preset_detailed">Preset dettagliato</string>
 <string name="web_debrid_save_settings">Salva impostazioni</string>
 <string name="web_debrid_status_load_error">Impossibile caricare le impostazioni Debrid</string>
 
@@ -3302,6 +3338,8 @@
     <string name="settings_p2p_clear_cache_done">Rimossi %1$s di dati torrent inattivi</string>
     <string name="settings_p2p_clear_cache_failed">Impossibile svuotare la cache torrent.</string>
     <string name="player_switch_to_mpv">Passa al lettore MPV</string>
+    <string name="player_play_without_audio">Riproduci comunque senza audio</string>
+    <string name="player_audio_unavailable_hint">La traccia audio di questo stream non può essere decifrata perché manca la chiave DRM. Puoi comunque guardare il video senza audio.</string>
     <string name="cd_remove_recent_search">Rimuovi %1$s dalle ricerche recenti</string>
     <string name="library_sort_released_desc">Data di uscita ↓</string>
     <string name="library_sort_released_asc">Data di uscita ↑</string>
@@ -3574,4 +3612,8 @@
     <string name="player_disc_title_extra">Contenuto extra · %1$d min</string>
     <string name="player_disc_title_subtitles">Sottotitoli %1$s</string>
     <string name="player_disc_title_failed">Impossibile riprodurre questo titolo</string>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d clip</item>
+        <item quantity="other">%d clip</item>
+    </plurals>
 </resources>

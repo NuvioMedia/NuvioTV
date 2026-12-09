@@ -5,10 +5,15 @@ import com.nuvio.tv.core.streams.StreamRankingPreset
 import com.nuvio.tv.core.streams.StreamRankingPresets
 import com.nuvio.tv.core.streams.StreamRankingSettings
 import com.nuvio.tv.core.usenet.ProviderTestResult
+import com.nuvio.tv.core.usenet.UsenetCriterion
+import com.nuvio.tv.core.usenet.options
+import com.nuvio.tv.core.usenet.titleRes
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
+import com.nuvio.tv.core.usenet.UsenetSearchMode
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.messageRes
+import com.nuvio.tv.core.usenet.normalizeUsenetAddonNameFormat
 import com.nuvio.tv.core.usenet.replaceOrAdd
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
@@ -63,6 +68,7 @@ class UsenetSourcesConfigServer(
             session.method == Method.POST && session.uri == "/api/ranking/preview" -> previewRanking(body)
             session.method == Method.POST && session.uri == "/api/providers" -> saveProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers" -> saveIndexer(body)
+            session.method == Method.POST && session.uri == "/api/addon-name-format" -> saveAddonNameFormat(body)
             session.method == Method.POST && session.uri == "/api/providers/test" -> testProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers/test" -> testIndexer(body)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
@@ -78,7 +84,9 @@ class UsenetSourcesConfigServer(
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         return ok(json.encodeToString(PhoneSources(
             providers = configuration.providers.map { PhoneProvider.of(it) },
-            indexers = configuration.indexers.map { PhoneIndexer.of(it) }
+            indexers = configuration.indexers.map { PhoneIndexer.of(it) },
+            addonNameFormat = configuration.addonNameFormat,
+            customAddonName = configuration.customAddonName
         )))
     }
 
@@ -99,14 +107,22 @@ class UsenetSourcesConfigServer(
                 else -> java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault())
             }) }
         return ok(json.encodeToString(PhoneRanking(configuration.ranking,
-            configuration.ranking.profile() ?: UsenetRankingPhone.original(configuration.sort), presets, languages)))
+            configuration.ranking.profile() ?: UsenetRankingPhone.original(configuration.sort), presets, languages,
+            PhoneFilterSettings.from(configuration), UsenetCriterion.entries.map {
+                PhoneFilterCategory(it, text(it.titleRes), it.options(configuration, text))
+            })))
     }
 
     private fun saveRanking(body: String): Response {
         if (setup.configuration() == null) return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         val input = parse<StreamRankingSettings>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
-        try { input.validate() } catch (e: IllegalArgumentException) { return invalidRanking(e) }
-        val saved = setup.save(text(R.string.usenet_ranking_title)) { it.copy(ranking = input) }
+        val edit = parse<PhoneFilterEdit>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
+        val saved = try {
+            input.validate()
+            setup.save(text(R.string.usenet_ranking_title)) { current ->
+                (edit.filters?.applyTo(current) ?: current).copy(ranking = input)
+            }
+        } catch (e: IllegalArgumentException) { return invalidRanking(e) }
         return if (saved) ok(json.encodeToString(Saved("ranking", text(R.string.usenet_phone_saved))))
         else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
     }
@@ -115,9 +131,7 @@ class UsenetSourcesConfigServer(
         val input = parse<RankingPreviewRequest>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_ranking_invalid)
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         return try {
-            ok(json.encodeToString(UsenetRankingPhone.preview(input, UsenetRankingPhone.original(configuration.sort),
-                configuration.indexers.groupBy { it.name.lowercase(java.util.Locale.ROOT) }
-                    .mapValues { (_, entries) -> entries.minOf { it.priority } })))
+            ok(json.encodeToString(UsenetRankingPhone.preview(input, configuration)))
         } catch (e: IllegalArgumentException) { invalidRanking(e) }
     }
 
@@ -156,6 +170,19 @@ class UsenetSourcesConfigServer(
         return ok(json.encodeToString(Tested(result == ProviderTestResult.SUCCESS, text(result.messageRes(anonymous)))))
     }
 
+    private fun saveAddonNameFormat(body: String): Response {
+        val input = parse<AddonNameFormatUpdate>(body)
+            ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_phone_format_invalid)
+        val format = normalizeUsenetAddonNameFormat(input.addonNameFormat)
+        val name = input.customAddonName?.trim()
+        val label = text(if (name == null) R.string.usenet_addon_name_format else R.string.usenet_phone_formatter)
+        val saved = setup.save(label) {
+            it.copy(addonNameFormat = format, customAddonName = name ?: it.customAddonName)
+        }
+        return if (saved) ok(json.encodeToString(SavedAddonNameFormat(format, name, text(R.string.usenet_phone_saved))))
+        else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+    }
+
     private fun testIndexer(body: String): Response {
         val input = parse<PhoneIndexer>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_invalid)
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
@@ -188,6 +215,8 @@ class UsenetSourcesConfigServer(
         newFixedLengthResponse(status, JSON, json.encodeToString(Failure(text(message))))
 
     @Serializable private data class Saved(val id: String, val message: String)
+    @Serializable private data class AddonNameFormatUpdate(val addonNameFormat: String, val customAddonName: String? = null)
+    @Serializable private data class SavedAddonNameFormat(val addonNameFormat: String, val customAddonName: String?, val message: String)
     @Serializable private data class Tested(val ok: Boolean, val message: String)
     @Serializable private data class Failure(val error: String)
 
@@ -222,7 +251,12 @@ class UsenetSourcesConfigServer(
 }
 
 @Serializable
-internal data class PhoneSources(val providers: List<PhoneProvider>, val indexers: List<PhoneIndexer>)
+internal data class PhoneSources(
+    val providers: List<PhoneProvider>,
+    val indexers: List<PhoneIndexer>,
+    val addonNameFormat: String,
+    val customAddonName: String
+)
 
 /** A provider as the phone sees it: the password is only ever sent from the phone, never to it. */
 @Serializable
@@ -274,7 +308,10 @@ internal data class PhoneIndexer(
     /** Shown in the list only: the URL with its API path. */
     val endpoint: String = "",
     /** Missing preserves an existing choice; -1 selects the global default, zero means unlimited. */
-    val fetchResultsLimit: Int? = null
+    val fetchResultsLimit: Int? = null,
+    val searchMode: UsenetSearchMode? = null,
+    val strictTitleMatching: Boolean? = null,
+    val rejectConflictingIds: Boolean? = null
 ) {
     /**
      * Edits [existing] like [PhoneProvider.merge]. The phone gets the URL without its query, which can
@@ -284,7 +321,9 @@ internal data class PhoneIndexer(
     fun merge(existing: UsenetIndexer?): UsenetIndexer? {
         val url = apiUrl.trim().let { if (existing != null && it == withoutQuery(existing.apiUrl)) existing.apiUrl else it }
         val edited = (existing ?: UsenetIndexer()).copy(name = name.trim(), apiUrl = url, apiPath = apiPath.trim(),
-            apiKey = apiKey.trim(), priority = priority,
+            apiKey = apiKey.trim(), priority = priority, searchMode = searchMode ?: existing?.searchMode ?: UsenetSearchMode.AUTO,
+            rejectConflictingIds = rejectConflictingIds ?: existing?.rejectConflictingIds ?: true,
+            strictTitleMatching = strictTitleMatching ?: existing?.strictTitleMatching ?: false,
             fetchResultsLimit = when (fetchResultsLimit) {
                 null -> existing?.fetchResultsLimit
                 -1 -> null
@@ -297,7 +336,9 @@ internal data class PhoneIndexer(
     companion object {
         fun of(indexer: UsenetIndexer) = PhoneIndexer(indexer.id, indexer.name, withoutQuery(indexer.apiUrl),
             indexer.apiPath, hasKey = indexer.apiKey.isNotEmpty(), priority = indexer.priority,
-            enabled = indexer.enabled, endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1)
+            enabled = indexer.enabled, searchMode = indexer.searchMode, strictTitleMatching = indexer.strictTitleMatching,
+            rejectConflictingIds = indexer.rejectConflictingIds,
+            endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1)
 
         private fun withoutQuery(url: String) = url.substringBefore('?')
     }

@@ -143,6 +143,14 @@
     <string name="cw_new_episode">Tập mới</string>
     <string name="cw_new_episode_short">Mới</string>
     <string name="cw_new_season">Mùa mới</string>
+    <string name="cw_premiere">Ra mắt</string>
+    <string name="cw_premiere_date">Ra mắt %1$s</string>
+    <string name="cw_premiere_today">Ra mắt hôm nay</string>
+    <string name="cw_premiere_tomorrow">Ra mắt ngày mai</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Ra mắt sau %d ngày</item>
+        <item quantity="other">Ra mắt sau %d ngày</item>
+    </plurals>
     <string name="cw_resume">Xem tiếp</string>
     <string name="cw_percent_watched">%1$d%% Đã xem</string>
     <string name="cw_hours_min_left">Còn %1$dg %2$dph</string>
@@ -859,7 +867,8 @@
     <string name="playback_chapter_title_sub">Hiển thị tên chương hiện tại phía trên thanh tiến trình.</string>
     <string name="audio_trailer_section">Trailer</string>
     <string name="audio_autoplay_trailers">Tự động phát trailer</string>
-    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trên màn hình chi tiết sau một khoảng thời gian không hoạt động</string>
+    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="audio_trailer_delay">Độ trễ trailer</string>
     <string name="audio_section">Âm thanh</string>
     <string name="audio_lang_default">Mặc định (tệp phương tiện)</string>
@@ -1106,6 +1115,8 @@
     <string name="layout_section_custom_poster_desc">Sử dụng ảnh hiển thị từ dịch vụ poster bên ngoài.</string>
     <string name="layout_collapse_sidebar">Thu gọn thanh bên</string>
     <string name="layout_collapse_sidebar_sub">Ẩn thanh bên theo mặc định; hiển thị khi đang chọn.</string>
+    <string name="layout_hide_calendar">Ẩn Lịch</string>
+    <string name="layout_hide_calendar_sub">Xóa Lịch khỏi thanh bên.</string>
     <string name="layout_hide_floating_pill">Ẩn thanh điều hướng nổi</string>
     <string name="layout_hide_floating_pill_sub">Ẩn chỉ báo điều hướng nổi trên màn hình chính.</string>
     <string name="layout_modern_sidebar">Thanh bên hiện đại</string>
@@ -1153,6 +1164,8 @@
     <string name="layout_cw_enabled_sub">Hiển thị hàng Tiếp tục xem trên màn hình chính.</string>
     <string name="layout_use_episode_thumbnails_cw">Dùng ảnh thu nhỏ tập phim trong Tiếp tục xem</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Dùng ảnh thu nhỏ tập phim làm hình ảnh mặc định. Khi tắt, sẽ dùng phông nền.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Dùng ảnh thu nhỏ tập phim trong Lịch</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Thẻ poster không hiển thị ảnh thu nhỏ của tập phim, nên tùy chọn này chỉ áp dụng cho lịch phát sóng tập phim. Khi tắt, sẽ dùng phông nền.</string>
     <string name="layout_season_posters">Poster từng mùa</string>
     <string name="layout_season_posters_sub">Hiển thị poster riêng cho từng mùa khi có sẵn thay vì thẻ văn bản.</string>
     <string name="layout_blur_unwatched">Làm mờ tập phim chưa xem</string>
@@ -1167,10 +1180,14 @@
     <string name="layout_episode_options_overlay_blur_desc">Sử dụng bố cục toàn màn hình với ảnh hiển thị tập phim được làm mờ.</string>
     <string name="layout_blur_cw_next_up">Làm mờ Chưa xem trong Tiếp tục xem</string>
     <string name="layout_blur_cw_next_up_sub">Làm mờ ảnh thu nhỏ tập tiếp theo trong Tiếp tục xem để tránh tiết lộ nội dung.</string>
+    <string name="layout_blur_calendar">Làm mờ Chưa xem trong Lịch</string>
+    <string name="layout_blur_calendar_sub">Thẻ poster không hiển thị ảnh thu nhỏ của tập phim, nên tùy chọn này chỉ áp dụng cho lịch phát sóng tập phim.</string>
     <string name="layout_next_up_furthest_episode">Tiếp theo từ tập xa nhất</string>
     <string name="layout_next_up_furthest_episode_sub">Hiển thị tập tiếp theo dựa trên tập xa nhất đã xem. Tắt khi xem lại để dùng tập vừa xem gần nhất.</string>
     <string name="layout_show_unaired_next_up">Hiển thị tập tiếp theo chưa phát sóng</string>
     <string name="layout_show_unaired_next_up_sub">Bao gồm các tập sắp phát sóng trong Tiếp tục xem trước khi phát sóng.</string>
+    <string name="layout_show_premieres_in_cw">Hiển thị mục Ra mắt trong Tiếp tục xem</string>
+    <string name="layout_show_premieres_in_cw_sub">Hiển thị tập đầu tiên của các loạt phim mới từ thư viện của bạn trong Tiếp tục xem.</string>
     <string name="layout_cw_card_style_card">Thẻ</string>
     <string name="layout_cw_card_style_wide">Ngang</string>
     <string name="layout_cw_card_style_poster">Poster</string>
@@ -1217,7 +1234,9 @@
     <string name="layout_autoplay_trailer">Tự động phát trailer</string>
     <string name="layout_autoplay_trailer_expanded">Tự động phát trailer trong Thẻ mở rộng</string>
     <string name="layout_autoplay_trailer_sub">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Phát trailer bên trong phông nền mở rộng khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Phát trailer trong phông nền mở rộng khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_trailer_muted">Phát trailer đã tắt tiếng</string>
     <string name="layout_trailer_muted_sub_preview">Tắt âm thanh trailer khi tự động phát bản xem trước.</string>
     <string name="layout_trailer_muted_sub_expanded">Tắt âm thanh trailer trong thẻ mở rộng.</string>
@@ -1513,6 +1532,8 @@
     <string name="debrid_formatter_configure">Mở trình chỉnh sửa web</string>
     <string name="debrid_formatter_reset_title">Đặt lại định dạng</string>
     <string name="debrid_formatter_reset_subtitle">Khôi phục định dạng nguồn mặc định.</string>
+    <string name="debrid_format_server_results">Sử dụng cho máy chủ đa phương tiện</string>
+    <string name="debrid_format_server_results_description">Hiển thị kết quả từ máy chủ đa phương tiện theo các mẫu này thay vì chi tiết thông thường.</string>
     <string name="debrid_formatter_qr_instruction">Quét mã QR này bằng điện thoại để cấu hình cài đặt nguồn Debrid.</string>
     <string name="settings_stream_badges_section">Kiểu Fusion</string>
     <string name="settings_stream_size_badges_title">Nhãn dung lượng</string>
@@ -1882,7 +1903,7 @@
 
     <string name="catalog_order_title">Sắp xếp lại danh mục Trang chủ</string>
     <string name="catalog_order_subtitle">Kiểm soát thứ tự hàng danh mục trên Trang chủ (Cổ điển + Hiện đại + Lưới).</string>
-    <string name="catalog_order_follow_addons">Theo thứ tự của các tiện ích</string>
+    <string name="catalog_order_follow_addons">Theo thứ tự các tiện ích</string>
     <string name="catalog_order_follow_addons_desc">Danh mục tuân theo thứ tự tệp kê khai của tiện ích. Bộ sưu tập vẫn có thể di chuyển được giữa các tiện ích.</string>
     <string name="catalog_order_empty">Chưa có danh mục Trang chủ nào.</string>
     <string name="catalog_order_disabled_on_home">Đã tắt trên Trang chủ</string>
@@ -2187,6 +2208,26 @@
 
     <string name="library_syncing">Đang đồng bộ thư viện Trakt\u2026</string>
     <string name="library_title">Thư viện</string>
+    <string name="calendar_title">Lịch</string>
+    <string name="calendar_today">Hôm nay</string>
+    <string name="calendar_tomorrow">Ngày mai</string>
+    <string name="calendar_yesterday">Hôm qua</string>
+    <string name="calendar_updating">Đang cập nhật…</string>
+    <string name="calendar_empty_title">Không có tập sắp phát sóng</string>
+    <string name="calendar_empty_subtitle">Các tập mới của loạt phim trong thư viện và chương trình bạn đang xem sẽ xuất hiện tại đây</string>
+    <string name="calendar_view_month">Tháng</string>
+    <string name="calendar_view_agenda">Danh sách</string>
+    <string name="calendar_previous_month">Tháng trước</string>
+    <string name="calendar_next_month">Tháng sau</string>
+    <string name="calendar_day_empty">Không có lịch phát sóng</string>
+    <string name="calendar_aired">Đã phát sóng</string>
+    <string name="calendar_upcoming">Sắp phát sóng</string>
+    <string name="calendar_premiere">Ra mắt</string>
+    <string name="calendar_next_airing">Tiếp theo: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d tập</item>
+        <item quantity="other">%d tập</item>
+    </plurals>
     <string name="library_filter_list">Danh sách</string>
     <string name="library_filter_type">Loại</string>
     <string name="library_filter_sort">Sắp xếp</string>
@@ -2566,6 +2607,7 @@
     <string name="nav_discover">Khám phá</string>
     <string name="nav_search">Tìm kiếm</string>
     <string name="nav_library">Thư viện</string>
+    <string name="nav_calendar">Lịch</string>
     <string name="nav_addons">Tiện ích</string>
     <string name="nav_movies">Phim</string>
     <string name="nav_series">Loạt phim</string>
@@ -3369,6 +3411,7 @@
     <string name="web_debrid_min_size_gb">Dung lượng tối thiểu (GB)</string>
     <string name="web_debrid_max_size_gb">Dung lượng tối đa (GB)</string>
     <string name="web_debrid_restore_default">Khôi phục mặc định</string>
+    <string name="web_debrid_preset_detailed">Mẫu chi tiết</string>
     <string name="web_debrid_save_settings">Lưu cài đặt</string>
     <string name="web_debrid_status_load_error">Không thể tải cài đặt Debrid</string>
 

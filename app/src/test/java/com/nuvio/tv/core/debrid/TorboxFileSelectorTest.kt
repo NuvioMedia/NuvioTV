@@ -2,6 +2,8 @@ package com.nuvio.tv.core.debrid
 
 import com.nuvio.tv.data.remote.dto.TorboxTorrentFileDto
 import com.nuvio.tv.domain.model.StreamClientResolve
+import com.nuvio.tv.domain.model.StreamClientResolveRaw
+import com.nuvio.tv.domain.model.StreamClientResolveStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -93,6 +95,105 @@ class TorboxFileSelectorTest {
         assertEquals(1, selector.selectFile(files, resolve(null, "Show.S01E01.mkv"), null, null)?.id)
         assertEquals(2, selector.selectFile(files, resolve(null), 1, 2)?.id)
     }
+
+    @Test
+    fun `folder name hint without extension selects nested video`() {
+        val release = "Movie 2026 4K 2160p WEB DL DUAL DDP5.1 H 265-GRP"
+        val files = listOf(
+            TorboxTorrentFileDto(id = 0, name = "$release/$release.mkv", shortName = null, absolutePath = null, mimeType = "video/x-matroska", size = 19_000),
+        )
+
+        assertEquals(0, selector.selectFile(files, resolve(null, release), null, null)?.id)
+    }
+
+    @Test
+    fun `extensionless release hint picks main video over sample`() {
+        val release = "Movie.2026.2160p.WEB-DL.DDP5.1.H.265-GRP"
+        val files = listOf(
+            file(id = 0, name = "$release/Sample/$release.sample.mkv", size = 50),
+            file(id = 1, name = "$release/$release.mkv", size = 19_000),
+        )
+
+        assertEquals(1, selector.selectFile(files, resolve(null, release), null, null)?.id)
+    }
+
+    @Test
+    fun `missed hint does not fall back to a lone playable sample`() {
+        val files = listOf(
+            file(id = 0, name = "Movie.2026/Movie.2026.rar", size = 19_000),
+            file(id = 1, name = "Movie.2026/Sample/Movie.2026.sample.mkv", size = 50),
+        )
+
+        assertNull(selector.selectFile(files, resolve(null, "Movie.2026.mkv"), null, null))
+    }
+
+    @Test
+    fun `missed hint does not select another episode when season is unknown`() {
+        val files = listOf(file(id = 0, name = "Show.S01E04.mkv", size = 900))
+
+        assertNull(selector.selectFile(files, resolve(null, "Show.S01E05.mkv"), null, 5))
+    }
+
+    @Test
+    fun `strict match on any hint wins over extensionless match`() {
+        val files = listOf(
+            file(id = 0, name = "Rel/Rel.mkv", size = 900),
+            file(id = 1, name = "Rel/Sample/Rel.mkv", size = 50),
+        )
+        val metadata = resolve(null, "Rel").copy(
+            stream = StreamClientResolveStream(raw = rawFilename("Rel/Rel.mkv")),
+        )
+
+        assertEquals(0, selector.selectFile(files, metadata, null, null)?.id)
+    }
+
+    @Test
+    fun `extensionless hint with folder matches only that folder`() {
+        val files = listOf(
+            file(id = 1, name = "Show/Season 1/Episode 02.mkv", size = 900),
+            file(id = 2, name = "Show/Season 2/Episode 02.mkv", size = 900),
+        )
+
+        assertEquals(2, selector.selectFile(files, resolve(null, "Season 2/Episode 02"), null, null)?.id)
+    }
+
+    @Test
+    fun `extensionless hint matches ampersand renamed file`() {
+        val files = listOf(
+            file(id = 0, name = "Tom and Jerry 2021 1080p/Tom and Jerry 2021 1080p.mkv", size = 900),
+        )
+
+        assertEquals(0, selector.selectFile(files, resolve(null, "Tom & Jerry 2021 1080p"), null, null)?.id)
+    }
+
+    @Test
+    fun `release hint ending in a video-like token still matches`() {
+        val release = "Movie.2026.720p.HD.TS"
+        val files = listOf(file(id = 0, name = "$release/$release.mkv", size = 900))
+
+        assertEquals(0, selector.selectFile(files, resolve(null, release), null, null)?.id)
+    }
+
+    @Test
+    fun `extensionless hint ignores unknown suffixes on extensionless files`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 0, name = "Movie.2026.1080p.Sample", shortName = null, absolutePath = null, mimeType = "video/x-matroska", size = 50),
+            file(id = 1, name = "Pack/Movie.2026.1080p.mkv", size = 900),
+        )
+
+        assertEquals(1, selector.selectFile(files, resolve(null, "Movie.2026.1080p"), null, null)?.id)
+    }
+
+    private fun rawFilename(filename: String) = StreamClientResolveRaw(
+        torrentName = null,
+        filename = filename,
+        size = null,
+        folderSize = null,
+        tracker = null,
+        indexer = null,
+        network = null,
+        parsed = null,
+    )
 
     private fun file(id: Int, name: String, size: Long): TorboxTorrentFileDto = TorboxTorrentFileDto(
         id = id,

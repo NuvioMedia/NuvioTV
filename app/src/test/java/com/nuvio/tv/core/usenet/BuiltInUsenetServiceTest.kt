@@ -2,6 +2,7 @@ package com.nuvio.tv.core.usenet
 
 import com.nuvio.tv.core.debrid.DebridStreamFormatter
 import com.nuvio.tv.core.debrid.DebridStreamTemplateEngine
+import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.domain.model.DebridSettings
 import com.nuvio.tv.data.remote.api.TmdbApi
@@ -9,10 +10,15 @@ import com.nuvio.tv.data.remote.api.TmdbAlternativeTitlesResponse
 import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.data.remote.api.TmdbMovieNamesResponse
 import com.nuvio.tv.data.remote.api.TmdbTranslationsResponse
+import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.flattenInSearchOrder
+import com.nuvio.tv.domain.repository.MetaRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -34,8 +40,8 @@ class BuiltInUsenetServiceTest {
                 UsenetRelease("Show.S01E03.1080p", "https://${indexer.id}.test/nzb/1", indexerId = indexer.id))
         }
         val groups = BuiltInUsenetService(client, mockk(), mockk()).search(config, "series", "tt123:1:3", null, null)
-            .toList().mapNotNull { it.group }
-        assertEquals(1, groups.last().streams.size)
+            .toList().mapNotNull { it.groups }
+        assertEquals(1, groups.last().flattenInSearchOrder().size)
         coVerify { client.search(hydra, any(), any(), 0) }
         coVerify { client.search(direct, any(), any(), 100) }
     }
@@ -56,7 +62,10 @@ class BuiltInUsenetServiceTest {
         val results = service.search(config, "series", "tt123:1:3", null, null).toList()
         assertEquals(1, results.count { it.failure != null })
         assertFalse(results.mapNotNull { it.failure }.joinToString().contains("secret-api-key"))
-        val stream = results.mapNotNull { it.group }.single().streams.single()
+        val group = results.mapNotNull { it.groups }.single().single()
+        val stream = group.streams.single()
+        assertEquals(good.name, group.addonName)
+        assertEquals(good.name, stream.addonName)
         assertTrue(stream.isUsenet())
         assertEquals(listOf("nntps://user:pass@news.test:563/20?priority=1"), stream.servers)
         coVerify { client.search(good, match { it.season == 1 && it.episode == 3 && it.imdbId == "tt123" }, any()) }
@@ -144,22 +153,62 @@ class BuiltInUsenetServiceTest {
     private fun showSeasons(vararg episodes: Pair<Int, Int>) = TmdbDetailsResponse(id = 42,
         seasons = episodes.map { (season, count) -> com.nuvio.tv.data.remote.api.TmdbSeasonSummary(season, count) })
 
+    @Test fun `original language filters use one shared lookup even for an ID search`() = runTest {
+        val indexer = UsenetIndexer(id = "one", name = "One", apiUrl = "https://one.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer),
+            audioLanguageFilters = UsenetFilterRules(required = listOf("original")))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(indexer) } returns NewznabCapabilities()
+        coEvery { client.search(indexer, any(), any()) } returns listOf(
+            release(indexer, "Movie.2020.French"), release(indexer, "Movie.2020.English"))
+        val tmdb = mockk<TmdbService>()
+        val api = mockk<TmdbApi>()
+        coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie", originalLanguage = "fr"))
+        val found = BuiltInUsenetService(client, tmdb, api).search(config, "movie", "tt1", null, null)
+            .toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
+        assertEquals(listOf("Movie.2020.French"), found.map { it.title })
+        coVerify(exactly = 1) { api.getMovieNames(10, any()) }
+    }
+
     @Test fun `every indexer is searched by default and repeated releases are kept unless hidden`() = runTest {
         val first = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api", priority = 1)
         val backup = UsenetIndexer(id = "c", name = "C", apiUrl = "https://c.test/api", priority = 2)
         val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(first, backup))
         val client = mockk<NewznabClient>()
         coEvery { client.capabilities(any()) } returns NewznabCapabilities()
-        coEvery { client.search(first, any(), any()) } returns listOf(release(first, "Movie.2020.1080p-GRP"))
+        coEvery { client.search(first, any(), any()) } returns
+            listOf(release(first, "Movie.2020.1080p-GRP"), release(first, "Movie.2020.480p-GRP"))
         coEvery { client.search(backup, any(), any()) } returns
             listOf(release(backup, "Movie 2020 1080p-GRP"), release(backup, "Movie.2020.720p-GRP"))
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
-        suspend fun names(config: UsenetSourceConfiguration) =
-            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams.map { it.title }
-        assertEquals(listOf("Movie.2020.1080p-GRP", "Movie 2020 1080p-GRP", "Movie.2020.720p-GRP"), names(config))
+        suspend fun groups(config: UsenetSourceConfiguration) =
+            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last()
+        val defaults = groups(config)
+        assertEquals(listOf("A", "C"), defaults.map { it.addonName })
+        assertEquals(
+            listOf("Movie.2020.1080p-GRP", "Movie 2020 1080p-GRP", "Movie.2020.720p-GRP", "Movie.2020.480p-GRP"),
+            defaults.flattenInSearchOrder().map { it.title }
+        )
         coVerify { client.search(backup, any(), any()) }
         // Hidden repeats keep the higher-priority indexer's copy.
-        assertEquals(listOf("Movie.2020.1080p-GRP", "Movie.2020.720p-GRP"), names(config.copy(hideDuplicates = true)))
+        assertEquals(
+            listOf("Movie.2020.1080p-GRP", "Movie.2020.720p-GRP", "Movie.2020.480p-GRP"),
+            groups(config.copy(hideDuplicates = true)).flattenInSearchOrder().map { it.title }
+        )
+        val prefixed = groups(config.copy(addonNameFormat = "usenet {indexer}"))
+        assertEquals(listOf("usenet A", "usenet C"), prefixed.map { it.addonName })
+        assertEquals(listOf("usenet A", "usenet C", "usenet C", "usenet A"), prefixed.flattenInSearchOrder().map { it.addonName })
+        val grouped = groups(config.copy(
+            customAddonName = "Nuvio Usenet",
+            addonNameFormat = "usenet {indexer.name}"
+        )).single()
+        assertEquals("Nuvio Usenet", grouped.addonName)
+        assertTrue(grouped.streams.all { it.addonGroupName == grouped.addonName })
+        assertEquals(listOf("usenet A", "usenet C", "usenet C", "usenet A"), grouped.streams.map { it.addonName })
+        val custom = groups(config.copy(addonNameFormat = "nuvio usenet")).single()
+        assertEquals("nuvio usenet", custom.addonName)
+        assertTrue(custom.streams.all { it.addonName == custom.addonName })
     }
 
     @Test fun `each indexer's search counts, and its releases count for it once played`() = runTest {
@@ -207,7 +256,7 @@ class BuiltInUsenetServiceTest {
             UsenetRelease("Movie.2019.COMPLETE.UHD.BLURAY-GRP", "https://a.test/nzb/1", size = 60L shl 30, indexerId = "a", indexerName = "A"),
             UsenetRelease("Movie.2019.2160p.BluRay.REMUX.HEVC-GRP", "https://a.test/nzb/2", indexerId = "a", indexerName = "A"))
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
-        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
         val disc = streams.single { it.title!!.contains("COMPLETE") }
         assertEquals(listOf("UHD BLU-RAY"), disc.badges.map { it.name })
         assertEquals(StreamBadge.STYLE_LABEL, disc.badges.single().tagStyle)
@@ -233,7 +282,7 @@ class BuiltInUsenetServiceTest {
         unplayable.record("https://a.test/api/nzb/Movie.2020.2160p-GRP", null, null,
             config.providers.map { it.serverUrl() }, "missing-article")
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>(), unplayable)
-        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
         assertEquals(listOf("Movie.2020.1080p-GRP", "Movie.2020.2160p-GRP"), streams.map { it.title })
         assertEquals(listOf(BuiltInUsenetService.UNAVAILABLE_LABEL), streams.last().badges.map { it.name })
         assertTrue(streams.first().badges.isEmpty())
@@ -255,7 +304,7 @@ class BuiltInUsenetServiceTest {
         outcomes.recordPlayed("https://a.test/api/nzb/Movie.2020.720p-GRP", null, null, config.providers.map { it.serverUrl() })
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>(), outcomes)
         suspend fun streams(config: UsenetSourceConfiguration) =
-            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
         val first = streams(config)
         assertEquals(listOf("Movie.2020.720p-GRP", "Movie.2020.2160p-GRP"), first.map { it.title })
         assertEquals(listOf(BuiltInUsenetService.AVAILABLE_LABEL), first.first().badges.map { it.name })
@@ -277,7 +326,7 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdb.ensureTmdbId(any(), any()) } returns "42"
         coEvery { tmdbApi.getTvDetails(42, any(), any()) } returns Response.success(showSeasons(1 to 9))
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
-        val stream = service.search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.group }.last().streams.single()
+        val stream = service.search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         assertEquals(listOf(BuiltInUsenetService.SEASON_PACK_LABEL), stream.badges.map { it.name })
         assertEquals("9.00 GB whole season (~1.00 GB per episode) • A • GRP", stream.description)
         // The size badge shows an episode's share once the season's episode count is known.
@@ -298,7 +347,7 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdb.ensureTmdbId(any(), any()) } returns "42"
         coEvery { tmdbApi.getTvDetails(42, any(), any()) } returns Response.success(showSeasons(0 to 4, 1 to 10, 2 to 12, 3 to 12))
         val stream = BuiltInUsenetService(client, tmdb, tmdbApi)
-            .search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.group }.last().streams.single()
+            .search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         assertEquals("34.00 GB whole pack (~1.00 GB per episode) • A • GRP", stream.description)
         assertEquals(1L shl 30, stream.behaviorHints?.videoSize)
     }
@@ -311,7 +360,7 @@ class BuiltInUsenetServiceTest {
         coEvery { client.search(indexer, any(), any()) } returns
             listOf(release(indexer, "Movie.2020.2160p-GRP"), release(indexer, "Movie.2020.720p-GRP"), release(indexer, "Movie.2020-GRP"))
         val names = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
-            .search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams.map { it.name }
+            .search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.name }
         assertEquals(listOf("4K", "720p", "Usenet"), names)
     }
 
@@ -327,7 +376,7 @@ class BuiltInUsenetServiceTest {
             formatter = DebridStreamFormatter(DebridStreamTemplateEngine()))
         suspend fun result(config: UsenetSourceConfiguration, settings: DebridSettings) =
             service.search(config, "movie", "tt1", null, null, debridSettings = settings).toList()
-                .mapNotNull { it.group }.last().streams.single()
+                .mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         val formatted = result(config.copy(useStreamFormatter = true), templates)
         assertEquals("2160p DV HDR10", formatted.name)
         assertEquals("DD+ 5.1 • GRP", formatted.description)
@@ -349,7 +398,7 @@ class BuiltInUsenetServiceTest {
         coEvery { client.search(slow, any(), any()) } coAnswers { kotlinx.coroutines.delay(slowDelay); listOf(release(slow, "Movie.2020.720p-B")) }
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
         suspend fun lists(config: UsenetSourceConfiguration) =
-            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.map { it.streams.size }
+            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.map { groups -> groups.sumOf { it.streams.size } }
         // Both answer within the wait: one complete list.
         assertEquals(listOf(2), lists(config))
         // Progressive: each answer shows.
@@ -375,11 +424,11 @@ class BuiltInUsenetServiceTest {
         }
         val shownAt = mutableListOf<Long>()
         val lists = BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt1:1:2", null, null)
-            .onEach { if (it.group != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.group }
+            .onEach { if (it.groups != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.groups }
         // Shown at once; the lookup timing out later changes nothing.
         assertEquals(listOf(0L), shownAt)
         // Without the count the 9 GB pack is over the 5 GB limit; the episode shows.
-        assertEquals(listOf("Show.S01E02.1080p-GRP"), lists.last().streams.map { it.title })
+        assertEquals(listOf("Show.S01E02.1080p-GRP"), lists.last().flattenInSearchOrder().map { it.title })
     }
 
     @Test fun `the list is arranged again when the episode count comes`() = runTest {
@@ -399,11 +448,11 @@ class BuiltInUsenetServiceTest {
         }
         val shownAt = mutableListOf<Long>()
         val lists = BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt1:1:2", null, null)
-            .onEach { if (it.group != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.group }
+            .onEach { if (it.groups != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.groups }
         assertEquals(listOf(0L, 1_000L), shownAt)
-        assertEquals(listOf("Show.S01E02.1080p-GRP"), lists.first().streams.map { it.title })
+        assertEquals(listOf("Show.S01E02.1080p-GRP"), lists.first().flattenInSearchOrder().map { it.title })
         // 1 GB per episode: the pack joins the list once the count came.
-        assertEquals(setOf("Show.S01E02.1080p-GRP", "Show.S01.1080p-GRP"), lists.last().streams.map { it.title }.toSet())
+        assertEquals(setOf("Show.S01E02.1080p-GRP", "Show.S01.1080p-GRP"), lists.last().flattenInSearchOrder().map { it.title }.toSet())
     }
 
     @Test fun `results show their release name unless turned off`() = runTest {
@@ -415,7 +464,7 @@ class BuiltInUsenetServiceTest {
             UsenetRelease("Movie.2020.1080p-GRP", "https://a.test/nzb/1", size = 2L shl 30, indexerId = indexer.id, indexerName = indexer.name))
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
         suspend fun description(config: UsenetSourceConfiguration) =
-            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams.single().description
+            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single().description
         assertEquals("Movie.2020.1080p-GRP\n2.00 GB • A", description(config))
         // Without the release name, its group ends the details.
         assertEquals("2.00 GB • A • GRP", description(config.copy(showReleaseNames = false)))
@@ -439,7 +488,7 @@ class BuiltInUsenetServiceTest {
         every { metas.getCachedMeta("movie", "tt1") } returns meta
         val service = BuiltInUsenetService(client, mockk(), mockk(), metas = metas)
         suspend fun stream(config: UsenetSourceConfiguration) =
-            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams.single()
+            service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         val shown = stream(config)
         assertEquals("4K Remux • DV HDR10+ • HEVC • T1", shown.name)
         assertEquals("$title\nTrueHD 7.1 Atmos • 60.00 GB • 72 Mbps • 3d • A", shown.description)
@@ -465,7 +514,7 @@ class BuiltInUsenetServiceTest {
                 com.nuvio.tv.core.streams.StreamBadgeSettings(showFileSizeBadges = sizes))
         }
         suspend fun details(sizes: Boolean) = BuiltInUsenetService(client, tmdb, tmdbApi, badgeSettings = badges(sizes))
-            .search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.group }.last().streams
+            .search(config, "series", "tt1:1:2", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
             .associate { it.title to it.description }
         assertEquals(mapOf("Show.S01E02.1080p-GRP" to "A • GRP",
             "Show.S01.1080p-GRP" to "9.00 GB whole season (~1.00 GB per episode) • A • GRP"), details(sizes = true))
@@ -484,7 +533,7 @@ class BuiltInUsenetServiceTest {
         coEvery { client.search(shared, any(), any()) } returns emptyList()
         coEvery { client.search(backup, any(), any()) } returns listOf(release(backup))
         val service = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
-        val streams = service.search(config, "movie", "tt1", null, null).toList().last().group!!.streams
+        val streams = service.search(config, "movie", "tt1", null, null).toList().last().groups!!.flattenInSearchOrder()
         assertEquals(listOf("Movie.2020.1080p\nA"), streams.map { it.description })
         coVerify { client.search(shared, any(), any()) }
         coVerify(exactly = 0) { client.capabilities(backup) }
@@ -492,7 +541,7 @@ class BuiltInUsenetServiceTest {
         // A failed or empty higher priority falls through to the next one.
         coEvery { client.search(first, any(), any()) } throws IllegalStateException("down")
         val fallback = service.search(config, "movie", "tt1", null, null).toList()
-        assertEquals(listOf("Movie.2020.1080p\nC"), fallback.mapNotNull { it.group }.last().streams.map { it.description })
+        assertEquals(listOf("Movie.2020.1080p\nC"), fallback.mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.description })
     }
 
     @Test fun `failed metadata lookup only fails indexers that need a title search`() = runTest {
@@ -507,7 +556,35 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdb.ensureTmdbId(any(), any()) } throws IllegalStateException("tmdb down")
         val results = BuiltInUsenetService(client, tmdb, mockk<TmdbApi>()).search(config, "movie", "tt1", null, null).toList()
         assertEquals(listOf("Titles: indexer search failed. Check the API URL, key and limits."), results.mapNotNull { it.failure })
-        assertEquals(listOf("Movie.2020.1080p\nIds"), results.mapNotNull { it.group }.last().streams.map { it.description })
+        assertEquals(listOf("Movie.2020.1080p\nIds"), results.mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.description })
+    }
+
+    @Test fun `forced indexers share the catalog show lookup when TMDB is offline and the cache is cold`() = runTest {
+        val first = UsenetIndexer(name = "First", apiUrl = "https://one.test/api", searchMode = UsenetSearchMode.FORCED_QUERY)
+        val second = first.copy(id = "second", name = "Second", apiUrl = "https://two.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(first, second))
+        val client = mockk<NewznabClient>()
+        val tmdb = mockk<TmdbService>()
+        coEvery { tmdb.ensureTmdbId("tt123:2:3", "series") } throws java.io.IOException("offline")
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        val meta = mockk<Meta> {
+            every { name } returns "The Show"
+            every { releaseInfo } returns "2020–"
+        }
+        val metas = mockk<MetaRepository>()
+        every { metas.getCachedMeta("series", "tt123") } returns null
+        every { metas.getMetaFromAllAddons("series", "tt123") } returns flowOf(NetworkResult.Success(meta))
+        for (indexer in config.indexers) {
+            coEvery { client.search(indexer, match { it.title == "The Show" && it.imdbId == null &&
+                it.season == 2 && it.episode == 3 }, any()) } returns listOf(
+                release(indexer, "The.Show.2020.S02E03.1080p"), release(indexer, "The.Show.1990.S02E03.1080p"))
+        }
+        val streams = BuiltInUsenetService(client, tmdb, mockk(), metas = metas)
+            .search(config, "series", "tt123:2:3", null, null).toList()
+            .mapNotNull { it.groups }.last().flattenInSearchOrder()
+        assertEquals(setOf("First", "Second"), streams.map { it.addonName }.toSet())
+        assertTrue(streams.all { it.title == "The.Show.2020.S02E03.1080p" })
+        verify(exactly = 1) { metas.getMetaFromAllAddons("series", "tt123") }
     }
 
     @Test fun `tvdb id is looked up for indexers that only search tv by tvdb`() = runTest {
@@ -523,7 +600,7 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdbApi.getTvExternalIds(1399, any()) } returns
             retrofit2.Response.success(com.nuvio.tv.data.remote.api.TmdbExternalIdsResponse(1399, "tt0944947", 121361))
         val results = BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt0944947:1:2", null, null).toList()
-        assertEquals(listOf("Show.S01E02.1080p\nTvdb"), results.mapNotNull { it.group }.last().streams.map { it.description })
+        assertEquals(listOf("Show.S01E02.1080p\nTvdb"), results.mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.description })
         coVerify { client.search(tvdbOnly, match { it.tvdbId == "121361" && it.episode == 2 }, any()) }
     }
 
@@ -547,14 +624,75 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdbApi.getMovieNames(10, any()) } returns
             Response.success(TmdbMovieNamesResponse(title = "The Movie", releaseDate = "2020-05-01"))
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
-        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().single().streams
         assertEquals(listOf("The.Movie.2020.1080p"), streams.map { it.title })
         coVerify { client.search(indexer, match { it.imdbId == null && it.tmdbId == null && it.title == "The Movie" && it.year == 2020 }, any()) }
 
         // A title search that also finds nothing is not repeated (the original title equals it here).
         coEvery { client.search(indexer, match { it.imdbId == null }, any()) } returns emptyList()
-        assertTrue(service.search(config, "movie", "tt1", null, null).toList().none { it.group != null })
+        assertTrue(service.search(config, "movie", "tt1", null, null).toList().none { it.groups != null })
         coVerify(exactly = 2) { client.search(indexer, match { it.imdbId == null }, any()) }
+    }
+
+    @Test fun `search modes select the supported requests and merge repeats before the limit`() = runTest {
+        val client = mockk<NewznabClient>()
+        val tmdb = mockk<TmdbService>()
+        val api = mockk<TmdbApi>()
+        coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie"))
+        val service = BuiltInUsenetService(client, tmdb, api)
+        val indexer = UsenetIndexer(name = "Index", apiUrl = "https://index.test/api")
+        val idHit = release(indexer, "Movie.2020.2160p")
+        val textHit = release(indexer, "Movie.2020.1080p")
+        val requested = mutableListOf<UsenetSearchRequest>()
+        var caps = NewznabCapabilities(movieParams = setOf("imdbid", "q"))
+        coEvery { client.capabilities(any()) } answers { caps }
+        coEvery { client.search(any(), capture(requested), any()) } answers {
+            val search = secondArg<UsenetSearchRequest>()
+            if (search.imdbId != null) listOf(idHit)
+            else {
+                assertNull(search.tmdbId)
+                assertNull(search.tvdbId)
+                assertEquals("Movie", search.title)
+                listOf(release(indexer, "Movie 2020 2160p"), textHit)
+            }
+        }
+        suspend fun search(mode: UsenetSearchMode): List<String?> {
+            requested.clear()
+            val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider),
+                indexers = listOf(indexer.copy(searchMode = mode)), maxResults = 2)
+            val group = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.single().single()
+            return group.streams.map { it.title }
+        }
+        assertEquals(listOf(idHit.title), search(UsenetSearchMode.AUTO))
+        assertEquals(listOf("tt1"), requested.map { it.imdbId })
+        assertEquals(listOf("Movie 2020 2160p", textHit.title), search(UsenetSearchMode.FORCED_QUERY))
+        assertEquals(listOf("Movie"), requested.map { it.title })
+        assertEquals(listOf(idHit.title, textHit.title), search(UsenetSearchMode.BOTH))
+        assertEquals(listOf("tt1", null), requested.map { it.imdbId })
+
+        caps = NewznabCapabilities(movieParams = setOf("q"))
+        assertEquals(listOf("Movie 2020 2160p", textHit.title), search(UsenetSearchMode.BOTH))
+        assertEquals(listOf("Movie"), requested.map { it.title })
+    }
+
+    @Test fun `both keeps matches when the other search fails`() = runTest {
+        val indexer = UsenetIndexer(name = "Index", apiUrl = "https://index.test/api", searchMode = UsenetSearchMode.BOTH)
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
+        val client = mockk<NewznabClient>()
+        val tmdb = mockk<TmdbService>()
+        val api = mockk<TmdbApi>()
+        coEvery { client.capabilities(indexer) } returns NewznabCapabilities()
+        coEvery { tmdb.ensureTmdbId("tt1", "movie") } returns "10"
+        coEvery { api.getMovieNames(10, any()) } returns Response.success(TmdbMovieNamesResponse(title = "Movie"))
+        val service = BuiltInUsenetService(client, tmdb, api)
+        suspend fun result() = service.search(config, "movie", "tt1", null, null).toList().single().groups!!.flattenInSearchOrder().single().title
+        coEvery { client.search(indexer, match { it.imdbId != null }, any()) } returns listOf(release(indexer, "Movie.2020.ID.Match"))
+        coEvery { client.search(indexer, match { it.imdbId == null }, any()) } throws IndexerCooldownException(100)
+        assertEquals("Movie.2020.ID.Match", result())
+        coEvery { client.search(indexer, match { it.imdbId != null }, any()) } throws IllegalStateException("ID search unavailable")
+        coEvery { client.search(indexer, match { it.imdbId == null }, any()) } returns listOf(release(indexer, "Movie.2020.Title.Match"))
+        assertEquals("Movie.2020.Title.Match", result())
     }
 
     @Test fun `the original title is searched when the id and the title find nothing`() = runTest {
@@ -572,7 +710,7 @@ class BuiltInUsenetServiceTest {
             originalTitle = original, releaseDate = "2017-05-02"))
         coEvery { tmdbApi.getMovieNames(10, any()) } returns details("La casa de papel")
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
-        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+        val streams = service.search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().single().streams
         assertEquals(listOf("La.Casa.de.Papel.2017.1080p"), streams.map { it.title })
         // The English title is still accepted when the query used the original one.
         coVerify { client.search(indexer, match { it.imdbId == null && it.title == "Money Heist" }, any()) }
@@ -580,7 +718,7 @@ class BuiltInUsenetServiceTest {
 
         // Indexers search Latin text, so an original title in another script is not searched.
         coEvery { tmdbApi.getMovieNames(10, any()) } returns details("ペーパー・ハウス")
-        assertTrue(service.search(config, "movie", "tt1", null, null).toList().none { it.group != null })
+        assertTrue(service.search(config, "movie", "tt1", null, null).toList().none { it.groups != null })
         coVerify(exactly = 0) { client.search(indexer, match { it.title == "ペーパー・ハウス" }, any()) }
     }
 
@@ -600,7 +738,7 @@ class BuiltInUsenetServiceTest {
             title = "Harry Potter and the Sorcerer's Stone", releaseDate = "2001-11-16"))
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
         suspend fun titles() = service.search(config, "movie", "tt0241527", null, null).toList()
-            .mapNotNull { it.group }.lastOrNull()?.streams.orEmpty().map { it.title }.toSet()
+            .mapNotNull { it.groups }.lastOrNull()?.flattenInSearchOrder().orEmpty().map { it.title }.toSet()
         assertEquals(setOf("Harry.Potter.and.the.Sorcerers.Stone.2001.1080p"), titles())
 
         // Without the film's year, the indexer's tags are trusted.
@@ -624,7 +762,7 @@ class BuiltInUsenetServiceTest {
             translations = TmdbTranslationsResponse(emptyList())))
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
         suspend fun titles() = service.search(config, "movie", "tt0167261", null, null).toList()
-            .mapNotNull { it.group }.lastOrNull()?.streams.orEmpty().map { it.title }.toSet()
+            .mapNotNull { it.groups }.lastOrNull()?.flattenInSearchOrder().orEmpty().map { it.title }.toSet()
         assertEquals(setOf("The.Lord.of.the.Rings.The.Two.Towers.2002.1080p"), titles())
 
         // An ID search that found only other films is asked again by title.
@@ -666,7 +804,7 @@ class BuiltInUsenetServiceTest {
         val (tmdb, tmdbApi) = suitsTmdb()
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
         suspend fun titles() = service.search(config, "series", "tt8084058:1:2", null, null).toList()
-            .mapNotNull { it.group }.last().streams.map { it.title }.toSet()
+            .mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.title }.toSet()
         assertEquals(setOf("Suits.2018.S01E02.1080p.NF.WEB-DL-TSRG"), titles())
         // Without the series of its name, only names with another year are another series'.
         coEvery { tmdbApi.searchTv(any(), "Suits") } throws java.io.IOException("offline")
@@ -704,7 +842,7 @@ class BuiltInUsenetServiceTest {
         coEvery { tmdbApi.getTvSeasonDetails(196322, 2, any(), any()) } returns season("A Quiet Life", "2026-08-27")
         val service = BuiltInUsenetService(client, tmdb, tmdbApi)
         suspend fun titles() = service.search(config, "series", "tt4159076:2:1", null, null).toList()
-            .mapNotNull { it.group }.last().streams.map { it.title }.toSet()
+            .mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.title }.toSet()
         assertEquals(setOf("Dark.Matter.S02E01.1080p.BluRay-ROVERS"), titles())
         coVerify(exactly = 0) { tmdbApi.getTvSeasonDetails(99, any(), any(), any()) }
         // Without the namesake's episode, the day a name was posted tells nothing.
@@ -725,10 +863,10 @@ class BuiltInUsenetServiceTest {
         }
         val shownAt = mutableListOf<Long>()
         val lists = BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt8084058:1:2", null, null)
-            .onEach { if (it.group != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.group }
+            .onEach { if (it.groups != null) shownAt += testScheduler.currentTime }.toList().mapNotNull { it.groups }
         assertEquals(listOf(0L, 1_000L), shownAt)
-        assertEquals(2, lists.first().streams.size)
-        assertEquals(listOf("Suits.2018.S01E02.1080p.NF.WEB-DL-TSRG"), lists.last().streams.map { it.title })
+        assertEquals(2, lists.first().flattenInSearchOrder().size)
+        assertEquals(listOf("Suits.2018.S01E02.1080p.NF.WEB-DL-TSRG"), lists.last().flattenInSearchOrder().map { it.title })
 
         // Metadata later than its few seconds changes nothing.
         shownAt.clear()
@@ -736,7 +874,7 @@ class BuiltInUsenetServiceTest {
             kotlinx.coroutines.delay(60_000); Response.success(koreanSuits())
         }
         BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt8084058:1:2", null, null)
-            .onEach { if (it.group != null) shownAt += testScheduler.currentTime }.toList()
+            .onEach { if (it.groups != null) shownAt += testScheduler.currentTime }.toList()
         assertEquals(1, shownAt.size)
     }
 
@@ -753,7 +891,7 @@ class BuiltInUsenetServiceTest {
             listOf(release(indexer, "Suits.2018.S01E02.1080p.NF.WEB-DL-TSRG"))
         val (tmdb, tmdbApi) = suitsTmdb()
         val streams = BuiltInUsenetService(client, tmdb, tmdbApi).search(config, "series", "tt8084058:1:2", null, null)
-            .toList().mapNotNull { it.group }.last().streams
+            .toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
         assertEquals(listOf("Suits.2018.S01E02.1080p.NF.WEB-DL-TSRG"), streams.map { it.title })
         coVerify { client.search(indexer, match { it.imdbId == null && it.title == "Suits" && it.episode == 2 }, any()) }
     }
@@ -766,7 +904,7 @@ class BuiltInUsenetServiceTest {
         coEvery { client.search(indexer, any(), any()) } returns listOf(
             release(indexer, "Movie.2020.2160p.WEB-DL-GRP"), release(indexer, "Movie.2020.1080p.BluRay-OTHER"))
         val streams = BuiltInUsenetService(client, mockk<TmdbService>(), mockk<TmdbApi>())
-            .search(config, "movie", "tt1", null, null).toList().mapNotNull { it.group }.last().streams
+            .search(config, "movie", "tt1", null, null).toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
         val played = streams.single { it.title == "Movie.2020.1080p.BluRay-OTHER" }
         assertEquals("${BuiltInUsenetService.GROUP_NAME}|movie.2020.1080p.bluray-other", played.behaviorHints?.bingeGroup)
         // Opened again with the binge group reused, the release that played is picked, not the first listed.
@@ -797,7 +935,7 @@ class BuiltInUsenetServiceTest {
         every { metas.getCachedMeta("series", "kitsu:49240") } returns meta
         // The catalog numbers the second season's first episode S1E1; the player passes that.
         val stream = BuiltInUsenetService(client, mockk(), mockk(), metas = metas)
-            .search(config, "series", "kitsu:49240:1", 1, 1).toList().mapNotNull { it.group }.last().streams.single()
+            .search(config, "series", "kitsu:49240:1", 1, 1).toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         coVerify { client.search(indexer, match { it.imdbId == "tt22248376" && it.season == 2 && it.episode == 1 }, any(), any()) }
         coVerify(exactly = 0) { client.search(indexer, match { it.season == 1 }, any(), any()) }
         // Its file in a pack is picked by the same numbering, whatever the player asks for.
@@ -815,7 +953,7 @@ class BuiltInUsenetServiceTest {
         val metas = mockk<com.nuvio.tv.domain.repository.MetaRepository>()
         val simkl = mockk<com.nuvio.tv.data.repository.SimklIdResolver>()
         val stream = BuiltInUsenetService(client, mockk(), mockk(), metas = metas, simkl = simkl)
-            .search(config, "series", "tt123:1:3", 1, 3, contentId = "tt123").toList().mapNotNull { it.group }.last().streams.single()
+            .search(config, "series", "tt123:1:3", 1, 3, contentId = "tt123").toList().mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         coVerify { client.search(indexer, match { it.imdbId == "tt123" && it.season == 1 && it.episode == 3 }, any(), any()) }
         coVerify(exactly = 0) { metas.getCachedMeta(any(), any()) }
         coVerify(exactly = 0) { metas.getMetaFromAllAddons(any(), any(), any()) }
@@ -864,7 +1002,7 @@ class BuiltInUsenetServiceTest {
             com.nuvio.tv.data.repository.SimklIdResolver.EpisodeMapping(animeEpisode = 1, tvdbSeason = 2, tvdbEpisode = 1))
         val stream = BuiltInUsenetService(client, mockk(), mockk(), metas = metas, simkl = simkl)
             .search(config, "series", "mal:52991:1", 1, 1, contentId = "mal:52991").toList()
-            .mapNotNull { it.group }.last().streams.single()
+            .mapNotNull { it.groups }.last().flattenInSearchOrder().single()
         coVerify { client.search(indexer, match { it.imdbId == "tt22248376" && it.season == 2 && it.episode == 1 }, any(), any()) }
         assertEquals(2 to 1, engineEpisode(stream, 1, 1))
     }
@@ -915,7 +1053,7 @@ class BuiltInUsenetServiceTest {
         coEvery { simkl.getEpisodeMapping(7, "anime") } returns emptyList()
         val results = BuiltInUsenetService(client, tmdb, mockk(), metas = metas, simkl = simkl)
             .search(config, "series", "kitsu:49240:1", 1, 1, contentId = "kitsu:49240").toList()
-        assertTrue(results.mapNotNull { it.group }.isEmpty())
+        assertTrue(results.mapNotNull { it.groups }.isEmpty())
         coVerify(exactly = 0) { client.search(any(), match { it.imdbId != null || it.tvdbId != null || it.tmdbId != null }, any(), any()) }
         coVerify(exactly = 0) { client.search(any(), match { it.title != null }, any(), any()) }
     }

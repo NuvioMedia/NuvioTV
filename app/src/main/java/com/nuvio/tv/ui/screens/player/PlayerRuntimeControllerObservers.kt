@@ -750,6 +750,8 @@ internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Playe
     val target = when {
         duration > 0L -> saved.resolveResumePosition(duration)
         saved.position > 0L -> saved.position
+        // The stream reports no duration, so the provider's runtime is the only estimate left.
+        saved.isPercentOnlyResume() -> saved.resolveResumePosition(saved.duration)
         else -> 0L
     }
 
@@ -763,6 +765,8 @@ internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Playe
 internal fun PlayerRuntimeController.resolvePendingInitialResumePosition(): Long {
     val saved = pendingResumeProgress ?: return 0L
     val target = when {
+        // Placed on the stream's own duration once the player knows it.
+        saved.isPercentOnlyResume() -> 0L
         saved.duration > 0L -> saved.resolveResumePosition(saved.duration)
         saved.position > 0L -> saved.position
         else -> 0L

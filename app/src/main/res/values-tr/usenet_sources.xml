@@ -66,6 +66,8 @@
     <string name="usenet_hide_duplicates">Tekrarlanan sürümleri gizle</string>
     <string name="usenet_show_release_names">Sürüm adlarını göster</string>
     <string name="usenet_show_release_names_description">Her sonucun sürüm adını ayrıntılarının üzerinde göster. Gizliyken ayrıntılar sürüm grubuyla biter.</string>
+    <string name="usenet_stream_formatter">Debrid biçimlendirmesini kullan</string>
+    <string name="usenet_stream_formatter_description">Her sonucu her zamanki ayrıntıları yerine, Debrid kaynakları gibi Bağlı Servisler → Biçimlendirme şablonlarıyla göster.</string>
     <string name="usenet_hide_duplicates_description">Birkaç indeksleyicide bulunan sürümü yalnızca en yüksek öncelikli indeksleyiciden bir kez göster.</string>
     <string name="usenet_provider_test">Sağlayıcıyı test et</string>
     <string name="usenet_provider_test_running">Sağlayıcıya bağlanılıyor…</string>
