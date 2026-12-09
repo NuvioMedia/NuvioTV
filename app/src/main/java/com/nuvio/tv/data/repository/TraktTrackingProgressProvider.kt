@@ -147,9 +147,12 @@ class TraktTrackingProgressProvider @Inject constructor(
 
     private fun Flow<List<WatchProgress>>.inAddonNumbering(): Flow<List<WatchProgress>> =
         transformLatest { items ->
-            emit(items.map(::withKnownAddonEpisode))
-            if (resolveAddonEpisodes(items)) emit(items.map(::withKnownAddonEpisode))
+            emit(items.map(::withKnownPlaybackEpisode))
+            if (resolveAddonEpisodes(items.filterNot { it.isCompleted() })) emit(items.map(::withKnownPlaybackEpisode))
         }
+
+    private fun withKnownPlaybackEpisode(progress: WatchProgress): WatchProgress =
+        if (progress.isCompleted()) progress else withKnownAddonEpisode(progress)
 
     private suspend fun resolveAddonEpisodes(items: List<WatchProgress>): Boolean {
         val pending = items.filter { progress ->
