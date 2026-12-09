@@ -65,6 +65,8 @@ private object FixedMotionDurationScale : MotionDurationScale {
  *
  * [onScrollHoldChanged] is true while the first scroll pass is still running, so callers
  * can delay replacing the text (e.g. a carousel auto-advance) until it has been read.
+ *
+ * [onOverflowChanged] reports whether the text runs past [maxLines], scrolling or not.
  */
 @Composable
 fun AutoScrollingText(
@@ -75,9 +77,11 @@ fun AutoScrollingText(
     autoScrollEnabled: Boolean,
     modifier: Modifier = Modifier,
     paused: () -> Boolean = { false },
-    onScrollHoldChanged: (Boolean) -> Unit = {}
+    onScrollHoldChanged: (Boolean) -> Unit = {},
+    onOverflowChanged: (Boolean) -> Unit = {}
 ) {
     val currentOnScrollHoldChanged by rememberUpdatedState(onScrollHoldChanged)
+    val currentOnOverflowChanged by rememberUpdatedState(onOverflowChanged)
     DisposableEffect(Unit) {
         onDispose { currentOnScrollHoldChanged(false) }
     }
@@ -85,7 +89,7 @@ fun AutoScrollingText(
     // Re-checked for each text, so turning animations back on takes effect on the next title.
     var animationsDisabled by remember(text) { mutableStateOf(false) }
     if (!autoScrollEnabled || animationsDisabled) {
-        EllipsizedText(text, style, color, maxLines, modifier)
+        EllipsizedText(text, style, color, maxLines, modifier, currentOnOverflowChanged)
         LaunchedEffect(text) { currentOnScrollHoldChanged(false) }
         return
     }
@@ -106,11 +110,12 @@ fun AutoScrollingText(
         }
 
         if (layout == null || layout.lineCount <= maxLines) {
-            EllipsizedText(text, style, color, maxLines, Modifier)
+            EllipsizedText(text, style, color, maxLines, Modifier, currentOnOverflowChanged)
             LaunchedEffect(text) { currentOnScrollHoldChanged(false) }
             return@BoxWithConstraints
         }
 
+        LaunchedEffect(layout) { currentOnOverflowChanged(true) }
         val density = LocalDensity.current
         val viewportPx = layout.getLineBottom(maxLines - 1)
         val overflowPx = layout.size.height - viewportPx
@@ -217,7 +222,8 @@ private fun EllipsizedText(
     style: TextStyle,
     color: Color,
     maxLines: Int,
-    modifier: Modifier
+    modifier: Modifier,
+    onOverflowChanged: (Boolean) -> Unit = {}
 ) {
     Text(
         text = text,
@@ -225,6 +231,7 @@ private fun EllipsizedText(
         color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result -> onOverflowChanged(result.hasVisualOverflow) },
         modifier = modifier
     )
 }

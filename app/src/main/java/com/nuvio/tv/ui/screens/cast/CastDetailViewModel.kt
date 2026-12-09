@@ -54,6 +54,10 @@ class CastDetailViewModel @Inject constructor(
     private val _creditImdbIds = MutableStateFlow<Map<String, String>>(emptyMap())
     val creditImdbIds: StateFlow<Map<String, String>> = _creditImdbIds.asStateFlow()
 
+    // Same setting as the Home hero, so long biographies scroll the same way descriptions do there.
+    private val _biographyAutoScrollEnabled = MutableStateFlow(false)
+    val biographyAutoScrollEnabled: StateFlow<Boolean> = _biographyAutoScrollEnabled.asStateFlow()
+
     private val _posterCardCornerRadiusDp = MutableStateFlow(12)
     val posterCardCornerRadiusDp: StateFlow<Int> = _posterCardCornerRadiusDp.asStateFlow()
 
@@ -64,6 +68,10 @@ class CastDetailViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.posterCardCornerRadiusDp
                 .collect { _posterCardCornerRadiusDp.value = it }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled
+                .collect { _biographyAutoScrollEnabled.value = it }
         }
     }
 

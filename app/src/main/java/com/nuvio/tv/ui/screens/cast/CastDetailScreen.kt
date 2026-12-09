@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.cast
 
+import com.nuvio.tv.ui.components.AutoScrollingText
 import com.nuvio.tv.ui.util.isRtlLayout
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -163,6 +164,7 @@ fun CastDetailScreen(
                         onNavigateToDetail = onNavigateToDetail,
                         posterOptions = viewModel.posterOptions,
                         posterCardCornerRadiusDp = viewModel.posterCardCornerRadiusDp.collectAsState().value,
+                        biographyAutoScrollEnabled = viewModel.biographyAutoScrollEnabled.collectAsState().value,
                         isItemWatched = { item ->
                             val watchedIds = if (item.apiType == "movie") watchedMovieIds else watchedSeriesIds
                             item.id in watchedIds || creditImdbIds[item.id]?.let { it in watchedIds } == true
@@ -192,6 +194,7 @@ private fun CastDetailContent(
     onNavigateToDetail: (itemId: String, itemType: String, addonBaseUrl: String?) -> Unit,
     posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     posterCardCornerRadiusDp: Int = 12,
+    biographyAutoScrollEnabled: Boolean = false,
     isItemWatched: (MetaPreview) -> Boolean = { false }
 ) {
     val backgroundColor = NuvioTheme.colors.Background
@@ -349,6 +352,7 @@ private fun CastDetailContent(
                             isBiographyExpanded = isBiographyExpanded,
                             isBiographyTruncated = isBiographyTruncated,
                             onBiographyTruncationChanged = { isBiographyTruncated = it },
+                            biographyAutoScrollEnabled = biographyAutoScrollEnabled,
                             onPortraitClick = {
                                 if (isBiographyExpanded || isBiographyTruncated) {
                                     onBiographyExpandedChange(!isBiographyExpanded)
@@ -514,6 +518,7 @@ private fun HeroSection(
     isBiographyExpanded: Boolean,
     isBiographyTruncated: Boolean,
     onBiographyTruncationChanged: (Boolean) -> Unit,
+    biographyAutoScrollEnabled: Boolean,
     onPortraitClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -709,7 +714,7 @@ private fun HeroSection(
                         color = NuvioTheme.colors.TextTertiary
                     )
                 } else {
-                    Text(
+                    AutoScrollingText(
                         text = bio,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             lineHeight = 20.sp,
@@ -717,10 +722,10 @@ private fun HeroSection(
                         ),
                         color = NuvioTheme.colors.TextSecondary,
                         maxLines = 5,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { result ->
-                            if (result.hasVisualOverflow != isBiographyTruncated) {
-                                onBiographyTruncationChanged(result.hasVisualOverflow)
+                        autoScrollEnabled = biographyAutoScrollEnabled,
+                        onOverflowChanged = { overflows ->
+                            if (overflows != isBiographyTruncated) {
+                                onBiographyTruncationChanged(overflows)
                             }
                         }
                     )
