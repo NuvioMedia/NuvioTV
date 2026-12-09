@@ -1,6 +1,8 @@
 package com.nuvio.tv.data.trakt
 
 import javax.inject.Inject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 class TraktSyncEngine internal constructor(
     private val remote: TraktSyncRemote,
@@ -9,14 +11,14 @@ class TraktSyncEngine internal constructor(
     @Inject
     constructor(remote: TraktSyncRemote) : this(remote, System::currentTimeMillis)
 
-    suspend fun synchronize(current: TraktSyncSnapshot): TraktSyncSnapshot {
+    suspend fun synchronize(current: TraktSyncSnapshot): TraktSyncSnapshot = coroutineScope {
         val activities = remote.fetchActivities()
         val previous = current.activities
         if (!current.isInitialized || previous == null || current.schemaVersion < TRAKT_SNAPSHOT_SCHEMA_VERSION) {
-            return initialSync(activities)
+            return@coroutineScope initialSync(activities)
         }
         if (activities.all != null && activities.all == previous.all && current.ratings != null) {
-            return current.copy(activities = activities, lastCheckedAtEpochMs = nowEpochMs())
+            return@coroutineScope current.copy(activities = activities, lastCheckedAtEpochMs = nowEpochMs())
         }
 
         val moviesChanged = activities.moviesWatchedAt != previous.moviesWatchedAt
@@ -32,40 +34,44 @@ class TraktSyncEngine internal constructor(
             activities.showsRatedAt != previous.showsRatedAt ||
             activities.episodesRatedAt != previous.episodesRatedAt
 
-        val watchedMovies = if (moviesChanged) remote.fetchWatchedMovies() else current.watchedMovies
-        val watchedShows = if (episodesChanged) remote.fetchWatchedShows() else current.watchedShows
-        val playback = if (playbackChanged) remote.fetchPlayback() else current.playback
-        val droppedShows = if (droppedChanged) remote.fetchDroppedShows() else current.droppedShows
-        val ratings = if (ratingsChanged) remote.fetchRatings() else current.ratings
-        val now = nowEpochMs()
-        return current.copy(
+        val watchedMovies = async { if (moviesChanged) remote.fetchWatchedMovies() else current.watchedMovies }
+        val watchedShows = async { if (episodesChanged) remote.fetchWatchedShows() else current.watchedShows }
+        val playback = async { if (playbackChanged) remote.fetchPlayback() else current.playback }
+        val droppedShows = async { if (droppedChanged) remote.fetchDroppedShows() else current.droppedShows }
+        val ratings = async { if (ratingsChanged) remote.fetchRatings() else current.ratings }
+        val updated = current.copy(
             activities = activities,
-            watchedMovies = watchedMovies,
-            watchedShows = watchedShows,
-            playback = playback,
-            droppedShows = droppedShows,
-            ratings = ratings,
-            lastSyncedAtEpochMs = now,
-            lastCheckedAtEpochMs = now
+            watchedMovies = watchedMovies.await(),
+            watchedShows = watchedShows.await(),
+            playback = playback.await(),
+            droppedShows = droppedShows.await(),
+            ratings = ratings.await()
         )
+        val now = nowEpochMs()
+        updated.copy(lastSyncedAtEpochMs = now, lastCheckedAtEpochMs = now)
     }
 
-    private suspend fun initialSync(activities: TraktSyncActivities): TraktSyncSnapshot {
-        val watchedMovies = remote.fetchWatchedMovies()
-        val watchedShows = remote.fetchWatchedShows()
-        val playback = remote.fetchPlayback()
-        val droppedShows = remote.fetchDroppedShows()
-        val ratings = remote.fetchRatings()
+    private suspend fun initialSync(activities: TraktSyncActivities): TraktSyncSnapshot = coroutineScope {
+        val watchedMovies = async { remote.fetchWatchedMovies() }
+        val watchedShows = async { remote.fetchWatchedShows() }
+        val playback = async { remote.fetchPlayback() }
+        val droppedShows = async { remote.fetchDroppedShows() }
+        val ratings = async { remote.fetchRatings() }
+        val fetchedMovies = watchedMovies.await()
+        val fetchedShows = watchedShows.await()
+        val fetchedPlayback = playback.await()
+        val fetchedDropped = droppedShows.await()
+        val fetchedRatings = ratings.await()
         val now = nowEpochMs()
-        return TraktSyncSnapshot(
+        TraktSyncSnapshot(
             schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
             isInitialized = true,
             activities = activities,
-            watchedMovies = watchedMovies,
-            watchedShows = watchedShows,
-            playback = playback,
-            droppedShows = droppedShows,
-            ratings = ratings,
+            watchedMovies = fetchedMovies,
+            watchedShows = fetchedShows,
+            playback = fetchedPlayback,
+            droppedShows = fetchedDropped,
+            ratings = fetchedRatings,
             lastSyncedAtEpochMs = now,
             lastCheckedAtEpochMs = now
         )

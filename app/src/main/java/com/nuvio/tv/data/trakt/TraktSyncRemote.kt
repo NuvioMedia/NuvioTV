@@ -12,6 +12,11 @@ import com.nuvio.tv.data.repository.TraktAuthService
 import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import retrofit2.Response
 
 interface TraktSyncRemote {
@@ -27,6 +32,8 @@ class TraktApiSyncRemote @Inject constructor(
     private val api: TraktApi,
     private val authService: TraktAuthService
 ) : TraktSyncRemote {
+    private val requestPermits = Semaphore(MAX_CONCURRENT_REQUESTS)
+
     override suspend fun fetchActivities(): TraktSyncActivities =
         request { auth -> api.getLastActivities(auth) }?.toSyncActivities()
             ?: throw IOException("Trakt returned no activities")
@@ -42,7 +49,7 @@ class TraktApiSyncRemote @Inject constructor(
         }.mapNotNull(TraktWatchedShowItemDto::toSyncShow)
 
     override suspend fun fetchPlayback(): List<TraktSyncPlayback> =
-        PLAYBACK_TYPES.flatMap { type ->
+        PLAYBACK_TYPES.inParallel { type ->
             paged(PLAYBACK_PAGE_LIMIT) { auth, page ->
                 api.getPlayback(auth, type = type, page = page, limit = PLAYBACK_PAGE_LIMIT)
             }.mapNotNull(TraktPlaybackItemDto::toSyncPlayback)
@@ -58,14 +65,14 @@ class TraktApiSyncRemote @Inject constructor(
         }
 
     private suspend fun <T> request(call: suspend (String) -> Response<T>): T? {
-        val response = authService.executeAuthorizedRequest(call)
+        val response = requestPermits.withPermit { authService.executeAuthorizedRequest(call) }
             ?: throw IOException("Trakt request was not sent")
         if (!response.isSuccessful) throw IOException("Trakt request failed with ${response.code()}")
         return response.body()
     }
 
     override suspend fun fetchRatings(): List<TraktSyncRating> =
-        RATING_TYPES.flatMap { type ->
+        RATING_TYPES.inParallel { type ->
             paged(RATINGS_PAGE_LIMIT) { auth, page ->
                 api.getRatings(auth, type = type, page = page, limit = RATINGS_PAGE_LIMIT)
             }.mapNotNull(TraktRatingItemDto::toSyncRating)
@@ -75,28 +82,45 @@ class TraktApiSyncRemote @Inject constructor(
         limit: Int,
         call: suspend (authorization: String, page: Int) -> Response<List<T>>
     ): List<T> {
-        val items = mutableListOf<T>()
-        var page = 1
-        while (page <= MAX_PAGES) {
-            val response = authService.executeAuthorizedRequest { auth -> call(auth, page) }
-                ?: throw IOException("Trakt request was not sent")
-            if (!response.isSuccessful) throw IOException("Trakt request failed with ${response.code()}")
-            val pageItems = response.body().orEmpty()
-            items += pageItems
-            val pageCount = response.headers()["X-Pagination-Page-Count"]?.toIntOrNull()
-            if (pageItems.isEmpty() || (pageCount != null && page >= pageCount) || (pageCount == null && pageItems.size < limit)) {
-                return items
+        val (first, pageCount) = fetchPage(1, call)
+        if (first.isEmpty()) return first
+        if (pageCount == null) {
+            val items = first.toMutableList()
+            var page = 1
+            var last = first
+            while (last.size >= limit) {
+                page += 1
+                if (page > MAX_PAGES) throw IOException("Trakt pagination exceeded $MAX_PAGES pages")
+                last = fetchPage(page, call).first
+                items += last
             }
-            page += 1
+            return items
         }
-        throw IOException("Trakt pagination exceeded $MAX_PAGES pages")
+        if (pageCount > MAX_PAGES) throw IOException("Trakt pagination exceeded $MAX_PAGES pages")
+        if (pageCount <= 1) return first
+        return first + (2..pageCount).toList().inParallel { page -> fetchPage(page, call).first }
     }
+
+    private suspend fun <T> fetchPage(
+        page: Int,
+        call: suspend (authorization: String, page: Int) -> Response<List<T>>
+    ): Pair<List<T>, Int?> {
+        val response = requestPermits.withPermit {
+            authService.executeAuthorizedRequest { auth -> call(auth, page) }
+        } ?: throw IOException("Trakt request was not sent")
+        if (!response.isSuccessful) throw IOException("Trakt request failed with ${response.code()}")
+        return response.body().orEmpty() to response.headers()["X-Pagination-Page-Count"]?.toIntOrNull()
+    }
+
+    private suspend fun <A, B> List<A>.inParallel(block: suspend (A) -> List<B>): List<B> =
+        coroutineScope { map { item -> async { block(item) } }.awaitAll().flatten() }
 
     private companion object {
         const val WATCHED_PAGE_LIMIT = 250
-        const val PLAYBACK_PAGE_LIMIT = 100
-        const val HIDDEN_PAGE_LIMIT = 1000
-        const val RATINGS_PAGE_LIMIT = 1000
+        const val PLAYBACK_PAGE_LIMIT = 250
+        const val HIDDEN_PAGE_LIMIT = 250
+        const val RATINGS_PAGE_LIMIT = 250
+        const val MAX_CONCURRENT_REQUESTS = 4
         const val MAX_PAGES = 1_000
         const val WATCHED_MOVIES_EXTENDED = "full"
         const val WATCHED_SHOWS_EXTENDED = "full,progress"

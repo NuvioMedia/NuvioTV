@@ -11,11 +11,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import retrofit2.Response
@@ -132,8 +135,8 @@ class TraktApiSyncRemoteTest {
     fun `playback rows keep the episode and the position`() = runTest {
         val items = parseList<TraktPlaybackItemDto>(playbackJson)
         val api = mockk<TraktApi> {
-            coEvery { getPlayback(any(), "movies", null, null, 1, 100) } returns page(emptyList(), 1, 1)
-            coEvery { getPlayback(any(), "episodes", null, null, 1, 100) } returns page(items, 1, 1)
+            coEvery { getPlayback(any(), "movies", null, null, 1, 250) } returns page(emptyList(), 1, 1)
+            coEvery { getPlayback(any(), "episodes", null, null, 1, 250) } returns page(items, 1, 1)
         }
 
         val playback = TraktApiSyncRemote(api, authService).fetchPlayback().single()
@@ -158,5 +161,58 @@ class TraktApiSyncRemoteTest {
             fail("expected a failure")
         } catch (_: IOException) {
         }
+    }
+
+    private fun movieItem(trakt: Int) = parseList<com.nuvio.tv.data.remote.dto.trakt.TraktWatchedMovieItemDto>(
+        """[{"plays":1,"last_watched_at":"2026-01-01T00:00:00.000Z","movie":{"title":"Movie $trakt","year":2000,"ids":{"trakt":$trakt}}}]"""
+    )
+
+    @Test
+    fun `later pages are read in parallel and kept in order`() = kotlinx.coroutines.runBlocking {
+        val running = AtomicInteger()
+        val peak = AtomicInteger()
+        val api = mockk<TraktApi> {
+            coEvery { getWatched(any(), "movies", "full", any(), 250) } coAnswers {
+                val page = arg<Int>(3)
+                peak.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+                delay(50)
+                running.decrementAndGet()
+                page(movieItem(page), page, 10)
+            }
+        }
+
+        val movies = TraktApiSyncRemote(api, authService).fetchWatchedMovies()
+
+        assertEquals((1..10).toList(), movies.map { it.media.ids.trakt })
+        assertTrue("peak ${peak.get()}", peak.get() in 2..4)
+    }
+
+    @Test
+    fun `a failed later page fails the whole read`() = runTest {
+        val api = mockk<TraktApi> {
+            coEvery { getWatched(any(), "movies", "full", 1, 250) } returns page(movieItem(1), 1, 3)
+            coEvery { getWatched(any(), "movies", "full", 2, 250) } returns page(movieItem(2), 2, 3)
+            coEvery { getWatched(any(), "movies", "full", 3, 250) } returns Response.error(502, "".toResponseBody())
+        }
+
+        try {
+            TraktApiSyncRemote(api, authService).fetchWatchedMovies()
+            fail("expected a failure")
+        } catch (_: IOException) {
+        }
+    }
+
+    @Test
+    fun `pages without a page count are read until a short page`() = runTest {
+        val full = (1..250).flatMap { movieItem(it) }
+        val api = mockk<TraktApi> {
+            coEvery { getWatched(any(), "movies", "full", 1, 250) } returns Response.success(full)
+            coEvery { getWatched(any(), "movies", "full", 2, 250) } returns Response.success(movieItem(251))
+        }
+
+        val movies = TraktApiSyncRemote(api, authService).fetchWatchedMovies()
+
+        assertEquals(251, movies.size)
+        coVerify(exactly = 0) { api.getWatched(any(), any(), any(), 3, any()) }
     }
 }

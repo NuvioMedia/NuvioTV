@@ -160,4 +160,31 @@ class TraktSyncEngineTest {
         assertEquals(listOf("activities"), remote.calls)
         assertEquals("2026-12-09T10:00:00.000Z", snapshot.activities?.all)
     }
+
+    @Test
+    fun `the first sync reads the domains at the same time`() = kotlinx.coroutines.runBlocking {
+        var running = 0
+        var peak = 0
+        val lock = Any()
+        suspend fun <T> tracked(value: T): T {
+            synchronized(lock) { running += 1; peak = maxOf(peak, running) }
+            kotlinx.coroutines.delay(50)
+            synchronized(lock) { running -= 1 }
+            return value
+        }
+        val remote = object : TraktSyncRemote {
+            override suspend fun fetchActivities() = base
+            override suspend fun fetchWatchedMovies() = tracked(listOf(shawshank))
+            override suspend fun fetchWatchedShows() = tracked(listOf(truthBeTold))
+            override suspend fun fetchPlayback() = tracked(emptyList<TraktSyncPlayback>())
+            override suspend fun fetchDroppedShows() = tracked(emptyList<TraktSyncMedia>())
+            override suspend fun fetchRatings() = tracked(emptyList<TraktSyncRating>())
+        }
+
+        val snapshot = TraktSyncEngine(remote) { 1L }.synchronize(TraktSyncSnapshot())
+
+        assertEquals(listOf(shawshank), snapshot.watchedMovies)
+        assertEquals(listOf(truthBeTold), snapshot.watchedShows)
+        assertTrue("peak $peak", peak > 1)
+    }
 }
