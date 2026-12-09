@@ -3,6 +3,7 @@ package com.nuvio.tv.data.repository
 import android.content.Context
 import android.util.Log
 import com.nuvio.tv.R
+import com.nuvio.tv.core.tracking.LibraryMembershipLookup
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.trakt.traktBestBackdropUrl
 import com.nuvio.tv.core.trakt.traktBestLogoUrl
@@ -146,6 +147,16 @@ class TraktLibraryService @Inject constructor(
         return snapshotState
             .map { it.allEntries }
             .distinctUntilChanged()
+            .onStart { ensureFreshAsync() }
+    }
+
+    fun observeMembershipLookup(): Flow<LibraryMembershipLookup> {
+        return snapshotState
+            .map { snapshot ->
+                LibraryMembershipLookup { itemId, itemType ->
+                    snapshot.membershipByContent[contentKey(itemId = itemId, itemType = itemType)].orEmpty().isNotEmpty()
+                }
+            }
             .onStart { ensureFreshAsync() }
     }
 

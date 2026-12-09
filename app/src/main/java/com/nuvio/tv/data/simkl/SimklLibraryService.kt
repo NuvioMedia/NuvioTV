@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.simkl
 
+import com.nuvio.tv.core.tracking.LibraryMembershipLookup
 import com.nuvio.tv.core.tracking.TrackingExternalIds
 import com.nuvio.tv.core.tracking.TrackingLibraryProvider
 import com.nuvio.tv.core.tracking.TrackingListStatus
@@ -41,6 +42,13 @@ class SimklLibraryService @Inject constructor(
     }.distinctUntilChanged()
 
     override fun recognizesListKey(key: String): Boolean = simklLibraryStatusDefinition(key) != null
+
+    override fun observeMembershipLookup(): Flow<LibraryMembershipLookup> =
+        syncRepository.projection.map { projection ->
+            LibraryMembershipLookup { itemId, itemType ->
+                projection.membershipKey(itemId, itemType.normalizedContentType()) != null
+            }
+        }.onStart { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
 
     override fun observeMembership(itemId: String, itemType: String): Flow<Set<String>> =
         syncRepository.projection.map { projection ->

@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.LibraryEntry
 internal class MdbListLibraryProjection(snapshot: MdbListLibrarySnapshot) {
     val entries: List<LibraryEntry>
     private val memberships = mutableMapOf<Pair<MdbListItemType, String>, Set<String>>()
+    private val savedListKeys = snapshot.lists.mapTo(mutableSetOf(MDBLIST_WATCHLIST_KEY)) { it.key }
 
     init {
         val index = MdbListMediaIndex(MdbListSyncSnapshot(0))
@@ -48,4 +49,6 @@ internal class MdbListLibraryProjection(snapshot: MdbListLibrarySnapshot) {
     }
 
     fun membership(id: String, type: String): Set<String> = memberships[mdbListLibraryType(type) to id].orEmpty()
+
+    fun isSaved(id: String, type: String): Boolean = membership(id, type).any { it in savedListKeys }
 }

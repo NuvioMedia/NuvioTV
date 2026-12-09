@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.mdblist
 
 import android.util.Log
+import com.nuvio.tv.core.tracking.LibraryMembershipLookup
 import com.nuvio.tv.core.tracking.TrackingListManager
 import com.nuvio.tv.core.tracking.TrackingLibrarySorter
 import com.nuvio.tv.core.tracking.TrackingRefreshGate
@@ -60,6 +61,10 @@ class MdbListLibraryService(
     }.distinctUntilChanged()
 
     fun observeMembership(id: String, type: String) = projection.map { it.membership(id, type) }.distinctUntilChanged()
+
+    fun observeMembershipLookup() = projection.map { projection ->
+        LibraryMembershipLookup { id, type -> projection.isSaved(id, type) }
+    }.onStart { refreshAsync() }
 
     private fun projectionOf(library: MdbListLibrarySnapshot?): MdbListLibraryProjection {
         if (library == null) {

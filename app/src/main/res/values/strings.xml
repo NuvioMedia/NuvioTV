@@ -216,6 +216,7 @@
     <string name="episodes_season_actions">Season actions</string>
 
     <string name="detail_added_to_library">Added to library</string>
+    <string name="cd_in_library">In library</string>
     <string name="detail_removed_from_library">Removed from library</string>
     <string name="detail_episode_marked_watched">Episode marked as watched</string>
     <string name="detail_episode_marked_unwatched">Episode marked as unwatched</string>
@@ -1316,6 +1317,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Always Backdrop with Logo for Landscape Posters</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignore landscape poster from addon and use backdrop with clearlogo overlay instead.</string>
+    <string name="layout_show_library_badge">Show \"In Library\" Badge</string>
+    <string name="layout_show_library_badge_sub">Mark posters of titles in your library with a bookmark badge.</string>
     <string name="layout_hero_description_auto_scroll">Auto-scroll Descriptions</string>
     <string name="layout_hero_description_auto_scroll_sub">Slowly scroll long descriptions on the Home screen instead of cutting them off.</string>
     <string name="web_custom_poster_title">Custom Poster Source</string>
