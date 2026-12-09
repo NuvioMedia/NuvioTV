@@ -40,7 +40,8 @@ data class TraktSyncActivities(
 data class TraktSyncMedia(
     val ids: TraktSyncIds,
     val title: String? = null,
-    val year: Int? = null
+    val year: Int? = null,
+    val runtimeMinutes: Int? = null
 )
 
 @Serializable
@@ -105,8 +106,11 @@ data class TraktSyncRating(
     val number: Int? = null
 )
 
+internal const val TRAKT_SNAPSHOT_SCHEMA_VERSION = 1
+
 @Serializable
 data class TraktSyncSnapshot(
+    val schemaVersion: Int = 0,
     val isInitialized: Boolean = false,
     val activities: TraktSyncActivities? = null,
     val watchedMovies: List<TraktSyncMovie> = emptyList(),

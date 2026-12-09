@@ -1,12 +1,7 @@
 package com.nuvio.tv.data.trakt
 
-import com.nuvio.tv.core.profile.ProfileManager
-import com.nuvio.tv.data.remote.api.TraktApi
-import com.nuvio.tv.data.repository.TraktAuthService
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 data class TraktCachedStats(
     val moviesWatched: Int = 0,
@@ -17,31 +12,27 @@ data class TraktCachedStats(
 
 @Singleton
 class TraktStatsService @Inject constructor(
-    private val traktApi: TraktApi,
-    private val authService: TraktAuthService,
-    private val profileManager: ProfileManager
+    private val syncRepository: TraktSyncRepository
 ) {
-    private val mutex = Mutex()
-    private val cached = mutableMapOf<Int, TraktCachedStats>()
-
-    suspend fun getCachedStats(forceRefresh: Boolean = false): TraktCachedStats? {
-        val profileId = profileManager.activeProfileId.value
-        if (!forceRefresh) mutex.withLock { cached[profileId] }?.let { return it }
-        val response = authService.executeAuthorizedRequest { auth ->
-            traktApi.getUserStats(authorization = auth, id = "me")
-        } ?: return null
-        if (!response.isSuccessful) return null
-        val body = response.body() ?: return null
-        val totalMinutes = (body.movies?.minutes ?: 0) + (body.episodes?.minutes ?: 0)
-        val stats = TraktCachedStats(
-            moviesWatched = body.movies?.watched ?: 0,
-            showsWatched = body.shows?.watched ?: 0,
-            episodesWatched = body.episodes?.watched ?: 0,
-            totalWatchedHours = totalMinutes / 60
-        )
-        mutex.withLock { cached[profileId] = stats }
-        return stats
+    suspend fun getCachedStats(): TraktCachedStats? {
+        syncRepository.ensureLoaded()
+        val snapshot = syncRepository.state.value.snapshot
+        return snapshot.takeIf { it.isInitialized }?.toStats()
     }
+}
 
-    suspend fun clear() = mutex.withLock { cached.remove(profileManager.activeProfileId.value) }
+internal fun TraktSyncSnapshot.toStats(): TraktCachedStats {
+    val movies = watchedMovies.filter { it.plays > 0 }
+    val shows = watchedShows.mapNotNull { show ->
+        val episodes = show.episodes.filter { it.plays > 0 }
+        episodes.takeIf { it.isNotEmpty() }?.let { show to it }
+    }
+    val minutes = movies.sumOf { movie -> (movie.media.runtimeMinutes ?: 0).toLong() * movie.plays } +
+        shows.sumOf { (show, episodes) -> (show.media.runtimeMinutes ?: 0).toLong() * episodes.sumOf { it.plays } }
+    return TraktCachedStats(
+        moviesWatched = movies.size,
+        showsWatched = shows.size,
+        episodesWatched = shows.sumOf { (_, episodes) -> episodes.size },
+        totalWatchedHours = (minutes / 60L).toInt()
+    )
 }

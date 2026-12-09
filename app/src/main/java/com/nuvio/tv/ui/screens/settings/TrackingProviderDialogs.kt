@@ -75,6 +75,7 @@ internal fun TraktAccountDialog(
     state: TraktUiState,
     onStartConnection: () -> Unit,
     onRetryPolling: () -> Unit,
+    onSync: () -> Unit,
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -99,6 +100,7 @@ internal fun TraktAccountDialog(
                 errorMessage = state.errorMessage,
                 isLoading = state.isLoading,
                 onDisconnect = onDisconnect,
+                onSync = onSync,
                 tokenRefreshText = state.tokenExpiresAtMillis?.let { expiresAt ->
                     stringResource(
                         R.string.trakt_token_refreshes,

@@ -12,7 +12,9 @@ class TraktSyncEngine internal constructor(
     suspend fun synchronize(current: TraktSyncSnapshot): TraktSyncSnapshot {
         val activities = remote.fetchActivities()
         val previous = current.activities
-        if (!current.isInitialized || previous == null) return initialSync(activities)
+        if (!current.isInitialized || previous == null || current.schemaVersion < TRAKT_SNAPSHOT_SCHEMA_VERSION) {
+            return initialSync(activities)
+        }
         if (activities.all != null && activities.all == previous.all && current.ratings != null) {
             return current.copy(activities = activities, lastCheckedAtEpochMs = nowEpochMs())
         }
@@ -56,6 +58,7 @@ class TraktSyncEngine internal constructor(
         val ratings = remote.fetchRatings()
         val now = nowEpochMs()
         return TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
             isInitialized = true,
             activities = activities,
             watchedMovies = watchedMovies,

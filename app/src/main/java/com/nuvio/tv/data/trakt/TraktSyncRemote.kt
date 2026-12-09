@@ -33,7 +33,7 @@ class TraktApiSyncRemote @Inject constructor(
 
     override suspend fun fetchWatchedMovies(): List<TraktSyncMovie> =
         paged(WATCHED_PAGE_LIMIT) { auth, page ->
-            api.getWatched(auth, type = "movies", page = page, limit = WATCHED_PAGE_LIMIT)
+            api.getWatched(auth, type = "movies", extended = WATCHED_MOVIES_EXTENDED, page = page, limit = WATCHED_PAGE_LIMIT)
         }.mapNotNull(TraktWatchedMovieItemDto::toSyncMovie)
 
     override suspend fun fetchWatchedShows(): List<TraktSyncShow> =
@@ -98,7 +98,8 @@ class TraktApiSyncRemote @Inject constructor(
         const val HIDDEN_PAGE_LIMIT = 1000
         const val RATINGS_PAGE_LIMIT = 1000
         const val MAX_PAGES = 1_000
-        const val WATCHED_SHOWS_EXTENDED = "progress"
+        const val WATCHED_MOVIES_EXTENDED = "full"
+        const val WATCHED_SHOWS_EXTENDED = "full,progress"
         val PLAYBACK_TYPES = listOf("movies", "episodes")
         val RATING_TYPES = listOf("movies", "shows", "episodes")
     }
@@ -159,7 +160,7 @@ private fun TraktWatchedMovieItemDto.toSyncMovie(): TraktSyncMovie? {
     val movie = movie ?: return null
     val ids = movie.ids?.toSyncIds() ?: return null
     return TraktSyncMovie(
-        media = TraktSyncMedia(ids, movie.title, movie.year),
+        media = TraktSyncMedia(ids, movie.title, movie.year, movie.runtime?.takeIf { it > 0 }),
         plays = plays ?: 1,
         lastWatchedAtMs = parseTraktTimestamp(lastWatchedAt)
     )
@@ -169,7 +170,7 @@ private fun TraktWatchedShowItemDto.toSyncShow(): TraktSyncShow? {
     val show = show ?: return null
     val ids = show.ids?.toSyncIds() ?: return null
     return TraktSyncShow(
-        media = TraktSyncMedia(ids, show.title, show.year),
+        media = TraktSyncMedia(ids, show.title, show.year, show.runtime?.takeIf { it > 0 }),
         plays = plays ?: 0,
         lastWatchedAtMs = parseTraktTimestamp(lastWatchedAt),
         resetAtMs = parseTraktTimestamp(resetAt),

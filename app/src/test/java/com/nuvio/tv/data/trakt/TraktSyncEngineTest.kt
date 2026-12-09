@@ -64,6 +64,17 @@ class TraktSyncEngineTest {
     }
 
     @Test
+    fun `a snapshot from an older schema is read again in full`() = runTest {
+        val remote = FakeRemote(base)
+        val current = initialized(remote).copy(schemaVersion = 0)
+
+        val snapshot = TraktSyncEngine(remote) { 2L }.synchronize(current)
+
+        assertEquals(listOf("activities", "movies", "shows", "playback", "dropped", "ratings"), remote.calls)
+        assertEquals(TRAKT_SNAPSHOT_SCHEMA_VERSION, snapshot.schemaVersion)
+    }
+
+    @Test
     fun `a rating reads only the ratings`() = runTest {
         val remote = FakeRemote(base)
         val current = initialized(remote)

@@ -74,7 +74,7 @@ class TraktRatingsTest {
     }
 
     private fun snapshot(vararg ratings: TraktSyncRating) =
-        TraktSyncSnapshot(isInitialized = true, activities = activities, ratings = ratings.toList())
+        TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, activities = activities, ratings = ratings.toList())
 
     private fun movie(): TrackingMediaReference =
         buildTrackingMediaReference(contentType = "movie", parentMetaId = "tt0111161", title = "The Shawshank Redemption")

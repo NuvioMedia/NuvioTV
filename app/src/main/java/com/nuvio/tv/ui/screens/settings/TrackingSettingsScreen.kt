@@ -250,6 +250,7 @@ fun TrackingSettingsContent(
                 state = traktState,
                 onStartConnection = traktViewModel::onConnectClick,
                 onRetryPolling = traktViewModel::onRetryPolling,
+                onSync = traktViewModel::onSyncNow,
                 onDisconnect = {
                     activeProvider = null
                     dismissOnConnected = null

@@ -72,7 +72,7 @@ class TraktSyncRepositoryTest {
     @Test
     fun `a stored snapshot is served before any request`() = runBlocking {
         storage.payloads[1] = json.encodeToString(
-            TraktSyncSnapshot(isInitialized = true, watchedShows = listOf(truthBeTold), lastCheckedAtEpochMs = System.currentTimeMillis())
+            TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold), lastCheckedAtEpochMs = System.currentTimeMillis())
         )
         val repository = repository()
 
@@ -99,7 +99,7 @@ class TraktSyncRepositoryTest {
 
     @Test
     fun `a failed sync keeps the stored snapshot and reports the error`() = runBlocking {
-        storage.payloads[1] = json.encodeToString(TraktSyncSnapshot(isInitialized = true, watchedShows = listOf(truthBeTold)))
+        storage.payloads[1] = json.encodeToString(TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold)))
         remote.fail = true
         val repository = repository()
 
@@ -153,7 +153,7 @@ class TraktSyncRepositoryTest {
 
     @Test
     fun `profiles keep separate snapshots`() = runBlocking {
-        storage.payloads[2] = json.encodeToString(TraktSyncSnapshot(isInitialized = true, watchedShows = listOf(truthBeTold)))
+        storage.payloads[2] = json.encodeToString(TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold)))
         val repository = repository()
         repository.refresh(TrackingRefreshIntent.INVALIDATED)
 

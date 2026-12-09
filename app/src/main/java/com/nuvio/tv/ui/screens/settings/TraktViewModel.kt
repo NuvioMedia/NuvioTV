@@ -13,6 +13,7 @@ import com.nuvio.tv.data.repository.TraktLibraryService
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.trakt.TraktCachedStats
 import com.nuvio.tv.data.trakt.TraktStatsService
+import com.nuvio.tv.data.trakt.toStats
 import com.nuvio.tv.data.trakt.TraktSyncRepository
 import com.nuvio.tv.data.repository.TraktTokenPollResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -77,6 +80,18 @@ class TraktViewModel @Inject constructor(
         }
         observeSettings()
         observeAuthState()
+        observeStats()
+    }
+
+    private fun observeStats() {
+        viewModelScope.launch {
+            traktSyncRepository.state
+                .map { state -> state.snapshot.takeIf { it.isInitialized }?.toStats() }
+                .distinctUntilChanged()
+                .collect { stats ->
+                    if (stats != null) _uiState.update { it.copy(connectedStats = stats) }
+                }
+        }
     }
 
     fun onContinueWatchingDaysCapSelected(days: Int) {
@@ -188,7 +203,6 @@ class TraktViewModel @Inject constructor(
             traktAuthService.revokeAndLogout()
             traktLibraryService.clearCurrentProfile()
             traktSyncRepository.clearCurrentProfile()
-            traktStatsService.clear()
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -213,7 +227,7 @@ class TraktViewModel @Inject constructor(
             }
             traktSyncRepository.refresh(TrackingRefreshIntent.USER_INITIATED)
             traktAuthService.fetchUserSettings()
-            val stats = traktStatsService.getCachedStats(forceRefresh = true)
+            val stats = traktStatsService.getCachedStats()
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -303,15 +317,15 @@ class TraktViewModel @Inject constructor(
         }
 
         if (mode == TraktConnectionMode.CONNECTED && connectedIdentityChanged) {
-            loadConnectedStats(forceRefresh = true)
+            loadConnectedStats()
         } else if (mode == TraktConnectionMode.CONNECTED && lastMode == null) {
-            loadConnectedStats(forceRefresh = false)
+            loadConnectedStats()
         } else if (mode == TraktConnectionMode.CONNECTED &&
             (lastMode != TraktConnectionMode.CONNECTED || shouldAutoSyncNow())
         ) {
             autoSyncAfterConnected()
         } else if (mode == TraktConnectionMode.CONNECTED && _uiState.value.connectedStats == null) {
-            loadConnectedStats(forceRefresh = false)
+            loadConnectedStats()
         }
         lastMode = mode
 
@@ -334,7 +348,7 @@ class TraktViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, isStatsLoading = true, errorMessage = null, statusMessage = null) }
             traktSyncRepository.refresh(TrackingRefreshIntent.USER_INITIATED)
             traktAuthService.fetchUserSettings()
-            val stats = traktStatsService.getCachedStats(forceRefresh = true)
+            val stats = traktStatsService.getCachedStats()
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -346,10 +360,10 @@ class TraktViewModel @Inject constructor(
         }
     }
 
-    private fun loadConnectedStats(forceRefresh: Boolean) {
+    private fun loadConnectedStats() {
         viewModelScope.launch {
             _uiState.update { it.copy(isStatsLoading = true) }
-            val stats = traktStatsService.getCachedStats(forceRefresh = forceRefresh)
+            val stats = traktStatsService.getCachedStats()
             _uiState.update { current ->
                 current.copy(
                     isStatsLoading = false,
@@ -435,7 +449,6 @@ class TraktViewModel @Inject constructor(
 
                     is TraktTokenPollResult.Approved -> {
                         traktSyncRepository.clearCurrentProfile()
-                        traktStatsService.clear()
                         traktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
                         _uiState.update {
                             it.copy(

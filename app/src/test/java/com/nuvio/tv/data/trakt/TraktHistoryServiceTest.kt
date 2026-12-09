@@ -68,6 +68,7 @@ class TraktHistoryServiceTest {
         coEvery { api.removeHistory(any(), any()) } returns Response.error(503, "".toResponseBody())
         val (history, repository) = service(
             TraktSyncSnapshot(
+                schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
                 isInitialized = true,
                 activities = TraktSyncActivities(all = "2026-12-09T09:00:00.000Z"),
                 watchedMovies = listOf(shawshankMovie)
@@ -87,6 +88,7 @@ class TraktHistoryServiceTest {
         )
         val (history, repository) = service(
             TraktSyncSnapshot(
+                schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
                 isInitialized = true,
                 activities = TraktSyncActivities(all = "2026-12-09T09:00:00.000Z"),
                 watchedMovies = listOf(shawshankMovie)
@@ -106,6 +108,7 @@ class TraktHistoryServiceTest {
         val show = traktShow("tt0944947", 1399, 1390, "Game of Thrones", episodes = listOf())
         val (history, repository) = service(
             TraktSyncSnapshot(
+                schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
                 isInitialized = true,
                 activities = TraktSyncActivities(all = "2026-12-09T09:00:00.000Z"),
                 playback = listOf(

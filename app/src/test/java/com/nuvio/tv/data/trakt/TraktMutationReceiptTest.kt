@@ -11,6 +11,7 @@ class TraktMutationReceiptTest {
     @Test
     fun `marking an episode watched adds it and clears its playback like Trakt does`() {
         val snapshot = TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
             isInitialized = true,
             watchedShows = listOf(sugar),
             playback = listOf(
@@ -42,14 +43,14 @@ class TraktMutationReceiptTest {
             watchedAtMs = now
         )
 
-        val updated = TraktSyncSnapshot(isInitialized = true).applyReceipt(receipt)
+        val updated = TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true).applyReceipt(receipt)
 
         assertEquals(setOf(1 to 1, 1 to 2), TraktSnapshotProjection.create(updated).watchedShowEpisodes["tmdb:1396"])
     }
 
     @Test
     fun `a rewatched movie counts one more play`() {
-        val updated = TraktSyncSnapshot(isInitialized = true, watchedMovies = listOf(shawshank)).applyReceipt(
+        val updated = TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedMovies = listOf(shawshank)).applyReceipt(
             TraktMutationReceipt.HistoryAdded(movies = listOf(TraktSyncMedia(TraktSyncIds(tmdb = 278))), watchedAtMs = now)
         )
 
@@ -59,7 +60,7 @@ class TraktMutationReceiptTest {
 
     @Test
     fun `removing history drops the episodes and an emptied show`() {
-        val snapshot = TraktSyncSnapshot(isInitialized = true, watchedShows = listOf(truthBeTold, sugar), watchedMovies = listOf(shawshank))
+        val snapshot = TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold, sugar), watchedMovies = listOf(shawshank))
 
         val updated = snapshot.applyReceipt(
             TraktMutationReceipt.HistoryRemoved(
@@ -79,6 +80,7 @@ class TraktMutationReceiptTest {
     @Test
     fun `a paused scrobble replaces the playback of the same episode`() {
         val snapshot = TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
             isInitialized = true,
             playback = listOf(episodePlayback(1, sugar, 2, 1, 18f, "2026-06-21T18:33:04Z"))
         )
@@ -92,6 +94,7 @@ class TraktMutationReceiptTest {
     @Test
     fun `removed playback sessions leave the snapshot`() {
         val snapshot = TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
             isInitialized = true,
             playback = listOf(
                 episodePlayback(1, sugar, 2, 1, 18f, "2026-06-21T18:33:04Z"),

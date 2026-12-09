@@ -103,7 +103,7 @@ class TraktApiSyncRemoteTest {
     fun `watched shows keep the reset and every episode`() = runTest {
         val items = parseList<TraktWatchedShowItemDto>(watchedShowsJson)
         val api = mockk<TraktApi> {
-            coEvery { getWatchedShows(any(), "progress", 1, 250) } returns page(items, 1, 1)
+            coEvery { getWatchedShows(any(), "full,progress", 1, 250) } returns page(items, 1, 1)
         }
 
         val show = TraktApiSyncRemote(api, authService).fetchWatchedShows().single()
@@ -118,8 +118,8 @@ class TraktApiSyncRemoteTest {
     fun `every page is read with an explicit limit`() = runTest {
         val items = parseList<TraktWatchedShowItemDto>(watchedShowsJson)
         val api = mockk<TraktApi> {
-            coEvery { getWatchedShows(any(), "progress", 1, 250) } returns page(items, 1, 2)
-            coEvery { getWatchedShows(any(), "progress", 2, 250) } returns page(items, 2, 2)
+            coEvery { getWatchedShows(any(), "full,progress", 1, 250) } returns page(items, 1, 2)
+            coEvery { getWatchedShows(any(), "full,progress", 2, 250) } returns page(items, 2, 2)
         }
 
         val shows = TraktApiSyncRemote(api, authService).fetchWatchedShows()
@@ -149,7 +149,7 @@ class TraktApiSyncRemoteTest {
     @Test
     fun `a failed page fails the whole read`() = runTest {
         val api = mockk<TraktApi> {
-            coEvery { getWatched(any(), "movies", null, 1, 250) } returns
+            coEvery { getWatched(any(), "movies", "full", 1, 250) } returns
                 Response.error(502, "".toResponseBody())
         }
 
