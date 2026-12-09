@@ -326,6 +326,10 @@ class HomeViewModel @Inject constructor(
     /** Bumped to force the CW pipeline to re-run (e.g. after cache clear). */
     internal val cwPipelineRefreshTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
     internal val libraryPremiereRecompute = kotlinx.coroutines.flow.MutableStateFlow(0)
+    internal val libraryPremiereEnrichment = ConcurrentHashMap<String, com.nuvio.tv.data.local.CachedPremiereEnrichment>()
+    @Volatile internal var libraryPremiereEnrichmentLoaded = false
+    @Volatile internal var libraryPremiereEnrichmentStarted = false
+    internal val libraryPremiereRefreshedKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
     internal var lastLibraryPremiereRefreshAtMs = 0L
     /** Tracks the active CW pipeline coroutine so it can be cancelled on profile switch. */
     internal var cwPipelineJob: Job? = null
@@ -431,6 +435,8 @@ class HomeViewModel @Inject constructor(
                     // Clear all in-memory CW caches so data from the previous
                     // profile doesn't leak into the new one.
                     cwMetaCache.clear()
+                    libraryPremiereEnrichment.clear()
+                    libraryPremiereEnrichmentLoaded = false
                     cwMetaNegativeCacheTimestamps.clear()
                     cwBadgeEpisodeCache.clear()
                     cwBadgeNextSeasonMs.clear()
@@ -490,6 +496,8 @@ class HomeViewModel @Inject constructor(
 
     private fun clearAllCwInMemoryCaches() {
         cwMetaCache.clear()
+        libraryPremiereEnrichment.clear()
+        libraryPremiereEnrichmentLoaded = false
         cwMetaNegativeCacheTimestamps.clear()
         cwBadgeEpisodeCache.clear()
         cwBadgeNextSeasonMs.clear()
@@ -762,6 +770,8 @@ class HomeViewModel @Inject constructor(
                     if (previousSource != null && previousSource != source && !profileChanged) {
                         // Genuine in-profile source change — clear CW caches to prevent mixing.
                         cwMetaCache.clear()
+                        libraryPremiereEnrichment.clear()
+                        libraryPremiereEnrichmentLoaded = false
                         cwEnrichedNextUpOverlay.clear()
                         cwDiskSeededNextUpOverlayIds.clear()
                         cwEnrichedInProgressOverlay.clear()
