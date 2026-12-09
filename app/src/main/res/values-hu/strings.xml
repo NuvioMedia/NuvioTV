@@ -215,6 +215,7 @@
     <string name="episodes_season_actions">Évadműveletek</string>
 
     <string name="detail_added_to_library">Hozzáadva a könyvtárhoz</string>
+    <string name="cd_in_library">A könyvtárban</string>
     <string name="detail_removed_from_library">Eltávolítva a könyvtárból</string>
     <string name="detail_episode_marked_watched">Epizód megjelölve megtekintettként</string>
     <string name="detail_episode_marked_unwatched">Epizód megjelölve nem megtekintettként</string>
@@ -1308,6 +1309,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">TV-ajánlások</string>
     <string name="layout_always_show_landscape_clearlogo">Fekvő posztereknél mindig háttérkép logóval</string>
     <string name="layout_always_show_landscape_clearlogo_sub">A kiegészítő fekvő posztere helyett a háttérkép jelenik meg a tartalom logójával.</string>
+    <string name="layout_show_library_badge">„A könyvtárban” jelvény megjelenítése</string>
+    <string name="layout_show_library_badge_sub">A könyvtáradban lévő címek posztereinek megjelölése könyvjelző-jelvénnyel.</string>
     <string name="layout_hero_description_auto_scroll">Leírások automatikus görgetése</string>
     <string name="layout_hero_description_auto_scroll_sub">A kezdőlapon a hosszú leírásokat levágás helyett lassan görgeti.</string>
     <string name="web_custom_poster_title">Egyéni poszterforrás</string>
@@ -2034,6 +2037,7 @@
     <string name="stream_info_filename">Fájlnév</string>
     <string name="stream_info_size">Méret</string>
     <string name="stream_info_codec">Kódek</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Felbontás</string>
     <string name="stream_info_frame_rate">Képkockasebesség (FPS)</string>
     <string name="stream_info_bitrate">Bitráta</string>
