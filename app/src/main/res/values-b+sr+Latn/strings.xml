@@ -1084,6 +1084,8 @@
     <string name="layout_preset_large">Veliko</string>
     <string name="layout_memory_only_scroll">Vertikalno skrolovanje samo iz memorije</string>
     <string name="layout_memory_only_scroll_sub">Preskoči učitavanje novih slika tokom vertikalnog skrolovanja.</string>
+    <string name="layout_hero_description_auto_scroll">Automatsko pomeranje opisa</string>
+    <string name="layout_hero_description_auto_scroll_sub">Polako pomeraj duge opise na početnom ekranu i stranicama glumaca umesto da se skraćuju.</string>
     <string name="layout_preset_sharp">Oštro</string>
     <string name="layout_preset_subtle">Suptilno</string>
     <string name="layout_preset_classic">Klasično</string>
@@ -2172,6 +2174,7 @@
     <string name="cast_detail_error">Nešto je pošlo po zlu</string>
     <string name="cast_detail_retry">Pokušaj ponovo</string>
     <string name="cast_detail_filmography">Filmografija</string>
+    <string name="cast_detail_known_from">Već odgledano</string>
     <string name="cast_detail_born">Rođen/a: %1$s</string>
     <string name="cast_detail_born_died">Rođen/a: %1$s — †%2$s</string>
     <string name="cast_detail_age">starost %1$d god.</string>

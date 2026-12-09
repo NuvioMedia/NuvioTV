@@ -1320,7 +1320,7 @@
     <string name="layout_show_library_badge">Show \"In Library\" Badge</string>
     <string name="layout_show_library_badge_sub">Mark posters of titles in your library with a bookmark badge.</string>
     <string name="layout_hero_description_auto_scroll">Auto-scroll Descriptions</string>
-    <string name="layout_hero_description_auto_scroll_sub">Slowly scroll long descriptions on the Home screen instead of cutting them off.</string>
+    <string name="layout_hero_description_auto_scroll_sub">Slowly scroll long descriptions on the Home screen and cast pages instead of cutting them off.</string>
     <string name="web_custom_poster_title">Custom Poster Source</string>
     <string name="web_custom_poster_subtitle">Paste a poster URL pattern below and press Save.</string>
     <string name="web_custom_poster_label">URL Pattern</string>
@@ -2542,6 +2542,7 @@
     <string name="cast_detail_retry">Retry</string>
     <string name="cast_detail_filmography">Filmography</string>
     <string name="cast_detail_filter_all">All</string>
+    <string name="cast_detail_known_from">You know them from</string>
     <string name="cast_detail_born">Born: %1$s</string>
     <string name="cast_detail_born_died">Born: %1$s — †%2$s</string>
     <string name="cast_detail_age">age %1$d</string>
