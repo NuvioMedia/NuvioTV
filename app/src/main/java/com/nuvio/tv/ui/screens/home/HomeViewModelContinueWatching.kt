@@ -297,6 +297,7 @@ private fun Flow<ContinueWatchingSettingsSnapshot>.holdWhilePlayerOpen(): Flow<C
 internal fun HomeViewModel.loadContinueWatchingPipeline() {
     cwPipelineJob?.cancel()
     cwPipelineJob = viewModelScope.launch {
+        watchProgressRepository.progressProviderResolved.first { it }
         combine(
             combine(
                 watchProgressRepository.allProgress,
@@ -342,7 +343,13 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                 hasLoadedRemoteProgress = hasLoadedRemoteProgress,
                 rewatchRuns = rewatchRuns
             )
-        }.debounce(CW_PROGRESS_DEBOUNCE_MS).holdWhilePlayerOpen().collectLatest { snapshot ->
+        }.debounce {
+            if (!_initialCwResolved.value) {
+                0L
+            } else {
+                CW_PROGRESS_DEBOUNCE_MS
+            }
+        }.holdWhilePlayerOpen().collectLatest { snapshot ->
             cwLastCycleStartedAtMs = System.currentTimeMillis()
             val debug = CwDebugSession()
             val pipelineProfileId = profileManager.activeProfileId.value
@@ -1231,26 +1238,32 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                         state.copy(continueWatchingItems = normalMain, upcomingItems = normalUpcoming)
                     }
                 }
-                SimklContinueWatchingDisplayLogger.log(
-                    buildSimklCwDisplayDiagnosticReport(
-                        displayedItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems,
-                        liveProgress = items,
-                        nextUpSeeds = nextUpSeeds,
-                        watchedItems = allWatchedItems,
-                        freshNextUpItems = nextUpItems,
-                        olderResolvedNextUpItems = persistedOlderItems,
-                        cachedNextUpItems = cachedNextUpItems,
-                        preferFurthestEpisode = nextUpFromFurthestEpisode,
-                        hasLoadedRemoteProgress = snapshot.hasLoadedRemoteProgress
+                val displayedForDiagnostics = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
+                viewModelScope.launch(Dispatchers.Default) {
+                    SimklContinueWatchingDisplayLogger.log(
+                        buildSimklCwDisplayDiagnosticReport(
+                            displayedItems = displayedForDiagnostics,
+                            liveProgress = items,
+                            nextUpSeeds = nextUpSeeds,
+                            watchedItems = allWatchedItems,
+                            freshNextUpItems = nextUpItems,
+                            olderResolvedNextUpItems = persistedOlderItems,
+                            cachedNextUpItems = cachedNextUpItems,
+                            preferFurthestEpisode = nextUpFromFurthestEpisode,
+                            hasLoadedRemoteProgress = snapshot.hasLoadedRemoteProgress
+                        )
                     )
-                )
+                }
                 debug.recordLightweightRendered(
                     count = normalItems.size,
                     elapsedMs = SystemClock.elapsedRealtime() - cycleStartMs
                 )
                 // Signal that the first CW cycle completed (items or confirmed empty).
                 if (!_initialCwResolved.value) {
-                    val hasRealData = normalItems.isNotEmpty() || !useTrackingProvider || items.isNotEmpty()
+                    val hasRealData = normalItems.isNotEmpty() ||
+                        !useTrackingProvider ||
+                        items.isNotEmpty() ||
+                        snapshot.hasLoadedRemoteProgress
                     if (hasRealData) {
                         _initialCwResolved.value = true
                     }
@@ -1258,7 +1271,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
 
                 // Save lightweight CW snapshot to disk immediately so cache stays fresh
                 // even if enrichment is cancelled by collectLatest.
-                viewModelScope.launch(Dispatchers.IO) {
+                if (!useTrackingProvider || snapshot.hasLoadedRemoteProgress || normalItems.isNotEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
                     val currentItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
                     val brokenUrls = com.nuvio.tv.ui.components.brokenImageUrls
                     val ratingVisibility = layoutPreferenceDataStore.detailImdbRatingsVisibility.first()
@@ -1301,6 +1315,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                         runCatching { cwEnrichmentCache.saveNextUpSnapshot(nextUpSnap, force = true) }
                         runCatching { cwEnrichmentCache.saveInProgressSnapshot(ipSnap, force = true) }
                     }
+                }
                 }
 
                 // Rich metadata only runs after the final lightweight CW list is visible.

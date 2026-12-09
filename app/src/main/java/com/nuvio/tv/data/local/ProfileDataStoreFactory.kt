@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import java.io.File
@@ -245,10 +246,11 @@ private class ShadowCopyDataStore(
 
     @Volatile
     private var shadowWritten = false
+    private val shadowCopyInFlight = AtomicBoolean(false)
 
     override val data: kotlinx.coroutines.flow.Flow<Preferences>
         get() = delegate.data.also {
-            if (!shadowWritten) {
+            if (!shadowWritten && shadowCopyInFlight.compareAndSet(false, true)) {
                 scope.launch(Dispatchers.IO) {
                     try {
                         val prefs = delegate.data.first()
@@ -256,7 +258,12 @@ private class ShadowCopyDataStore(
                             factory.writeShadowCopy(fileName, prefs)
                             shadowWritten = true
                         }
-                    } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                    } finally {
+                        if (!shadowWritten) {
+                            shadowCopyInFlight.set(false)
+                        }
+                    }
                 }
             }
         }

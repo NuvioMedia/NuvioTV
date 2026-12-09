@@ -10,6 +10,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 
 private const val ROW_FOCUS_DEBOUNCE_MS = 250L
 
@@ -75,31 +76,48 @@ private suspend fun HomeViewModel.batchFetchRatingsForRowAndNext(focusedRowKey: 
 
 private suspend fun HomeViewModel.batchFetchRatingsForItems(items: List<MetaPreview>) {
     if (items.isEmpty()) return
+    val toFetch = items.distinctBy { it.id }.filter { item ->
+        item.id !in mdbBatchNegativeIds && mdbBatchInFlightIds.add(item.id)
+    }
+    if (toFetch.isEmpty()) return
 
     try {
-        coroutineScope {
-            items.map { item ->
+        val fetchedRatings = coroutineScope {
+            toFetch.map { item ->
                 async(Dispatchers.IO) {
                     try {
-                        val result = mdbListRepository.getRatingsForMeta(
-                            meta = item.toMdbMeta(),
-                            fallbackItemId = item.id,
-                            fallbackItemType = item.apiType
-                        )
-                        if (result != null) {
-                            updateCatalogItemMdbListRatings(item.id, result.ratings)
-                        } else {
-                            mdbBatchNegativeIds.add(item.id)
+                        mdbBatchSemaphore.withPermit {
+                            val result = mdbListRepository.getRatingsForMeta(
+                                meta = item.toMdbMeta(),
+                                fallbackItemId = item.id,
+                                fallbackItemType = item.apiType
+                            )
+                            if (result != null) {
+                                item.id to result.ratings
+                            } else {
+                                mdbBatchNegativeIds.add(item.id)
+                                null
+                            }
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        mdbBatchInFlightIds.remove(item.id)
+                    }
                 }
-            }.awaitAll()
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (fetchedRatings.isNotEmpty()) {
+            updateCatalogItemsMdbListRatingsBatch(fetchedRatings)
         }
     } catch (e: CancellationException) {
+        toFetch.forEach { mdbBatchInFlightIds.remove(it.id) }
         throw e
-    } catch (_: Exception) { }
+    } catch (_: Exception) {
+        toFetch.forEach { mdbBatchInFlightIds.remove(it.id) }
+    }
 }
 
 private fun HomeViewModel.isMdbBatchPrefetchEnabled(): Boolean {

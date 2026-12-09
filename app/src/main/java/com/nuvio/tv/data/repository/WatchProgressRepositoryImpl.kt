@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -392,16 +394,25 @@ class WatchProgressRepositoryImpl @Inject constructor(
     ) { states -> states.toMap() }
     @Volatile private var activeProgressProviderId: TrackingProviderId? = null
 
+    private val _progressProviderResolved = MutableStateFlow(false)
+    override val progressProviderResolved: StateFlow<Boolean> = _progressProviderResolved.asStateFlow()
+
     @OptIn(FlowPreview::class)
     private val activeProgressProviderState: StateFlow<TrackingProgressProvider?> = combine(
         traktSettingsDataStore.watchProgressSource,
         progressProviderConnections
     ) { requested, connections ->
-        effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
+        val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
             .providerId
             ?.let(trackingProgressProviders::provider)
-    }.debounce { provider ->
-        if (provider == null) 100L else 0L
+        val shouldDebounceNull = provider == null && requested.providerId != null
+        provider to shouldDebounceNull
+    }.debounce { (_, shouldDebounceNull) ->
+        if (shouldDebounceNull) 100L else 0L
+    }.map { (provider, _) ->
+        provider
+    }.onEach {
+        _progressProviderResolved.value = true
     }.distinctUntilChanged()
         .stateIn(syncScope, SharingStarted.Eagerly, null)
 

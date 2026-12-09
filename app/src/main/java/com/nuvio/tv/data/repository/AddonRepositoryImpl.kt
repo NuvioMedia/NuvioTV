@@ -23,7 +23,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -128,7 +131,9 @@ class AddonRepositoryImpl(
     private val gson = Gson()
     private val manifestCache = mutableMapOf<String, Addon>()
     private val manifestCacheLock = Any()
-    private val manifestCacheRevision = MutableStateFlow(0L)
+    private val manifestCacheRevision = MutableStateFlow(-1L)
+    private val _installedAddonsLoaded = MutableStateFlow(false)
+    override val installedAddonsLoaded: StateFlow<Boolean> = _installedAddonsLoaded.asStateFlow()
     @Volatile
     private var lastManifestRefreshAttemptTime = 0L
     private var manifestRefreshJob: Job? = null
@@ -204,10 +209,11 @@ class AddonRepositoryImpl(
             synchronized(manifestCacheLock) {
                 manifestCache.putAll(cached)
             }
-            bumpManifestCacheRevision()
             Log.d(TAG, "Loaded ${cached.size} cached manifests from disk")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load manifest cache from disk", e)
+        } finally {
+            manifestCacheRevision.update { if (it < 0L) 0L else it + 1L }
         }
     }
 
@@ -229,12 +235,13 @@ class AddonRepositoryImpl(
             preferences.installedAddonUrls,
             preferences.userSetNames,
             preferences.addonEnabledStates,
-            manifestCacheRevision
+            manifestCacheRevision.filter { it >= 0L }
         ) { urls, names, enabledStates, _ -> Triple(urls, names, enabledStates) }
         .flatMapLatest { (urls, userNames, enabledStates) ->
             flow {
                 if (urls.isEmpty()) {
                     emit(emptyList())
+                    _installedAddonsLoaded.value = true
                     return@flow
                 }
 
@@ -248,6 +255,7 @@ class AddonRepositoryImpl(
                 }
                 if (cached.isNotEmpty()) {
                     emit(applyDisplayNames(cached, userNames, enabledByUrl))
+                    _installedAddonsLoaded.value = true
                 }
 
                 val hasCacheMiss = urls.any { url ->
@@ -284,10 +292,14 @@ class AddonRepositoryImpl(
                     if (fresh != cached) {
                         emit(applyDisplayNames(fresh, userNames, enabledByUrl))
                     }
-                } else if (isCacheStale() && urls.isNotEmpty()) {
-                    scheduleManifestRefresh(
-                        urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true }
-                    )
+                    _installedAddonsLoaded.value = true
+                } else {
+                    _installedAddonsLoaded.value = true
+                    if (isCacheStale() && urls.isNotEmpty()) {
+                        scheduleManifestRefresh(
+                            urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true }
+                        )
+                    }
                 }
             }.flowOn(dispatcher)
         }
