@@ -22,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +100,15 @@ private val BadgeShape = RoundedCornerShape(NuvioTheme.radii.xs)
 private val CwNewEpisodeBadgeColor = Color(0xFF1D4ED8)
 internal val CwNewSeasonBadgeColor = Color(0xFFB45309)
 internal val CwPremiereBadgeColor = Color(0xFF7C3AED)
+
+/**
+ * Told about a Continue Watching card once it has kept focus for [CW_FOCUS_PRELOAD_DELAY_MS].
+ * Home provides it so the background source preload starts only for the card the user settles
+ * on, not for cards passed while scrolling; elsewhere it does nothing.
+ */
+val LocalContinueWatchingCardFocused = staticCompositionLocalOf<(ContinueWatchingItem) -> Unit> { {} }
+
+private const val CW_FOCUS_PRELOAD_DELAY_MS = 1_000L
 
 /** URLs that failed to load — skip them immediately on next recomposition. */
 internal val brokenImageUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -483,6 +494,13 @@ fun ContinueWatchingCard(
 
     val progress = remember(item) { (item as? ContinueWatchingItem.InProgress)?.progress }
     val nextUp = remember(item) { (item as? ContinueWatchingItem.NextUp)?.info }
+    val onCardFocused by rememberUpdatedState(LocalContinueWatchingCardFocused.current)
+    LaunchedEffect(item, isFocused) {
+        if (isFocused) {
+            delay(CW_FOCUS_PRELOAD_DELAY_MS)
+            onCardFocused(item)
+        }
+    }
     val cardContext = LocalContext.current
     val episodeStr = remember(progress, nextUp, cardContext) {
         val season = progress?.season ?: nextUp?.season

@@ -80,6 +80,8 @@ class StreamRepositoryImpl @Inject constructor(
         localPluginSearchPaused.value = paused
     }
 
+    override fun isLocalPluginSearchPaused(): Boolean = localPluginSearchPaused.value
+
     private enum class StreamFailureKind {
         MISSING,
         REQUEST_FAILED
