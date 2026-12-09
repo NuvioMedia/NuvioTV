@@ -71,4 +71,45 @@ class AudioTrackFailureClassificationTest {
             isAudioTrackFailure(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, "")
         )
     }
+
+    @Test
+    fun `audio renderer drm failure falls back to video-only`() {
+        assertTrue(
+            isAudioDrmFailure(
+                PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
+                "audio/mp4",
+                ""
+            )
+        )
+        assertTrue(
+            isAudioDrmFailure(
+                PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
+                null,
+                "MediaCodecAudioRenderer error [ERROR_CODE_DRM_SYSTEM_ERROR]"
+            )
+        )
+    }
+
+    @Test
+    fun `video renderer drm failure is not an audio drm failure`() {
+        assertFalse(
+            isAudioDrmFailure(
+                PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
+                "video/avc",
+                ""
+            )
+        )
+        assertFalse(
+            isAudioDrmFailure(
+                PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
+                null,
+                "MediaCodecVideoRenderer error [ERROR_CODE_DRM_SYSTEM_ERROR]"
+            )
+        )
+    }
+
+    @Test
+    fun `non drm error is not an audio drm failure`() {
+        assertFalse(isAudioDrmFailure(PlaybackException.ERROR_CODE_DECODING_FAILED, "audio/mp4", ""))
+    }
 }

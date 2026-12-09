@@ -2018,6 +2018,8 @@
     <string name="player_error_title">Playback Error</string>
     <string name="player_go_back">Go Back</string>
     <string name="player_switch_to_mpv">Switch to MPV Player</string>
+    <string name="player_play_without_audio">Play anyway without audio</string>
+    <string name="player_audio_unavailable_hint">The audio track of this stream cannot be decrypted because its DRM key is missing. You can still watch the video without audio.</string>
     <string name="player_report_issue">Report Issue</string>
     <string name="player_report_issue_sending">Sending playback report...</string>
     <string name="player_report_issue_sending_button">Sending...</string>
