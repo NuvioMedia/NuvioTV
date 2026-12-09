@@ -67,6 +67,8 @@
     <string name="usenet_hide_duplicates">Dubbele releases verbergen</string>
     <string name="usenet_show_release_names">Releasenamen tonen</string>
     <string name="usenet_show_release_names_description">Toon de releasenaam van elk resultaat boven de details. Als dit uit staat, sluit de releasegroep de details af.</string>
+    <string name="usenet_stream_formatter">Debrid-opmaak gebruiken</string>
+    <string name="usenet_stream_formatter_description">Toon elk resultaat met de sjablonen uit Verbonden services → Opmaak, net als Debrid-bronnen, in plaats van de gebruikelijke details.</string>
     <string name="usenet_hide_duplicates_description">Toon een release die door meerdere indexers is gevonden maar één keer, van de indexer met de hoogste prioriteit.</string>
     <string name="usenet_provider_test">Provider testen</string>
     <string name="usenet_provider_test_running">Verbinden met de provider…</string>
