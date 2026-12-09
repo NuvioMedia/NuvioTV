@@ -926,4 +926,93 @@ class FrameRateUtilsHlsProbeTest {
         assertEquals(0L, media.initByteRangeStart)
         assertEquals(720L, media.initByteRangeLength)
     }
+
+    @Test
+    fun `decodeInlineHlsPlaylist decodes percent-encoded base64 payload`() {
+        // Choose text whose standard base64 contains '+', '/', and '=' so all three
+        // percent-escaped forms (%2B, %2F, %3D) are exercised.
+        val playlist = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=23000000,RESOLUTION=3840x2160\nhttps://cdn.example.com/a?x=?>&\n"
+        val rawBase64 = java.util.Base64.getEncoder().encodeToString(playlist.toByteArray(Charsets.UTF_8))
+        assertTrue("expected base64 to contain '='", '=' in rawBase64)
+        assertTrue("expected base64 to contain '/' or '+'", '/' in rawBase64 || '+' in rawBase64)
+
+        val percentEncodedBase64 = rawBase64
+            .replace("+", "%2B")
+            .replace("/", "%2F")
+            .replace("=", "%3D")
+
+        val opaqueUri = "data:application/vnd.apple.mpegurl;base64,$percentEncodedBase64"
+        val hierarchicalUri = "data://application/vnd.apple.mpegurl;base64,$percentEncodedBase64"
+
+        for (uri in listOf(opaqueUri, hierarchicalUri)) {
+            assertTrue("expected isHlsSource=true for $uri", FrameRateUtils.isHlsSource(uri))
+            assertEquals("data", FrameRateUtils.parseUriScheme(uri))
+            val decoded = FrameRateUtils.decodeInlineHlsPlaylist(uri)
+            assertNotNull("expected decodeInlineHlsPlaylist to succeed for $uri", decoded)
+            assertTrue(decoded!!.startsWith("#EXTM3U"))
+            assertEquals(
+                "https://cdn.example.com/a?x=?>&",
+                FrameRateUtils.parseHlsMasterVariantUri(decoded)
+            )
+        }
+    }
+
+    @Test
+    fun `decodeInlineHlsPlaylist preserves literal plus and handles spaced params and fragment`() {
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nhttps://cdn.example.com/seg?>1.m4s\n#EXT-X-ENDLIST\n"
+        val rawBase64 = java.util.Base64.getEncoder().encodeToString(playlist.toByteArray(Charsets.UTF_8))
+        // Keep '+' literal while percent-encoding '/' and '=' and appending a fragment.
+        val mixedBase64 = rawBase64.replace("/", "%2F").replace("=", "%3D")
+        val uri = "data://application/vnd.apple.mpegurl; charset=utf-8; base64,$mixedBase64#ignored"
+
+        val decoded = FrameRateUtils.decodeInlineHlsPlaylist(uri)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.contains("seg?>1.m4s"))
+    }
+
+    @Test
+    fun `decodeInlineHlsPlaylist rejects malformed percent escape in base64 payload`() {
+        val playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\nseg1.ts\n"
+        val rawBase64 = java.util.Base64.getEncoder().encodeToString(playlist.toByteArray(Charsets.UTF_8))
+        assertNull(FrameRateUtils.decodeInlineHlsPlaylist("data:application/vnd.apple.mpegurl;base64,${rawBase64}%ZZ"))
+        assertNull(FrameRateUtils.decodeInlineHlsPlaylist("data:application/vnd.apple.mpegurl;base64,${rawBase64}%"))
+    }
+
+    @Test
+    fun `withFallbackVideoSize attaches master resolution when detection lacks dimensions`() {
+        val tsDetection = FrameRateUtils.FrameRateDetection(raw = 23.976f, snapped = 23.976f)
+        val enriched = with(FrameRateUtils) { tsDetection.withFallbackVideoSize(3840, 2160) }
+        assertEquals(3840, enriched.videoWidth)
+        assertEquals(2160, enriched.videoHeight)
+        assertEquals(23.976f, enriched.snapped, 0.001f)
+
+        // Existing valid dimensions from fMP4/NextLib must not be overwritten.
+        val fmp4Detection = FrameRateUtils.FrameRateDetection(
+            raw = 23.976f,
+            snapped = 23.976f,
+            videoWidth = 3840,
+            videoHeight = 1600
+        )
+        val preserved = with(FrameRateUtils) { fmp4Detection.withFallbackVideoSize(3840, 2160) }
+        assertEquals(3840, preserved.videoWidth)
+        assertEquals(1600, preserved.videoHeight)
+
+        // Invalid or incomplete fallback sizes leave detection untouched.
+        val unchanged = with(FrameRateUtils) { tsDetection.withFallbackVideoSize(3840, null) }
+        assertNull(unchanged.videoWidth)
+        assertNull(unchanged.videoHeight)
+    }
+
+    @Test
+    fun `parseHlsMasterVariant ignores prefixed RESOLUTION attributes`() {
+        val playlist = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=8000000,MAX-RESOLUTION=7680x4320,RESOLUTION=3840x2160
+            uhd.m3u8
+        """.trimIndent()
+        val variant = FrameRateUtils.parseHlsMasterVariant(playlist)
+        assertNotNull(variant)
+        assertEquals(3840, variant!!.width)
+        assertEquals(2160, variant.height)
+    }
 }
