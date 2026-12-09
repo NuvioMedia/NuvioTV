@@ -89,7 +89,8 @@ class TraktLibraryServiceTest {
             appContext = appContext,
             traktApi = traktApi,
             traktAuthService = traktAuthService,
-            profileManager = profileManager
+            profileManager = profileManager,
+            storage = FakeTraktLibraryStorage()
         )
 
         withTimeout(2_000) { fetchStarted.await() }
