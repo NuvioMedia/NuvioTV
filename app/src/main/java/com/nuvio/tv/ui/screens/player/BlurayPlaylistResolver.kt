@@ -307,11 +307,15 @@ internal object BlurayPlaylistResolver {
         Regex("""(?i)(\d{5}\.mpls)""").findAll(content).map { it.groupValues[1] }.distinct().toList()
 
     private fun fetchBytes(client: OkHttpClient, url: HttpUrl, headers: Map<String, String>, maxBytes: Int): ByteArray? {
-        val request = Request.Builder().url(url).get().apply {
-            headers.forEach { (key, value) -> if (!key.equals("Range", ignoreCase = true)) header(key, value) }
-            header("Range", "bytes=0-${maxBytes - 1}")
-        }.build()
         return try {
+            val request = Request.Builder().url(url).get().apply {
+                headers.forEach { (key, value) ->
+                    if (!key.equals("Range", ignoreCase = true)) {
+                        runCatching { header(key, value) }
+                    }
+                }
+                header("Range", "bytes=0-${maxBytes - 1}")
+            }.build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "HTTP probe failed: code=${response.code} path=${url.encodedPath}")
