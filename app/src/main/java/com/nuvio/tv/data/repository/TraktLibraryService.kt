@@ -22,6 +22,7 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktListMovieRequestItemDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListShowRequestItemDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListSummaryDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktReorderListsRequestDto
+import com.nuvio.tv.data.trakt.TraktSyncRepository
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListTab
@@ -58,7 +59,8 @@ class TraktLibraryService @Inject constructor(
     private val traktApi: TraktApi,
     private val traktAuthService: TraktAuthService,
     private val profileManager: ProfileManager,
-    private val storage: TraktLibraryStorage
+    private val storage: TraktLibraryStorage,
+    private val syncRepository: TraktSyncRepository
 ) {
     private data class Snapshot(
         val listTabs: List<LibraryListTab> = emptyList(),
@@ -100,6 +102,23 @@ class TraktLibraryService @Inject constructor(
                     }
                     loadProfile(profileId)
                     refresh(force = true)
+                }
+        }
+        scope.launch {
+            var lastMarker: Pair<Int, String>? = null
+            syncRepository.state
+                .map { state ->
+                    state.snapshot.activities?.let { "${it.watchlistUpdatedAt}|${it.listsUpdatedAt}" }
+                }
+                .distinctUntilChanged()
+                .collect { marker ->
+                    if (marker == null) return@collect
+                    val profileId = profileManager.activeProfileId.value
+                    val previous = lastMarker
+                    lastMarker = profileId to marker
+                    if (previous != null && previous.first == profileId && previous.second != marker) {
+                        refresh(force = true)
+                    }
                 }
         }
     }

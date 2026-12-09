@@ -1,0 +1,190 @@
+package com.nuvio.tv.data.trakt
+
+import android.util.Log
+import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.TrackingRefreshGate
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
+import com.nuvio.tv.data.repository.TraktAuthService
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Singleton
+class TraktSyncRepository @Inject constructor(
+    private val engine: TraktSyncEngine,
+    private val storage: TraktSyncStorage,
+    private val authService: TraktAuthService,
+    private val profileManager: ProfileManager
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadMutex = Mutex()
+    private val snapshotMutex = Mutex()
+    private val refreshGate = TrackingRefreshGate()
+    private val _state = MutableStateFlow(TraktSyncState())
+    private val _projection = MutableStateFlow(TraktSnapshotProjection.Empty)
+    private var loadedProfileId: Int? = null
+    @Volatile
+    private var profileGeneration = 0L
+
+    val state: StateFlow<TraktSyncState> = _state.asStateFlow()
+    internal val projection: StateFlow<TraktSnapshotProjection> = _projection.asStateFlow()
+
+    init {
+        scope.launch {
+            profileManager.activeProfileId.collect { profileId ->
+                if (loadedProfileId != profileId) {
+                    profileGeneration += 1L
+                    loadedProfileId = null
+                    _state.value = TraktSyncState()
+                    _projection.value = TraktSnapshotProjection.Empty
+                    loadProfile(profileId)
+                }
+            }
+        }
+    }
+
+    suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
+        val profileId = profileManager.activeProfileId.value
+        if (loadedProfileId != profileId) loadProfile(profileId)
+    }
+
+    fun refreshAsync(intent: TrackingRefreshIntent) {
+        scope.launch { refresh(intent) }
+    }
+
+    suspend fun refresh(intent: TrackingRefreshIntent) = withContext(Dispatchers.IO) {
+        ensureLoaded()
+        val profileId = profileManager.activeProfileId.value
+        val generation = profileGeneration
+        val authenticated = authService.getCurrentAuthState().isAuthenticated
+        refreshGate.runIfNeeded(
+            profileGeneration = generation,
+            shouldRun = {
+                val current = _state.value
+                authenticated &&
+                    isCurrent(profileId, generation) &&
+                    shouldRunTraktRefresh(
+                        intent = intent,
+                        lastCheckedAtEpochMs = current.snapshot.lastCheckedAtEpochMs,
+                        nowEpochMs = System.currentTimeMillis(),
+                        failedAtEpochMs = current.failedAtEpochMs
+                    )
+            }
+        ) {
+            refreshSnapshot(profileId, generation)
+        }
+    }
+
+    suspend fun clearCurrentProfile() = withContext(Dispatchers.IO) {
+        val profileId = profileManager.activeProfileId.value
+        profileGeneration += 1L
+        snapshotMutex.withLock {
+            storage.remove(profileId)
+            if (profileId == profileManager.activeProfileId.value) {
+                loadedProfileId = profileId
+                _projection.value = TraktSnapshotProjection.Empty
+                _state.value = TraktSyncState(hasLoaded = true)
+            }
+        }
+    }
+
+    internal suspend fun commit(receipt: TraktMutationReceipt) = withContext(Dispatchers.IO) {
+        ensureLoaded()
+        val profileId = profileManager.activeProfileId.value
+        val generation = profileGeneration
+        snapshotMutex.withLock {
+            if (!isCurrent(profileId, generation)) return@withLock
+            val current = _state.value
+            val snapshot = current.snapshot.applyReceipt(receipt)
+            if (snapshot == current.snapshot) return@withLock
+            val projection = buildProjection(snapshot)
+            storage.save(profileId, encodeSnapshot(snapshot))
+            if (isCurrent(profileId, generation)) {
+                _projection.value = projection
+                _state.value = current.copy(snapshot = snapshot)
+            }
+        }
+    }
+
+    private suspend fun loadProfile(profileId: Int) = loadMutex.withLock {
+        if (loadedProfileId == profileId) return@withLock
+        val snapshot = storage.load(profileId)
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?.let { payload ->
+                runCatching { decodeSnapshot(payload) }
+                    .onFailure { error -> Log.w(TAG, "Unable to decode Trakt snapshot", error) }
+                    .getOrNull()
+            }
+            ?: TraktSyncSnapshot()
+        val projection = buildProjection(snapshot)
+        if (profileId == profileManager.activeProfileId.value) {
+            loadedProfileId = profileId
+            _projection.value = projection
+            _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+        }
+    }
+
+    private suspend fun refreshSnapshot(profileId: Int, generation: Long) = snapshotMutex.withLock {
+        if (!isCurrent(profileId, generation)) return@withLock
+        val previous = _state.value
+        _state.value = previous.copy(isLoading = true)
+        val result = try {
+            engine.synchronize(previous.snapshot)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.w(TAG, "Trakt sync failed", error)
+            if (isCurrent(profileId, generation)) {
+                _state.value = previous.copy(
+                    isLoading = false,
+                    hasLoaded = true,
+                    errorMessage = error.message ?: "Unable to sync Trakt",
+                    failedAtEpochMs = System.currentTimeMillis()
+                )
+            }
+            return@withLock
+        }
+        if (!isCurrent(profileId, generation)) return@withLock
+        val unchanged = result.watchedMovies === previous.snapshot.watchedMovies &&
+            result.watchedShows === previous.snapshot.watchedShows &&
+            result.playback === previous.snapshot.playback &&
+            result.droppedShows === previous.snapshot.droppedShows &&
+            result.ratings === previous.snapshot.ratings
+        val projection = if (unchanged) _projection.value else buildProjection(result)
+        storage.save(profileId, encodeSnapshot(result))
+        if (isCurrent(profileId, generation)) {
+            _projection.value = projection
+            _state.value = TraktSyncState(snapshot = result, hasLoaded = true)
+        }
+    }
+
+    private fun isCurrent(profileId: Int, generation: Long): Boolean =
+        profileId == profileManager.activeProfileId.value && generation == profileGeneration
+
+    private suspend fun buildProjection(snapshot: TraktSyncSnapshot): TraktSnapshotProjection =
+        withContext(Dispatchers.Default) { TraktSnapshotProjection.create(snapshot) }
+
+    private suspend fun decodeSnapshot(payload: String): TraktSyncSnapshot =
+        withContext(Dispatchers.Default) { json.decodeFromString(payload) }
+
+    private suspend fun encodeSnapshot(snapshot: TraktSyncSnapshot): String =
+        withContext(Dispatchers.Default) { json.encodeToString(snapshot) }
+
+    private companion object {
+        const val TAG = "TraktSync"
+    }
+}
