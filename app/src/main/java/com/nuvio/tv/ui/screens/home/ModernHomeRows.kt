@@ -1363,8 +1363,7 @@ private fun ModernCarouselCard(
     val titleSmall = MaterialTheme.typography.titleSmall
     val labelTitleStyle = remember(titleSmall) { titleSmall.posterTitleStyle() }
 
-    val hasCardLabel = showLabels && item.title.isNotBlank()
-    val cardBaseModifier = (if (hasCardLabel) {
+    val cardBaseModifier = (if (showLabels) {
         Modifier.fillMaxWidth()
     } else {
         modifier
@@ -1592,46 +1591,48 @@ private fun ModernCarouselCard(
         }
     }
 
-    if (hasCardLabel) {
+    if (showLabels) {
         Column(
             modifier = modifier
                 .animatedWidth(animatedCardWidthState)
                 .recompositionHighlighter()
         ) {
             renderCard()
-            val resolvedLabelTitleStyle = remember(item.title, labelTitleStyle) {
-                labelTitleStyle.copy(textDirection = item.title.contentTextDirection())
-            }
-            val labelSmallStyle = MaterialTheme.typography.labelSmall
-            val labelHorizontalPadding = NuvioTheme.spacing.xs
-            NuvioFastText(
-                text = item.title,
-                style = resolvedLabelTitleStyle,
-                color = NuvioTheme.colors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(
-                    top = NuvioTheme.spacing.sm,
-                    start = labelHorizontalPadding,
-                    end = labelHorizontalPadding
-                )
-            )
-            item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
-                val resolvedSubtitleStyle = remember(subtitle, labelSmallStyle) {
-                    labelSmallStyle.copy(textDirection = subtitle.contentTextDirection())
+            if (item.title.isNotBlank()) {
+                val resolvedLabelTitleStyle = remember(item.title, labelTitleStyle) {
+                    labelTitleStyle.copy(textDirection = item.title.contentTextDirection())
                 }
+                val labelSmallStyle = MaterialTheme.typography.labelSmall
+                val labelHorizontalPadding = NuvioTheme.spacing.xs
                 NuvioFastText(
-                    text = subtitle,
-                    style = resolvedSubtitleStyle,
-                    color = NuvioTheme.colors.TextSecondary,
+                    text = item.title,
+                    style = resolvedLabelTitleStyle,
+                    color = NuvioTheme.colors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(
-                        top = NuvioTheme.spacing.xxs,
+                        top = NuvioTheme.spacing.sm,
                         start = labelHorizontalPadding,
                         end = labelHorizontalPadding
                     )
                 )
+                item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                    val resolvedSubtitleStyle = remember(subtitle, labelSmallStyle) {
+                        labelSmallStyle.copy(textDirection = subtitle.contentTextDirection())
+                    }
+                    NuvioFastText(
+                        text = subtitle,
+                        style = resolvedSubtitleStyle,
+                        color = NuvioTheme.colors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(
+                            top = NuvioTheme.spacing.xxs,
+                            start = labelHorizontalPadding,
+                            end = labelHorizontalPadding
+                        )
+                    )
+                }
             }
         }
     } else {
