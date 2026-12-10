@@ -24,12 +24,23 @@ class TraktSyncRepositoryTest {
 
     private class FakeStorage : TraktSyncStorage {
         val payloads = mutableMapOf<Int, String>()
+        val playback = mutableMapOf<Int, String>()
+        var saves = 0
+        var playbackSaves = 0
         override suspend fun load(profileId: Int): String? = payloads[profileId]
         override suspend fun save(profileId: Int, payload: String) {
+            saves += 1
             payloads[profileId] = payload
+            playback.remove(profileId)
         }
         override suspend fun remove(profileId: Int) {
             payloads.remove(profileId)
+            playback.remove(profileId)
+        }
+        override suspend fun loadPlayback(profileId: Int): String? = playback[profileId]
+        override suspend fun savePlayback(profileId: Int, payload: String) {
+            playbackSaves += 1
+            playback[profileId] = payload
         }
     }
 
@@ -149,6 +160,58 @@ class TraktSyncRepositoryTest {
         assertEquals(setOf(1 to 7, 1 to 8, 2 to 1), repository.projection.value.watchedShowEpisodes["tt16418808"])
         val stored = json.decodeFromString<TraktSyncSnapshot>(storage.payloads.getValue(1))
         assertEquals(3, stored.watchedShows.single().episodes.size)
+    }
+
+    @Test
+    fun `a sync without changes writes nothing`() = runBlocking {
+        val repository = repository()
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        val saves = storage.saves
+
+        repository.refresh(TrackingRefreshIntent.USER_INITIATED)
+
+        assertEquals(saves, storage.saves)
+        assertEquals(0, storage.playbackSaves)
+    }
+
+    @Test
+    fun `a pause stores only the playback and survives a restart`() = runBlocking {
+        val repository = repository()
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        val saves = storage.saves
+        val paused = episodePlayback(7, sugar, 1, 8, 40f, "2026-12-09T10:00:00Z")
+
+        repository.commit(TraktMutationReceipt.PlaybackPaused(paused))
+
+        assertEquals(saves, storage.saves)
+        assertEquals(1, storage.playbackSaves)
+        assertEquals(listOf(40f), repository.projection.value.episodeProgress("tt16418808").values.filter { !it.isCompleted() }.map { it.progressPercent })
+        assertEquals(setOf(1 to 7, 1 to 8), repository.projection.value.watchedShowEpisodes["tt16418808"])
+        val restored = repository()
+        restored.ensureLoaded()
+        assertEquals(listOf(paused), restored.state.value.snapshot.playback)
+    }
+
+    @Test
+    fun `playback stored for an older snapshot is ignored`() = runBlocking {
+        val repository = repository()
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        repository.commit(TraktMutationReceipt.PlaybackPaused(episodePlayback(7, sugar, 1, 8, 40f, "2026-12-09T10:00:00Z")))
+        val stalePlayback = storage.playback.getValue(1)
+        repository.commit(
+            TraktMutationReceipt.HistoryAdded(
+                shows = listOf(TraktReceiptShow(sugar.media, listOf(2 to 1))),
+                watchedAtMs = ms("2026-12-09T11:00:00Z")
+            )
+        )
+        storage.playback[1] = stalePlayback.replace("\"progress\":40.0", "\"progress\":75.0")
+        assertTrue("\"progress\":75.0" in storage.playback.getValue(1))
+
+        val restored = repository()
+        restored.ensureLoaded()
+
+        assertEquals(listOf(40f), restored.state.value.snapshot.playback.map { it.progress })
+        assertEquals(3, restored.state.value.snapshot.watchedShows.single().episodes.size)
     }
 
     @Test

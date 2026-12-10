@@ -10,6 +10,32 @@ import org.junit.Test
 class TraktSnapshotProjectionTest {
 
     @Test
+    fun `a playback change projects the same as a full rebuild`() {
+        val before = TraktSyncSnapshot(
+            schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
+            isInitialized = true,
+            watchedMovies = listOf(shawshank),
+            watchedShows = listOf(truthBeTold, sugar),
+            playback = listOf(episodePlayback(1, sugar, 1, 8, 30f, "2026-12-08T20:00:00Z"))
+        )
+        val after = before.copy(
+            playback = listOf(
+                episodePlayback(1, sugar, 1, 8, 95f, "2026-12-09T20:00:00Z"),
+                episodePlayback(2, truthBeTold, 1, 4, 20f, "2026-12-09T21:00:00Z"),
+                moviePlayback(3, shawshank, 50f, "2026-12-09T22:00:00Z")
+            )
+        )
+
+        val updated = TraktSnapshotProjection.create(before).withUpdatedPlayback(after)
+        val rebuilt = TraktSnapshotProjection.create(after)
+
+        assertEquals(rebuilt.progress, updated.progress)
+        assertEquals(rebuilt.episodeProgress("tt7821582"), updated.episodeProgress("tt7821582"))
+        assertEquals(rebuilt.episodeProgress("tt16418808"), updated.episodeProgress("tt16418808"))
+        assertEquals(rebuilt.nextUp(true), updated.nextUp(true))
+    }
+
+    @Test
     fun `watched episodes are published under every show id`() {
         val projection = TraktSnapshotProjection.create(TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold)))
 
