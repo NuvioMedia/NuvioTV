@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">Filteri pretrage po naslovu</string>
     <string name="usenet_reject_conflicting_ids">Odbaci neusklađene ID-jeve</string>
     <string name="usenet_reject_conflicting_ids_hint">Sakrij rezultate pretrage po naslovu kada se prijavljeni IMDb, TMDB ili TVDB ID ne slaže sa poznatim ID-jem iz istog kataloga.</string>
     <string name="usenet_strict_title_matching">Sakrij dvosmislena poklapanja naslova</string>
