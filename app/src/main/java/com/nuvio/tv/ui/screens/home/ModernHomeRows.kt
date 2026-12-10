@@ -1463,7 +1463,7 @@ private fun ModernCarouselCard(
                     )
                 }
             } else {
-                MonochromePosterPlaceholder()
+                MonochromePosterPlaceholder(modifier = mediaLayerModifier)
             }
 
             // GIF overlay: renders on top of image or emoji, visible only once loaded
