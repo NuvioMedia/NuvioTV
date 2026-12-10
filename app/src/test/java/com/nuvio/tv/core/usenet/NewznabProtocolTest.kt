@@ -113,6 +113,18 @@ class NewznabProtocolTest {
         assertNull(NewznabProtocol.searchUrl(indexer, UsenetSearchRequest(imdbId = "tt123", series = true), NewznabCapabilities()))
     }
 
+    @Test fun `an indexer's own categories replace the default ones`() {
+        val movie = UsenetSearchRequest(imdbId = "tt1")
+        val episode = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = 2)
+        assertEquals("2000", NewznabProtocol.searchUrl(indexer, movie, NewznabCapabilities())!!.queryParameter("cat"))
+        assertEquals("5000", NewznabProtocol.searchUrl(indexer, episode, NewznabCapabilities())!!.queryParameter("cat"))
+        // Regional releases filed under their own top-level categories, outside 2000 and 5000.
+        val own = indexer.copy(movieCategories = " 2000, 2100,,", tvCategories = "5100")
+        assertEquals("2000,2100", NewznabProtocol.searchUrl(own, movie, NewznabCapabilities())!!.queryParameter("cat"))
+        assertEquals("5100", NewznabProtocol.searchUrl(own, episode, NewznabCapabilities())!!.queryParameter("cat"))
+        assertEquals("5100", NewznabProtocol.searchUrl(own, episode, NewznabCapabilities(), wholeSeason = true)!!.queryParameter("cat"))
+    }
+
     @Test fun `tv searches use tvdb when imdb is unsupported and season searches drop only the episode`() {
         val caps = NewznabCapabilities(tvParams = setOf("q", "tvdbid", "season", "ep"))
         val episode = UsenetSearchRequest(imdbId = "tt1", tvdbId = "121361", series = true, season = 1, episode = 2)

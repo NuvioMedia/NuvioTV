@@ -15,6 +15,7 @@ import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbDetailsResponse
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.DebridSettings
+import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.flattenInSearchOrder
 import com.nuvio.tv.domain.model.StreamBadge
@@ -30,6 +31,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -82,7 +84,7 @@ class NewznabClient internal constructor(
     storage: NewznabStateStorage,
     /** Counts every request; null in unit tests that do not look. */
     private val stats: UsenetSourceStats? = null,
-    /** The User-Agent of the next request; settings can change it at any time. */
+    /** The global User-Agent of the next request; settings can change it at any time. An indexer's own comes first. */
     private val agent: () -> String = { NUVIO_USER_AGENT }
 ) {
     @Inject constructor(storage: NewznabStateStorage, settings: UsenetSettings, stats: UsenetSourceStats) :
@@ -91,7 +93,21 @@ class NewznabClient internal constructor(
     // API keys are in query strings: use a dedicated client without URL logging,
     // Sentry breadcrumbs or a disk response cache.
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
+        .readTimeout(20, TimeUnit.SECONDS).callTimeout(UsenetIndexer.DEFAULT_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS).build()
+    /** By timeout in seconds; they share [client]'s connections. */
+    private val timedClients = ConcurrentHashMap<Int, OkHttpClient>()
+
+    /**
+     * An indexer's own timeout bounds the whole request. Reading may wait as long, so a slow first
+     * byte is not cut short by the default read timeout.
+     */
+    private fun clientFor(indexer: UsenetIndexer): OkHttpClient {
+        val seconds = indexer.timeoutSeconds ?: return client
+        return timedClients.getOrPut(seconds) {
+            client.newBuilder().connectTimeout(minOf(10, seconds).toLong(), TimeUnit.SECONDS)
+                .readTimeout(seconds.toLong(), TimeUnit.SECONDS).callTimeout(seconds.toLong(), TimeUnit.SECONDS).build()
+        }
+    }
     private val states = NewznabIndexerStates(storage, ::now)
     private val seasons = object : LinkedHashMap<String, Pair<Long, List<UsenetRelease>>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<UsenetRelease>>>) =
@@ -233,7 +249,7 @@ class NewznabClient internal constructor(
         fun count(outcome: RequestOutcome, elapsedMs: Long = 0) =
             stats?.indexerRequest(indexer.id, kind, outcome, elapsedMs)
         val started = System.nanoTime()
-        val response = try { get(url) }
+        val response = try { get(indexer, url) }
             catch (e: CancellationException) { throw e }
             catch (e: IOException) { count(RequestOutcome.FAILED); note(indexer, IndexerProblem.UNREACHABLE); throw e }
             catch (e: Exception) { count(RequestOutcome.FAILED); note(indexer, IndexerProblem.RESPONSE); throw e }
@@ -307,8 +323,8 @@ class NewznabClient internal constructor(
 
     private class IndexerResponse(val code: Int, val headers: Headers, val body: String)
 
-    private suspend fun get(url: HttpUrl): IndexerResponse = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(Request.Builder().url(url).header(USER_AGENT, agent())
+    private suspend fun get(indexer: UsenetIndexer, url: HttpUrl): IndexerResponse = suspendCancellableCoroutine { continuation ->
+        val call = clientFor(indexer).newCall(Request.Builder().url(url).header(USER_AGENT, indexer.searchAgent(agent()))
             .header("Cache-Control", "no-store").build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -873,7 +889,8 @@ class BuiltInUsenetService @Inject constructor(
                 ?: listOfNotNull(title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n"),
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
             // The size badge, as other sources show it, and the upload's binge group.
-            behaviorHints = usenetHints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
+            behaviorHints = usenetHints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 },
+                config.indexers.find { it.id == indexerId }?.downloadUserAgent),
             addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, indexerMetadata), addonLogo = null,
             badges = listOfNotNull(
                 UNAVAILABLE_BADGE.takeIf { failed },
@@ -1003,9 +1020,16 @@ class BuiltInUsenetService @Inject constructor(
             return "$GROUP_NAME|$upload"
         }
 
-        private fun usenetHints(bingeGroup: String?, size: Long?): StreamBehaviorHints? =
-            if (bingeGroup == null && size == null) null
-            else StreamBehaviorHints(null, bingeGroup, null, null, videoSize = size)
+        /**
+         * [downloadAgent] is the listing indexer's own NZB download User-Agent. It travels like an
+         * addon's request header, so the engine downloads the NZB with it instead of the global one.
+         */
+        internal fun usenetHints(bingeGroup: String?, size: Long?, downloadAgent: String? = null): StreamBehaviorHints? {
+            val headers = downloadAgent?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { ProxyHeaders(request = mapOf(USER_AGENT to it), response = null) }
+            return if (bingeGroup == null && size == null && headers == null) null
+            else StreamBehaviorHints(null, bingeGroup, null, headers, videoSize = size)
+        }
 
         /** On a release whose articles were missing or damaged when it was last tried. */
         const val UNAVAILABLE_LABEL = "UNAVAILABLE"
@@ -1064,10 +1088,11 @@ class BuiltInUsenetService @Inject constructor(
             config: UsenetSourceConfiguration, series: Boolean = true): Stream? {
             val servers = config.servers().ifEmpty { return null }
             val download = withApiKeys(nzbUrl, config) ?: return null
-            val indexerName = keptLinkIndexer(nzbUrl, config)?.name ?: GROUP_NAME
+            val indexer = keptLinkIndexer(nzbUrl, config)
+            val indexerName = indexer?.name ?: GROUP_NAME
             return Stream(name = name, title = title, description = null, url = null, ytId = null, infoHash = null,
                 fileIdx = null, externalUrl = null,
-                behaviorHints = usenetHints(bingeGroup(title, series), size),
+                behaviorHints = usenetHints(bingeGroup(title, series), size, indexer?.downloadUserAgent),
                 addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, UsenetIndexerMetadata()),
                 addonLogo = null, nzbUrl = download, servers = servers, publishedAt = publishedAt,
                 builtInUsenetRank = 0, addonGroupNameOverride = config.customAddonName.takeIf { it.isNotBlank() })
