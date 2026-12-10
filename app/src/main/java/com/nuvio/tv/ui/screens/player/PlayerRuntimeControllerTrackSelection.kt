@@ -434,7 +434,7 @@ internal fun PlayerRuntimeController.toSubtitleConfiguration(subtitle: Subtitle)
         .build()
 }
 
-internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
+internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle, forceReload: Boolean = false) {
     logSwitchTrace(
         stage = "select-addon-subtitle",
         message = "usingMpv=${isUsingMpvEngine()} addonId=${subtitle.id} addonLang=${subtitle.lang} addonName=${subtitle.addonName}"
@@ -442,6 +442,7 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle) {
     if (isUsingMpvEngine()) {
         val currentlySelected = _uiState.value.selectedAddonSubtitle
         if (
+            !forceReload &&
             currentlySelected?.id == subtitle.id &&
             currentlySelected.url == subtitle.url &&
             isMpvAddonSubtitleTrackActive(subtitle)

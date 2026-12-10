@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -31,7 +33,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
@@ -68,9 +69,11 @@ import kotlinx.coroutines.launch
  * [containerColor] for every state, [focusedBorder] while focused or pressed, [focusedGlow]
  * while focused, and optional [focusedScale].
  *
- * Focus, D-pad select, z-index, scale, glow, border, and semantics all live inside a single
- * [Modifier.Node], so focus/unfocus/press transitions trigger zero recompositions and zero
- * modifier-chain `applyChanges`.
+ * Focus, D-pad select, and semantics live in a lightweight node before `.focusable()`, while
+ * z-index, scale layer, glow, and border live in a single [LayoutModifierNode] / [DrawModifierNode]
+ * after `.focusable()` linked via a minimal [LightweightCardFocusBridge]. Keeping `.focusable()`
+ * outside the scale layer ensures bringIntoView and focus rects use unscaled layout coordinates,
+ * while preserving a single layout coordinator and zero recompositions on focus/unfocus/press.
  */
 @Composable
 fun LightweightCard(
@@ -157,10 +160,19 @@ private fun buildLightweightCardModifier(
         glowBlurRadiusPx = 0f
     }
 
+    val bridge = remember { LightweightCardFocusBridge() }
+
     return modifier
         .then(
-            LightweightCardElement(
-                onClick = onClick,
+            LightweightCardFocusElement(
+                bridge = bridge,
+                onClick = onClick
+            )
+        )
+        .focusable(interactionSource = null)
+        .then(
+            LightweightCardVisualElement(
+                bridge = bridge,
                 shape = shape,
                 focusedBorder = focusedBorder,
                 hasEligibleGlow = hasEligibleGlow,
@@ -170,7 +182,6 @@ private fun buildLightweightCardModifier(
                 suppressFocusChrome = suppressFocusChrome
             )
         )
-        .focusable(interactionSource = null)
         .background(containerColor, shape)
         .graphicsLayer {
             this.shape = shape
@@ -217,8 +228,117 @@ private class OutlineCache {
     }
 }
 
-private data class LightweightCardElement(
-    val onClick: () -> Unit,
+private class LightweightCardFocusBridge {
+    var focused: Boolean = false
+        private set
+    var pressed: Boolean = false
+        private set
+    var visualNode: LightweightCardVisualNode? = null
+
+    fun updateFocused(nowFocused: Boolean) {
+        if (focused == nowFocused) return
+        focused = nowFocused
+        if (!nowFocused && pressed) {
+            pressed = false
+        }
+        visualNode?.onFocusChanged(nowFocused)
+    }
+
+    fun updatePressed(nowPressed: Boolean) {
+        if (pressed == nowPressed) return
+        pressed = nowPressed
+        visualNode?.onPressChanged(nowPressed)
+    }
+
+    fun clearInteractionState() {
+        focused = false
+        pressed = false
+    }
+}
+
+private data class LightweightCardFocusElement(
+    val bridge: LightweightCardFocusBridge,
+    val onClick: () -> Unit
+) : ModifierNodeElement<LightweightCardFocusNode>() {
+    override fun create() = LightweightCardFocusNode(
+        bridge = bridge,
+        onClick = onClick
+    )
+
+    override fun update(node: LightweightCardFocusNode) {
+        node.update(
+            bridge = bridge,
+            onClick = onClick
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "lightweightCardFocus"
+    }
+}
+
+private class LightweightCardFocusNode(
+    private var bridge: LightweightCardFocusBridge,
+    private var onClick: () -> Unit
+) : FocusEventModifierNode,
+    KeyInputModifierNode,
+    SemanticsModifierNode,
+    Modifier.Node() {
+
+    override val shouldAutoInvalidate: Boolean = false
+    override val shouldMergeDescendantSemantics: Boolean = true
+
+    fun update(
+        bridge: LightweightCardFocusBridge,
+        onClick: () -> Unit
+    ) {
+        if (this.bridge !== bridge) {
+            this.bridge.clearInteractionState()
+            this.bridge = bridge
+        }
+        this.onClick = onClick
+    }
+
+    override fun onDetach() {
+        bridge.clearInteractionState()
+    }
+
+    override fun onReset() {
+        bridge.clearInteractionState()
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        bridge.updateFocused(focusState.isFocused)
+    }
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        if (native.keyCode !in SELECT_KEY_CODES) return false
+        when (native.action) {
+            AndroidKeyEvent.ACTION_DOWN -> if (native.repeatCount == 0) {
+                bridge.updatePressed(true)
+            }
+            AndroidKeyEvent.ACTION_UP -> {
+                bridge.updatePressed(false)
+                onClick()
+            }
+        }
+        return true
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        onClick {
+            onClick()
+            true
+        }
+        onLongClick { false }
+    }
+}
+
+private data class LightweightCardVisualElement(
+    val bridge: LightweightCardFocusBridge,
     val shape: Shape,
     val focusedBorder: Border,
     val hasEligibleGlow: Boolean,
@@ -226,9 +346,9 @@ private data class LightweightCardElement(
     val glowColor: Color,
     val focusedScale: Float,
     val suppressFocusChrome: State<Boolean>?
-) : ModifierNodeElement<LightweightCardNode>() {
-    override fun create() = LightweightCardNode(
-        onClick = onClick,
+) : ModifierNodeElement<LightweightCardVisualNode>() {
+    override fun create() = LightweightCardVisualNode(
+        bridge = bridge,
         shape = shape,
         focusedBorder = focusedBorder,
         hasEligibleGlow = hasEligibleGlow,
@@ -238,9 +358,9 @@ private data class LightweightCardElement(
         suppressFocusChrome = suppressFocusChrome
     )
 
-    override fun update(node: LightweightCardNode) {
+    override fun update(node: LightweightCardVisualNode) {
         node.update(
-            onClick = onClick,
+            bridge = bridge,
             shape = shape,
             focusedBorder = focusedBorder,
             hasEligibleGlow = hasEligibleGlow,
@@ -252,12 +372,12 @@ private data class LightweightCardElement(
     }
 
     override fun InspectorInfo.inspectableProperties() {
-        name = "lightweightCard"
+        name = "lightweightCardVisual"
     }
 }
 
-private class LightweightCardNode(
-    private var onClick: () -> Unit,
+private class LightweightCardVisualNode(
+    private var bridge: LightweightCardFocusBridge,
     private var shape: Shape,
     private var focusedBorder: Border,
     private var hasEligibleGlow: Boolean,
@@ -265,15 +385,14 @@ private class LightweightCardNode(
     private var glowColor: Color,
     private var focusedScale: Float,
     private var suppressFocusChrome: State<Boolean>?
-) : FocusEventModifierNode,
-    KeyInputModifierNode,
-    LayoutModifierNode,
+) : LayoutModifierNode,
     DrawModifierNode,
-    SemanticsModifierNode,
     Modifier.Node() {
 
     private var focused: Boolean = false
     private var pressed: Boolean = false
+    private var chromeEpoch: Int = 0
+    private val chromeVersion = mutableIntStateOf(0)
     private var directZIndex: Float = NON_FOCUSED_Z_INDEX
     private var zIndexAnimatable: Animatable<Float, AnimationVector1D>? = null
     private var zIndexJob: Job? = null
@@ -286,7 +405,6 @@ private class LightweightCardNode(
     private var borderStroke: Stroke? = null
 
     override val shouldAutoInvalidate: Boolean = false
-    override val shouldMergeDescendantSemantics: Boolean = true
 
     init {
         if (hasEligibleGlow) {
@@ -295,7 +413,7 @@ private class LightweightCardNode(
     }
 
     fun update(
-        onClick: () -> Unit,
+        bridge: LightweightCardFocusBridge,
         shape: Shape,
         focusedBorder: Border,
         hasEligibleGlow: Boolean,
@@ -312,7 +430,12 @@ private class LightweightCardNode(
         val prevScale = this.focusedScale
         val prevSuppress = this.suppressFocusChrome
 
-        this.onClick = onClick
+        val bridgeChanged = this.bridge !== bridge
+        if (bridgeChanged) {
+            if (this.bridge.visualNode === this) this.bridge.visualNode = null
+            this.bridge = bridge
+            if (isAttached) bridge.visualNode = this
+        }
         this.shape = shape
         this.focusedBorder = focusedBorder
         this.hasEligibleGlow = hasEligibleGlow
@@ -324,6 +447,10 @@ private class LightweightCardNode(
         if (hasEligibleGlow && (!prevHasGlow || prevGlowBlur != glowBlurRadiusPx || prevGlowColor != glowColor)) {
             applyGlowShadowLayer()
         }
+        if (bridgeChanged) {
+            reconcileFromBridge(invalidateChromeAlways = true)
+            return
+        }
         if (prevScale != focusedScale && focused && !pressed && isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
             animateScaleTo(focusedScale, if (focusedScale != 1f) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS)
         }
@@ -331,9 +458,15 @@ private class LightweightCardNode(
             if (prevBorder != focusedBorder || prevShape != shape || prevHasGlow != hasEligibleGlow ||
                 prevGlowBlur != glowBlurRadiusPx || prevGlowColor != glowColor || prevSuppress != suppressFocusChrome
             ) {
-                invalidateDraw()
+                invalidateChrome()
             }
         }
+    }
+
+    private fun invalidateChrome() {
+        if (!isAttached) return
+        chromeVersion.intValue = ++chromeEpoch
+        invalidateDraw()
     }
 
     private fun applyGlowShadowLayer() {
@@ -343,56 +476,7 @@ private class LightweightCardNode(
         frameworkPaint.setShadowLayer(glowBlurRadiusPx, 0f, 0f, glowColor.toArgb())
     }
 
-    private fun animateScaleTo(target: Float, durationMs: Int) {
-        val anim = scaleAnimatable ?: Animatable(1f).also {
-            scaleAnimatable = it
-            if (isAttached) {
-                invalidatePlacement()
-                invalidateDraw()
-            }
-        }
-        if (anim.targetValue == target && scaleJob?.isActive == true) return
-        scaleJob?.cancel()
-        scaleJob = coroutineScope.launch {
-            anim.animateTo(
-                targetValue = target,
-                animationSpec = tween(durationMillis = durationMs, easing = SCALE_EASING)
-            )
-        }
-    }
-
-    private fun clearTransientState() {
-        zIndexJob?.cancel()
-        zIndexJob = null
-        scaleJob?.cancel()
-        scaleJob = null
-        focused = false
-        pressed = false
-        directZIndex = NON_FOCUSED_Z_INDEX
-        zIndexAnimatable = null
-        scaleAnimatable = null
-    }
-
-    override fun onDetach() {
-        clearTransientState()
-    }
-
-    override fun onReset() {
-        clearTransientState()
-        if (isAttached) {
-            invalidatePlacement()
-            invalidateDraw()
-        }
-    }
-
-    override fun onFocusEvent(focusState: FocusState) {
-        val nowFocused = focusState.isFocused
-        if (focused == nowFocused) return
-        focused = nowFocused
-        if (!nowFocused && pressed) {
-            pressed = false
-        }
-
+    private fun applyZIndexTarget(nowFocused: Boolean) {
         val zTarget = if (nowFocused) FOCUSED_Z_INDEX else NON_FOCUSED_Z_INDEX
         val needsZSpring = focusedScale != 1f || hasEligibleGlow || zIndexAnimatable != null
         if (needsZSpring) {
@@ -415,6 +499,89 @@ private class LightweightCardNode(
             directZIndex = zTarget
             if (isAttached) invalidatePlacement()
         }
+    }
+
+    private fun animateScaleTo(target: Float, durationMs: Int) {
+        val anim = scaleAnimatable ?: Animatable(1f).also {
+            scaleAnimatable = it
+            if (isAttached) {
+                invalidatePlacement()
+                invalidateChrome()
+            }
+        }
+        if (anim.targetValue == target && scaleJob?.isActive == true) return
+        scaleJob?.cancel()
+        scaleJob = coroutineScope.launch {
+            anim.animateTo(
+                targetValue = target,
+                animationSpec = tween(durationMillis = durationMs, easing = SCALE_EASING)
+            )
+        }
+    }
+
+    private fun reconcileFromBridge(invalidateChromeAlways: Boolean) {
+        val targetFocused = bridge.focused
+        val targetPressed = bridge.pressed
+        val stateChanged = focused != targetFocused || pressed != targetPressed
+        focused = targetFocused
+        pressed = targetPressed
+        if (stateChanged || targetFocused || targetPressed) {
+            applyZIndexTarget(targetFocused)
+            if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
+                val scaleTarget = if (targetFocused && !targetPressed) focusedScale else 1f
+                val durationMs = if (targetFocused && !targetPressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS
+                animateScaleTo(scaleTarget, durationMs)
+            }
+        }
+        if (invalidateChromeAlways || stateChanged || targetFocused || targetPressed) {
+            invalidateChrome()
+        }
+    }
+
+    private fun clearTransientState() {
+        zIndexJob?.cancel()
+        zIndexJob = null
+        scaleJob?.cancel()
+        scaleJob = null
+        focused = false
+        pressed = false
+        bridge.clearInteractionState()
+        directZIndex = NON_FOCUSED_Z_INDEX
+        zIndexAnimatable = null
+        scaleAnimatable = null
+    }
+
+    override fun onAttach() {
+        bridge.visualNode = this
+        if (bridge.focused || bridge.pressed) {
+            reconcileFromBridge(invalidateChromeAlways = true)
+        }
+    }
+
+    override fun onDetach() {
+        if (bridge.visualNode === this) bridge.visualNode = null
+        clearTransientState()
+    }
+
+    override fun onReset() {
+        val hadChrome = focused || pressed
+        clearTransientState()
+        if (isAttached) {
+            invalidatePlacement()
+            if (hadChrome) {
+                invalidateChrome()
+            }
+        }
+    }
+
+    fun onFocusChanged(nowFocused: Boolean) {
+        if (focused == nowFocused) return
+        focused = nowFocused
+        if (!nowFocused && pressed) {
+            pressed = false
+        }
+
+        applyZIndexTarget(nowFocused)
 
         if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
             val scaleTarget = if (nowFocused && !pressed) focusedScale else 1f
@@ -422,36 +589,18 @@ private class LightweightCardNode(
             animateScaleTo(scaleTarget, durationMs)
         }
 
-        if (isAttached) invalidateDraw()
+        invalidateChrome()
     }
 
-    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
-
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        val native = event.nativeKeyEvent
-        if (native.keyCode !in SELECT_KEY_CODES) return false
-        when (native.action) {
-            AndroidKeyEvent.ACTION_DOWN -> if (native.repeatCount == 0 && !pressed) {
-                pressed = true
-                if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
-                    animateScaleTo(1f, UNFOCUS_SCALE_DURATION_MS)
-                }
-                if (isAttached) invalidateDraw()
-            }
-            AndroidKeyEvent.ACTION_UP -> {
-                if (pressed) {
-                    pressed = false
-                    if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
-                        val scaleTarget = if (focused) focusedScale else 1f
-                        val durationMs = if (focused) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS
-                        animateScaleTo(scaleTarget, durationMs)
-                    }
-                    if (isAttached) invalidateDraw()
-                }
-                onClick()
-            }
+    fun onPressChanged(nowPressed: Boolean) {
+        if (pressed == nowPressed) return
+        pressed = nowPressed
+        if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
+            val scaleTarget = if (!nowPressed && focused) focusedScale else 1f
+            val durationMs = if (!nowPressed && focused) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS
+            animateScaleTo(scaleTarget, durationMs)
         }
-        return true
+        invalidateChrome()
     }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
@@ -472,35 +621,23 @@ private class LightweightCardNode(
     }
 
     override fun ContentDrawScope.draw() {
+        // Intentional read: draw() records inside the child scale layer placed by
+        // placeWithLayer, which invalidateDraw() cannot reach; reading this state
+        // subscribes that layer so chrome/focus changes re-record it.
+        chromeVersion.intValue
         val hasFocusOrPress = focused || pressed
         val suppressed = hasFocusOrPress && suppressFocusChrome?.value == true
         val showGlow = focused && !pressed && !suppressed && hasEligibleGlow
         val showBorder = hasFocusOrPress && !suppressed && focusedBorder != Border.None
-        val currentScale = if (showGlow || showBorder) scaleAnimatable?.value ?: 1f else 1f
 
         if (showGlow) {
-            val paint = glowPaint
-            if (paint != null) {
-                if (currentScale != 1f) {
-                    scale(currentScale, currentScale) {
-                        drawGlowOutline(paint)
-                    }
-                } else {
-                    drawGlowOutline(paint)
-                }
-            }
+            glowPaint?.let { drawGlowOutline(it) }
         }
 
         drawContent()
 
         if (showBorder) {
-            if (currentScale != 1f) {
-                scale(currentScale, currentScale) {
-                    drawBorderOutline()
-                }
-            } else {
-                drawBorderOutline()
-            }
+            drawBorderOutline()
         }
     }
 
@@ -536,13 +673,5 @@ private class LightweightCardNode(
                 style = outlineStroke
             )
         }
-    }
-
-    override fun SemanticsPropertyReceiver.applySemantics() {
-        onClick {
-            onClick()
-            true
-        }
-        onLongClick { false }
     }
 }

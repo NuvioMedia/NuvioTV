@@ -173,6 +173,33 @@ internal data class ModernHeroSceneState(
     val fullScreenBackdrop: Boolean
 )
 
+internal fun resolveHeroSceneState(
+    currentLive: ModernHeroSceneState,
+    stable: ModernHeroSceneState?,
+    isScrolling: Boolean,
+    isRapidNav: Boolean
+): ModernHeroSceneState {
+    val stableHasPreview = stable?.preview?.title?.isNotBlank() == true
+    val frozenStable = when {
+        // During vertical scroll: freeze stable to avoid flashing
+        // transient addon data before enrichment completes
+        isScrolling && stableHasPreview -> stable
+        // During rapid horizontal nav: freeze to avoid backdrop flashing
+        isRapidNav && stable != null -> stable
+        // Normal: show live state
+        else -> null
+    }
+    return frozenStable?.copy(
+        shouldPlayTrailer = currentLive.shouldPlayTrailer,
+        trailerFirstFrameRendered = currentLive.trailerFirstFrameRendered,
+        trailerUrl = currentLive.trailerUrl,
+        trailerAudioUrl = currentLive.trailerAudioUrl,
+        trailerPlaybackKey = currentLive.trailerPlaybackKey,
+        trailerMuted = currentLive.trailerMuted,
+        fullScreenBackdrop = currentLive.fullScreenBackdrop
+    ) ?: currentLive
+}
+
 internal data class ModernCatalogRowBuildCacheEntry(
     val source: CatalogRow,
     val useLandscapePosters: Boolean,

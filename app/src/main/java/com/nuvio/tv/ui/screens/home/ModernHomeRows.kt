@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Brush
@@ -553,12 +554,17 @@ internal fun ModernRowSection(
     // Lent to the card, not the slot: slot 0 would hand the key to whatever lands there.
     val pinnedItemKey = remember(rowKey) { mutableStateOf<String?>(null) }
     if (firstIsPlaceholder && !pinSpent.value) pinFirstCard.value = true
+    // Released once the ring has left the row: swapping the node earlier is visible for nothing.
+    // Release inactive rows synchronously without subscribing to activeRowKey so card 0 composes
+    // directly under item.key; observe via snapshotFlow only while this row is active.
+    if (pinFirstCard.value && !firstIsPlaceholder && Snapshot.withoutReadObservation { !isActiveRow() }) {
+        pinFirstCard.value = false
+        pinnedItemKey.value = null
+        pinSpent.value = true
+    }
     if (pinFirstCard.value && !firstIsPlaceholder && pinnedItemKey.value == null) {
         pinnedItemKey.value = row.items.list.firstOrNull()?.key
     }
-    // Released once the ring has left the row: swapping the node earlier is visible for nothing.
-    // Observe via snapshotFlow in LaunchedEffect instead of reading isActiveRow() during
-    // composition, so rows with a completed placeholder transition don't subscribe to activeRowKey.
     if (pinFirstCard.value && !firstIsPlaceholder) {
         LaunchedEffect(rowKey, isActiveRow) {
             snapshotFlow { isActiveRow() }
@@ -795,45 +801,12 @@ internal fun ModernRowSection(
             }
             // Prefetch just beyond the currently visible cards (avoids duplicating decodes
             // for index 0..lastVisible that are already loading on screen).
-            val items = currentRowState.value.items.list
-            val initialLastVisible = rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            if (initialLastVisible >= 0) {
-                withContext(Dispatchers.IO) {
-                    for (i in (initialLastVisible + 1)..(initialLastVisible + POSTER_PREFETCH_DISTANCE)) {
-                        val item = items.getOrNull(i) ?: continue
-                        val (wPx, hPx) = when (item.payload) {
-                            is ModernPayload.Catalog -> {
-                                val metrics = item.catalogCardMetrics(
-                                    useLandscapePosters = useLandscapePosters,
-                                    portraitCardWidth = portraitCatalogCardWidth,
-                                    portraitCardHeight = portraitCatalogCardHeight,
-                                    landscapeCardWidth = landscapeCatalogCardWidth,
-                                    landscapeCardHeight = landscapeCatalogCardHeight
-                                )
-                                with(density) { metrics.width.roundToPx() } to with(density) { metrics.height.roundToPx() }
-                            }
-                            is ModernPayload.CollectionFolder -> {
-                                val metrics = item.catalogCardMetrics(
-                                    useLandscapePosters = useLandscapePosters,
-                                    portraitCardWidth = portraitCatalogCardWidth,
-                                    portraitCardHeight = portraitCatalogCardHeight,
-                                    landscapeCardWidth = landscapeCatalogCardWidth,
-                                    landscapeCardHeight = landscapeCatalogCardHeight
-                                )
-                                with(density) { metrics.width.roundToPx() } to with(density) { metrics.height.roundToPx() }
-                            }
-                            is ModernPayload.ContinueWatching -> cwWidthPx to cwHeightPx
-                        }
-                        enqueueIfNeeded(item, wPx, hPx)
-                    }
-                }
-            }
-
             snapshotFlow {
-                rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             }
                 .distinctUntilChanged()
                 .collect { lastVisibleIndex ->
+                    if (lastVisibleIndex < 0) return@collect
                     val currentItems = currentRowState.value.items.list
                     withContext(Dispatchers.IO) {
                         for (i in (lastVisibleIndex + 1)..(lastVisibleIndex + POSTER_PREFETCH_DISTANCE)) {
@@ -1363,8 +1336,7 @@ private fun ModernCarouselCard(
     val titleSmall = MaterialTheme.typography.titleSmall
     val labelTitleStyle = remember(titleSmall) { titleSmall.posterTitleStyle() }
 
-    val hasCardLabel = showLabels && item.title.isNotBlank()
-    val cardBaseModifier = (if (hasCardLabel) {
+    val cardBaseModifier = (if (showLabels) {
         Modifier.fillMaxWidth()
     } else {
         modifier
@@ -1491,7 +1463,7 @@ private fun ModernCarouselCard(
                     )
                 }
             } else {
-                MonochromePosterPlaceholder()
+                MonochromePosterPlaceholder(modifier = mediaLayerModifier)
             }
 
             // GIF overlay: renders on top of image or emoji, visible only once loaded
@@ -1592,46 +1564,48 @@ private fun ModernCarouselCard(
         }
     }
 
-    if (hasCardLabel) {
+    if (showLabels) {
         Column(
             modifier = modifier
                 .animatedWidth(animatedCardWidthState)
                 .recompositionHighlighter()
         ) {
             renderCard()
-            val resolvedLabelTitleStyle = remember(item.title, labelTitleStyle) {
-                labelTitleStyle.copy(textDirection = item.title.contentTextDirection())
-            }
-            val labelSmallStyle = MaterialTheme.typography.labelSmall
-            val labelHorizontalPadding = NuvioTheme.spacing.xs
-            NuvioFastText(
-                text = item.title,
-                style = resolvedLabelTitleStyle,
-                color = NuvioTheme.colors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(
-                    top = NuvioTheme.spacing.sm,
-                    start = labelHorizontalPadding,
-                    end = labelHorizontalPadding
-                )
-            )
-            item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
-                val resolvedSubtitleStyle = remember(subtitle, labelSmallStyle) {
-                    labelSmallStyle.copy(textDirection = subtitle.contentTextDirection())
+            if (item.title.isNotBlank()) {
+                val resolvedLabelTitleStyle = remember(item.title, labelTitleStyle) {
+                    labelTitleStyle.copy(textDirection = item.title.contentTextDirection())
                 }
+                val labelSmallStyle = MaterialTheme.typography.labelSmall
+                val labelHorizontalPadding = NuvioTheme.spacing.xs
                 NuvioFastText(
-                    text = subtitle,
-                    style = resolvedSubtitleStyle,
-                    color = NuvioTheme.colors.TextSecondary,
+                    text = item.title,
+                    style = resolvedLabelTitleStyle,
+                    color = NuvioTheme.colors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(
-                        top = NuvioTheme.spacing.xxs,
+                        top = NuvioTheme.spacing.sm,
                         start = labelHorizontalPadding,
                         end = labelHorizontalPadding
                     )
                 )
+                item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                    val resolvedSubtitleStyle = remember(subtitle, labelSmallStyle) {
+                        labelSmallStyle.copy(textDirection = subtitle.contentTextDirection())
+                    }
+                    NuvioFastText(
+                        text = subtitle,
+                        style = resolvedSubtitleStyle,
+                        color = NuvioTheme.colors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(
+                            top = NuvioTheme.spacing.xxs,
+                            start = labelHorizontalPadding,
+                            end = labelHorizontalPadding
+                        )
+                    )
+                }
             }
         }
     } else {
