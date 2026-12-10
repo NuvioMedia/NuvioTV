@@ -62,4 +62,43 @@ class SimklLibraryServiceTest {
         verify(exactly = 2) { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
         coVerify(exactly = 0) { syncRepository.refresh(any()) }
     }
+
+    @Test
+    fun `dropped titles do not count as saved for the library badge`() = runBlocking {
+        fun entry(status: SimklListStatus, simklId: Long, imdb: String) = SimklLibraryEntry(
+            mediaType = SimklMediaType.SHOWS,
+            status = status,
+            show = SimklMedia(
+                title = imdb,
+                year = 2026,
+                ids = buildJsonObject {
+                    put("simkl", simklId)
+                    put("imdb", imdb)
+                }
+            )
+        )
+        val snapshot = SimklSyncSnapshot(
+            entries = listOf(
+                entry(SimklListStatus.WATCHING, 200L, "tt2000001"),
+                entry(SimklListStatus.DROPPED, 201L, "tt2000002")
+            )
+        )
+        val syncRepository = mockk<SimklSyncRepository> {
+            every { projection } returns MutableStateFlow(SimklSnapshotProjection.create(snapshot))
+            every { refreshAsync(any()) } just Runs
+        }
+        val authStorage = mockk<SimklAuthStorage> {
+            every { state } returns MutableStateFlow(SimklAuthState())
+        }
+        val service = SimklLibraryService(
+            syncRepository = syncRepository,
+            mutationService = mockk(relaxed = true),
+            authStorage = authStorage
+        )
+
+        val lookup = withTimeout(1_000) { service.observeMembershipLookup().first() }
+
+        assertEquals(true, lookup.contains("tt2000001", "series"))
+        assertEquals(false, lookup.contains("tt2000002", "series"))
+    }
 }
