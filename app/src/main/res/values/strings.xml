@@ -902,7 +902,7 @@
     <string name="audio_enable_downmix_subtitle">Uses the FFmpeg downmix path. Requires Prefer app decoders (FFmpeg). When disabled, audio follows the previous Android/device path.</string>
     <string name="audio_tunneled">Tunneled Playback</string>
     <string name="audio_tunneled_sub">Hardware-level audio/video sync. May improve playback on some Android TV devices</string>
-    <string name="audio_tunnel_lossless_title">Tunnel Lossless Audio</string>
+    <string name="audio_tunnel_lossless_title">Tunneled Lossless Audio (HBR)</string>
     <string name="audio_tunnel_lossless_sub">Keeps tunneling for TrueHD, DTS-HD and DTS:X by sending them as a raw bitstream. Some devices lose audio until a restart; turn this off if that happens</string>
     <string name="audio_forget_tunnel_stalls_title">Forget Tunnel Stalls</string>
     <string name="audio_forget_tunnel_stalls_sub">Tunneling is skipped for %1$s after the clock stalled. Clear this to try tunneling again on the next video.</string>
