@@ -921,11 +921,12 @@ fun ModernHomeContent(
                 }
             }
             val stableHeroRef = remember { arrayOfNulls<ModernHeroSceneState>(1) }
+            val latestLiveHeroSceneState = rememberUpdatedState(liveHeroSceneState)
 
-            val heroSceneStateLambda = remember(liveHeroSceneState, verticalRowListState, isRapidHorizontalNav) {
+            val heroSceneStateLambda = remember {
                 {
-                    val currentLive = liveHeroSceneState.value
-                    val isScrolling = verticalRowListState.isScrollInProgress
+                    val currentLive = latestLiveHeroSceneState.value.value
+                    val isScrolling = latestVerticalRowListState.isScrollInProgress
                     val isRapidNav = isRapidHorizontalNav.value
                     val existingStable = stableHeroRef[0]
                     val stableHasPreview = existingStable?.preview?.title?.isNotBlank() == true
@@ -959,7 +960,7 @@ fun ModernHomeContent(
             }
 
             val isFullScreenState = remember {
-                derivedStateOf { liveHeroSceneState.value.fullScreenBackdrop }
+                derivedStateOf { latestLiveHeroSceneState.value.value.fullScreenBackdrop }
             }
             val isFullScreenLambda = remember {
                 { isFullScreenState.value }
