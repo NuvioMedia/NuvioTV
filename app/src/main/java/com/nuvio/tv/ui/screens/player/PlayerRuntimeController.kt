@@ -718,6 +718,8 @@ class PlayerRuntimeController(
         }
     internal var pendingResumeProgress: WatchProgress? = null
     internal var heldPercentResumeFrameRelease: (() -> Unit)? = null
+    internal val autoSyncOverrides = mutableMapOf<String, AutoSyncOverride>()
+    internal var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null
     internal var hasRetriedCurrentStreamAfter416: Boolean = false
     internal var isReleasingPlayer: Boolean = false
     internal var cachedDecoderPriority: Int = 1

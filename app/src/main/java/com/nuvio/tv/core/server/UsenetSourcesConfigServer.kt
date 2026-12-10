@@ -12,6 +12,7 @@ import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSearchMode
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
+import com.nuvio.tv.core.usenet.isValidUserAgent
 import com.nuvio.tv.core.usenet.messageRes
 import com.nuvio.tv.core.usenet.normalizeUsenetAddonNameFormat
 import com.nuvio.tv.core.usenet.replaceOrAdd
@@ -154,7 +155,7 @@ class UsenetSourcesConfigServer(
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         val indexer = input.merge(configuration.indexers.find { it.id == input.id })
             ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_phone_secret_needed)
-        if (runCatching { indexer.validate() }.isFailure) return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_invalid)
+        invalidIndexer(indexer)?.let { return error(Response.Status.BAD_REQUEST, it) }
         val saved = setup.save(indexer.name) { it.copy(indexers = it.indexers.replaceOrAdd(indexer) { i -> i.id }) }
         return if (saved) ok(json.encodeToString(Saved(indexer.id, text(R.string.usenet_phone_saved))))
         else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
@@ -188,9 +189,18 @@ class UsenetSourcesConfigServer(
         val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
         val indexer = input.merge(configuration.indexers.find { it.id == input.id })
             ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_phone_secret_needed)
-        if (runCatching { indexer.validate() }.isFailure) return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_invalid)
+        invalidIndexer(indexer)?.let { return error(Response.Status.BAD_REQUEST, it) }
         val success = setup.testIndexer(indexer)
         return ok(json.encodeToString(Tested(success, text(if (success) R.string.usenet_test_success else R.string.usenet_test_failed))))
+    }
+
+    /** The message for what [indexer] gets wrong, or null when it is valid. */
+    private fun invalidIndexer(indexer: UsenetIndexer): Int? = when {
+        runCatching { indexer.validate() }.isSuccess -> null
+        !UsenetIndexer.isValidCategories(indexer.movieCategories) || !UsenetIndexer.isValidCategories(indexer.tvCategories) ->
+            R.string.usenet_indexer_categories_invalid
+        !isValidUserAgent(indexer.searchUserAgent) || !isValidUserAgent(indexer.downloadUserAgent) -> R.string.usenet_user_agent_invalid
+        else -> R.string.usenet_indexer_invalid
     }
 
     private inline fun <reified T> parse(body: String): T? = runCatching { json.decodeFromString<T>(body) }.getOrNull()
@@ -311,7 +321,15 @@ internal data class PhoneIndexer(
     val fetchResultsLimit: Int? = null,
     val searchMode: UsenetSearchMode? = null,
     val strictTitleMatching: Boolean? = null,
-    val rejectConflictingIds: Boolean? = null
+    val rejectConflictingIds: Boolean? = null,
+    /** Missing preserves an existing value; blank uses the global setting. */
+    val searchUserAgent: String? = null,
+    val downloadUserAgent: String? = null,
+    /** Missing preserves an existing value; blank searches the default category. */
+    val movieCategories: String? = null,
+    val tvCategories: String? = null,
+    /** Missing preserves an existing choice; -1 selects the default timeout. */
+    val timeoutSeconds: Int? = null
 ) {
     /**
      * Edits [existing] like [PhoneProvider.merge]. The phone gets the URL without its query, which can
@@ -328,6 +346,15 @@ internal data class PhoneIndexer(
                 null -> existing?.fetchResultsLimit
                 -1 -> null
                 else -> fetchResultsLimit
+            },
+            searchUserAgent = searchUserAgent?.trim() ?: existing?.searchUserAgent.orEmpty(),
+            downloadUserAgent = downloadUserAgent?.trim() ?: existing?.downloadUserAgent.orEmpty(),
+            movieCategories = movieCategories?.let(UsenetIndexer::normalizedCategories) ?: existing?.movieCategories.orEmpty(),
+            tvCategories = tvCategories?.let(UsenetIndexer::normalizedCategories) ?: existing?.tvCategories.orEmpty(),
+            timeoutSeconds = when (timeoutSeconds) {
+                null -> existing?.timeoutSeconds
+                -1 -> null
+                else -> timeoutSeconds
             })
         if (edited.apiKey.isNotEmpty() || existing == null || existing.apiKey.isEmpty()) return edited
         return if (edited.endpoint == existing.endpoint) edited.copy(apiKey = existing.apiKey) else null
@@ -338,7 +365,10 @@ internal data class PhoneIndexer(
             indexer.apiPath, hasKey = indexer.apiKey.isNotEmpty(), priority = indexer.priority,
             enabled = indexer.enabled, searchMode = indexer.searchMode, strictTitleMatching = indexer.strictTitleMatching,
             rejectConflictingIds = indexer.rejectConflictingIds,
-            endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1)
+            endpoint = withoutQuery(indexer.endpoint), fetchResultsLimit = indexer.fetchResultsLimit ?: -1,
+            searchUserAgent = indexer.searchUserAgent, downloadUserAgent = indexer.downloadUserAgent,
+            movieCategories = indexer.movieCategories, tvCategories = indexer.tvCategories,
+            timeoutSeconds = indexer.timeoutSeconds ?: -1)
 
         private fun withoutQuery(url: String) = url.substringBefore('?')
     }

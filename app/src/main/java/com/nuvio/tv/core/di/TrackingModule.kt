@@ -15,6 +15,8 @@ import com.nuvio.tv.data.trakt.TraktApiSyncRemote
 import com.nuvio.tv.data.trakt.TraktRatings
 import com.nuvio.tv.data.trakt.TraktSyncRemote
 import com.nuvio.tv.data.trakt.TraktSyncStorage
+import com.nuvio.tv.data.repository.AndroidTraktEpisodeMappingStorage
+import com.nuvio.tv.data.repository.TraktEpisodeMappingStorage
 import com.nuvio.tv.data.repository.TraktTrackingLibraryProvider
 import com.nuvio.tv.data.repository.TraktTrackingProvider
 import com.nuvio.tv.data.simkl.SimklLibraryService
@@ -91,6 +93,12 @@ abstract class TrackingModule {
     @Binds
     @Singleton
     abstract fun bindTraktSyncStorage(storage: AndroidTraktSyncStorage): TraktSyncStorage
+
+    @Binds
+    @Singleton
+    abstract fun bindTraktEpisodeMappingStorage(
+        storage: AndroidTraktEpisodeMappingStorage
+    ): TraktEpisodeMappingStorage
 
     @Binds
     @Singleton

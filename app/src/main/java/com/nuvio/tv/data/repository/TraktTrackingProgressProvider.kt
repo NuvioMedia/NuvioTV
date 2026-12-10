@@ -15,10 +15,14 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -26,8 +30,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
@@ -37,11 +46,16 @@ class TraktTrackingProgressProvider @Inject constructor(
     private val episodeMappingService: TraktEpisodeMappingService,
     private val layoutPreferences: LayoutPreferenceDataStore,
     private val profileManager: ProfileManager,
+    private val mappingStorage: TraktEpisodeMappingStorage,
     settingsDataStore: TraktSettingsDataStore,
     authDataStore: TraktAuthDataStore
 ) : TrackingProgressProvider {
     private val addonEpisodes = ConcurrentHashMap<String, AddonEpisode>()
     private val mappingSemaphore = Semaphore(MAPPING_CONCURRENCY)
+    private val storedMappingProfiles = ConcurrentHashMap.newKeySet<Int>()
+    private val storedMappingLock = Mutex()
+    private val pendingMappingSaves = ConcurrentHashMap.newKeySet<Int>()
+    private val mappingSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val providerId = TrackingProviderId.TRAKT
     override val isAuthenticated = authDataStore.isEffectivelyAuthenticated
@@ -76,6 +90,7 @@ class TraktTrackingProgressProvider @Inject constructor(
             .distinctUntilChanged()
             .transformLatest { progress ->
                 val items = progress.values.toList()
+                loadStoredMappings(activeProfileId())
                 emit(items.map(::withKnownAddonEpisode).toEpisodeMap())
                 if (resolveAddonEpisodes(items)) emit(items.map(::withKnownAddonEpisode).toEpisodeMap())
             }
@@ -147,11 +162,16 @@ class TraktTrackingProgressProvider @Inject constructor(
 
     private fun Flow<List<WatchProgress>>.inAddonNumbering(): Flow<List<WatchProgress>> =
         transformLatest { items ->
-            emit(items.map(::withKnownAddonEpisode))
-            if (resolveAddonEpisodes(items)) emit(items.map(::withKnownAddonEpisode))
+            loadStoredMappings(activeProfileId())
+            emit(items.map(::withKnownPlaybackEpisode))
+            if (resolveAddonEpisodes(items.filterNot { it.isCompleted() })) emit(items.map(::withKnownPlaybackEpisode))
         }
 
+    private fun withKnownPlaybackEpisode(progress: WatchProgress): WatchProgress =
+        if (progress.isCompleted()) progress else withKnownAddonEpisode(progress)
+
     private suspend fun resolveAddonEpisodes(items: List<WatchProgress>): Boolean {
+        loadStoredMappings(activeProfileId())
         val pending = items.filter { progress ->
             val season = progress.season ?: return@filter false
             val episode = progress.episode ?: return@filter false
@@ -176,7 +196,9 @@ class TraktTrackingProgressProvider @Inject constructor(
         episode: Int,
         episodeTitle: String?
     ): EpisodeMappingEntry? {
-        val key = addonEpisodeKey(contentId, season, episode)
+        val profileId = activeProfileId()
+        loadStoredMappings(profileId)
+        val key = addonEpisodeKey(profileId, contentId, season, episode)
         addonEpisodes[key]?.let { return it.entry }
         val resolution = try {
             episodeMappingService.resolveAddonEpisode(
@@ -196,9 +218,68 @@ class TraktTrackingProgressProvider @Inject constructor(
             AddonEpisodeResolution.Unchanged -> null
             is AddonEpisodeResolution.Mapped -> resolution.entry
         }
-        addonEpisodes[key] = AddonEpisode(entry)
+        addonEpisodes[key] = AddonEpisode(
+            profileId = profileId,
+            contentId = contentId.trim(),
+            season = season,
+            episode = episode,
+            entry = entry,
+            resolvedAtMs = System.currentTimeMillis()
+        )
+        scheduleMappingSave(profileId)
         return entry
     }
+
+    private suspend fun loadStoredMappings(profileId: Int) {
+        if (profileId in storedMappingProfiles) return
+        storedMappingLock.withLock {
+            if (profileId in storedMappingProfiles) return
+            val stored = try {
+                mappingStorage.load(profileId)?.let { mappingJson.decodeFromString(StoredAddonEpisodes.serializer(), it) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            val cutoff = System.currentTimeMillis() - MAPPING_MAX_AGE_MS
+            stored?.takeIf { it.version == MAPPING_STORAGE_VERSION }?.episodes.orEmpty()
+                .filter { it.resolvedAtMs >= cutoff }
+                .forEach { item ->
+                    addonEpisodes.putIfAbsent(
+                        addonEpisodeKey(profileId, item.contentId, item.season, item.episode),
+                        item.toAddonEpisode(profileId)
+                    )
+                }
+            storedMappingProfiles += profileId
+        }
+    }
+
+    private fun scheduleMappingSave(profileId: Int) {
+        if (!pendingMappingSaves.add(profileId)) return
+        mappingSaveScope.launch {
+            delay(MAPPING_SAVE_DELAY_MS)
+            pendingMappingSaves.remove(profileId)
+            val episodes = addonEpisodes.values
+                .filter { it.profileId == profileId }
+                .sortedByDescending { it.resolvedAtMs }
+                .take(MAX_STORED_MAPPINGS)
+                .map { it.toStored() }
+            try {
+                mappingStorage.save(
+                    profileId,
+                    mappingJson.encodeToString(
+                        StoredAddonEpisodes.serializer(),
+                        StoredAddonEpisodes(MAPPING_STORAGE_VERSION, episodes)
+                    )
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun activeProfileId(): Int = profileManager.activeProfileId.value
 
     private fun withKnownAddonEpisode(progress: WatchProgress): WatchProgress {
         val season = progress.season ?: return progress
@@ -218,14 +299,80 @@ class TraktTrackingProgressProvider @Inject constructor(
     }.distinctUntilChanged()
 
     private fun addonEpisodeKey(contentId: String, season: Int, episode: Int): String =
-        "${profileManager.activeProfileId.value}|${contentId.trim()}|$season|$episode"
+        addonEpisodeKey(activeProfileId(), contentId, season, episode)
 
-    private data class AddonEpisode(val entry: EpisodeMappingEntry?)
+    private fun addonEpisodeKey(profileId: Int, contentId: String, season: Int, episode: Int): String =
+        "$profileId|${contentId.trim()}|$season|$episode"
+
+    private data class AddonEpisode(
+        val profileId: Int,
+        val contentId: String,
+        val season: Int,
+        val episode: Int,
+        val entry: EpisodeMappingEntry?,
+        val resolvedAtMs: Long
+    )
+
+    private fun AddonEpisode.toStored() = StoredAddonEpisode(
+        contentId = contentId,
+        season = season,
+        episode = episode,
+        resolvedAtMs = resolvedAtMs,
+        addonSeason = entry?.season,
+        addonEpisode = entry?.episode,
+        title = entry?.title,
+        videoId = entry?.videoId,
+        airedAtMs = entry?.airedAtMs
+    )
+
+    private fun StoredAddonEpisode.toAddonEpisode(profileId: Int) = AddonEpisode(
+        profileId = profileId,
+        contentId = contentId,
+        season = season,
+        episode = episode,
+        entry = if (addonSeason != null && addonEpisode != null) {
+            EpisodeMappingEntry(
+                season = addonSeason,
+                episode = addonEpisode,
+                title = title,
+                videoId = videoId,
+                airedAtMs = airedAtMs
+            )
+        } else {
+            null
+        },
+        resolvedAtMs = resolvedAtMs
+    )
+
+    @Serializable
+    private data class StoredAddonEpisodes(
+        val version: Int = 0,
+        val episodes: List<StoredAddonEpisode> = emptyList()
+    )
+
+    @Serializable
+    private data class StoredAddonEpisode(
+        val contentId: String,
+        val season: Int,
+        val episode: Int,
+        val resolvedAtMs: Long,
+        val addonSeason: Int? = null,
+        val addonEpisode: Int? = null,
+        val title: String? = null,
+        val videoId: String? = null,
+        val airedAtMs: Long? = null
+    )
 
     private companion object {
         val MAPPING_CONCURRENCY = maxOf(2, minOf(Runtime.getRuntime().availableProcessors() * 2, 16))
+        const val MAPPING_STORAGE_VERSION = 1
+        const val MAPPING_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+        const val MAPPING_SAVE_DELAY_MS = 1_000L
+        const val MAX_STORED_MAPPINGS = 5_000
+        val mappingJson = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
     }
 }
+
 
 
 private fun List<WatchProgress>.toEpisodeMap(): Map<Pair<Int, Int>, WatchProgress> =

@@ -231,6 +231,7 @@
 
     <!-- MetaDetailsViewModel -->
     <string name="detail_added_to_library">تمت الإضافة للمكتبة</string>
+    <string name="cd_in_library">في المكتبة</string>
     <string name="detail_removed_from_library">تمت الإزالة من المكتبة</string>
     <string name="detail_episode_marked_watched">تم تعليم الحلقة كمشاهَدة</string>
     <string name="detail_episode_marked_unwatched">تم تعليم الحلقة كغير مشاهَدة</string>
@@ -734,6 +735,7 @@
     <string name="audio_trailer_section">الإعلان</string>
     <string name="audio_autoplay_trailers">تشغيل الإعلانات تلقائيًا</string>
     <string name="audio_autoplay_trailers_sub">تشغيل الإعلانات تلقائيًا في شاشتي التفاصيل وما بعد التشغيل.</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">تشغيل الإعلانات تلقائيًا في شاشتي التفاصيل وما بعد التشغيل. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="audio_trailer_delay">تأخير بدء الإعلان</string>
     <string name="audio_section">الصوت</string>
     <string name="audio_lang_default">الافتراضي (من ملف الوسائط)</string>
@@ -971,6 +973,8 @@
     <string name="layout_section_custom_poster_desc">استخدام صور من خدمة ملصقات خارجية.</string>
     <string name="layout_collapse_sidebar">طي الشريط الجانبي</string>
     <string name="layout_collapse_sidebar_sub">إخفاء الشريط الجانبي تلقائيًا؛ وإظهاره عند التركيز.</string>
+    <string name="layout_hide_calendar_sub">إزالة التقويم من الشريط الجانبي.</string>
+    <string name="layout_hide_calendar">إخفاء التقويم</string>
     <string name="layout_hide_floating_pill">إخفاء مؤشر التنقل العائم</string>
     <string name="layout_hide_floating_pill_sub">إخفاء مؤشر التنقل العائم على الشاشة الرئيسية.</string>
     <string name="layout_modern_sidebar">شريط جانبي حديث</string>
@@ -1030,6 +1034,8 @@
     <string name="layout_next_up_furthest_episode_sub">يحدد الحلقة التالية بناءً على أبعد حلقة شاهدتها. أوقف هذا الخيار عند إعادة مشاهدة المسلسل ليعتمد على آخر حلقة شاهدتها.</string>
     <string name="layout_show_unaired_next_up">إظهار الحلقات غير المعروضة بعد</string>
     <string name="layout_show_unaired_next_up_sub">إظهار الحلقات القادمة في متابعة المشاهدة قبل موعد عرضها.</string>
+    <string name="layout_show_premieres_in_cw_sub">إظهار الحلقة الأولى من المسلسلات الجديدة في مكتبتك ضمن متابعة المشاهدة.</string>
+    <string name="layout_show_premieres_in_cw">إظهار العروض الأولى في متابعة المشاهدة</string>
     <string name="layout_cw_sort_mode">طريقة الترتيب</string>
     <string name="layout_cw_sort_mode_sub">كيفية ترتيب عناصر متابعة المشاهدة</string>
     <string name="layout_cw_sort_default">الافتراضي</string>
@@ -1062,7 +1068,9 @@
     <string name="layout_autoplay_trailer">تشغيل الإعلان تلقائيًا</string>
     <string name="layout_autoplay_trailer_expanded">تشغيل الإعلان تلقائيًا في البطاقة الممتدة</string>
     <string name="layout_autoplay_trailer_sub">تشغيل الإعلان تلقائيًا للمحتوى المُركَّز عليه عند توفره.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">تشغيل معاينة الإعلان للمحتوى المُركَّز عليه عند توفره. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="layout_autoplay_trailer_expanded_sub">تشغيل الإعلان داخل البطاقة الممتدة عند توفره.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">تشغيل الإعلان داخل البطاقة الممتدة عند توفره. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="layout_trailer_muted">تشغيل الإعلان بدون صوت</string>
     <string name="layout_trailer_muted_sub_preview">كتم صوت الإعلان أثناء المعاينة التلقائية.</string>
     <string name="layout_trailer_muted_sub_expanded">كتم صوت الإعلان في البطاقات الممتدة.</string>
@@ -1109,6 +1117,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">توصيات التلفاز</string>
     <string name="layout_always_show_landscape_clearlogo">إظهار الخلفية مع الشعار دائمًا للملصقات الأفقية</string>
     <string name="layout_always_show_landscape_clearlogo_sub">تجاهل الملصق الأفقي من الإضافة واستخدام الخلفية مع الشعار الشفاف بدلًا منه.</string>
+    <string name="layout_show_library_badge_sub">وضع شارة على شكل إشارة مرجعية على ملصقات العناوين الموجودة في مكتبتك.</string>
+    <string name="layout_show_library_badge">إظهار شارة \"في المكتبة\"</string>
     <string name="layout_hero_description_auto_scroll">التمرير التلقائي للأوصاف</string>
     <string name="layout_hero_description_auto_scroll_sub">تمرير الأوصاف الطويلة ببطء في الشاشة الرئيسية بدلًا من قصّها.</string>
     <string name="web_custom_poster_title">مصدر الملصقات المخصصة</string>
@@ -1784,6 +1794,8 @@
     <string name="player_error_title">خطأ في التشغيل</string>
     <string name="player_go_back">رجوع</string>
     <string name="player_switch_to_mpv">التبديل إلى مشغّل MPV</string>
+    <string name="player_play_without_audio">تشغيل الفيديو بلا صوت</string>
+    <string name="player_audio_unavailable_hint">تعذّر فك تشفير المسار الصوتي لهذا البث لأن مفتاح DRM مفقود. ما زال بإمكانك مشاهدة الفيديو بلا صوت.</string>
     <string name="player_speed_title">سرعة التشغيل</string>
     <string name="player_more_actions_title">إجراءات إضافية</string>
     <string name="player_more_speed">سرعة التشغيل</string>
@@ -1800,6 +1812,7 @@
     <string name="stream_info_filename">اسم الملف</string>
     <string name="stream_info_size">الحجم</string>
     <string name="stream_info_codec">الترميز</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">الدقة</string>
     <string name="stream_info_frame_rate">معدل الإطارات</string>
     <string name="stream_info_bitrate">معدل البت</string>

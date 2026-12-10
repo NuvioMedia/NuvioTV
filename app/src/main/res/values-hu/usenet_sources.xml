@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">Címalapú keresés szűrői</string>
+    <string name="usenet_indexer_advanced_description">Címegyeztetés, kategóriák, időkorlát és User-Agentek</string>
     <string name="usenet_reject_conflicting_ids">Ütköző azonosítók elutasítása</string>
     <string name="usenet_reject_conflicting_ids_hint">Elrejti a címalapú keresés találatait, ha a jelentett IMDb-, TMDB- vagy TVDB-azonosító eltér ugyanannak a katalógusnak egy ismert azonosítójától.</string>
     <string name="usenet_strict_title_matching">Kétes címegyezések elrejtése</string>
@@ -180,10 +180,22 @@
     <string name="usenet_search_user_agent">Keresési/API User-Agent</string>
     <string name="usenet_search_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az indexelőkeresésekhez, a képességellenőrzésekhez és a kapcsolattesztekhez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
     <string name="usenet_download_user_agent">NZB-letöltési User-Agent</string>
-    <string name="usenet_download_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az NZB-k letöltésekor (grab). A kiegészítő saját User-Agentje elsőbbséget élvez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
+    <string name="usenet_download_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az NZB-k letöltésekor (grab). Az indexelő vagy a kiegészítő saját User-Agentje elsőbbséget élvez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
     <string name="usenet_user_agent_default">%1$s (alapértelmezett)</string>
     <string name="usenet_user_agent_invalid">Egysoros, egyszerű szöveget adj meg, legfeljebb 256 karakterrel.</string>
     <string name="usenet_user_agent_reset">Visszaállítás alapértelmezettre</string>
+    <string name="usenet_user_agent_global">Globális beállítás (%1$s)</string>
+    <string name="usenet_user_agent_use_global">Globális beállítás használata</string>
+    <string name="usenet_indexer_search_user_agent_description">Ezt küldi ennek az indexelőnek a keresésekhez, a képességellenőrzésekhez és a tesztekhez. Hagyd a globális beállításon, hacsak ez az indexelő nem kér mást.</string>
+    <string name="usenet_indexer_download_user_agent_description">Ezt küldi ennek az indexelőnek az NZB-k letöltésekor. Hagyd a globális beállításon, hacsak ez az indexelő nem kér mást.</string>
+    <string name="usenet_indexer_movie_categories">Filmkategóriák</string>
+    <string name="usenet_indexer_tv_categories">Sorozatkategóriák</string>
+    <string name="usenet_indexer_categories_hint">Newznab-kategóriaszámok vesszővel elválasztva. Ha üresen hagyod, filmeknél a(z) %1$s, sorozatoknál a(z) %2$s kategóriában keres. Add hozzá az indexelő saját kategóriáit, ha egyes kiadásokat ezeken kívül tárol.</string>
+    <string name="usenet_indexer_categories_invalid">Vesszővel elválasztott kategóriaszámokat adj meg, például: 2000,2100.</string>
+    <string name="usenet_indexer_timeout">Kérés időkorlátja</string>
+    <string name="usenet_indexer_timeout_description">Ennyi ideig tarthat egy kérés ehhez az indexelőhöz, mielőtt sikertelennek minősül.</string>
+    <string name="usenet_indexer_timeout_default">Alapértelmezett (%1$d mp)</string>
+    <string name="usenet_seconds">%1$d mp</string>
     <string name="usenet_section_providers">NNTP-szolgáltatók</string>
     <string name="usenet_section_indexers">Newznab-indexelők</string>
     <string name="usenet_section_none">Még nincs hozzáadva</string>
