@@ -18,6 +18,9 @@ internal object AutoSyncPreferences {
     private const val KEY_ENABLED = "automatic_subtitle_sync_enabled"
     private const val KEY_AGGRESSIVE_MODE = "automatic_subtitle_sync_aggressive_mode"
     private const val KEY_SYNC_TOLERANCE_MS = "automatic_subtitle_sync_tolerance_ms"
+    private const val KEY_OSD_ENABLED = "automatic_subtitle_sync_osd_enabled"
+    private const val KEY_OSD_TRANSPARENCY = "automatic_subtitle_sync_osd_transparency"
+    private const val KEY_OSD_DOT_ONLY = "automatic_subtitle_sync_osd_dot_only"
 
     private val lock = Any()
     @Volatile private var initialized = false
@@ -41,6 +44,20 @@ internal object AutoSyncPreferences {
     private val _syncToleranceMs = MutableStateFlow(DEFAULT_SYNC_TOLERANCE_MS)
     val syncToleranceMs: StateFlow<Int> = _syncToleranceMs.asStateFlow()
 
+    /** Show the AutoSync status on the video while playing, not only in the subtitle panel. */
+    private val _osdEnabled = MutableStateFlow(false)
+    val osdEnabled: StateFlow<Boolean> = _osdEnabled.asStateFlow()
+
+    /** Transparency of the on-video status in percent; capped below 100 so it never vanishes. */
+    const val OSD_TRANSPARENCY_MAX = 90
+    const val OSD_TRANSPARENCY_STEP = 10
+    private val _osdTransparency = MutableStateFlow(0)
+    val osdTransparency: StateFlow<Int> = _osdTransparency.asStateFlow()
+
+    /** Show the on-video status as a coloured dot instead of icon and text. */
+    private val _osdDotOnly = MutableStateFlow(false)
+    val osdDotOnly: StateFlow<Boolean> = _osdDotOnly.asStateFlow()
+
     fun ensureLoaded(context: Context) {
         if (initialized) return
         synchronized(lock) {
@@ -51,6 +68,9 @@ internal object AutoSyncPreferences {
             _aggressiveMode.value = prefs.getBoolean(KEY_AGGRESSIVE_MODE, true)
             _syncToleranceMs.value = prefs.getInt(KEY_SYNC_TOLERANCE_MS, DEFAULT_SYNC_TOLERANCE_MS)
                 .takeIf { it in syncToleranceOptionsMs } ?: DEFAULT_SYNC_TOLERANCE_MS
+            _osdEnabled.value = prefs.getBoolean(KEY_OSD_ENABLED, false)
+            _osdTransparency.value = prefs.getInt(KEY_OSD_TRANSPARENCY, 0).coerceIn(0, OSD_TRANSPARENCY_MAX)
+            _osdDotOnly.value = prefs.getBoolean(KEY_OSD_DOT_ONLY, false)
             initialized = true
         }
     }
@@ -93,6 +113,31 @@ internal object AutoSyncPreferences {
             .putInt(KEY_SYNC_TOLERANCE_MS, toleranceMs)
             .apply()
     }
+
+    fun setOsdEnabled(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        if (_osdEnabled.value == enabled) return
+        _osdEnabled.value = enabled
+        prefs(context).edit().putBoolean(KEY_OSD_ENABLED, enabled).apply()
+    }
+
+    fun setOsdTransparency(context: Context, percent: Int) {
+        ensureLoaded(context)
+        val value = percent.coerceIn(0, OSD_TRANSPARENCY_MAX)
+        if (_osdTransparency.value == value) return
+        _osdTransparency.value = value
+        prefs(context).edit().putInt(KEY_OSD_TRANSPARENCY, value).apply()
+    }
+
+    fun setOsdDotOnly(context: Context, dotOnly: Boolean) {
+        ensureLoaded(context)
+        if (_osdDotOnly.value == dotOnly) return
+        _osdDotOnly.value = dotOnly
+        prefs(context).edit().putBoolean(KEY_OSD_DOT_ONLY, dotOnly).apply()
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun claimStartupRun(sessionKey: Int, playbackKey: String): Boolean {
         synchronized(lock) {

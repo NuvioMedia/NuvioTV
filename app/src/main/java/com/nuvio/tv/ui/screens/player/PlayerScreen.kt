@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.boundsInWindow
 import android.graphics.RectF
 import com.nuvio.tv.ui.screens.detail.formatPlaybackTime
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusOsd
 import com.nuvio.tv.ui.theme.NuvioMotion
 import kotlinx.coroutines.delay
 
@@ -1597,6 +1598,46 @@ fun PlayerScreen(
             },
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .zIndex(2.2f)
+                .then(playerControlsDim)
+        )
+
+        // AutoSync status (bottom-left), when turned on; hidden while controls or panels cover it,
+        // and lifted above the skip button that shares the corner. A new video or source starts over.
+        val autoSyncOsdSkipClearance = with(LocalDensity.current) { skipClearancePx.toDp() }
+        val autoSyncOsdBottomPadding by animateDpAsState(
+            targetValue = if (skipButtonActuallyVisible) {
+                maxOf(NuvioTheme.spacing.xl, autoSyncOsdSkipClearance)
+            } else {
+                NuvioTheme.spacing.xl
+            },
+            animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast),
+            label = "autoSyncOsdBottomPadding"
+        )
+        AutoSyncStatusOsd(
+            subtitleUrl = uiState.selectedAddonSubtitle?.url,
+            playbackKey = uiState.currentVideoId to uiState.currentStreamUrl,
+            subtitlePanelOpen = uiState.showSubtitleOverlay,
+            allowed = !uiState.showControls &&
+                !seekOverlayVisible &&
+                uiState.error == null &&
+                !uiState.showLoadingOverlay &&
+                !uiState.showPauseOverlay &&
+                !uiState.showStreamInfoOverlay &&
+                !uiState.showEpisodesPanel &&
+                !uiState.showSourcesPanel && !uiState.showChaptersPanel &&
+                !uiState.showPartyPanel &&
+                !uiState.showAudioOverlay &&
+                !uiState.showSubtitleOverlay &&
+                !uiState.showSubtitleStylePanel &&
+                !uiState.showSubtitleDelayOverlay &&
+                !uiState.showSubtitleTimingDialog &&
+                !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
+                !uiState.showMoreDialog &&
+                !postPlayRecommendationState.isVisible,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = NuvioTheme.spacing.xl, bottom = autoSyncOsdBottomPadding)
                 .zIndex(2.2f)
                 .then(playerControlsDim)
         )
