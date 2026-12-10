@@ -16,6 +16,7 @@ import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
 import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.TmdbSettings
@@ -926,41 +927,55 @@ private fun HomeViewModel.updateCatalogItemWithTmdb(itemId: String, enrichment: 
     }
 }
 
-internal fun HomeViewModel.updateCatalogItemMdbListRatings(
-    itemId: String,
-    ratings: com.nuvio.tv.domain.model.MDBListRatings
-) {
+/**
+ * Applies the MDBList ratings that arrived together in one home state update. Applying them one
+ * title at a time made every title of a batch rewrite the whole home state at once, each on its
+ * own thread, and the compare-and-set retries grew with the square of the batch size.
+ */
+internal fun HomeViewModel.updateCatalogItemsMdbListRatings(ratingsById: Map<String, MDBListRatings>) {
+    if (ratingsById.isEmpty()) return
+    synchronized(mdbRatingsApplyLock) { applyMdbListRatings(ratingsById) }
+}
+
+private fun HomeViewModel.applyMdbListRatings(ratingsById: Map<String, MDBListRatings>) {
     val order = currentMdbListSettings.ratingOrder
-    fun mergeItem(currentItem: MetaPreview): MetaPreview =
+    fun mergeItem(currentItem: MetaPreview, ratings: MDBListRatings): MetaPreview =
         currentItem.copy(
             mdbListRatings = ratings,
             mdbListRatingOrder = order,
             imdbRating = ratings.imdb?.toFloat() ?: currentItem.imdbRating
         )
 
-    updateIndexedCatalogItem(itemId, ::mergeItem)
+    synchronized(catalogStateLock) {
+        ratingsById.forEach { (itemId, ratings) ->
+            updateIndexedCatalogItem(itemId) { mergeItem(it, ratings) }
+        }
+    }
     // Apply to _uiState.catalogRows for ALL layouts including MODERN.
     // applyEnrichmentToDisplayedRows skips MODERN, but MDB ratings must
     // reach catalogRows so the carousel presentation rebuild picks them up.
     _uiState.update { state ->
         var changed = false
         val updatedRows = state.catalogRows.map { row ->
-            val idx = row.items.indexOfFirst { it.id == itemId }
-            if (idx < 0) row
-            else {
-                val merged = mergeItem(row.items[idx])
-                if (merged == row.items[idx]) row
-                else {
-                    changed = true
-                    row.copy(items = row.items.toMutableList().apply { set(idx, merged) })
-                }
+            if (row.items.none { it.id in ratingsById }) return@map row
+            var rowChanged = false
+            val items = row.items.map { item ->
+                val ratings = ratingsById[item.id] ?: return@map item
+                val merged = mergeItem(item, ratings)
+                if (merged == item) item else merged.also { rowChanged = true }
+            }
+            if (rowChanged) {
+                changed = true
+                row.copy(items = items)
+            } else {
+                row
             }
         }
         if (changed) state.copy(catalogRows = updatedRows) else state
     }
 
-    val existing = _enrichedPreviews.value[itemId]
-    if (existing != null) {
+    ratingsById.keys.forEach { itemId ->
+        val existing = _enrichedPreviews.value[itemId] ?: return@forEach
         val enriched = findCatalogItemById(itemId)
         if (enriched != null && enriched != existing) {
             _lastEnrichedPreview.value = enriched
