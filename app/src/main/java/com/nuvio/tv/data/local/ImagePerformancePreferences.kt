@@ -12,25 +12,39 @@ class ImagePerformancePreferences @Inject constructor(
 ) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    @Volatile
+    private var cachedRgb565Enabled: Boolean = preferences.getBoolean(KEY_RGB565_ENABLED, true)
+
+    @Volatile
+    private var cachedHardwareBitmapsEnabled: Boolean = preferences.getBoolean(
+        KEY_HARDWARE_BITMAPS_ENABLED,
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.R
+    )
+
     val rgb565Enabled: Boolean
-        get() = preferences.getBoolean(KEY_RGB565_ENABLED, true)
+        get() = cachedRgb565Enabled
 
     fun setRgb565Enabled(enabled: Boolean): Boolean {
-        return preferences.edit()
+        val committed = preferences.edit()
             .putBoolean(KEY_RGB565_ENABLED, enabled)
             .commit()
+        if (committed) {
+            cachedRgb565Enabled = enabled
+        }
+        return committed
     }
 
     val hardwareBitmapsEnabled: Boolean
-        get() = preferences.getBoolean(
-            KEY_HARDWARE_BITMAPS_ENABLED,
-            Build.VERSION.SDK_INT <= Build.VERSION_CODES.R
-        )
+        get() = cachedHardwareBitmapsEnabled
 
     fun setHardwareBitmapsEnabled(enabled: Boolean): Boolean {
-        return preferences.edit()
+        val committed = preferences.edit()
             .putBoolean(KEY_HARDWARE_BITMAPS_ENABLED, enabled)
             .commit()
+        if (committed) {
+            cachedHardwareBitmapsEnabled = enabled
+        }
+        return committed
     }
 
     private companion object {
