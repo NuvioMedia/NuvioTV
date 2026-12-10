@@ -135,7 +135,11 @@ interface WatchProgressRepository {
     /**
      * Save or update multiple watch progress entries in a single batch.
      */
-    suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean = true)
+    suspend fun saveProgressBatch(
+        progressList: List<WatchProgress>,
+        syncRemote: Boolean = true,
+        profileId: Int? = null
+    )
     
     suspend fun removeProgress(contentId: String, season: Int? = null, episode: Int? = null)
 

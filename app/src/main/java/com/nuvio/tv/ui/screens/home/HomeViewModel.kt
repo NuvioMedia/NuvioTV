@@ -43,12 +43,14 @@ import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -362,6 +364,7 @@ class HomeViewModel @Inject constructor(
     internal var lastLibraryPremiereRefreshAtMs = 0L
     /** Tracks the active CW pipeline coroutine so it can be cancelled on profile switch. */
     internal var cwPipelineJob: Job? = null
+    internal var cwSnapshotRestoreJob: Job? = null
     internal var initialWatchedSeriesLoadJob: Job? = null
     internal val cwInitialZeroDebounceConsumed = java.util.concurrent.atomic.AtomicBoolean(false)
     internal val fullyWatchedSeriesIds get() = watchedSeriesStateHolder
@@ -464,9 +467,11 @@ class HomeViewModel @Inject constructor(
             profileManager.activeProfileId.collect { newId ->
                 if (newId != previousProfileId) {
                     previousProfileId = newId
-                    // Cancel old pipeline — prevents racing writes from stale coroutines.
+                    // Cancel old pipelines — prevents racing writes from stale coroutines.
                     cwPipelineJob?.cancel()
                     cwPipelineJob = null
+                    cwSnapshotRestoreJob?.cancel()
+                    cwSnapshotRestoreJob = null
                     initialWatchedSeriesLoadJob?.cancel()
                     initialWatchedSeriesLoadJob = null
                     // Clear all in-memory CW caches so data from the previous
@@ -853,8 +858,8 @@ class HomeViewModel @Inject constructor(
                         cwLastProcessedNextUpContentIds.clear()
                         // Clear disk cache for current profile.
                         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { cwEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true) }
-                            runCatching { cwEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true) }
+                            runCatching { cwEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true, profileId = currentProfileId) }
+                            runCatching { cwEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true, profileId = currentProfileId) }
                         }
                         // Reload CW from fresh source.
                         loadContinueWatching()
@@ -909,10 +914,25 @@ class HomeViewModel @Inject constructor(
 
     private fun loadContinueWatching(allowZeroInitialDebounce: Boolean = false) {
         // Immediately restore last known CW from disk cache for instant display.
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val cachedInProgress = runCatching { cwEnrichmentCache.getInProgressSnapshot() }.getOrDefault(emptyList())
-            val cachedNextUp = runCatching { cwEnrichmentCache.getNextUpSnapshot() }.getOrDefault(emptyList())
+        val targetProfileId = profileManager.activeProfileId.value
+        cwSnapshotRestoreJob?.cancel()
+        cwSnapshotRestoreJob = viewModelScope.launch(Dispatchers.IO) {
+            val cachedInProgress = try {
+                cwEnrichmentCache.getInProgressSnapshot(targetProfileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val cachedNextUp = try {
+                cwEnrichmentCache.getNextUpSnapshot(targetProfileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
             if (cachedInProgress.isEmpty() && cachedNextUp.isEmpty()) return@launch
+            if (profileManager.activeProfileId.value != targetProfileId) return@launch
             val dismissedNextUp = traktSettingsDataStore.dismissedNextUpKeys.first()
             // Render cached items immediately — don't wait for Trakt/allProgress.
             // The pipeline will replace these with live data once it completes.
@@ -987,8 +1007,12 @@ class HomeViewModel @Inject constructor(
             )
             if (items.isNotEmpty()) {
                 val (mainItems, upcomingOnly) = splitUpcomingItems(items, sortMode)
-                _uiState.update { it.copy(continueWatchingItems = mainItems, upcomingItems = upcomingOnly) }
-                _initialCwResolved.value = true
+                withContext(Dispatchers.Main.immediate) {
+                    if (profileManager.activeProfileId.value == targetProfileId) {
+                        _uiState.update { it.copy(continueWatchingItems = mainItems, upcomingItems = upcomingOnly) }
+                        _initialCwResolved.value = true
+                    }
+                }
             }
         }
         loadContinueWatchingPipeline(allowZeroInitialDebounce = allowZeroInitialDebounce)
@@ -1407,6 +1431,7 @@ class HomeViewModel @Inject constructor(
         startupFlushDeadlineJob?.cancel()
         startupFirstSuccessFlushJob?.cancel()
         cancelPendingCatalogUpdate()
+        cwSnapshotRestoreJob?.cancel()
         initialWatchedSeriesLoadJob?.cancel()
         posterStatusReconcileJob?.cancel()
         movieWatchedBatchJob?.cancel()

@@ -54,6 +54,8 @@ class WatchedSeriesStateHolder @Inject constructor(
     private var revalidateAfterMap: Map<String, Long> = emptyMap()
     @Volatile
     private var loadedForProfileId: Int? = null
+    @Volatile
+    private var stateGeneration: Long = 0L
 
     private fun store(profileId: Int = profileManager.activeProfileId.value) = factory.get(profileId, FEATURE)
 
@@ -61,6 +63,7 @@ class WatchedSeriesStateHolder @Inject constructor(
         if (loadedForProfileId == profileId) return
         loadMutex.withLock {
             if (loadedForProfileId == profileId) return
+            val capturedGeneration = stateGeneration
             // Ids still in memory belong to the previously loaded profile.
             val switchingProfile = loadedForProfileId != null
             val prefs = store(profileId).data.first()
@@ -76,7 +79,7 @@ class WatchedSeriesStateHolder @Inject constructor(
                 parseTimestamps(prefs[REVALIDATE_KEY])
             }
             synchronized(this) {
-                if (loadedForProfileId == profileId) {
+                if (stateGeneration != capturedGeneration || loadedForProfileId == profileId) {
                     return@synchronized
                 }
                 if (switchingProfile) {
@@ -111,6 +114,7 @@ class WatchedSeriesStateHolder @Inject constructor(
     /** Clear in-memory state only — does NOT touch DataStore on disk. */
     @Synchronized
     fun clearInMemory() {
+        stateGeneration += 1L
         _fullyWatchedSeriesIds.value = emptySet()
         revalidateAfterMap = emptyMap()
         loadedForProfileId = null

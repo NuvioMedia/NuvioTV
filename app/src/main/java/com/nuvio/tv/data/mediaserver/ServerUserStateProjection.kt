@@ -69,20 +69,15 @@ class ServerUserStateProjection(
     }
 
     suspend fun apply(event: ServerDetailsLoadedEvent) {
-        // saveProgressBatch writes to the in-memory active profile, which can lag the persisted one
-        // right after a switch. Drop the event unless both already agree with the event's profile.
+        // Drop events from a profile that is no longer persisted as active. The in-memory active
+        // profile can lag the persisted one right after a switch, so it is not consulted here:
+        // every read and write below targets the event's profile explicitly.
         val persistedProfileId = profileManager.currentPersistedActiveProfileId()
-        if (event.profileId != persistedProfileId || event.profileId != profileManager.activeProfileId.value) {
-            return
-        }
+        if (event.profileId != persistedProfileId) return
         apply(event.details, profileId = event.profileId)
     }
 
-    /**
-     * Mirrors [details] into [profileId]'s local history. Progress is written through
-     * [WatchProgressRepository.saveProgressBatch], which targets the active profile, so the
-     * remaining writes are dropped if [profileId] is not the active profile when they are about to run.
-     */
+    /** Mirrors [details] into [profileId]'s local history; every read and write targets [profileId]. */
     suspend fun apply(
         details: ServerItemDetails,
         profileId: Int = profileManager.activeProfileId.value
@@ -96,8 +91,7 @@ class ServerUserStateProjection(
             .filter { !it.played && it.positionMs > 0L && it.durationMs > 0L && it.lastPlayedEpochMs != null }
             .map { it.toProgress(meta, isSeries, ServerCatalog.baseUrl(connection.id)) }
             .filter { isNewer(it, isSeries, profileId) }
-        if (profileManager.activeProfileId.value != profileId) return
-        watchProgressRepository.saveProgressBatch(progress, syncRemote = false)
+        watchProgressRepository.saveProgressBatch(progress, syncRemote = false, profileId = profileId)
 
         val states = details.userStates.filter { !isSeries || (it.season != null && it.episode != null) }
         val watchedEpisodes = if (isSeries) watchedItemsPreferences.getWatchedEpisodesForContent(meta.id, profileId).first() else emptySet()
@@ -106,7 +100,6 @@ class ServerUserStateProjection(
         fun ServerUserState.isWatchedLocally(): Boolean =
             if (isSeries) (season!! to episode!!) in watchedEpisodes else movieWatched
 
-        if (profileManager.activeProfileId.value != profileId) return
         val (played, unplayed) = states.partition { it.played }
         watchedItemsPreferences.markAsWatchedBatch(
             played.filterNot { it.isWatchedLocally() }.map { it.toWatchedItem(meta, isSeries) },

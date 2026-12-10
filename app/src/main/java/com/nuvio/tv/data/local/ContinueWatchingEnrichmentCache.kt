@@ -128,10 +128,12 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     private fun nextUpFile(profileId: Int, createDir: Boolean = false): File =
         File(cacheDir(createDir), "nextup_${profileId}.json")
 
-    suspend fun getNextUpSnapshot(): List<CachedNextUpItem> = withContext(Dispatchers.IO) {
+    suspend fun getNextUpSnapshot(): List<CachedNextUpItem> =
+        getNextUpSnapshot(profileManager.activeProfileId.value)
+
+    suspend fun getNextUpSnapshot(profileId: Int): List<CachedNextUpItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
                 val file = nextUpFile(profileId)
                 if (!file.exists()) {
                     if (nextUpMemoryCache?.profileId == profileId) nextUpMemoryCache = null
@@ -162,7 +164,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     /**
      * @param force bypass throttle and content-change check (use at end of pipeline or for clears)
      */
-    suspend fun saveNextUpSnapshot(items: List<CachedNextUpItem>, force: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun saveNextUpSnapshot(
+        items: List<CachedNextUpItem>,
+        force: Boolean = false,
+        profileId: Int? = null
+    ) = withContext(Dispatchers.IO) {
         val contentHash = items.hashCode()
         if (!force) {
             if (contentHash == lastNextUpHash) return@withContext
@@ -171,11 +177,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val file = nextUpFile(profileId, createDir = true)
+                val targetProfileId = profileId ?: profileManager.activeProfileId.value
+                val file = nextUpFile(targetProfileId, createDir = true)
                 val snapshot = items.toList()
                 atomicWrite(file, gson.toJson(snapshot))
-                nextUpMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
+                nextUpMemoryCache = CachedSnapshot(targetProfileId, file.lastModified(), file.length(), snapshot)
                 lastNextUpWriteMs = System.currentTimeMillis()
                 lastNextUpHash = contentHash
                 _snapshotVersion.value++
@@ -190,10 +196,12 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     private fun inProgressFile(profileId: Int, createDir: Boolean = false): File =
         File(cacheDir(createDir), "inprogress_${profileId}.json")
 
-    suspend fun getInProgressSnapshot(): List<CachedInProgressItem> = withContext(Dispatchers.IO) {
+    suspend fun getInProgressSnapshot(): List<CachedInProgressItem> =
+        getInProgressSnapshot(profileManager.activeProfileId.value)
+
+    suspend fun getInProgressSnapshot(profileId: Int): List<CachedInProgressItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
                 val file = inProgressFile(profileId)
                 if (!file.exists()) {
                     if (inProgressMemoryCache?.profileId == profileId) inProgressMemoryCache = null
@@ -224,7 +232,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     /**
      * @param force bypass throttle and content-change check (use at end of pipeline or for clears)
      */
-    suspend fun saveInProgressSnapshot(items: List<CachedInProgressItem>, force: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun saveInProgressSnapshot(
+        items: List<CachedInProgressItem>,
+        force: Boolean = false,
+        profileId: Int? = null
+    ) = withContext(Dispatchers.IO) {
         val contentHash = items.hashCode()
         if (!force) {
             if (contentHash == lastInProgressHash) return@withContext
@@ -233,11 +245,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val file = inProgressFile(profileId, createDir = true)
+                val targetProfileId = profileId ?: profileManager.activeProfileId.value
+                val file = inProgressFile(targetProfileId, createDir = true)
                 val snapshot = items.toList()
                 atomicWrite(file, gson.toJson(snapshot))
-                inProgressMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
+                inProgressMemoryCache = CachedSnapshot(targetProfileId, file.lastModified(), file.length(), snapshot)
                 lastInProgressWriteMs = System.currentTimeMillis()
                 lastInProgressHash = contentHash
                 _snapshotVersion.value++

@@ -5,6 +5,7 @@ import android.util.Log
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.plugin.PluginManager
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.StartupSyncPreferences
 import com.nuvio.tv.data.local.effectivePluginProfileId
 import com.nuvio.tv.data.local.WatchProgressPreferences
@@ -48,6 +49,30 @@ internal data class SurfacePullFreshness(
             pulledAtMs > 0L &&
             nowMs >= pulledAtMs &&
             nowMs - pulledAtMs < minIntervalMs
+    }
+}
+
+/**
+ * Drops Continue Watching snapshot entries of [profileId] whose watch progress no longer exists.
+ * Reads and writes target [profileId] explicitly, so a profile switch while the sync runs cannot
+ * filter or overwrite the snapshots of the profile that became active.
+ */
+internal suspend fun evictDeletedContinueWatchingSnapshots(
+    profileId: Int,
+    watchProgressPreferences: WatchProgressPreferences,
+    cwEnrichmentCache: ContinueWatchingEnrichmentCache
+) {
+    val currentContentIds = watchProgressPreferences.getAllRawEntries(profileId)
+        .values.mapTo(mutableSetOf()) { it.contentId }
+    val cachedInProgress = cwEnrichmentCache.getInProgressSnapshot(profileId)
+    val cachedNextUp = cwEnrichmentCache.getNextUpSnapshot(profileId)
+    val filteredInProgress = cachedInProgress.filter { it.contentId in currentContentIds }
+    val filteredNextUp = cachedNextUp.filter { it.contentId in currentContentIds }
+    if (filteredInProgress.size != cachedInProgress.size) {
+        cwEnrichmentCache.saveInProgressSnapshot(filteredInProgress, force = true, profileId = profileId)
+    }
+    if (filteredNextUp.size != cachedNextUp.size) {
+        cwEnrichmentCache.saveNextUpSnapshot(filteredNextUp, force = true, profileId = profileId)
     }
 }
 
@@ -927,18 +952,7 @@ class StartupSyncService @Inject constructor(
             // Evict deleted entries from CW enrichment cache so stale items
             // don't persist on screen via loadContinueWatching() cache restore.
             if (syncResult.deletedEntries > 0) {
-                val currentContentIds = watchProgressPreferences.getAllRawEntries(profileId)
-                    .values.mapTo(mutableSetOf()) { it.contentId }
-                val cachedInProgress = cwEnrichmentCache.getInProgressSnapshot()
-                val cachedNextUp = cwEnrichmentCache.getNextUpSnapshot()
-                val filteredInProgress = cachedInProgress.filter { it.contentId in currentContentIds }
-                val filteredNextUp = cachedNextUp.filter { it.contentId in currentContentIds }
-                if (filteredInProgress.size != cachedInProgress.size) {
-                    cwEnrichmentCache.saveInProgressSnapshot(filteredInProgress, force = true)
-                }
-                if (filteredNextUp.size != cachedNextUp.size) {
-                    cwEnrichmentCache.saveNextUpSnapshot(filteredNextUp, force = true)
-                }
+                evictDeletedContinueWatchingSnapshots(profileId, watchProgressPreferences, cwEnrichmentCache)
             }
             if (pushUnsynced && syncResult.preservedLocalItems) {
                 Log.d(TAG, "Detected unsynced watch progress, pushing to remote")

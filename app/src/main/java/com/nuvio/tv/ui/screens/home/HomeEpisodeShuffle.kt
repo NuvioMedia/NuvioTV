@@ -35,7 +35,12 @@ internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
     viewModelScope.launch {
         finished.collectLatest { seeds -> seeds.forEach { resolveCwMeta(it) } }
     }
-    val profileAndWatched = episodeShuffleStore.profiles
+    val profileAndWatched = combine(
+        profileManager.activeProfileId,
+        episodeShuffleStore.profiles
+    ) { activeProfileId, profile ->
+        if (profile.profileId == activeProfileId) profile else EpisodeShuffleProfile(activeProfileId)
+    }
         .distinctUntilChanged()
         .flatMapLatest { profile ->
         if (!profile.available || profile.shows.values.none { show -> show.enabled }) {

@@ -97,8 +97,8 @@ class TrackingSourceController @Inject constructor(
     private suspend fun applyWatchProgressSource(source: WatchProgressSource, profileId: Int) {
         settingsDataStore.setWatchProgressSource(source, profileId)
         if (profileManager.activeProfileId.value != profileId) return
-        continueWatchingEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true)
-        continueWatchingEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true)
+        continueWatchingEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true, profileId = profileId)
+        continueWatchingEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true, profileId = profileId)
         val provider = source.providerId?.let(progressProviders::provider)
         if (provider != null) {
             if (provider.clearsLocalProgressOnSelection) {
