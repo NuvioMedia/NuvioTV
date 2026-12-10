@@ -801,45 +801,12 @@ internal fun ModernRowSection(
             }
             // Prefetch just beyond the currently visible cards (avoids duplicating decodes
             // for index 0..lastVisible that are already loading on screen).
-            val items = currentRowState.value.items.list
-            val initialLastVisible = rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            if (initialLastVisible >= 0) {
-                withContext(Dispatchers.IO) {
-                    for (i in (initialLastVisible + 1)..(initialLastVisible + POSTER_PREFETCH_DISTANCE)) {
-                        val item = items.getOrNull(i) ?: continue
-                        val (wPx, hPx) = when (item.payload) {
-                            is ModernPayload.Catalog -> {
-                                val metrics = item.catalogCardMetrics(
-                                    useLandscapePosters = useLandscapePosters,
-                                    portraitCardWidth = portraitCatalogCardWidth,
-                                    portraitCardHeight = portraitCatalogCardHeight,
-                                    landscapeCardWidth = landscapeCatalogCardWidth,
-                                    landscapeCardHeight = landscapeCatalogCardHeight
-                                )
-                                with(density) { metrics.width.roundToPx() } to with(density) { metrics.height.roundToPx() }
-                            }
-                            is ModernPayload.CollectionFolder -> {
-                                val metrics = item.catalogCardMetrics(
-                                    useLandscapePosters = useLandscapePosters,
-                                    portraitCardWidth = portraitCatalogCardWidth,
-                                    portraitCardHeight = portraitCatalogCardHeight,
-                                    landscapeCardWidth = landscapeCatalogCardWidth,
-                                    landscapeCardHeight = landscapeCatalogCardHeight
-                                )
-                                with(density) { metrics.width.roundToPx() } to with(density) { metrics.height.roundToPx() }
-                            }
-                            is ModernPayload.ContinueWatching -> cwWidthPx to cwHeightPx
-                        }
-                        enqueueIfNeeded(item, wPx, hPx)
-                    }
-                }
-            }
-
             snapshotFlow {
-                rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                rowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             }
                 .distinctUntilChanged()
                 .collect { lastVisibleIndex ->
+                    if (lastVisibleIndex < 0) return@collect
                     val currentItems = currentRowState.value.items.list
                     withContext(Dispatchers.IO) {
                         for (i in (lastVisibleIndex + 1)..(lastVisibleIndex + POSTER_PREFETCH_DISTANCE)) {
