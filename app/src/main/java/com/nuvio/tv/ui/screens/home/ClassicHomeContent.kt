@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
@@ -818,7 +819,15 @@ fun ClassicHomeContent(
                             ?.getOrNull(storedIdx)
                             ?.let { currentItemKeys.indexOf(it) }
                             ?.takeIf { it >= 0 && it != storedIdx }
-                            ?.let { rowFocusedItemIndex[catalogKey] = it }
+                            ?.let { relocatedIdx ->
+                                rowFocusedItemIndex[catalogKey] = relocatedIdx
+                                Snapshot.withoutReadObservation {
+                                    if (activeRowKeyState.value == catalogKey) {
+                                        activeRowItemIndexState.intValue = relocatedIdx
+                                        currentFocusSnapshot.itemIndex = relocatedIdx
+                                    }
+                                }
+                            }
                     }
                     previousRowItemKeys[catalogKey] = currentItemKeys
                     // Match by saved row key first, fall back to index
