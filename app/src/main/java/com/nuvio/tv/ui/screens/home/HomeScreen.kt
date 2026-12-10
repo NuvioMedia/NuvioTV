@@ -678,7 +678,7 @@ private fun ModernHomeRoute(
     }
     val hasModernRows = modernPresentation.rows.list.isNotEmpty()
     val hasCollections = uiState.homeRows.any { it is HomeRow.CollectionRow }
-    val hasCatalogs = !hasModernRows && uiState.catalogRows.isNotEmpty()
+    val hasCatalogs = uiState.catalogRows.isNotEmpty()
     val fallbackHeroItems = if (hasModernRows) emptyList() else uiState.heroItems
     val cwCount = uiState.continueWatchingItems.size
     val projectedModernUiState = remember(

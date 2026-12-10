@@ -64,7 +64,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var androidTvChannelSyncService: Lazy<AndroidTvChannelSyncService>
     @Inject lateinit var sentrySettingsDataStore: SentrySettingsDataStore
     @Inject lateinit var imagePerformancePreferences: ImagePerformancePreferences
-    @Inject lateinit var simklAnimeIdPreferenceHolder: Lazy<SimklAnimeIdPreferenceHolder>
+    @Inject lateinit var simklAnimeIdPreferenceHolder: SimklAnimeIdPreferenceHolder
     @Inject lateinit var serverUserStateProjection: Lazy<ServerUserStateProjection>
     @Inject lateinit var plexArtworkSigner: Lazy<PlexArtworkSigner>
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
@@ -76,7 +76,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     fun startDeferredServices() {
         if (!deferredServicesStarted.compareAndSet(false, true)) return
         appStartupScope.launch {
-            simklAnimeIdPreferenceHolder.get()
             androidTvChannelSyncService.get().start()
             serverUserStateProjection.get().start()
             startupSyncService.get()
