@@ -150,11 +150,19 @@
     <string name="usenet_indexer_problem_unreachable">فشل آخر طلب: تعذّر الوصول إلى المفهرس</string>
     <string name="usenet_indexer_problem_response">فشل آخر طلب: استجابة غير متوقعة</string>
     <plurals name="usenet_indexer_api_hits_left">
-        <item quantity="one">%d طلب API متبقٍ</item>
+        <item quantity="zero">لا طلبات API متبقية</item>
+        <item quantity="one">طلب API واحد متبقٍ</item>
+        <item quantity="two">طلبا API متبقيان</item>
+        <item quantity="few">%d طلبات API متبقية</item>
+        <item quantity="many">%d طلب API متبقيًا</item>
         <item quantity="other">%d طلب API متبقٍ</item>
     </plurals>
     <plurals name="usenet_indexer_grabs_left">
-        <item quantity="one">%d عملية سحب متبقية</item>
+        <item quantity="zero">لا عمليات سحب متبقية</item>
+        <item quantity="one">عملية سحب واحدة متبقية</item>
+        <item quantity="two">عمليتا سحب متبقيتان</item>
+        <item quantity="few">%d عمليات سحب متبقية</item>
+        <item quantity="many">%d عملية سحب متبقية</item>
         <item quantity="other">%d عملية سحب متبقية</item>
     </plurals>
     <string name="usenet_indexer_left_as_of">%1$s (اعتبارًا من %2$s)</string>
@@ -188,12 +196,18 @@
     <string name="usenet_section_none">لم يُضف شيء بعد</string>
     <string name="usenet_section_enabled_count">%1$s، %2$d مفعّل</string>
     <plurals name="usenet_providers_count">
-        <item quantity="one">%d مزوّد</item>
-        <item quantity="other">%d مزوّدون</item>
+        <item quantity="one">مزوّد واحد</item>
+        <item quantity="two">مزوّدان</item>
+        <item quantity="few">%d مزوّدين</item>
+        <item quantity="many">%d مزوّدًا</item>
+        <item quantity="other">%d مزوّد</item>
     </plurals>
     <plurals name="usenet_indexers_count">
-        <item quantity="one">%d مفهرس</item>
-        <item quantity="other">%d مفهرسون</item>
+        <item quantity="one">مفهرس واحد</item>
+        <item quantity="two">مفهرسان</item>
+        <item quantity="few">%d مفهرسين</item>
+        <item quantity="many">%d مفهرسًا</item>
+        <item quantity="other">%d مفهرس</item>
     </plurals>
     <string name="usenet_progressive_results">عرض النتائج فور رد كل مفهرس</string>
     <string name="usenet_progressive_results_description">معطّل: تظهر القائمة بعد رد كل المفهرسين، أو بعد 5 ثوانٍ إذا تأخر أحدهم، ثم تكتمل. مفعّل: تنمو وتُعاد ترتيبها فور رد كل مفهرس.</string>
@@ -221,8 +235,11 @@
     <string name="usenet_stats_paused">%d متوقفة مؤقتًا</string>
     <string name="usenet_stats_with_results">عمليات بحث بنتائج</string>
     <plurals name="usenet_stats_releases_average">
-        <item quantity="one">%1$d%% · %2$d إصدار في المتوسط</item>
-        <item quantity="other">%1$d%% · %2$d إصدارات في المتوسط</item>
+        <item quantity="one">%1$d%% · إصدار واحد في المتوسط</item>
+        <item quantity="two">%1$d%% · إصداران في المتوسط</item>
+        <item quantity="few">%1$d%% · %2$d إصدارات في المتوسط</item>
+        <item quantity="many">%1$d%% · %2$d إصدارًا في المتوسط</item>
+        <item quantity="other">%1$d%% · %2$d إصدار في المتوسط</item>
     </plurals>
     <string name="usenet_stats_requests">طلبات API</string>
     <string name="usenet_stats_with_today">%1$d · %2$d اليوم</string>
