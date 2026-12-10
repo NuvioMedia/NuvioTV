@@ -1450,7 +1450,8 @@ open class MainActivity : ComponentActivity() {
     private fun captureLaunchIntent(intent: Intent?) {
         val contentId = intent?.getStringExtra("contentId") ?: return
         val launchMode = intent.getStringExtra("launchMode") ?: return
-        if (launchMode != "stream") return
+        // "stream" comes from Continue Watching tiles, "detail" from launcher catalog channels.
+        if (launchMode != "stream" && launchMode != "detail") return
         pendingLaunchIntent.value = intent
     }
 

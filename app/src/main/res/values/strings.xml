@@ -1159,6 +1159,12 @@
     <string name="layout_ratings_hide_unwatched">Hide Unwatched</string>
     <string name="layout_section_streams">Streams</string>
     <string name="layout_section_streams_desc">Display settings for stream results and player source panels.</string>
+    <string name="layout_section_launcher_channels">Android TV Launcher</string>
+    <string name="layout_section_launcher_channels_desc">Publish addon catalogs as channels on the Android TV home screen.</string>
+    <string name="launcher_channels_note">Each selected catalog becomes its own launcher channel with up to 100 titles that open the detail page. Selections are saved per profile. If a channel does not appear, enable it in the launcher\'s channel settings.</string>
+    <string name="launcher_channels_empty">No catalogs available. Catalogs that need a search term or another required filter are not listed.</string>
+    <string name="launcher_channels_addon_selected">%1$d of %2$d selected</string>
+    <string name="launcher_channels_catalog_sub">%1$s channel on the Android TV home screen</string>
     <string name="layout_section_continue_watching">Continue Watching</string>
     <string name="layout_section_continue_watching_desc">Settings for the Continue Watching section.</string>
     <string name="layout_cw_enabled">Show Continue Watching</string>
