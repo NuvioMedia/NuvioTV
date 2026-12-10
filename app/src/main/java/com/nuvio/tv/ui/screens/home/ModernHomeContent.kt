@@ -223,7 +223,9 @@ fun ModernHomeContent(
     val stableFocusedItemByRow = remember { StableRef<MutableMap<String, Int>>(focusedItemByRow) }
     val stableRowListStates = remember { StableRef<MutableMap<String, LazyListState>>(rowListStates) }
     val stableLoadMoreRequestedTotals = remember { StableRef<MutableMap<String, Int>>(loadMoreRequestedTotals) }
-    val enrichedCardArtStore = remember { EnrichedCardArtStore() }
+    val enrichedCardArtStore = remember {
+        EnrichedCardArtStore(Snapshot.withoutReadObservation { enrichedPreviews.value })
+    }
     val targetFocusStore = remember { TargetFocusStore() }
     LaunchedEffect(enrichedPreviews) {
         snapshotFlow { enrichedPreviews.value }

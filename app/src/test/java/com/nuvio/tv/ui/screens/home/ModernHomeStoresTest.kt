@@ -74,6 +74,37 @@ class ModernHomeStoresTest {
     }
 
     @Test
+    fun `EnrichedCardArtStore serves initial map via currentArt and register before any publish`() {
+        val preview1 = MetaPreview(
+            id = "tt1",
+            type = ContentType.MOVIE,
+            name = "One",
+            poster = null,
+            posterShape = PosterShape.POSTER,
+            background = "https://img/bg1.jpg",
+            logo = "https://img/logo1.png",
+            description = null,
+            releaseInfo = null,
+            imdbRating = null,
+            genres = emptyList()
+        )
+        val store = EnrichedCardArtStore(mapOf("tt1" to preview1))
+
+        assertEquals(
+            CardEnrichedArt(logo = "https://img/logo1.png", backdropUrl = "https://img/bg1.jpg"),
+            store.currentArt("tt1")
+        )
+        assertEquals(CardEnrichedArt(), store.currentArt("tt2"))
+
+        val stateA = mutableStateOf(CardEnrichedArt())
+        store.register("tt1", stateA)
+        assertEquals(
+            CardEnrichedArt(logo = "https://img/logo1.png", backdropUrl = "https://img/bg1.jpg"),
+            stateA.value
+        )
+    }
+
+    @Test
     fun `TargetFocusStore flips only previous and incoming focus target slots`() {
         val store = TargetFocusStore()
         val slot0 = mutableStateOf(false)

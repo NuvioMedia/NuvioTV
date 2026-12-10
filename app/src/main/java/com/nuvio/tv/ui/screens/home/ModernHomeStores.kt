@@ -29,8 +29,10 @@ internal data class CardEnrichedArt(
 )
 
 @Stable
-internal class EnrichedCardArtStore {
-    private var latestMap: Map<String, MetaPreview> = emptyMap()
+internal class EnrichedCardArtStore(
+    initialMap: Map<String, MetaPreview> = emptyMap()
+) {
+    private var latestMap: Map<String, MetaPreview> = initialMap
     private val subscribers = HashMap<String, MutableList<MutableState<CardEnrichedArt>>>()
 
     fun currentArt(itemId: String): CardEnrichedArt {
