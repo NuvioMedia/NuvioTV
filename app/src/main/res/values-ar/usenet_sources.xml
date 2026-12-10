@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">فلاتر البحث بالعنوان</string>
     <string name="usenet_strict_title_matching_hint">في عمليات البحث بالعنوان، إخفاء النتائج التي تحمل كلمات إضافية في العنوان ما لم يؤكد التطابق عنوان معروف أو معرّف IMDb أو TMDB أو TVDB. وقد يخفي هذا إصدارات صحيحة.</string>
     <string name="usenet_strict_title_matching">إخفاء تطابقات العناوين الغامضة</string>
     <string name="usenet_search_mode_hint">يستخدم الوضع التلقائي المعرّف أولًا، ثم يلجأ إلى العنوان. ويستخدم خيار \"البحث بالعنوان\" العنوان فقط. أما خيار \"كلاهما\" فيجمع البحثين ويعرض كل إصدار مرة واحدة لهذا المفهرس.</string>
