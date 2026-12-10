@@ -133,8 +133,12 @@ internal fun ModernHeroMediaLayer(
     requestWidthPx: Int,
     requestHeightPx: Int
 ) {
-    val shouldPlay by remember { derivedStateOf { shouldPlayHeroTrailer() } }
-    val trailerRendered by remember { derivedStateOf { heroTrailerFirstFrameRendered() } }
+    val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
+    val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
+    val latestHeroBackdrop = rememberUpdatedState(heroBackdrop)
+    val latestEnrichmentActive = rememberUpdatedState(enrichmentActive)
+    val shouldPlay by remember { derivedStateOf { latestShouldPlayHeroTrailer.value() } }
+    val trailerRendered by remember { derivedStateOf { latestHeroTrailerFirstFrameRendered.value() } }
     val transitionProgressState = remember { Animatable(0f) }
     var loadedImageModel by remember { mutableStateOf<Any?>(null) }
     var trailerBackdrop by remember { mutableStateOf<String?>(null) }
@@ -150,9 +154,9 @@ internal fun ModernHeroMediaLayer(
 
     // Backdrop URL is managed upstream (heroSceneStateLambda freezes it
     // during rapid nav / scroll). Only update when enrichment is not active.
-    val rawBackdrop by remember { derivedStateOf { heroBackdrop() } }
-    val enriching by remember { derivedStateOf { enrichmentActive() } }
-    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
+    val rawBackdrop by remember { derivedStateOf { latestHeroBackdrop.value() } }
+    val enriching by remember { derivedStateOf { latestEnrichmentActive.value() } }
+    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: rawBackdrop) }
     val displayedBackdrop = if (rawBackdrop != null && !enriching) {
         rawBackdrop!!.also { displayedBackdropRef[0] = it }
     } else {
@@ -172,6 +176,7 @@ internal fun ModernHeroMediaLayer(
         }
     }
     val currentImageModel by rememberUpdatedState(imageModel)
+    val currentDisplayedBackdrop by rememberUpdatedState(displayedBackdrop)
     // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
     // and crossfade strictly inside graphicsLayer draw phase (0 painter teardowns, 0 black flashes).
     var slotAModel by remember { mutableStateOf<ImageRequest?>(imageModel) }
@@ -224,7 +229,7 @@ internal fun ModernHeroMediaLayer(
         try {
             withTimeoutOrNull(HERO_TRAILER_HOLD_MS) {
                 snapshotFlow {
-                    displayedBackdrop != trailerBackdrop && loadedImageModel === currentImageModel
+                    currentDisplayedBackdrop != trailerBackdrop && loadedImageModel === currentImageModel
                 }.first { it }
             }
             transitionProgressState.animateTo(0f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
@@ -445,7 +450,7 @@ internal fun HeroTitleBlock(
     var stablePreview by remember { mutableStateOf<HeroPreview?>(null) }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { Pair(previewProvider(), enrichmentActive()) }.collect { (p, e) ->
+        snapshotFlow { Pair(latestPreviewProvider.value(), latestEnrichmentActive.value()) }.collect { (p, e) ->
             if (!e && p != null) {
                 if (stablePreview != p) stablePreview = p
             } else if (e) {
