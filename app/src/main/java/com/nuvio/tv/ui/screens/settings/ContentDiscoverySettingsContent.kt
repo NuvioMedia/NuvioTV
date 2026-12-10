@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Extension
@@ -30,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import com.nuvio.tv.R
-import com.nuvio.tv.ui.theme.NuvioTheme
 
 @Composable
 internal fun ContentDiscoverySettingsContent(
@@ -130,80 +129,73 @@ private fun ContentDiscoveryHub(
             Modifier
         }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-    ) {
-        SettingsDetailHeader(
-            title = stringResource(R.string.settings_content_discovery),
-            subtitle = stringResource(R.string.settings_content_discovery_subtitle)
-        )
-        SettingsGroupCard(
+    val hubScrollState = rememberScrollState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
+                .verticalScroll(hubScrollState),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            val hubListState = rememberLazyListState()
-            Box(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = hubListState,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            SettingsDetailHeader(
+                title = stringResource(R.string.settings_content_discovery),
+                subtitle = stringResource(R.string.settings_content_discovery_subtitle)
+            )
+            SettingsGroupCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = stringResource(R.string.settings_content_discovery_section_sources)
+            ) {
+                SettingsActionRow(
+                    title = stringResource(R.string.addon_title),
+                    subtitle = stringResource(R.string.settings_content_discovery_addons_list_subtitle),
+                    onClick = onNavigateToAddons,
+                    leadingIcon = Icons.Default.Extension,
+                    modifier = rowModifier(ADDONS_ROW)
+                )
+                SettingsActionRow(
+                    title = stringResource(R.string.settings_media_servers),
+                    subtitle = stringResource(R.string.settings_media_servers_subtitle),
+                    onClick = onNavigateToServers,
+                    leadingIcon = Icons.Default.Dns,
+                    modifier = Modifier.focusRequester(serversFocusRequester)
+                )
+                if (showPlugins) {
+                    SettingsActionRow(
+                        title = stringResource(R.string.plugin_title),
+                        subtitle = stringResource(R.string.settings_content_discovery_plugins_subtitle),
+                        onClick = onNavigateToPlugins,
+                        leadingIcon = Icons.Default.Power,
+                        modifier = rowModifier(PLUGINS_ROW)
+                    )
+                }
+            }
+            if (showCatalogOrder || showCollections) {
+                SettingsGroupCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    title = stringResource(R.string.settings_content_discovery_section_home)
                 ) {
-                    item(key = "content_discovery_addons") {
-                        SettingsActionRow(
-                            title = stringResource(R.string.addon_title),
-                            subtitle = stringResource(R.string.settings_content_discovery_addons_subtitle),
-                            onClick = onNavigateToAddons,
-                            leadingIcon = Icons.Default.Extension,
-                            modifier = rowModifier(ADDONS_ROW)
-                        )
-                    }
-                    item(key = "content_discovery_servers") {
-                        SettingsActionRow(
-                            title = stringResource(R.string.settings_media_servers),
-                            subtitle = stringResource(R.string.settings_media_servers_subtitle),
-                            onClick = onNavigateToServers,
-                            leadingIcon = Icons.Default.Dns,
-                            modifier = Modifier.focusRequester(serversFocusRequester)
-                        )
-                    }
-                    if (showPlugins) {
-                        item(key = "content_discovery_plugins") {
-                            SettingsActionRow(
-                                title = stringResource(R.string.plugin_title),
-                                subtitle = stringResource(R.string.settings_content_discovery_plugins_subtitle),
-                                onClick = onNavigateToPlugins,
-                                leadingIcon = Icons.Default.Power,
-                                modifier = rowModifier(PLUGINS_ROW)
-                            )
-                        }
-                    }
                     if (showCatalogOrder) {
-                        item(key = "content_discovery_catalog_order") {
-                            SettingsActionRow(
-                                title = stringResource(R.string.addon_reorder_title),
-                                subtitle = stringResource(R.string.addon_reorder_subtitle),
-                                onClick = onNavigateToCatalogOrder,
-                                leadingIcon = Icons.Default.Reorder,
-                                modifier = rowModifier(CATALOG_ORDER_ROW)
-                            )
-                        }
+                        SettingsActionRow(
+                            title = stringResource(R.string.addon_reorder_title),
+                            subtitle = stringResource(R.string.addon_reorder_subtitle),
+                            onClick = onNavigateToCatalogOrder,
+                            leadingIcon = Icons.Default.Reorder,
+                            modifier = rowModifier(CATALOG_ORDER_ROW)
+                        )
                     }
                     if (showCollections) {
-                        item(key = "content_discovery_collections") {
-                            SettingsActionRow(
-                                title = stringResource(R.string.collections_card_title),
-                                subtitle = stringResource(R.string.collections_card_subtitle),
-                                onClick = onNavigateToCollections,
-                                leadingIcon = Icons.Default.FolderOpen,
-                                modifier = rowModifier(COLLECTIONS_ROW)
-                            )
-                        }
+                        SettingsActionRow(
+                            title = stringResource(R.string.collections_card_title),
+                            subtitle = stringResource(R.string.collections_card_subtitle),
+                            onClick = onNavigateToCollections,
+                            leadingIcon = Icons.Default.FolderOpen,
+                            modifier = rowModifier(COLLECTIONS_ROW)
+                        )
                     }
                 }
-                SettingsVerticalScrollIndicators(state = hubListState)
             }
         }
+        SettingsVerticalScrollIndicators(state = hubScrollState)
     }
 }
 

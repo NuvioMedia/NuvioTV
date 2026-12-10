@@ -493,7 +493,6 @@
     <string name="settings_layout">Raspored</string>
     <string name="settings_content_discovery">Sadržaj i otkrivanje</string>
     <string name="settings_content_discovery_subtitle">Dodaci, priključci, katalozi i izvori otkrivanja</string>
-    <string name="settings_content_discovery_addons_subtitle">Upravljanje dodacima, redosledom kataloga i kolekcijama</string>
     <string name="settings_content_discovery_plugins_subtitle">Upravljanje spremištima i provajderima strimova</string>
     <string name="settings_plugins">Priključci (Plugins)</string>
     <string name="settings_plugins_subtitle">Spremišta i provajderi</string>

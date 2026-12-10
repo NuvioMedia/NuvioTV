@@ -488,7 +488,6 @@
     <string name="settings_layout">Elrendezés</string>
     <string name="settings_content_discovery">Tartalom és felfedezés</string>
     <string name="settings_content_discovery_subtitle">Kiegészítők, bővítmények, katalógusok és felfedezési források</string>
-    <string name="settings_content_discovery_addons_subtitle">Kiegészítők, katalógussorrend és gyűjtemények kezelése</string>
     <string name="settings_content_discovery_plugins_subtitle">Tárolók és streamszolgáltatók kezelése</string>
     <string name="settings_plugins">Bővítmények</string>
     <string name="settings_plugins_subtitle">Tárolók és szolgáltatók</string>

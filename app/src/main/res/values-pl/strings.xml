@@ -3050,7 +3050,9 @@
     <!-- Content & Discovery -->
     <string name="settings_content_discovery">Treści i odkrywanie</string>
     <string name="settings_content_discovery_subtitle">Dodatki, wtyczki, katalogi i źródła odkrywania</string>
-    <string name="settings_content_discovery_addons_subtitle">Zarządzaj dodatkami, kolejnością katalogów i kolekcjami</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Instaluj, usuwaj i ustawiaj kolejność dodatków</string>
+    <string name="settings_content_discovery_section_sources">Źródła</string>
+    <string name="settings_content_discovery_section_home">Ekran główny</string>
     <string name="settings_content_discovery_plugins_subtitle">Zarządzaj repozytoriami i dostawcami strumieni</string>
 
     <!-- DV7 Diagnostics -->

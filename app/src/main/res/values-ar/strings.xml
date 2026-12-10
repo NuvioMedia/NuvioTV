@@ -3426,7 +3426,6 @@
     <string name="settings_card_depth_surface_trailers">الإعلانات</string>
     <string name="settings_card_depth_title">تأثير عمق البطاقات</string>
     <string name="settings_content_discovery">المحتوى والاكتشاف</string>
-    <string name="settings_content_discovery_addons_subtitle">إدارة الإضافات وترتيب القوائم والمجموعات</string>
     <string name="settings_content_discovery_plugins_subtitle">إدارة المستودعات ومزوّدي البث</string>
     <string name="settings_content_discovery_subtitle">الإضافات والملحقات والقوائم ومصادر الاكتشاف</string>
     <string name="settings_stream_addon_logo_description">إظهار شعار الإضافة واسمها بجانب مصادر البث.</string>
