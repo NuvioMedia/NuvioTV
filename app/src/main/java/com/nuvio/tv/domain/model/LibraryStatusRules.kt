@@ -29,6 +29,19 @@ object LibraryStatusRules {
         }
     }
 
+    fun initialStatus(
+        item: SavedLibraryItem,
+        progress: List<WatchProgress>,
+        watched: List<WatchedItem>,
+        fullyWatchedSeriesIds: Set<String>
+    ): TrackingListStatus =
+        changes(
+            items = listOf(item.copy(status = null, statusUpdatedAt = 0L)),
+            progress = progress,
+            watched = watched,
+            fullyWatchedSeriesIds = fullyWatchedSeriesIds
+        ).firstOrNull()?.status ?: TrackingListStatus.PLAN_TO_WATCH
+
     private fun change(
         item: SavedLibraryItem,
         progress: List<WatchProgress>,

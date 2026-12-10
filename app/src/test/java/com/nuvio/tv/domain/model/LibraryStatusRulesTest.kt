@@ -130,6 +130,53 @@ class LibraryStatusRulesTest {
         assertEquals(listOf(LibraryStatusChange("m", "movie", TrackingListStatus.COMPLETED, 5L)), changes)
     }
 
+    @Test
+    fun newItemWithoutHistoryStartsAsPlanToWatch() {
+        val status = LibraryStatusRules.initialStatus(
+            item = item("m", "movie", null, 0L),
+            progress = emptyList(),
+            watched = emptyList(),
+            fullyWatchedSeriesIds = emptySet()
+        )
+
+        assertEquals(TrackingListStatus.PLAN_TO_WATCH, status)
+    }
+
+    @Test
+    fun newItemTakesItsStatusFromWatchHistory() {
+        val progress = listOf(
+            progress("started", at = 40L, percent = 50f, season = 1, episode = 2),
+            progress("playing", at = 30L, percent = 40f)
+        )
+        val watched = listOf(
+            watched("seen", at = 30L),
+            watched("finished", at = 20L, season = 1, episode = 1)
+        )
+        fun initial(id: String, type: String) = LibraryStatusRules.initialStatus(
+            item = item(id, type, null, 0L),
+            progress = progress,
+            watched = watched,
+            fullyWatchedSeriesIds = setOf("finished")
+        )
+
+        assertEquals(TrackingListStatus.COMPLETED, initial("seen", "movie"))
+        assertEquals(TrackingListStatus.PLAN_TO_WATCH, initial("playing", "movie"))
+        assertEquals(TrackingListStatus.WATCHING, initial("started", "series"))
+        assertEquals(TrackingListStatus.COMPLETED, initial("finished", "series"))
+    }
+
+    @Test
+    fun initialStatusIgnoresTheCurrentStatus() {
+        val status = LibraryStatusRules.initialStatus(
+            item = item("s", "series", TrackingListStatus.WATCHING, 999L),
+            progress = listOf(progress("s", at = 40L, percent = 50f, season = 1, episode = 1)),
+            watched = emptyList(),
+            fullyWatchedSeriesIds = emptySet()
+        )
+
+        assertEquals(TrackingListStatus.WATCHING, status)
+    }
+
     private fun item(id: String, type: String, status: TrackingListStatus?, statusUpdatedAt: Long) = SavedLibraryItem(
         id = id,
         type = type,

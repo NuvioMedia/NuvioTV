@@ -25,6 +25,9 @@ import com.nuvio.tv.core.tracking.effectiveLibrarySourceMode
 import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.data.local.LibraryPreferences
 import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.data.local.WatchProgressPreferences
+import com.nuvio.tv.data.local.WatchedItemsPreferences
+import com.nuvio.tv.data.local.WatchedSeriesStateHolder
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.model.LibraryEntry
@@ -32,6 +35,7 @@ import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.LibraryStatusChange
+import com.nuvio.tv.domain.model.LibraryStatusRules
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
 import com.nuvio.tv.domain.model.SavedLibraryItem
@@ -70,6 +74,9 @@ class LibraryRepositoryImpl @Inject constructor(
     private val trackingProviders: TrackingLibraryProviderRegistry,
     private val profileManager: ProfileManager,
     private val addonEventDispatcher: AddonEventDispatcher,
+    private val watchProgressPreferences: WatchProgressPreferences,
+    private val watchedItemsPreferences: WatchedItemsPreferences,
+    private val watchedSeriesStateHolder: WatchedSeriesStateHolder,
 ) : LibraryRepository {
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -246,21 +253,33 @@ class LibraryRepositoryImpl @Inject constructor(
             itemType = item.itemType,
             profileId = profileId
         )
-        if (isInLocal) {
+        val addedStatus = if (isInLocal) {
             libraryPreferences.removeItem(
                 itemId = item.itemId,
                 itemType = item.itemType,
                 profileId = profileId
             )
+            null
         } else {
-            libraryPreferences.addItem(
-                item = item.toSavedLibraryItem(),
-                profileId = profileId
-            )
+            val savedItem = item.toSavedLibraryItem()
+            initialStatus(savedItem, profileId).also { status ->
+                libraryPreferences.addItem(
+                    item = savedItem.copy(status = status),
+                    profileId = profileId
+                )
+            }
         }
         triggerRemoteSync(profileId)
-        return TrackingMembershipApplyResult()
+        return TrackingMembershipApplyResult(addedStatus = addedStatus)
     }
+
+    private suspend fun initialStatus(item: SavedLibraryItem, profileId: Int): TrackingListStatus =
+        LibraryStatusRules.initialStatus(
+            item = item,
+            progress = watchProgressPreferences.observeAllProgress(profileId).first(),
+            watched = watchedItemsPreferences.getAllItems(profileId),
+            fullyWatchedSeriesIds = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
+        )
 
     override suspend fun getMembershipSnapshot(item: LibraryEntryInput): ListMembershipSnapshot {
         val profileId = profileManager.activeProfileId.value

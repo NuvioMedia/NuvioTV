@@ -1,5 +1,6 @@
 package com.nuvio.tv.domain.model
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
@@ -27,13 +28,21 @@ fun LibraryListTab.localizedTitle(): String {
     }
 }
 
-@Composable
-fun TrackingListStatus.localizedTitle(): String = stringResource(
-    when (this) {
+val TrackingListStatus.titleRes: Int
+    get() = when (this) {
         TrackingListStatus.WATCHING -> R.string.library_status_watching
         TrackingListStatus.PLAN_TO_WATCH -> R.string.library_status_plan_to_watch
         TrackingListStatus.ON_HOLD -> R.string.library_status_on_hold
         TrackingListStatus.COMPLETED -> R.string.library_status_completed
         TrackingListStatus.DROPPED -> R.string.library_status_dropped
     }
-)
+
+@Composable
+fun TrackingListStatus.localizedTitle(): String = stringResource(titleRes)
+
+fun Context.libraryToggleMessage(wasInLibrary: Boolean, addedStatus: TrackingListStatus?): String =
+    when {
+        addedStatus != null -> getString(R.string.library_added_to_status, getString(addedStatus.titleRes))
+        wasInLibrary -> getString(R.string.detail_removed_from_library)
+        else -> getString(R.string.detail_added_to_library)
+    }

@@ -55,7 +55,8 @@ data class TrackingMembershipRemovalConfirmation(
 )
 
 data class TrackingMembershipApplyResult(
-    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList()
+    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList(),
+    val addedStatus: TrackingListStatus? = null
 ) {
     val requiresRemovalConfirmation: Boolean
         get() = requiredRemovalConfirmations.isNotEmpty()
