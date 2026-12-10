@@ -169,6 +169,15 @@ internal fun PlaybackAudioSection(
             onToggle = { onUpdate { setTunnelingEnabled(!settings.effectiveTunnelingEnabled) } },
             enabled = enabled && settings.isTunnelingCompatible
         )
+        if (settings.effectiveTunnelingEnabled) {
+            SettingsToggleRow(
+                title = stringResource(R.string.audio_tunnel_lossless_title),
+                subtitle = stringResource(R.string.audio_tunnel_lossless_sub),
+                checked = settings.tunnelLosslessAudio,
+                onToggle = { onUpdate { setTunnelLosslessAudio(!settings.tunnelLosslessAudio) } },
+                enabled = enabled
+            )
+        }
 
         var stallMemoCleared by remember { mutableStateOf(false) }
         val stallClasses = if (stallMemoCleared) {

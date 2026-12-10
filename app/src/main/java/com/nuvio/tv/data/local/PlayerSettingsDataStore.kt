@@ -375,6 +375,7 @@ data class PlayerSettings(
     val maintainOriginalAudioOnDownmix: Boolean = true,
     val downmixLfeLevel: DownmixLfeLevel = DownmixLfeLevel.OFF,
     val tunnelingEnabled: Boolean = false,
+    val tunnelLosslessAudio: Boolean = false,
     val forceOpticalPassthrough: Boolean = false,
     val useSystemPassthrough: Boolean = false,
     val surroundFormatMode: SurroundFormatMode = SurroundFormatMode.AUTO,
@@ -748,6 +749,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val downmixNormalizationEnabledLegacyKey =
         booleanPreferencesKey("downmix_normalization_enabled")
     private val tunnelingEnabledKey = booleanPreferencesKey("tunneling_enabled")
+    private val tunnelLosslessAudioKey = booleanPreferencesKey("tunnel_lossless_audio")
     private val forceOpticalPassthroughKey = booleanPreferencesKey("force_optical_passthrough")
     private val useSystemPassthroughKey = booleanPreferencesKey("use_system_passthrough")
     private val surroundFormatModeKey = stringPreferencesKey("surround_format_mode")
@@ -1171,6 +1173,7 @@ class PlayerSettingsDataStore @Inject constructor(
                         ?: !(prefs[downmixNormalizationEnabledLegacyKey] ?: false),
                 downmixLfeLevel = DownmixLfeLevel.fromSettingValue(prefs[downmixLfeLevelKey]),
                 tunnelingEnabled = prefs[tunnelingEnabledKey] ?: false,
+                tunnelLosslessAudio = prefs[tunnelLosslessAudioKey] ?: false,
                 forceOpticalPassthrough = prefs[forceOpticalPassthroughKey] ?: false,
                 useSystemPassthrough = prefs[useSystemPassthroughKey] ?: false,
                 surroundFormatMode = SurroundFormatMode.fromStoredString(prefs[surroundFormatModeKey]),
@@ -1466,6 +1469,12 @@ class PlayerSettingsDataStore @Inject constructor(
                 prefs.remove(tunnelDeadAudioSignatureKey)
             }
             prefs[tunnelingEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setTunnelLosslessAudio(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[tunnelLosslessAudioKey] = enabled
         }
     }
 

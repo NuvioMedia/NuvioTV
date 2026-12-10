@@ -56,6 +56,7 @@ import java.util.Locale
 internal enum class DebugStatSeverity {
     NORMAL,
     WARNING,
+    ALERT,
     DANGER
 }
 
@@ -63,7 +64,7 @@ internal data class DebugStat(
     val label: String,
     val value: String,
     val severity: DebugStatSeverity = DebugStatSeverity.NORMAL,
-    val inSection: Boolean = false
+    val section: String? = null
 ) {
     val warn: Boolean get() = severity != DebugStatSeverity.NORMAL
 
@@ -89,7 +90,8 @@ internal data class PlayerSnapshot(
     val playWhenReady: Boolean = false,
     val buffering: Boolean = false,
     val ready: Boolean = false,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val tunnel: DebugTunnelState? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -145,7 +147,8 @@ internal fun PlayerDebugStatsOverlay(
                     playWhenReady = it.playWhenReady,
                     buffering = it.playbackState == Player.STATE_BUFFERING,
                     ready = it.playbackState == Player.STATE_READY,
-                    positionMs = it.currentPosition
+                    positionMs = it.currentPosition,
+                    tunnel = viewModel.getDebugTunnelState()
                 )
             }
             val streamUrl = viewModel.getCurrentStreamUrl()
@@ -164,28 +167,38 @@ internal fun PlayerDebugStatsOverlay(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        var index = 0
-        while (index < stats.size) {
-            if (stats[index].inSection) {
-                val section = stats.drop(index).takeWhile { it.inSection }
-                val labelWidth = with(density) {
-                    section.maxOf { labelMeasurer.measure(it.label, labelStyle).size.width }.toDp()
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionDivider(labelWidth)
-                    section.forEach { DebugStatRow(it) }
-                    SectionDivider(labelWidth)
-                }
-                index += section.size
+        val groups = debugStatGroups(stats)
+        val labelWidth = { group: List<DebugStat> ->
+            with(density) { group.maxOf { labelMeasurer.measure(it.label, labelStyle).size.width }.toDp() }
+        }
+        groups.forEachIndexed { index, group ->
+            val section = group.first().section
+            if (section == null) {
+                group.forEach { DebugStatRow(it) }
             } else {
-                DebugStatRow(stats[index])
-                index++
+                val previous = groups.getOrNull(index - 1)?.first()?.section
+                val next = groups.getOrNull(index + 1)?.takeIf { it.first().section != null }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (previous == null) SectionDivider(labelWidth(group))
+                    group.forEach { DebugStatRow(it) }
+                    SectionDivider(next?.let { maxOf(labelWidth(group), labelWidth(it)) } ?: labelWidth(group))
+                }
             }
         }
     }
 }
 
 private val LabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+
+internal fun debugStatGroups(stats: List<DebugStat>): List<List<DebugStat>> {
+    val groups = mutableListOf<MutableList<DebugStat>>()
+    stats.forEach { stat ->
+        val last = groups.lastOrNull()
+        if (stat.section != null && last != null && last.first().section == stat.section) last += stat
+        else groups += mutableListOf(stat)
+    }
+    return groups
+}
 
 @Composable
 private fun SectionDivider(width: Dp) {
@@ -210,6 +223,7 @@ private fun DebugStatRow(stat: DebugStat) {
         val (color, fontWeight) = when (stat.severity) {
             DebugStatSeverity.DANGER -> Color(0xFFF44336) to FontWeight.Bold
             DebugStatSeverity.WARNING -> Color(0xFFFFB300) to FontWeight.Bold
+            DebugStatSeverity.ALERT -> Color(0xFFFF8A80) to FontWeight.Bold
             DebugStatSeverity.NORMAL -> Color(0xFFF0F0F0) to FontWeight.Normal
         }
         Text(
@@ -274,18 +288,7 @@ private class DebugStatsSampler(context: Context) {
         stalledStat(snapshot, live)?.let(::add)
         add(bitrateStat(snapshot))
         add(networkStat())
-        snapshot?.inputAudioDescription?.let { add(DebugStat("audio", it)) }
-        snapshot?.outputAudioDescription?.let { output ->
-            when (snapshot.audioRouting?.mode) {
-                AudioRoutingMode.TRANSCODE_AC3, AudioRoutingMode.TRANSCODE_EAC3 ->
-                    add(DebugStat("Output", output.format))
-                else -> Unit
-            }
-            output.route?.let { add(DebugStat("Route", it)) }
-        }
-        add(audioRouteStat(snapshot))
-        add(audioBitrateStat(snapshot))
-        add(underrunStat(snapshot))
+        addAll(audioStats(snapshot))
         if (live != null) addAll(usenetStats(live))
         live?.let {
             lastMissing = it.missing
@@ -425,6 +428,22 @@ private class DebugStatsSampler(context: Context) {
         )
     }
 
+    private fun audioStats(snapshot: PlayerSnapshot?): List<DebugStat> = buildList {
+        snapshot?.inputAudioDescription?.let { add(DebugStat("audio", it)) }
+        snapshot?.outputAudioDescription?.let { output ->
+            when (snapshot.audioRouting?.mode) {
+                AudioRoutingMode.TRANSCODE_AC3, AudioRoutingMode.TRANSCODE_EAC3 ->
+                    add(DebugStat("Output", output.format))
+                else -> Unit
+            }
+            output.route?.let { add(DebugStat("Route", it)) }
+        }
+        add(audioRouteStat(snapshot))
+        add(audioBitrateStat(snapshot))
+        add(underrunStat(snapshot))
+        snapshot?.tunnel?.let { add(debugTunnelStat(it)) }
+    }.filterNot { it.value == UNAVAILABLE }.map { it.copy(section = AUDIO_SECTION) }
+
     private fun audioRouteStat(snapshot: PlayerSnapshot?): DebugStat {
         val routing = snapshot?.audioRouting ?: return DebugStat("audio out", UNAVAILABLE)
         return DebugStat(
@@ -476,10 +495,10 @@ private class DebugStatsSampler(context: Context) {
         val ttfb = live.ttfbMs
         return listOfNotNull(
             providerStat(live, asked),
-            DebugStat("articles", articles, articlesSeverity, inSection = true),
+            DebugStat("articles", articles, articlesSeverity, section = USENET_SECTION),
             ttfb?.let {
                 DebugStat("ttfb", String.format(Locale.US, "%.0f ms", it),
-                    if (it >= SLOW_TTFB_MS) DebugStatSeverity.WARNING else DebugStatSeverity.NORMAL, inSection = true)
+                    if (it >= SLOW_TTFB_MS) DebugStatSeverity.WARNING else DebugStatSeverity.NORMAL, section = USENET_SECTION)
             },
             errorStat(live)
         )
@@ -496,7 +515,7 @@ private class DebugStatsSampler(context: Context) {
             }
         }.ifEmpty { live.servers.map(::providerName).distinct() }
         if (names.isEmpty()) return null
-        return DebugStat("provider", names.joinToString("  •  "), inSection = true)
+        return DebugStat("provider", names.joinToString("  •  "), section = USENET_SECTION)
     }
 
     private fun errorStat(live: UsenetLiveStats): DebugStat? {
@@ -514,7 +533,7 @@ private class DebugStatsSampler(context: Context) {
             live.failure?.let { failureReasons[it] ?: it }
         )
         return DebugStat("nntp err", parts.joinToString("  ·  "),
-            if (live.failure != null) DebugStatSeverity.DANGER else DebugStatSeverity.WARNING, inSection = true)
+            if (live.failure != null) DebugStatSeverity.DANGER else DebugStatSeverity.WARNING, section = USENET_SECTION)
     }
 
     private fun providerName(server: String): String =

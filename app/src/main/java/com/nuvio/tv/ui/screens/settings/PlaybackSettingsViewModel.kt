@@ -163,6 +163,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         PlayerTunnelAvSyncPolicy.resetMemo()
     }
 
+    suspend fun setTunnelLosslessAudio(enabled: Boolean) {
+        playerSettingsDataStore.setTunnelLosslessAudio(enabled)
+    }
+
     suspend fun forgetTunnelStalls() {
         PlayerTunnelAvSyncPolicy.resetMemo()
         playerSettingsDataStore.clearTunnelDeadAudioClasses()

@@ -856,6 +856,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                 setParameters(buildUponParameters().setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true))
                 isTunnelingActiveForCurrentPlayback = tunnelingActive &&
                     !safeAudioModeEnabled && !tunnelingDisabledStreamUrls.contains(currentStreamUrl)
+                tunnelingSettingOn = playerSettings.effectiveTunnelingEnabled
+                tunnelLosslessSettingOn = playerSettings.tunnelLosslessAudio
                 if (isTunnelingActiveForCurrentPlayback) {
                     setParameters(buildUponParameters().setTunnelingEnabled(true))
                 } else if (safeAudioModeEnabled) {
@@ -1119,6 +1121,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 downmixLfeLevel = playerSettings.downmixLfeLevel.level,
                 forceOpticalPassthrough = isForcePassthroughActive,
                 useSystemPassthrough = playerSettings.useSystemPassthrough,
+                losslessTunnel = playerSettings.tunnelLosslessAudio && isTunnelingActiveForCurrentPlayback,
                 deniedTranscodeMimes = deniedTranscodeMimes,
                 eac3Target = surround.eac3Target,
                 limitEac3ToFiveOne = surround.limitEac3ToFiveOne,
@@ -2516,6 +2519,7 @@ private class SubtitleOffsetRenderersFactory(
     private val downmixLfeLevel: Float,
     private val forceOpticalPassthrough: Boolean,
     private val useSystemPassthrough: Boolean,
+    private val losslessTunnel: Boolean = false,
     private val deniedTranscodeMimes: Set<String> = emptySet(),
     private val eac3Target: Boolean = false,
     private val limitEac3ToFiveOne: Boolean = false,
@@ -2662,7 +2666,7 @@ private class SubtitleOffsetRenderersFactory(
         var speedAwareSink: PlaybackSpeedAwareAudioSink? = null
         val iecAudioSink = IecPassthroughAudioSink(
             sink = AudioSyncTaps.wrapAudioSink(baseAudioSink),
-            hbrIecEnabled = !useSystemPassthrough && !forceOpticalPassthrough && !bluetoothForcePcm,
+            hbrIecEnabled = !useSystemPassthrough && !forceOpticalPassthrough && !bluetoothForcePcm && !losslessTunnel,
             onIecBecameReady = {
                 Handler(Looper.getMainLooper()).post {
                     speedAwareSink?.notifyAudioProcessingRequirementChanged()
@@ -2677,6 +2681,7 @@ private class SubtitleOffsetRenderersFactory(
             forcePcmForBluetooth = bluetoothForcePcm,
             forcePcmForAudioProcessing = forcePcmForAudioProcessing,
             passthroughPolicy = passthroughPolicy,
+            losslessTunnel = losslessTunnel,
             onDiagnosticEvent = onAudioDiagnosticEvent,
             rawPassthroughBufferBytesProvider = rawPassthroughBufferBytes::get
         )

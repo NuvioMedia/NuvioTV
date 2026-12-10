@@ -29,6 +29,7 @@ internal class PlaybackSpeedAwareAudioSink(
     forcePcmForBluetooth: Boolean = false,
     forcePcmForAudioProcessing: Boolean = false,
     passthroughPolicy: AudioPassthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL,
+    private val losslessTunnel: Boolean = false,
     private val onDiagnosticEvent: ((String) -> Unit)? = null,
     private val rawPassthroughBufferBytesProvider: () -> Int = { 0 }
 ) : ForwardingAudioSink(sink) {
@@ -129,7 +130,7 @@ internal class PlaybackSpeedAwareAudioSink(
     fun demandsNonTunnelledVideo(format: Format): Boolean = iecSink?.claimsHbr(format) == true
 
     fun hbrDemandsNonTunnelledVideo(format: Format): Boolean =
-        IecPassthroughAudioSink.isHbrPassthrough(format)
+        !losslessTunnel && IecPassthroughAudioSink.isHbrPassthrough(format)
 
     fun tunnelAudioClass(format: Format): String {
         val mime = format.sampleMimeType ?: return TUNNEL_AUDIO_CLASS_PCM
