@@ -1,9 +1,12 @@
 package com.nuvio.tv.ui.components.posteroptions
 
 import android.util.Log
+import android.widget.Toast
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
+import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.mergeTrackingMembershipWithTabs
 import com.nuvio.tv.core.tracking.toggleTrackingMembershipSelection
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
@@ -14,6 +17,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.isSeriesLikeType
+import com.nuvio.tv.domain.model.libraryToggleMessage
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
@@ -24,7 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -57,6 +61,7 @@ class PosterOptionsController @Inject constructor(
     private var bound = false
     private var showJob: kotlinx.coroutines.Job? = null
     private var pendingMembershipChanges: ListMembershipChanges? = null
+    private var pendingToggleInput: LibraryEntryInput? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun bind(scope: CoroutineScope) {
@@ -89,20 +94,31 @@ class PosterOptionsController @Inject constructor(
         targetFlow
             .flatMapLatest { item ->
                 if (item == null) {
-                    flowOf(false)
+                    flowOf(false to false)
                 } else {
                     val isSeries = item.apiType.equals("series", ignoreCase = true) ||
                         item.apiType.equals("tv", ignoreCase = true) ||
                         item.apiType.equals("anime", ignoreCase = true)
                     if (isSeries) {
-                        watchedSeriesStateHolder.fullyWatchedSeriesIds.map { watchedIds -> item.id in watchedIds }
+                        combine(
+                            libraryRepository.isInLibrary(item.id, item.apiType),
+                            watchedSeriesStateHolder.fullyWatchedSeriesIds
+                        ) { lib, watchedIds -> lib to (item.id in watchedIds) }
                     } else {
-                        watchProgressRepository.isWatched(item.id, videoId = item.imdbId)
+                        combine(
+                            libraryRepository.isInLibrary(item.id, item.apiType),
+                            watchProgressRepository.isWatched(item.id, videoId = item.imdbId)
+                        ) { lib, watched -> lib to watched }
                     }
                 }
             }
-            .onEach { isWatched ->
-                _state.update { current -> current.copy(isWatched = isWatched) }
+            .onEach { (isInLibrary, isWatched) ->
+                _state.update { current ->
+                    current.copy(
+                        isInLibrary = isInLibrary,
+                        isWatched = isWatched
+                    )
+                }
             }
             .launchIn(scope)
     }
@@ -115,6 +131,9 @@ class PosterOptionsController @Inject constructor(
             val isSeries = canonical.apiType.equals("series", ignoreCase = true) ||
                 canonical.apiType.equals("tv", ignoreCase = true) ||
                 canonical.apiType.equals("anime", ignoreCase = true)
+            val initialIsInLibrary = runCatching {
+                libraryRepository.isInLibrary(canonical.id, canonical.apiType).first()
+            }.getOrDefault(false)
             val initialIsWatched = if (isSeries) {
                 canonical.id in watchedSeriesStateHolder.fullyWatchedSeriesIds.value
             } else {
@@ -128,7 +147,9 @@ class PosterOptionsController @Inject constructor(
                     target = canonical,
                     originalItemId = item.id,
                     addonBaseUrl = addonBaseUrl.orEmpty(),
+                    isInLibrary = initialIsInLibrary,
                     isWatched = initialIsWatched,
+                    isLibraryPending = false,
                     isWatchedPending = false
                 )
             }
@@ -162,6 +183,46 @@ class PosterOptionsController @Inject constructor(
         showJob = null
         targetFlow.value = null
         _state.update { it.copy(target = null) }
+    }
+
+    fun toggleLibrary() {
+        val state = _state.value
+        val item = state.target ?: return
+        if (state.isLibraryPending) return
+        val scope = this.scope ?: return
+
+        _state.update { it.copy(isLibraryPending = true) }
+        scope.launch {
+            val input = canonicalize(item).toLibraryEntryInput(state.addonBaseUrl.takeIf { it.isNotBlank() })
+            applyLibraryToggle(input, wasInLibrary = state.isInLibrary, confirmedRemovalProviders = emptySet())
+        }
+    }
+
+    private suspend fun applyLibraryToggle(
+        input: LibraryEntryInput,
+        wasInLibrary: Boolean,
+        confirmedRemovalProviders: Set<TrackingProviderId>
+    ) {
+        runCatching {
+            libraryRepository.toggleDefault(input, confirmedRemovalProviders)
+        }.onSuccess { result ->
+            pendingToggleInput = input.takeIf { result.requiresRemovalConfirmation }
+            _state.update {
+                it.copy(
+                    isLibraryPending = false,
+                    listPickerTitle = if (result.requiresRemovalConfirmation) input.title else it.listPickerTitle,
+                    removalConfirmations = result.requiredRemovalConfirmations
+                )
+            }
+            if (!result.requiresRemovalConfirmation) {
+                val message = appContext.withAppLocale().libraryToggleMessage(wasInLibrary, result.addedStatus)
+                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to toggle library for ${input.itemId}: ${error.message}")
+            pendingToggleInput = null
+            _state.update { it.copy(isLibraryPending = false, removalConfirmations = emptyList()) }
+        }
     }
 
     fun openListPicker() {
@@ -286,10 +347,22 @@ class PosterOptionsController @Inject constructor(
     }
 
     fun confirmDestructiveRemoval() {
-        val input = activeListPickerInput ?: return
-        val changes = pendingMembershipChanges ?: return
         val confirmations = _state.value.removalConfirmations
         val scope = this.scope ?: return
+        pendingToggleInput?.let { toggleInput ->
+            if (_state.value.isLibraryPending) return
+            _state.update { it.copy(isLibraryPending = true) }
+            scope.launch {
+                applyLibraryToggle(
+                    input = toggleInput,
+                    wasInLibrary = true,
+                    confirmedRemovalProviders = confirmations.mapTo(linkedSetOf(), TrackingMembershipRemovalConfirmation::providerId)
+                )
+            }
+            return
+        }
+        val input = activeListPickerInput ?: return
+        val changes = pendingMembershipChanges ?: return
         _state.update { it.copy(listPickerPending = true) }
         scope.launch {
             runCatching {
@@ -324,6 +397,7 @@ class PosterOptionsController @Inject constructor(
 
     fun cancelDestructiveRemoval() {
         pendingMembershipChanges = null
+        pendingToggleInput = null
         _state.update { it.copy(removalConfirmations = emptyList()) }
     }
 

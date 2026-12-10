@@ -12,7 +12,9 @@ data class PosterOptionsState(
     /** The original item ID before canonicalization (e.g. "tmdb:123"). Used for optimistic badge updates. */
     val originalItemId: String? = null,
     val addonBaseUrl: String = "",
+    val isInLibrary: Boolean = false,
     val isWatched: Boolean = false,
+    val isLibraryPending: Boolean = false,
     val isWatchedPending: Boolean = false,
     val librarySourceMode: LibrarySourceMode = LibrarySourceMode.LOCAL,
     val libraryListTabs: List<LibraryListTab> = emptyList(),

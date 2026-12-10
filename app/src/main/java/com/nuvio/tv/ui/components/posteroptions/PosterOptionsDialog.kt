@@ -27,10 +27,13 @@ import com.nuvio.tv.ui.components.NuvioDialog
 @Composable
 fun PosterOptionsDialog(
     title: String,
+    isInLibrary: Boolean,
+    isLibraryPending: Boolean,
     isWatched: Boolean,
     isWatchedPending: Boolean,
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
+    onToggleLibrary: () -> Unit,
     onManageLists: () -> Unit,
     onToggleWatched: () -> Unit
 ) {
@@ -56,6 +59,24 @@ fun PosterOptionsDialog(
             )
         ) {
             Text(stringResource(R.string.cw_action_go_to_details))
+        }
+
+        Button(
+            onClick = onToggleLibrary,
+            enabled = !isLibraryPending,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.colors(
+                containerColor = NuvioTheme.colors.BackgroundCard,
+                contentColor = NuvioTheme.colors.TextPrimary
+            )
+        ) {
+            Text(
+                if (isInLibrary) {
+                    stringResource(R.string.hero_remove_from_library)
+                } else {
+                    stringResource(R.string.hero_add_to_library)
+                }
+            )
         }
 
         Button(
@@ -100,11 +121,17 @@ fun PosterOptionsHost(
         val isSeries = isSeriesLikeType(target.apiType)
         PosterOptionsDialog(
             title = target.name,
+            isInLibrary = state.isInLibrary,
+            isLibraryPending = state.isLibraryPending,
             isWatched = state.isWatched,
             isWatchedPending = state.isWatchedPending,
             onDismiss = { controller.dismiss() },
             onDetails = {
                 onNavigateToDetail(target.id, target.apiType, state.addonBaseUrl)
+                controller.dismiss()
+            },
+            onToggleLibrary = {
+                controller.toggleLibrary()
                 controller.dismiss()
             },
             onManageLists = { controller.openListPicker() },
@@ -142,7 +169,7 @@ fun PosterOptionsHost(
         TrackingRemovalConfirmationDialog(
             itemTitle = state.listPickerTitle.orEmpty(),
             confirmations = confirmations,
-            isPending = state.listPickerPending,
+            isPending = state.listPickerPending || state.isLibraryPending,
             onConfirm = controller::confirmDestructiveRemoval,
             onDismiss = controller::cancelDestructiveRemoval
         )
