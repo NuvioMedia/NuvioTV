@@ -241,7 +241,8 @@ fun TrackingSettingsContent(
         onRatingsClick = {
             restoreFocusTarget = TrackingFocusTarget.RATINGS
             showRatingSourceDialog = true
-        }
+        },
+        onRateAfterWatchingChange = trackingViewModel::setRateAfterWatching
     )
 
     when (activeProvider) {
@@ -564,7 +565,8 @@ internal fun TrackingSettingsOverview(
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
     onMdbListLibraryListsClick: () -> Unit = {},
     ratingsFocusRequester: FocusRequester? = null,
-    onRatingsClick: () -> Unit = {}
+    onRatingsClick: () -> Unit = {},
+    onRateAfterWatchingChange: (Boolean) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val traktPresentation = traktConnectionPresentation(traktState)
@@ -679,6 +681,15 @@ internal fun TrackingSettingsOverview(
                                 modifier = Modifier
                                     .then(ratingsFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                                     .testTag(TrackingSettingsTestTags.RATINGS)
+                            )
+                        }
+                        if (trackingState.ratingSource != null) {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.tracking_ratings_after_watching_title),
+                                subtitle = stringResource(R.string.tracking_ratings_after_watching_subtitle),
+                                checked = trackingState.rateAfterWatching,
+                                onToggle = { onRateAfterWatchingChange(!trackingState.rateAfterWatching) },
+                                modifier = Modifier.testTag(TrackingSettingsTestTags.RATE_AFTER_WATCHING)
                             )
                         }
                     }
@@ -975,4 +986,5 @@ internal object TrackingSettingsTestTags {
     const val WATCHED_THRESHOLD = "tracking_simkl_watched_threshold"
     const val REWATCH_MODE = "tracking_simkl_rewatch_mode"
     const val RATINGS = "tracking_source_ratings"
+    const val RATE_AFTER_WATCHING = "tracking_rate_after_watching"
 }

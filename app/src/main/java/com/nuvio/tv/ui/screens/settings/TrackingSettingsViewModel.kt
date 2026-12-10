@@ -46,6 +46,7 @@ data class TrackingSettingsUiState(
         TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
     val ratingSource: TrackingProviderId? = null,
     val availableRatingSources: List<TrackingProviderId> = emptyList(),
+    val rateAfterWatching: Boolean = false,
     val isReady: Boolean = false
 ) {
     val availableWatchProgressSources: List<WatchProgressSource>
@@ -83,7 +84,8 @@ internal fun trackingSettingsUiState(
     connectedProviderIds: Set<TrackingProviderId>?,
     simklPreferences: SimklTrackingPreferences,
     ratingSource: TrackingProviderId? = null,
-    availableRatingSources: (Set<TrackingProviderId>) -> List<TrackingProviderId> = { emptyList() }
+    availableRatingSources: (Set<TrackingProviderId>) -> List<TrackingProviderId> = { emptyList() },
+    rateAfterWatching: Boolean = false
 ): TrackingSettingsUiState {
     if (connectedProviderIds == null) return TrackingSettingsUiState()
     val effective = effectiveTrackingSourceSelection(
@@ -99,6 +101,7 @@ internal fun trackingSettingsUiState(
         simklWatchedThresholdPercent = simklPreferences.watchedThresholdPercent,
         ratingSource = ratingSource?.takeIf { it in connectedProviderIds },
         availableRatingSources = availableRatingSources(connectedProviderIds),
+        rateAfterWatching = rateAfterWatching,
         isReady = true
     )
 }
@@ -146,20 +149,23 @@ class TrackingSettingsViewModel @Inject constructor(
                     watchedThresholdPercent = watchedThresholdPercent
                 )
             }
+            // Paired for the same reason as the Simkl preferences: `combine` takes five typed flows.
+            val ratingPreferences = combine(trackingRatings.source, trackingRatings.rateAfterWatching, ::Pair)
             combine(
                 sourceController.watchProgressSource,
                 sourceController.librarySourceMode,
                 connected,
                 simklPreferences,
-                trackingRatings.source
-            ) { watchProgressSource, librarySourceMode, connectedProviderIds, preferences, ratingSource ->
+                ratingPreferences
+            ) { watchProgressSource, librarySourceMode, connectedProviderIds, preferences, (ratingSource, rateAfterWatching) ->
                 trackingSettingsUiState(
                     watchProgressSource = watchProgressSource,
                     librarySourceMode = librarySourceMode,
                     connectedProviderIds = connectedProviderIds,
                     simklPreferences = preferences,
                     ratingSource = ratingSource,
-                    availableRatingSources = trackingRatings::availableSources
+                    availableRatingSources = trackingRatings::availableSources,
+                    rateAfterWatching = rateAfterWatching
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -185,6 +191,12 @@ class TrackingSettingsViewModel @Inject constructor(
     fun selectRatingSource(source: TrackingProviderId?) {
         viewModelScope.launch {
             trackingRatings.setSource(source)
+        }
+    }
+
+    fun setRateAfterWatching(enabled: Boolean) {
+        viewModelScope.launch {
+            trackingRatings.setRateAfterWatching(enabled)
         }
     }
 
