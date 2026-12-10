@@ -37,6 +37,7 @@ import com.nuvio.tv.core.trakt.TraktPublicListSourceResolver
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
 import com.nuvio.tv.core.util.readAppLogoBytes
+import com.nuvio.tv.data.local.AddonUserAgentPreferences
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.repository.TrackingAddonConsentController
 import com.nuvio.tv.data.repository.isTrackingAddon
@@ -87,6 +88,7 @@ class AddonManagerViewModel @Inject constructor(
     private val traktPublicListSourceResolver: TraktPublicListSourceResolver,
     private val usenetSourceSettings: UsenetSourceSettings,
     private val trackingAddonConsentController: TrackingAddonConsentController,
+    private val addonUserAgentPreferences: AddonUserAgentPreferences,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -94,6 +96,12 @@ class AddonManagerViewModel @Inject constructor(
     private var addedAddonsFetch: Pair<String, Deferred<Map<String, Addon?>>>? = null
     val uiState: StateFlow<AddonManagerUiState> = _uiState.asStateFlow()
     val experienceMode = experienceModeDataStore.mode
+
+    val addonUserAgentSuffix: StateFlow<String> = addonUserAgentPreferences.suffix
+
+    fun setAddonUserAgentSuffix(suffix: String) {
+        addonUserAgentPreferences.setSuffix(suffix)
+    }
 
     val isReadOnly: Boolean
         get() {

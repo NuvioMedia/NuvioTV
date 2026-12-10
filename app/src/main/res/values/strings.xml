@@ -1898,6 +1898,11 @@
     <string name="addon_refresh_action">Refresh Addons</string>
     <string name="addon_refresh_default_subtitle">Pull latest addon changes for current profile</string>
     <string name="addon_refresh_done_subtitle">Addons refreshed just now</string>
+    <string name="addon_user_agent_suffix_title">User-Agent Suffix</string>
+    <string name="addon_user_agent_suffix_placeholder">Suffix</string>
+    <string name="addon_user_agent_suffix_description">Add a suffix to the User-Agent sent in addon requests from this device.</string>
+    <string name="addon_user_agent_suffix_preview">Sent as: %1$s</string>
+    <string name="addon_user_agent_suffix_not_set">Not set</string>
     <string name="addon_pending_collections_updated">Collections updated</string>
     <string name="addon_pending_collections_replace">%1$d collection(s) will replace current collections</string>
     <string name="addon_confirm_total_addons">Total addons: %1$d</string>
