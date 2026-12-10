@@ -32,6 +32,9 @@ class ProfileManager @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
     val activeProfileId: StateFlow<Int> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, 1)
 
@@ -64,6 +67,8 @@ class ProfileManager @Inject constructor(
 
     val canCreateProfile: Boolean
         get() = profiles.value.size < MAX_PROFILES
+
+    suspend fun currentPersistedActiveProfileId(): Int = profileDataStore.activeProfileId.first()
 
     suspend fun setActiveProfile(id: Int) {
         val exists = profiles.value.any { it.id == id }

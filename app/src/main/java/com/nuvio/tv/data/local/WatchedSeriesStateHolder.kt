@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,6 +44,7 @@ class WatchedSeriesStateHolder @Inject constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadMutex = Mutex()
     private val gson = Gson()
     private val _fullyWatchedSeriesIds = MutableStateFlow<Set<String>>(emptySet())
     val fullyWatchedSeriesIds: StateFlow<Set<String>> = _fullyWatchedSeriesIds.asStateFlow()
@@ -56,26 +59,47 @@ class WatchedSeriesStateHolder @Inject constructor(
 
     suspend fun loadFromDisk(profileId: Int = profileManager.activeProfileId.value) {
         if (loadedForProfileId == profileId) return
-        // Ids still in memory belong to the previously loaded profile.
-        val switchingProfile = loadedForProfileId != null
-        val prefs = store(profileId).data.first()
-        val persisted = prefs[KEY] ?: emptySet()
-        val resetVersion = prefs[VALIDATION_RESET_KEY] ?: 0
-        if (resetVersion < VALIDATION_RESET_VERSION) {
-            revalidateAfterMap = emptyMap()
-            store(profileId).edit { p ->
-                p.remove(REVALIDATE_KEY)
-                p[VALIDATION_RESET_KEY] = VALIDATION_RESET_VERSION
+        loadMutex.withLock {
+            if (loadedForProfileId == profileId) return
+            // Ids still in memory belong to the previously loaded profile.
+            val switchingProfile = loadedForProfileId != null
+            val prefs = store(profileId).data.first()
+            val persisted = prefs[KEY] ?: emptySet()
+            val resetVersion = prefs[VALIDATION_RESET_KEY] ?: 0
+            val loadedRevalidateMap = if (resetVersion < VALIDATION_RESET_VERSION) {
+                store(profileId).edit { p ->
+                    p.remove(REVALIDATE_KEY)
+                    p[VALIDATION_RESET_KEY] = VALIDATION_RESET_VERSION
+                }
+                emptyMap()
+            } else {
+                parseTimestamps(prefs[REVALIDATE_KEY])
             }
-        } else {
-            revalidateAfterMap = parseTimestamps(prefs[REVALIDATE_KEY])
+            synchronized(this) {
+                if (loadedForProfileId == profileId) {
+                    return@synchronized
+                }
+                if (switchingProfile) {
+                    revalidateAfterMap = loadedRevalidateMap
+                    _fullyWatchedSeriesIds.value = persisted
+                } else {
+                    if (loadedRevalidateMap.isNotEmpty()) {
+                        revalidateAfterMap = if (revalidateAfterMap.isEmpty()) {
+                            loadedRevalidateMap
+                        } else {
+                            loadedRevalidateMap + revalidateAfterMap
+                        }
+                    }
+                    if (_fullyWatchedSeriesIds.value.isEmpty() && persisted.isNotEmpty()) {
+                        _fullyWatchedSeriesIds.value = persisted
+                    }
+                }
+                loadedForProfileId = profileId
+            }
         }
-        if (switchingProfile || (_fullyWatchedSeriesIds.value.isEmpty() && persisted.isNotEmpty())) {
-            _fullyWatchedSeriesIds.value = persisted
-        }
-        loadedForProfileId = profileId
     }
 
+    @Synchronized
     fun update(ids: Set<String>) {
         _fullyWatchedSeriesIds.value = ids
         val profileId = profileManager.activeProfileId.value
@@ -85,9 +109,11 @@ class WatchedSeriesStateHolder @Inject constructor(
     }
 
     /** Clear in-memory state only — does NOT touch DataStore on disk. */
+    @Synchronized
     fun clearInMemory() {
         _fullyWatchedSeriesIds.value = emptySet()
         revalidateAfterMap = emptyMap()
+        loadedForProfileId = null
     }
 
     /**
@@ -155,6 +181,7 @@ class WatchedSeriesStateHolder @Inject constructor(
      * Clears all revalidation deadlines, forcing every series to be re-evaluated
      * on the next CW pipeline cycle. Called when the user manually clears the CW cache.
      */
+    @Synchronized
     fun clearValidationState(profileId: Int = profileManager.activeProfileId.value) {
         revalidateAfterMap = emptyMap()
         scope.launch {

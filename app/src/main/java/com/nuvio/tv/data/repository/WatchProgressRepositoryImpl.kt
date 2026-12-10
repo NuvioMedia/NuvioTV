@@ -50,11 +50,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -132,7 +129,7 @@ internal fun resolveProviderEpisodeProgress(
 
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
-class WatchProgressRepositoryImpl @Inject constructor(
+class WatchProgressRepositoryImpl(
     private val watchProgressPreferences: WatchProgressPreferences,
     private val traktSettingsDataStore: TraktSettingsDataStore,
     private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
@@ -148,7 +145,44 @@ class WatchProgressRepositoryImpl @Inject constructor(
     private val mutationStore: WatchStateMutationStore,
     private val serverWatched: ServerWatched,
     private val addonEventDispatcher: AddonEventDispatcher,
+    syncDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : WatchProgressRepository {
+    @Inject
+    constructor(
+        watchProgressPreferences: WatchProgressPreferences,
+        traktSettingsDataStore: TraktSettingsDataStore,
+        layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
+        watchProgressSyncService: WatchProgressSyncService,
+        watchedItemsPreferences: WatchedItemsPreferences,
+        watchedItemsSyncService: WatchedItemsSyncService,
+        authManager: AuthManager,
+        metaRepository: MetaRepository,
+        tmdbService: TmdbService,
+        profileManager: com.nuvio.tv.core.profile.ProfileManager,
+        trackingProgressProviders: TrackingProgressProviderRegistry,
+        trackingHistoryWriters: TrackingHistoryWriterRegistry,
+        mutationStore: WatchStateMutationStore,
+        serverWatched: ServerWatched,
+        addonEventDispatcher: AddonEventDispatcher,
+    ) : this(
+        watchProgressPreferences = watchProgressPreferences,
+        traktSettingsDataStore = traktSettingsDataStore,
+        layoutPreferenceDataStore = layoutPreferenceDataStore,
+        watchProgressSyncService = watchProgressSyncService,
+        watchedItemsPreferences = watchedItemsPreferences,
+        watchedItemsSyncService = watchedItemsSyncService,
+        authManager = authManager,
+        metaRepository = metaRepository,
+        tmdbService = tmdbService,
+        profileManager = profileManager,
+        trackingProgressProviders = trackingProgressProviders,
+        trackingHistoryWriters = trackingHistoryWriters,
+        mutationStore = mutationStore,
+        serverWatched = serverWatched,
+        addonEventDispatcher = addonEventDispatcher,
+        syncDispatcher = Dispatchers.IO
+    )
+
     companion object {
         private const val TAG = "WatchProgressRepo"
         private const val METADATA_MAX_ATTEMPTS = 3
@@ -174,7 +208,7 @@ class WatchProgressRepositoryImpl @Inject constructor(
         val contentId: String
     )
 
-    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncScope = CoroutineScope(SupervisorJob() + syncDispatcher)
     private val hydratedProgressKeys = mutableSetOf<ProfileContentKey>()
     private data class MetadataAttempt(val count: Int, val lastAttemptEpochMs: Long)
     private val metadataAttempts = mutableMapOf<ProfileContentKey, MetadataAttempt>()
@@ -394,11 +428,15 @@ class WatchProgressRepositoryImpl @Inject constructor(
     ) { states -> states.toMap() }
     @Volatile private var activeProgressProviderId: TrackingProviderId? = null
 
+    private val _activeProgressProviderState = MutableStateFlow<TrackingProgressProvider?>(null)
+    private val activeProgressProviderState: StateFlow<TrackingProgressProvider?> =
+        _activeProgressProviderState.asStateFlow()
+
     private val _progressProviderResolved = MutableStateFlow(false)
     override val progressProviderResolved: StateFlow<Boolean> = _progressProviderResolved.asStateFlow()
 
     @OptIn(FlowPreview::class)
-    private val activeProgressProviderState: StateFlow<TrackingProgressProvider?> = combine(
+    private val activeProgressProviderSource: Flow<TrackingProgressProvider?> = combine(
         traktSettingsDataStore.watchProgressSource,
         progressProviderConnections
     ) { requested, connections ->
@@ -411,15 +449,14 @@ class WatchProgressRepositoryImpl @Inject constructor(
         if (shouldDebounceNull) 100L else 0L
     }.map { (provider, _) ->
         provider
-    }.onEach {
-        _progressProviderResolved.value = true
     }.distinctUntilChanged()
-        .stateIn(syncScope, SharingStarted.Eagerly, null)
 
     init {
         syncScope.launch {
-            activeProgressProviderState.collect { provider ->
+            activeProgressProviderSource.collect { provider ->
                 activeProgressProviderId = provider?.providerId
+                _activeProgressProviderState.value = provider
+                _progressProviderResolved.value = true
             }
         }
         syncScope.launch { acknowledgeReportedProviderMarks() }

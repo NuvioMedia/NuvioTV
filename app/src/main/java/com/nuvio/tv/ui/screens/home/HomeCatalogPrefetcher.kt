@@ -35,66 +35,19 @@ internal fun selectEagerHomeCatalogs(
     homeLayout: HomeLayout,
     eagerCount: Int = HOME_EAGER_CATALOG_COUNT
 ): List<Pair<Addon, CatalogDescriptor>> {
-    val catalogsToLoad = addons.flatMap { addon ->
-        addon.catalogs
-            .filterNot { catalog ->
-                !catalog.shouldShowOnHome() || isHomeCatalogDisabled(
-                    disabledHomeCatalogKeys = disabledHomeCatalogKeys,
-                    addonBaseUrl = addon.baseUrl,
-                    addonId = addon.id,
-                    type = catalog.apiType,
-                    catalogId = catalog.id,
-                    catalogName = catalog.name
-                )
-            }
-            .map { catalog -> addon to catalog }
-    }
-
-    val alreadyLoadingKeys = catalogsToLoad.map { (addon, catalog) ->
-        homeCatalogKey(addonId = addon.id, type = catalog.apiType, catalogId = catalog.id)
-    }.toSet()
-
-    val heroOnlyCatalogs = if (heroCatalogKeys.isNotEmpty()) {
-        addons.flatMap { addon ->
-            addon.catalogs
-                .filter { catalog ->
-                    val key = homeCatalogKey(addonId = addon.id, type = catalog.apiType, catalogId = catalog.id)
-                    key in heroCatalogKeys && key !in alreadyLoadingKeys && !catalog.isSearchOnlyCatalog()
-                }
-                .map { catalog -> addon to catalog }
-        }
-    } else {
-        emptyList()
-    }
-
-    val eagerHomeCatalogs = if (homeLayout == HomeLayout.GRID) {
-        catalogsToLoad.take(GRID_PREFETCH_CAP)
-    } else {
-        catalogsToLoad.filterIndexed { index, (addon, catalog) ->
-            index < eagerCount ||
-                homeCatalogKey(addonId = addon.id, type = catalog.apiType, catalogId = catalog.id) in heroCatalogKeys
-        }
-    }
-
+    val (catalogsToLoad, heroOnlyCatalogs) = collectHomeCatalogsToLoad(
+        addons = addons,
+        disabledHomeCatalogKeys = disabledHomeCatalogKeys,
+        heroCatalogKeys = heroCatalogKeys
+    )
+    val (eagerHomeCatalogs, _) = splitEagerHomeCatalogs(
+        catalogsToLoad = catalogsToLoad,
+        heroCatalogKeys = heroCatalogKeys,
+        homeLayout = homeLayout,
+        eagerCount = eagerCount,
+        gridEagerLimit = GRID_PREFETCH_CAP
+    )
     return eagerHomeCatalogs + heroOnlyCatalogs
-}
-
-private fun isHomeCatalogDisabled(
-    disabledHomeCatalogKeys: Set<String>,
-    addonBaseUrl: String,
-    addonId: String,
-    type: String,
-    catalogId: String,
-    catalogName: String
-): Boolean {
-    val typeKey = type.trim().lowercase()
-    val disableKey = "${addonBaseUrl}_${typeKey}_${catalogId}_${catalogName}"
-    if (disableKey in disabledHomeCatalogKeys) return true
-    return homeCatalogKey(addonId, type, catalogId) in disabledHomeCatalogKeys
-}
-
-private fun homeCatalogKey(addonId: String, type: String, catalogId: String): String {
-    return "${addonId}_${type.trim().lowercase()}_${catalogId}"
 }
 
 @Singleton
@@ -136,6 +89,7 @@ class HomeCatalogPrefetcher @Inject constructor(
                 )
                 eagerCatalogs.forEach { (addon, catalog) ->
                     if (ServerCatalog.isServerAddon(addon.baseUrl)) return@forEach
+                    if (profileManager.activeProfileId.value != activeProfileAtStart) return@launch
                     catalogRepository.prefetchCatalog(
                         addonBaseUrl = addon.baseUrl,
                         addonId = addon.id,
@@ -144,7 +98,8 @@ class HomeCatalogPrefetcher @Inject constructor(
                         catalogName = catalog.name,
                         type = catalog.apiType,
                         skipStep = catalog.skipStep(),
-                        supportsSkip = catalog.supportsExtra("skip")
+                        supportsSkip = catalog.supportsExtra("skip"),
+                        profileId = activeProfileAtStart
                     )
                 }
                 Log.d(HomeViewModel.TAG, "Prefetched ${eagerCatalogs.size} eager home catalogs")

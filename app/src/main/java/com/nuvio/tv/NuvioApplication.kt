@@ -77,7 +77,6 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         if (!deferredServicesStarted.compareAndSet(false, true)) return
         appStartupScope.launch {
             androidTvChannelSyncService.get().start()
-            serverUserStateProjection.get().start()
             startupSyncService.get()
         }
     }
@@ -122,6 +121,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is MainActivity) {
                     appStartupScope.launch { homeCatalogPrefetcher.get().startIfNeeded() }
+                    appStartupScope.launch { serverUserStateProjection.get().start() }
                 }
             }
             override fun onActivityStarted(activity: Activity) = Unit

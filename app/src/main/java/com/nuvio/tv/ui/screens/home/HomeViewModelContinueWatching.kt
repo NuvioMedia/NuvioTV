@@ -294,10 +294,15 @@ private fun Flow<ContinueWatchingSettingsSnapshot>.holdWhilePlayerOpen(): Flow<C
         .distinctUntilChanged { old, new -> old === new }
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
-internal fun HomeViewModel.loadContinueWatchingPipeline() {
+internal fun HomeViewModel.loadContinueWatchingPipeline(
+    allowZeroInitialDebounce: Boolean = false
+) {
     cwPipelineJob?.cancel()
     cwPipelineJob = viewModelScope.launch {
+        val useZeroInitialDebounce = allowZeroInitialDebounce &&
+            cwInitialZeroDebounceConsumed.compareAndSet(false, true)
         watchProgressRepository.progressProviderResolved.first { it }
+        watchedSeriesStateHolder.loadFromDisk(profileManager.activeProfileId.value)
         combine(
             combine(
                 watchProgressRepository.allProgress,
@@ -344,7 +349,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                 rewatchRuns = rewatchRuns
             )
         }.debounce {
-            if (!_initialCwResolved.value) {
+            if (useZeroInitialDebounce && !_initialCwResolved.value) {
                 0L
             } else {
                 CW_PROGRESS_DEBOUNCE_MS

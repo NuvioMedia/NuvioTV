@@ -18,7 +18,9 @@ import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.repository.CatalogRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,7 +46,9 @@ class CatalogRepositoryImpl(
     private val api: AddonApi,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val serverCatalog: ServerCatalog,
-    private val activeProfileIdFlow: StateFlow<Int>? = null
+    private val activeProfileIdFlow: StateFlow<Int>? = null,
+    prefetchDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
 ) : CatalogRepository {
     @Inject
     constructor(
@@ -58,27 +62,41 @@ class CatalogRepositoryImpl(
         api = api,
         layoutPreferenceDataStore = layoutPreferenceDataStore,
         serverCatalog = serverCatalog,
-        activeProfileIdFlow = profileManager.activeProfileId
+        activeProfileIdFlow = profileManager.activeProfileId,
+        prefetchDispatcher = Dispatchers.IO,
+        elapsedRealtimeMs = SystemClock::elapsedRealtime
     )
 
     companion object {
         private const val TAG = "CatalogRepository"
         private const val PREFETCH_TTL_MS = 30_000L
+        private const val IN_FLIGHT_PREFETCH_MAX_AGE_MS = PREFETCH_TTL_MS * 2L
         private const val MAX_PREFETCH_CONCURRENCY = 3
     }
 
-    private data class PrefetchedCatalogEntry(
+    private class PrefetchedCatalogEntry(
         val createdAtMs: Long,
-        val deferred: Deferred<NetworkResult<CatalogRow>>
-    )
+        val deferred: Deferred<NetworkResult<CatalogRow>>,
+        @Volatile var completedAtMs: Long? = null
+    ) {
+        fun isExpired(nowMs: Long): Boolean {
+            if (deferred.isCancelled) return true
+            val completedAt = completedAtMs
+            return if (completedAt != null) {
+                nowMs - completedAt > PREFETCH_TTL_MS
+            } else {
+                nowMs - createdAtMs > IN_FLIGHT_PREFETCH_MAX_AGE_MS
+            }
+        }
+    }
 
-    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val prefetchScope = CoroutineScope(SupervisorJob() + prefetchDispatcher)
     private val prefetchSemaphore = Semaphore(MAX_PREFETCH_CONCURRENCY)
     private val prefetchedCatalogs = ConcurrentHashMap<String, PrefetchedCatalogEntry>()
 
     init {
         activeProfileIdFlow?.let { flow ->
-            prefetchScope.launch {
+            prefetchScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 flow.drop(1).collect {
                     clearPrefetchedCatalogs()
                 }
@@ -86,18 +104,18 @@ class CatalogRepositoryImpl(
         }
     }
 
-    private fun prefetchCacheKey(url: String, posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen): String {
-        val profileId = activeProfileIdFlow?.value ?: 1
-        return "$profileId|$url|${posterScreen.name}"
-    }
+    private fun prefetchCacheKey(
+        profileId: Int,
+        url: String,
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen
+    ): String = "$profileId|$url|${posterScreen.name}"
 
     private fun evictExpiredPrefetches(nowMs: Long) {
-        val iterator = prefetchedCatalogs.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next().value
-            if (entry.deferred.isCancelled || nowMs - entry.createdAtMs > PREFETCH_TTL_MS) {
-                iterator.remove()
-                entry.deferred.cancel()
+        for ((key, entry) in prefetchedCatalogs) {
+            if (entry.isExpired(nowMs)) {
+                if (prefetchedCatalogs.remove(key, entry)) {
+                    entry.deferred.cancel()
+                }
             }
         }
     }
@@ -111,19 +129,31 @@ class CatalogRepositoryImpl(
         type: String,
         skipStep: Int,
         supportsSkip: Boolean,
-        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen,
+        profileId: Int?
     ) {
         if (ServerCatalog.isServerAddon(addonBaseUrl)) return
+        val currentActiveProfileId = activeProfileIdFlow?.value
+        val targetProfileId = profileId ?: currentActiveProfileId ?: 1
+        if (profileId != null && currentActiveProfileId != null && currentActiveProfileId != profileId) {
+            return
+        }
         val url = buildCatalogUrl(addonBaseUrl, type, catalogId, skip = 0, extraArgs = emptyMap())
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedRealtimeMs()
         evictExpiredPrefetches(now)
-        val cacheKey = prefetchCacheKey(url, posterScreen)
+        val cacheKey = prefetchCacheKey(targetProfileId, url, posterScreen)
         val existing = prefetchedCatalogs[cacheKey]
-        if (existing != null && !existing.deferred.isCancelled && now - existing.createdAtMs <= PREFETCH_TTL_MS) {
+        if (existing != null && !existing.isExpired(now)) {
             return
         }
         val deferred = prefetchScope.async {
+            if (activeProfileIdFlow != null && activeProfileIdFlow.value != targetProfileId) {
+                throw CancellationException("Active profile changed before catalog prefetch")
+            }
             prefetchSemaphore.withPermit {
+                if (activeProfileIdFlow != null && activeProfileIdFlow.value != targetProfileId) {
+                    throw CancellationException("Active profile changed during catalog prefetch")
+                }
                 fetchRemoteCatalog(
                     url = url,
                     addonBaseUrl = addonBaseUrl,
@@ -140,8 +170,15 @@ class CatalogRepositoryImpl(
                 )
             }
         }
-        val previous = prefetchedCatalogs.put(cacheKey, PrefetchedCatalogEntry(now, deferred))
+        val entry = PrefetchedCatalogEntry(now, deferred)
+        deferred.invokeOnCompletion { entry.completedAtMs = elapsedRealtimeMs() }
+        val previous = prefetchedCatalogs.put(cacheKey, entry)
         previous?.deferred?.cancel()
+        if (activeProfileIdFlow != null && activeProfileIdFlow.value != targetProfileId) {
+            if (prefetchedCatalogs.remove(cacheKey, entry)) {
+                entry.deferred.cancel()
+            }
+        }
     }
 
     override fun clearPrefetchedCatalogs() {
@@ -207,24 +244,42 @@ class CatalogRepositoryImpl(
         }
 
         val url = buildCatalogUrl(addonBaseUrl, type, catalogId, skip, extraArgs)
+        val consumerProfileId = activeProfileIdFlow?.value
         if (!bypassPrefetch && skip == 0 && extraArgs.isEmpty()) {
-            val now = SystemClock.elapsedRealtime()
+            val now = elapsedRealtimeMs()
             evictExpiredPrefetches(now)
-            val cacheKey = prefetchCacheKey(url, posterScreen)
-            val prefetched = prefetchedCatalogs.remove(cacheKey)
-            if (prefetched != null &&
-                !prefetched.deferred.isCancelled &&
-                now - prefetched.createdAtMs <= PREFETCH_TTL_MS
-            ) {
+            val cacheKey = prefetchCacheKey(consumerProfileId ?: 1, url, posterScreen)
+            val prefetched = prefetchedCatalogs[cacheKey]
+            if (prefetched != null && !prefetched.isExpired(now)) {
+                val wasDone = prefetched.deferred.isCompleted
                 val result = try {
                     prefetched.deferred.await()
                 } catch (error: CancellationException) {
                     currentCoroutineContext().ensureActive()
+                    prefetchedCatalogs.remove(cacheKey, prefetched)
+                    if (consumerProfileId != null && activeProfileIdFlow?.value != consumerProfileId) {
+                        return@flow
+                    }
                     null
                 }
-                if (result is NetworkResult.Success) {
-                    emit(result)
+                if (consumerProfileId != null && activeProfileIdFlow?.value != consumerProfileId) {
                     return@flow
+                }
+                if (result != null) {
+                    prefetchedCatalogs.remove(cacheKey, prefetched)
+                    when (result) {
+                        is NetworkResult.Success -> {
+                            emit(result)
+                            return@flow
+                        }
+                        is NetworkResult.Error -> {
+                            if (!wasDone) {
+                                emit(result)
+                                return@flow
+                            }
+                        }
+                        NetworkResult.Loading -> Unit
+                    }
                 }
             }
         }

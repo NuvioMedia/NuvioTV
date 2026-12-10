@@ -385,7 +385,7 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
                             // Publish the first presentation with real catalog rows immediately once
                             // eager loading completes so cold start does not sit behind another delay.
                             val hasRealCatalogRows = input.catalogRows.any { it.items.isNotEmpty() }
-                            if (!hasPublishedInitialModernPresentation && !catalogsLoadInProgress && hasRealCatalogRows) {
+                            if (!hasPublishedInitialModernPresentation && hasRealCatalogRows) {
                                 0L
                             } else if (catalogsLoadInProgress) {
                                 // Use a longer debounce while catalogs are still loading to

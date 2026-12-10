@@ -55,7 +55,8 @@ interface CatalogRepository {
         type: String,
         skipStep: Int = 100,
         supportsSkip: Boolean = false,
-        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.HOME
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.HOME,
+        profileId: Int? = null
     ) {}
 
     fun clearPrefetchedCatalogs() {}

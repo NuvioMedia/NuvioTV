@@ -244,7 +244,7 @@ fun HomeScreen(
         uiState.error == noCatalogAddonsError && uiState.catalogRows.isEmpty() && !hasCollectionContent && !hasHeroContent -> !effectiveGateReleased
         uiState.error != null && uiState.catalogRows.isEmpty() -> false
         !uiState.isLoading && !hasAnyContent -> !effectiveGateReleased
-        else -> !effectiveGateReleased || !modernPresentationReady
+        else -> !effectiveGateReleased || !modernPresentationReady || !homeRevealState.targetState
     }
 
     // Reports the home screen as fully drawn once it leaves the loading state so startup timing is measurable and post-launch work can be deferred.
@@ -342,7 +342,7 @@ fun HomeScreen(
                 } else if (!modernPresentationReady) {
                     Unit
                 } else {
-                    val useNoEnterTransition = hasShownInitialHomeContent
+                    val useNoEnterTransition = remember { hasShownInitialHomeContent }
                     SideEffect {
                         if (!homeRevealState.targetState) {
                             homeRevealState.targetState = true
@@ -681,6 +681,9 @@ private fun ModernHomeRoute(
     val hasCatalogs = uiState.catalogRows.isNotEmpty()
     val fallbackHeroItems = if (hasModernRows) emptyList() else uiState.heroItems
     val cwCount = uiState.continueWatchingItems.size
+    // ModernHomeContent must only read continueWatchingItems for size/emptiness (rendered
+    // CW cards come from modernPresentation); keying on cwCount avoids recomposing it on
+    // content updates when the count is unchanged.
     val projectedModernUiState = remember(
         uiState.modernLandscapePostersEnabled,
         uiState.alwaysShowLandscapeClearlogo,

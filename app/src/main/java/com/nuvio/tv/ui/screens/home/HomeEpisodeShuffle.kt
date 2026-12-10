@@ -7,7 +7,6 @@ import com.nuvio.tv.domain.model.EpisodeShuffle
 import com.nuvio.tv.domain.model.ShuffleSurface
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,9 +35,11 @@ internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
     viewModelScope.launch {
         finished.collectLatest { seeds -> seeds.forEach { resolveCwMeta(it) } }
     }
-    val watchedForShuffle = shuffleEnabled.flatMapLatest { enabled ->
-        if (!enabled) {
-            flowOf(emptyMap())
+    val profileAndWatched = episodeShuffleStore.profiles
+        .distinctUntilChanged()
+        .flatMapLatest { profile ->
+        if (!profile.available || profile.shows.values.none { show -> show.enabled }) {
+            flowOf(profile to emptyMap())
         } else {
             combine(watchProgressRepository.watchedItems, watchProgressRepository.allProgress) { watched, progress ->
                 val keys = watched.mapNotNull { item ->
@@ -48,17 +49,17 @@ internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
                 }
                 keys.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
             }
-                .flowOn(Dispatchers.Default)
+                .flowOn(shuffleComputeDispatcher)
                 .distinctUntilChanged()
+                .map { watched -> profile to watched }
         }
     }
     return combine(
         _uiState,
-        episodeShuffleStore.profiles,
-        watchedForShuffle,
+        profileAndWatched,
         shuffleHomeRefresh,
         finished
-    ) { state, profile, watched, refresh, seeds ->
+    ) { state, (profile, watched), refresh, seeds ->
         val cards = seeds.mapNotNull { seed -> cachedCwMeta(seed.contentType, seed.contentId)?.let(seed::toShuffleCard) }
         applyHomeShuffle(state, profile, watched, episodeShuffle, refresh.visit, continueWatchingSortMode, cards) { id, type ->
             cachedCwMeta(type, id)?.videos?.map { video ->

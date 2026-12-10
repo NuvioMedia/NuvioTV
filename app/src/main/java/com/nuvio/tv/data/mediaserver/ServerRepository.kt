@@ -96,24 +96,33 @@ class ServerRepository(
     suspend fun <T> call(
         connectionId: String,
         block: suspend (ServerProvider, ServerSession) -> T
-    ): T {
+    ): T = callWithProfile(connectionId, block).second
+
+    suspend fun <T> callWithProfile(
+        connectionId: String,
+        block: suspend (ServerProvider, ServerSession) -> T
+    ): Pair<Int, T> {
+        ensureLoaded()
         val startedGeneration = generation
         val connection = connection(connectionId) ?: throw ServerException(ServerFailure.NOT_FOUND)
+        val callProfileId = loadedProfileId ?: activeProfileId
         if (!connection.enabled) throw ServerException(ServerFailure.UNREACHABLE)
         val session = session(connectionId) ?: throw ServerException(ServerFailure.AUTH_REQUIRED)
         val provider = provider(session.connection) ?: throw ServerException(ServerFailure.UNSUPPORTED)
         return try {
             val current = if (provider.renewalDue(session)) renewedAhead(provider, session) else session
-            try {
+            val result = try {
                 block(provider, current)
             } catch (error: ServerException) {
                 if (error.failure != ServerFailure.AUTH_REQUIRED) throw error
                 val renewed = renewed(provider, current, error) ?: throw error
                 block(provider, renewed)
-            }.also {
-                if (startedGeneration != generation) throw CancellationException("Server scope changed")
-                setFailure(connectionId, null)
             }
+            if (startedGeneration != generation || loadedProfileId != callProfileId) {
+                throw CancellationException("Server scope changed")
+            }
+            setFailure(connectionId, null)
+            callProfileId to result
         } catch (error: ServerException) {
             if (startedGeneration == generation &&
                 (error.failure == ServerFailure.AUTH_REQUIRED || error.failure == ServerFailure.UNREACHABLE)
