@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Brush
@@ -553,12 +554,17 @@ internal fun ModernRowSection(
     // Lent to the card, not the slot: slot 0 would hand the key to whatever lands there.
     val pinnedItemKey = remember(rowKey) { mutableStateOf<String?>(null) }
     if (firstIsPlaceholder && !pinSpent.value) pinFirstCard.value = true
+    // Released once the ring has left the row: swapping the node earlier is visible for nothing.
+    // Release inactive rows synchronously without subscribing to activeRowKey so card 0 composes
+    // directly under item.key; observe via snapshotFlow only while this row is active.
+    if (pinFirstCard.value && !firstIsPlaceholder && Snapshot.withoutReadObservation { !isActiveRow() }) {
+        pinFirstCard.value = false
+        pinnedItemKey.value = null
+        pinSpent.value = true
+    }
     if (pinFirstCard.value && !firstIsPlaceholder && pinnedItemKey.value == null) {
         pinnedItemKey.value = row.items.list.firstOrNull()?.key
     }
-    // Released once the ring has left the row: swapping the node earlier is visible for nothing.
-    // Observe via snapshotFlow in LaunchedEffect instead of reading isActiveRow() during
-    // composition, so rows with a completed placeholder transition don't subscribe to activeRowKey.
     if (pinFirstCard.value && !firstIsPlaceholder) {
         LaunchedEffect(rowKey, isActiveRow) {
             snapshotFlow { isActiveRow() }
