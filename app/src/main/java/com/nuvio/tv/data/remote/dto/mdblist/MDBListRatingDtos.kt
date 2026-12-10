@@ -21,14 +21,6 @@ data class MDBListMediaResponseDto(
     fun resolvedImdbId(): String? = imdbId ?: imdbid ?: ids?.get("imdb") as? String
 
     fun toRatings(): MDBListRatings {
-        val keywordNames = keywords.orEmpty().mapNotNull { keyword ->
-            val name = when (keyword) {
-                is Map<*, *> -> keyword["name"] as? String
-                is String -> keyword
-                else -> null
-            }
-            name?.substringAfterLast('.')
-        }.toSet()
         val values = ratings.orEmpty().mapNotNull { rating ->
             val source = when (rating.source) {
                 "popcorn", "audience", "tomatoesaudience" -> "audience"
@@ -55,9 +47,28 @@ data class MDBListMediaResponseDto(
             audience = values["audience"],
             metacritic = values["metacritic"],
             mal = values["mal"],
-            tomatoesCertified = values["tomatoes"] != null && "certified-fresh" in keywordNames,
-            audienceCertified = values["audience"] != null && "certified-hot" in keywordNames
+            tomatoesCertified = values["tomatoes"] != null && hasKeyword(CERTIFIED_FRESH),
+            audienceCertified = values["audience"] != null && hasKeyword(CERTIFIED_HOT)
         )
+    }
+
+    /**
+     * True when a keyword name, after its last dot, equals [keyword]. A title can carry hundreds
+     * of keywords, so names are matched in place instead of copied into a set.
+     */
+    private fun hasKeyword(keyword: String): Boolean = keywords.orEmpty().any { entry ->
+        val name = when (entry) {
+            is Map<*, *> -> entry["name"] as? String
+            is String -> entry
+            else -> null
+        }
+        name != null && name.endsWith(keyword) &&
+            (name.length == keyword.length || name[name.length - keyword.length - 1] == '.')
+    }
+
+    private companion object {
+        const val CERTIFIED_FRESH = "certified-fresh"
+        const val CERTIFIED_HOT = "certified-hot"
     }
 }
 
