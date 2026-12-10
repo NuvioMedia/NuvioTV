@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.home
 
 import android.content.Context
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.MainDispatcherRule
 import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CachedInProgressItem
@@ -30,24 +31,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -56,10 +57,10 @@ import java.util.concurrent.atomic.AtomicInteger
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeSmoothnessStartupTest {
 
-    private val created = mutableListOf<HomeViewModel>()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
-    @Before
-    fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
+    private val created = mutableListOf<HomeViewModel>()
 
     @After
     fun tearDown() = runBlocking {
@@ -67,94 +68,106 @@ class HomeSmoothnessStartupTest {
             viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
         }
         created.clear()
-        Dispatchers.resetMain()
     }
 
     @Test
-    fun `initial layout preferences publish immediately without 300ms startup debounce`() = runTest {
-        val testDispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(testDispatcher)
-        val layoutFlow = MutableStateFlow(HomeLayout.MODERN)
-        val layoutStore = createLayoutStore(layoutFlow)
-        val viewModel = newViewModel(layoutPreferenceDataStore = layoutStore)
-        try {
-            viewModel.observeLayoutPreferencesPipeline()
-            // Virtual time is still 0 ms — initial layout preferences must publish immediately.
-            runCurrent()
-            assertTrue(viewModel._uiState.value.layoutPreferencesReady)
-            assertEquals(HomeLayout.MODERN, viewModel._uiState.value.homeLayout)
+    fun `initial layout preferences publish immediately without 300ms startup debounce`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val layoutFlow = MutableStateFlow(HomeLayout.MODERN)
+            val layoutStore = createLayoutStore(layoutFlow)
+            val viewModel = newViewModel(layoutPreferenceDataStore = layoutStore)
+            try {
+                viewModel.observeLayoutPreferencesPipeline()
+                // Virtual time is still 0 ms — initial layout preferences must publish immediately.
+                runCurrent()
+                assertTrue(viewModel._uiState.value.layoutPreferencesReady)
+                assertEquals(HomeLayout.MODERN, viewModel._uiState.value.homeLayout)
 
-            // Subsequent changes must still be debounced by 300 ms.
-            layoutFlow.value = HomeLayout.CLASSIC
-            advanceTimeBy(250)
-            runCurrent()
-            assertEquals(HomeLayout.MODERN, viewModel._uiState.value.homeLayout)
+                // Subsequent changes must still be debounced by 300 ms.
+                layoutFlow.value = HomeLayout.CLASSIC
+                advanceTimeBy(250)
+                runCurrent()
+                assertEquals(HomeLayout.MODERN, viewModel._uiState.value.homeLayout)
 
-            advanceTimeBy(60)
-            runCurrent()
-            assertEquals(HomeLayout.CLASSIC, viewModel._uiState.value.homeLayout)
-        } finally {
-            viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+                advanceTimeBy(60)
+                runCurrent()
+                assertEquals(HomeLayout.CLASSIC, viewModel._uiState.value.homeLayout)
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
         }
-    }
 
     @Test
-    fun `modern home presentation pipeline stays idle in Classic layout and builds when switching to Modern`() = runBlocking {
-        val viewModel = newViewModel()
-        val sampleItem = MetaPreview(
-            id = "tt001",
-            type = ContentType.MOVIE,
-            name = "Sample Movie",
-            poster = "https://example.com/poster.jpg",
-            posterShape = PosterShape.POSTER,
-            background = "https://example.com/bg.jpg",
-            logo = null,
-            description = "Description",
-            releaseInfo = "2025",
-            imdbRating = 8.1f,
-            genres = listOf("Drama")
-        )
-        val sampleRow = CatalogRow(
-            addonId = "cinemeta",
-            addonName = "Cinemeta",
-            addonBaseUrl = "https://v3-cinemeta.strem.io",
-            catalogId = "top",
-            catalogName = "Popular",
-            type = ContentType.MOVIE,
-            items = listOf(sampleItem)
-        )
+    fun `modern home presentation pipeline stays idle in Classic layout and builds when switching to Modern`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = newViewModel()
+            try {
+                val sampleItem = MetaPreview(
+                    id = "tt001",
+                    type = ContentType.MOVIE,
+                    name = "Sample Movie",
+                    poster = "https://example.com/poster.jpg",
+                    posterShape = PosterShape.POSTER,
+                    background = "https://example.com/bg.jpg",
+                    logo = null,
+                    description = "Description",
+                    releaseInfo = "2025",
+                    imdbRating = 8.1f,
+                    genres = listOf("Drama")
+                )
+                val sampleRow = CatalogRow(
+                    addonId = "cinemeta",
+                    addonName = "Cinemeta",
+                    addonBaseUrl = "https://v3-cinemeta.strem.io",
+                    catalogId = "top",
+                    catalogName = "Popular",
+                    type = ContentType.MOVIE,
+                    items = listOf(sampleItem)
+                )
 
-        viewModel.catalogsLoadInProgress = false
-        viewModel._uiState.value = HomeUiState(
-            homeLayout = HomeLayout.CLASSIC,
-            layoutPreferencesReady = true,
-            isLoading = false,
-            catalogRows = listOf(sampleRow),
-            homeRows = listOf(HomeRow.Catalog(sampleRow))
-        )
-        viewModel.observeModernHomePresentationPipeline()
+                viewModel.catalogsLoadInProgress = false
+                viewModel._uiState.value = HomeUiState(
+                    homeLayout = HomeLayout.CLASSIC,
+                    layoutPreferencesReady = true,
+                    isLoading = false,
+                    catalogRows = listOf(sampleRow),
+                    homeRows = listOf(HomeRow.Catalog(sampleRow))
+                )
+                viewModel.observeModernHomePresentationPipeline()
 
-        delay(250)
-        assertTrue(
-            "Modern presentation should not build while in Classic layout",
-            viewModel.modernHomePresentation.value.rows.list.isEmpty()
-        )
-        assertFalse(viewModel.hasModernPresentationRows.value)
+                // Deterministically advance virtual time past all presentation debounce windows.
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertTrue(
+                    "Modern presentation should not build while in Classic layout",
+                    viewModel.modernHomePresentation.value.rows.list.isEmpty()
+                )
+                assertFalse(viewModel.hasModernPresentationRows.value)
 
-        viewModel._uiState.value = viewModel._uiState.value.copy(homeLayout = HomeLayout.MODERN)
-        val built = withTimeout(2_000) {
-            viewModel.modernHomePresentation.first { it.rows.list.isNotEmpty() }
+                viewModel._uiState.value = viewModel._uiState.value.copy(homeLayout = HomeLayout.MODERN)
+                runCurrent()
+                val hasRows = withContext(Dispatchers.Default) {
+                    withTimeout(2_000) {
+                        viewModel.hasModernPresentationRows.first { it }
+                    }
+                }
+                assertTrue(hasRows)
+                assertTrue(viewModel.modernHomePresentation.value.rows.list.isNotEmpty())
+
+                // Switching away from Modern clears stale presentation rows.
+                viewModel._uiState.value = viewModel._uiState.value.copy(homeLayout = HomeLayout.CLASSIC)
+                runCurrent()
+                val cleared = withContext(Dispatchers.Default) {
+                    withTimeout(2_000) {
+                        viewModel.hasModernPresentationRows.first { !it }
+                    }
+                }
+                assertFalse(cleared)
+                assertTrue(viewModel.modernHomePresentation.value.rows.list.isEmpty())
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
         }
-        assertTrue(built.rows.list.isNotEmpty())
-        assertTrue(viewModel.hasModernPresentationRows.value)
-
-        // Switching away from Modern clears stale presentation rows.
-        viewModel._uiState.value = viewModel._uiState.value.copy(homeLayout = HomeLayout.CLASSIC)
-        withTimeout(2_000) {
-            viewModel.modernHomePresentation.first { it.rows.list.isEmpty() }
-        }
-        assertFalse(viewModel.hasModernPresentationRows.value)
-    }
 
     @Test
     fun `disabled episode shuffle skips subscribing to watchedItems and allProgress`() = runBlocking {
@@ -219,42 +232,60 @@ class HomeSmoothnessStartupTest {
                     sortTimestamp = 100L
                 )
             )
-            val inProgress = listOf(
-                CachedInProgressItem(
-                    contentId = "tt2",
-                    contentType = "movie",
-                    name = "Movie",
-                    poster = null,
-                    backdrop = null,
-                    logo = null,
-                    videoId = "tt2",
-                    season = null,
-                    episode = null,
-                    episodeTitle = null,
-                    position = 50L,
-                    duration = 100L,
-                    lastWatched = 200L,
-                    progressPercent = 0.5f
-                )
-            )
+            val inProgressProfile1 = listOf(inProgressMovie("tt2", "Movie"))
+            val inProgressProfile2 = listOf(inProgressMovie("tt9", "Other"))
 
             cache.saveNextUpSnapshot(nextUp, force = true)
-            cache.saveInProgressSnapshot(inProgress, force = true)
+            cache.saveInProgressSnapshot(inProgressProfile1, force = true)
             cache.saveNoNextUpSeeds(mapOf("tt3" to 999L))
 
-            assertEquals(nextUp, cache.getNextUpSnapshot())
-            assertEquals(inProgress, cache.getInProgressSnapshot())
-            assertEquals(mapOf("tt3" to 999L), cache.getNoNextUpSeeds())
+            // Memory cache hit returns the exact same reference across reads.
+            val nextUpHit1 = cache.getNextUpSnapshot()
+            val nextUpHit2 = cache.getNextUpSnapshot()
+            assertEquals(nextUp, nextUpHit1)
+            assertSame(nextUpHit1, nextUpHit2)
+
+            val inProgressHit1 = cache.getInProgressSnapshot()
+            val inProgressHit2 = cache.getInProgressSnapshot()
+            assertEquals(inProgressProfile1, inProgressHit1)
+            assertSame(inProgressHit1, inProgressHit2)
+
+            val seedsHit1 = cache.getNoNextUpSeeds()
+            val seedsHit2 = cache.getNoNextUpSeeds()
+            assertEquals(mapOf("tt3" to 999L), seedsHit1)
+            assertSame(seedsHit1, seedsHit2)
+
+            // Cold read from a fresh cache instance reads from disk (new reference) then caches in memory.
+            val coldCache = ContinueWatchingEnrichmentCache(context, profileManager)
+            val coldRead1 = coldCache.getNextUpSnapshot()
+            val coldRead2 = coldCache.getNextUpSnapshot()
+            assertEquals(nextUp, coldRead1)
+            assertNotSame(nextUpHit1, coldRead1)
+            assertSame(coldRead1, coldRead2)
 
             // Simulate external deletion (e.g. ProfileManager or AccountLocalDataResetService).
             File(tempDir, "cw_enrichment/nextup_1.json").delete()
             assertEquals(emptyList<CachedNextUpItem>(), cache.getNextUpSnapshot())
 
-            // Profile switch isolates cache entries.
+            // Profile switch isolates cache entries even when profile 2's file has identical length and mtime.
             activeProfileId.value = 2
-            assertEquals(emptyList<CachedInProgressItem>(), cache.getInProgressSnapshot())
+            cache.saveInProgressSnapshot(inProgressProfile2, force = true)
+            val profile1File = File(tempDir, "cw_enrichment/inprogress_1.json")
+            val profile2File = File(tempDir, "cw_enrichment/inprogress_2.json")
+            assertTrue(profile2File.setLastModified(profile1File.lastModified()))
+            assertEquals(profile1File.length(), profile2File.length())
+            assertEquals(profile1File.lastModified(), profile2File.lastModified())
+
             activeProfileId.value = 1
-            assertEquals(inProgress, cache.getInProgressSnapshot())
+            val readProfile1 = cache.getInProgressSnapshot()
+            assertEquals(inProgressProfile1, readProfile1)
+
+            activeProfileId.value = 2
+            val readProfile2 = cache.getInProgressSnapshot()
+            assertEquals(inProgressProfile2, readProfile2)
+
+            activeProfileId.value = 1
+            assertEquals(inProgressProfile1, cache.getInProgressSnapshot())
 
             cache.clearAll()
             assertEquals(emptyList<CachedInProgressItem>(), cache.getInProgressSnapshot())
@@ -265,34 +296,68 @@ class HomeSmoothnessStartupTest {
     }
 
     @Test
-    fun `selectEagerHomeCatalogs picks first four home catalogs plus hero-only catalogs and respects disabled keys`() {
-        val catalogs = (1..6).map { i ->
-            com.nuvio.tv.domain.model.CatalogDescriptor(
-                type = ContentType.MOVIE,
-                id = "cat$i",
-                name = "Catalog $i",
-                rawType = "movie"
-            )
-        }
+    fun `selectEagerHomeCatalogs picks the first four Home catalogs plus hero catalogs using Home's keys`() {
+        fun catalog(id: String, rawType: String = "movie") = com.nuvio.tv.domain.model.CatalogDescriptor(
+            type = if (rawType == "movie") ContentType.MOVIE else ContentType.UNKNOWN,
+            id = id,
+            name = "Catalog $id",
+            rawType = rawType
+        )
         val addon = com.nuvio.tv.domain.model.Addon(
-            id = "addon1",
-            name = "Addon 1",
+            id = "anime.addon",
+            name = "Anime Addon",
             version = "1.0",
             description = null,
             logo = null,
-            baseUrl = "https://example.com",
-            catalogs = catalogs,
+            baseUrl = "https://anime.example",
+            catalogs = listOf(
+                catalog("disabled_anime", rawType = "Anime"),
+                catalog("anime", rawType = "Anime"),
+                catalog("legacy_disabled"),
+                catalog("m1"),
+                catalog("m2"),
+                catalog("m3"),
+                catalog("m4"),
+                catalog("hero_movie"),
+                catalog("hero_only_anime", rawType = "Anime")
+            ),
             types = listOf(ContentType.MOVIE),
             resources = emptyList()
         )
+        // Keys keep the custom type's casing, as Home builds them, in both the base-URL and the legacy form.
+        // Only four enabled Home catalogs load eagerly, so m4 stays lazy.
         val eager = selectEagerHomeCatalogs(
             addons = listOf(addon),
-            disabledHomeCatalogKeys = setOf("addon1_movie_cat2"),
-            heroCatalogKeys = setOf("addon1_movie_cat6"),
+            disabledHomeCatalogKeys = setOf(
+                "https://anime.example_Anime_disabled_anime_Catalog disabled_anime",
+                "anime.addon_movie_legacy_disabled",
+                "anime.addon_Anime_hero_only_anime"
+            ),
+            heroCatalogKeys = setOf("anime.addon_movie_hero_movie", "anime.addon_Anime_hero_only_anime"),
             homeLayout = HomeLayout.MODERN
         )
-        assertEquals(listOf("cat1", "cat3", "cat4", "cat5", "cat6"), eager.map { it.second.id })
+        assertEquals(
+            listOf("anime", "m1", "m2", "m3", "hero_movie", "hero_only_anime"),
+            eager.map { it.second.id }
+        )
     }
+
+    private fun inProgressMovie(contentId: String, name: String) = CachedInProgressItem(
+        contentId = contentId,
+        contentType = "movie",
+        name = name,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = contentId,
+        season = null,
+        episode = null,
+        episodeTitle = null,
+        position = 50L,
+        duration = 100L,
+        lastWatched = 200L,
+        progressPercent = 0.5f
+    )
 
     private fun createLayoutStore(layoutFlow: MutableStateFlow<HomeLayout>): LayoutPreferenceDataStore {
         return mockk<LayoutPreferenceDataStore>(relaxed = true) {
