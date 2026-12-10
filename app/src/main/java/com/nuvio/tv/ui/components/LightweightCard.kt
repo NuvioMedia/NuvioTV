@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -31,7 +32,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
@@ -274,6 +274,8 @@ private class LightweightCardNode(
 
     private var focused: Boolean = false
     private var pressed: Boolean = false
+    private var chromeEpoch: Int = 0
+    private val chromeVersion = mutableIntStateOf(0)
     private var directZIndex: Float = NON_FOCUSED_Z_INDEX
     private var zIndexAnimatable: Animatable<Float, AnimationVector1D>? = null
     private var zIndexJob: Job? = null
@@ -331,9 +333,15 @@ private class LightweightCardNode(
             if (prevBorder != focusedBorder || prevShape != shape || prevHasGlow != hasEligibleGlow ||
                 prevGlowBlur != glowBlurRadiusPx || prevGlowColor != glowColor || prevSuppress != suppressFocusChrome
             ) {
-                invalidateDraw()
+                invalidateChrome()
             }
         }
+    }
+
+    private fun invalidateChrome() {
+        if (!isAttached) return
+        chromeVersion.intValue = ++chromeEpoch
+        invalidateDraw()
     }
 
     private fun applyGlowShadowLayer() {
@@ -348,7 +356,7 @@ private class LightweightCardNode(
             scaleAnimatable = it
             if (isAttached) {
                 invalidatePlacement()
-                invalidateDraw()
+                invalidateChrome()
             }
         }
         if (anim.targetValue == target && scaleJob?.isActive == true) return
@@ -378,10 +386,13 @@ private class LightweightCardNode(
     }
 
     override fun onReset() {
+        val hadChrome = focused || pressed
         clearTransientState()
         if (isAttached) {
             invalidatePlacement()
-            invalidateDraw()
+            if (hadChrome) {
+                invalidateChrome()
+            }
         }
     }
 
@@ -422,7 +433,7 @@ private class LightweightCardNode(
             animateScaleTo(scaleTarget, durationMs)
         }
 
-        if (isAttached) invalidateDraw()
+        invalidateChrome()
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
@@ -436,7 +447,7 @@ private class LightweightCardNode(
                 if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
                     animateScaleTo(1f, UNFOCUS_SCALE_DURATION_MS)
                 }
-                if (isAttached) invalidateDraw()
+                invalidateChrome()
             }
             AndroidKeyEvent.ACTION_UP -> {
                 if (pressed) {
@@ -446,7 +457,7 @@ private class LightweightCardNode(
                         val durationMs = if (focused) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS
                         animateScaleTo(scaleTarget, durationMs)
                     }
-                    if (isAttached) invalidateDraw()
+                    invalidateChrome()
                 }
                 onClick()
             }
@@ -472,35 +483,23 @@ private class LightweightCardNode(
     }
 
     override fun ContentDrawScope.draw() {
+        // Intentional read: draw() records inside the child scale layer placed by
+        // placeWithLayer, which invalidateDraw() cannot reach; reading this state
+        // subscribes that layer so chrome/focus changes re-record it.
+        chromeVersion.intValue
         val hasFocusOrPress = focused || pressed
         val suppressed = hasFocusOrPress && suppressFocusChrome?.value == true
         val showGlow = focused && !pressed && !suppressed && hasEligibleGlow
         val showBorder = hasFocusOrPress && !suppressed && focusedBorder != Border.None
-        val currentScale = if (showGlow || showBorder) scaleAnimatable?.value ?: 1f else 1f
 
         if (showGlow) {
-            val paint = glowPaint
-            if (paint != null) {
-                if (currentScale != 1f) {
-                    scale(currentScale, currentScale) {
-                        drawGlowOutline(paint)
-                    }
-                } else {
-                    drawGlowOutline(paint)
-                }
-            }
+            glowPaint?.let { drawGlowOutline(it) }
         }
 
         drawContent()
 
         if (showBorder) {
-            if (currentScale != 1f) {
-                scale(currentScale, currentScale) {
-                    drawBorderOutline()
-                }
-            } else {
-                drawBorderOutline()
-            }
+            drawBorderOutline()
         }
     }
 
