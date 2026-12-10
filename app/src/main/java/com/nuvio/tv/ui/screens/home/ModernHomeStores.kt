@@ -12,12 +12,15 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import com.nuvio.tv.domain.model.MetaPreview
+import kotlinx.coroutines.flow.first
 
 @Immutable
 internal data class CardEnrichedArt(
@@ -26,8 +29,10 @@ internal data class CardEnrichedArt(
 )
 
 @Stable
-internal class EnrichedCardArtStore {
-    private var latestMap: Map<String, MetaPreview> = emptyMap()
+internal class EnrichedCardArtStore(
+    initialMap: Map<String, MetaPreview> = emptyMap()
+) {
+    private var latestMap: Map<String, MetaPreview> = initialMap
     private val subscribers = HashMap<String, MutableList<MutableState<CardEnrichedArt>>>()
 
     fun currentArt(itemId: String): CardEnrichedArt {
@@ -148,6 +153,52 @@ internal fun FocusTargetClaimEffect(
     }
 }
 
+internal const val PLACEHOLDER_SHIMMER_DURATION_NANOS = 1_600_000_000L
+internal const val PLACEHOLDER_SHIMMER_PARKED_OFFSET = 2f
+
+internal fun computePlaceholderShimmerOffset(
+    elapsedNanos: Long,
+    durationScale: Float,
+    durationNanos: Long = PLACEHOLDER_SHIMMER_DURATION_NANOS
+): Float {
+    if (!(durationScale > 0f) || durationNanos <= 0L) {
+        return PLACEHOLDER_SHIMMER_PARKED_OFFSET
+    }
+    val elapsed = elapsedNanos.coerceAtLeast(0L)
+    val scaledElapsed = elapsed.toDouble() / durationScale.toDouble()
+    if (!scaledElapsed.isFinite()) return PLACEHOLDER_SHIMMER_PARKED_OFFSET
+    val fraction = ((scaledElapsed % durationNanos.toDouble()) / durationNanos.toDouble()).toFloat()
+    return -1f + 3f * fraction
+}
+
+internal class PlaceholderShimmerClock(
+    private val durationNanos: Long = PLACEHOLDER_SHIMMER_DURATION_NANOS
+) {
+    private var startNanos: Long = Long.MIN_VALUE
+    private var activeScale: Float = Float.NaN
+
+    fun reset() {
+        startNanos = Long.MIN_VALUE
+        activeScale = Float.NaN
+    }
+
+    fun onFrame(frameNanos: Long, durationScale: Float): Float {
+        if (!(durationScale > 0f) || durationNanos <= 0L) {
+            reset()
+            return PLACEHOLDER_SHIMMER_PARKED_OFFSET
+        }
+        if (startNanos == Long.MIN_VALUE || activeScale != durationScale) {
+            startNanos = frameNanos
+            activeScale = durationScale
+        }
+        return computePlaceholderShimmerOffset(
+            elapsedNanos = frameNanos - startNanos,
+            durationScale = durationScale,
+            durationNanos = durationNanos
+        )
+    }
+}
+
 @Composable
 internal fun SharedPlaceholderShimmerDriver(
     enabledState: State<Boolean>,
@@ -155,13 +206,20 @@ internal fun SharedPlaceholderShimmerDriver(
 ) {
     if (!enabledState.value) return
     LaunchedEffect(targetOffset) {
-        val startNanos = withInfiniteAnimationFrameNanos { it }
-        val durationNanos = 1_600_000_000L
+        val motionScale = coroutineContext[MotionDurationScale]
+        val clock = PlaceholderShimmerClock()
         while (true) {
+            val scale = motionScale?.scaleFactor ?: 1f
+            if (!(scale > 0f)) {
+                targetOffset.floatValue = PLACEHOLDER_SHIMMER_PARKED_OFFSET
+                clock.reset()
+                if (motionScale == null) return@LaunchedEffect
+                snapshotFlow { motionScale.scaleFactor }.first { it > 0f }
+                continue
+            }
             withInfiniteAnimationFrameNanos { frameNanos ->
-                val elapsed = (frameNanos - startNanos).coerceAtLeast(0L)
-                val fraction = (elapsed % durationNanos).toFloat() / durationNanos.toFloat()
-                targetOffset.floatValue = -1f + 3f * fraction
+                val currentScale = motionScale?.scaleFactor ?: 1f
+                targetOffset.floatValue = clock.onFrame(frameNanos, currentScale)
             }
         }
     }

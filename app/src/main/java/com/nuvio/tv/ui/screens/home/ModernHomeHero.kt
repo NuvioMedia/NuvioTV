@@ -82,6 +82,207 @@ private data class ModernHeroSecondaryMeta(
     val details: List<String>
 )
 
+internal data class HeroBackdropSlotPlan(
+    val targetSlot: Int,
+    val writeSlot: Int?,
+    val snapBlendFirst: Float?,
+    val targetBlend: Float,
+    val isNoOp: Boolean = false
+)
+
+internal fun <T : Any> planHeroBackdropSlotTransition(
+    activeSlot: Int,
+    blend: Float,
+    slotAModel: T?,
+    slotBModel: T?,
+    newModel: T,
+    slotALoaded: Boolean = slotAModel != null,
+    slotBLoaded: Boolean = slotBModel != null
+): HeroBackdropSlotPlan {
+    val activeModel = if (activeSlot == 0) slotAModel else slotBModel
+    if (activeModel == newModel) {
+        val targetBlend = if (activeSlot == 0) 0f else 1f
+        return HeroBackdropSlotPlan(
+            targetSlot = activeSlot,
+            writeSlot = null,
+            snapBlendFirst = null,
+            targetBlend = targetBlend,
+            isNoOp = blend == targetBlend
+        )
+    }
+
+    val inactiveSlot = if (activeSlot == 0) 1 else 0
+    val inactiveModel = if (inactiveSlot == 0) slotAModel else slotBModel
+    if (inactiveModel == newModel) {
+        return HeroBackdropSlotPlan(
+            targetSlot = inactiveSlot,
+            writeSlot = null,
+            snapBlendFirst = null,
+            targetBlend = if (inactiveSlot == 0) 0f else 1f
+        )
+    }
+
+    val isMidFade = blend > 0f && blend < 1f
+    val survivingSlot = if (isMidFade) {
+        // When mid-fade, prefer keeping a non-null slot that has actually finished loading so
+        // snapping never hides the only drawn image in favor of an unloaded or errored slot.
+        val slotAReady = slotAModel != null && slotALoaded
+        val slotBReady = slotBModel != null && slotBLoaded
+        when {
+            slotAReady && !slotBReady -> 0
+            slotBReady && !slotAReady -> 1
+            slotAModel != null && slotBModel == null -> 0
+            slotBModel != null && slotAModel == null -> 1
+            else -> if (blend < 0.5f) 0 else 1
+        }
+    } else {
+        if (blend < 0.5f) 0 else 1
+    }
+    val targetSlot = if (survivingSlot == 0) 1 else 0
+    return HeroBackdropSlotPlan(
+        targetSlot = targetSlot,
+        writeSlot = targetSlot,
+        snapBlendFirst = if (isMidFade) (if (survivingSlot == 0) 0f else 1f) else null,
+        targetBlend = if (targetSlot == 0) 0f else 1f
+    )
+}
+
+internal class HeroBackdropSlotLoadState<T : Any> {
+    private val lastLoaded = arrayOfNulls<Any?>(2)
+    private val hasError = booleanArrayOf(false, false)
+
+    fun onSlotAssigned(slot: Int) {
+        lastLoaded[slot] = null
+        hasError[slot] = false
+    }
+
+    fun onSlotSuccess(slot: Int, model: T) {
+        lastLoaded[slot] = model
+        hasError[slot] = false
+    }
+
+    fun onSlotError(slot: Int) {
+        lastLoaded[slot] = null
+        hasError[slot] = true
+    }
+
+    fun isLoaded(slot: Int, model: T): Boolean =
+        !hasError[slot] && lastLoaded[slot] == model
+}
+
+internal fun isHeroBackdropReadyForTrailerRelease(
+    currentDisplayedBackdrop: String?,
+    trailerBackdrop: String?,
+    loadedImageModel: Any?,
+    currentImageModel: Any?
+): Boolean = currentDisplayedBackdrop != trailerBackdrop && loadedImageModel == currentImageModel
+
+internal class HeroBackdropSlotController<T : Any>(
+    initialModel: T? = null
+) {
+    var slotAModel by mutableStateOf<T?>(initialModel)
+        private set
+    var slotBModel by mutableStateOf<T?>(null)
+        private set
+    var slotAGeneration by mutableIntStateOf(0)
+        private set
+    var slotBGeneration by mutableIntStateOf(0)
+        private set
+    var activeSlot: Int = 0
+        private set
+    var loadedImageModel by mutableStateOf<T?>(null)
+        private set
+    private val loadState = HeroBackdropSlotLoadState<T>()
+
+    fun planTransition(newModel: T, blend: Float): HeroBackdropSlotPlan {
+        val currentA = slotAModel
+        val currentB = slotBModel
+        return planHeroBackdropSlotTransition(
+            activeSlot = activeSlot,
+            blend = blend,
+            slotAModel = currentA,
+            slotBModel = currentB,
+            newModel = newModel,
+            slotALoaded = currentA != null && loadState.isLoaded(0, currentA),
+            slotBLoaded = currentB != null && loadState.isLoaded(1, currentB)
+        )
+    }
+
+    fun applyPlan(plan: HeroBackdropSlotPlan, newModel: T) {
+        if (plan.writeSlot == 0) {
+            loadState.onSlotAssigned(0)
+            slotAModel = newModel
+        } else if (plan.writeSlot == 1) {
+            loadState.onSlotAssigned(1)
+            slotBModel = newModel
+        }
+        activeSlot = plan.targetSlot
+        loadedImageModel = if (loadState.isLoaded(activeSlot, newModel)) newModel else null
+    }
+
+    suspend fun applyTransition(
+        newModel: T,
+        currentBlend: () -> Float,
+        isTrailerOverlayVisible: () -> Boolean,
+        snapBlend: suspend (Float) -> Unit,
+        animateBlend: suspend (Float) -> Unit
+    ): HeroBackdropSlotPlan {
+        val plan = planTransition(newModel, currentBlend())
+        if (plan.snapBlendFirst != null && !isTrailerOverlayVisible()) {
+            snapBlend(plan.snapBlendFirst)
+        }
+        applyPlan(plan, newModel)
+        if (plan.isNoOp) return plan
+        if (isTrailerOverlayVisible()) {
+            snapBlend(plan.targetBlend)
+        } else {
+            animateBlend(plan.targetBlend)
+        }
+        return plan
+    }
+
+    fun onNewModel(newModel: T, blend: Float): HeroBackdropSlotPlan =
+        planTransition(newModel, blend).also { applyPlan(it, newModel) }
+
+    fun onSuccess(slot: Int, model: T) {
+        val slotModel = if (slot == 0) slotAModel else slotBModel
+        if (slotModel == model) {
+            loadState.onSlotSuccess(slot, model)
+            if (activeSlot == slot) {
+                loadedImageModel = model
+            }
+        }
+    }
+
+    fun onError(slot: Int, model: T) {
+        val slotModel = if (slot == 0) slotAModel else slotBModel
+        if (slotModel == model) {
+            loadState.onSlotError(slot)
+            if (activeSlot == slot || loadedImageModel == model) {
+                loadedImageModel = null
+            }
+            if (slot == 0) {
+                slotAModel = null
+                slotAGeneration++
+            } else {
+                slotBModel = null
+                slotBGeneration++
+            }
+        }
+    }
+
+    fun isReadyForRelease(
+        currentDisplayedBackdrop: String?,
+        trailerBackdrop: String?,
+        currentImageModel: T?
+    ): Boolean = isHeroBackdropReadyForTrailerRelease(
+        currentDisplayedBackdrop = currentDisplayedBackdrop,
+        trailerBackdrop = trailerBackdrop,
+        loadedImageModel = loadedImageModel,
+        currentImageModel = currentImageModel
+    )
+}
+
 @Composable
 internal fun ModernHeroScene(
     state: () -> ModernHeroSceneState,
@@ -140,7 +341,6 @@ internal fun ModernHeroMediaLayer(
     val shouldPlay by remember { derivedStateOf { latestShouldPlayHeroTrailer.value() } }
     val trailerRendered by remember { derivedStateOf { latestHeroTrailerFirstFrameRendered.value() } }
     val transitionProgressState = remember { Animatable(0f) }
-    var loadedImageModel by remember { mutableStateOf<Any?>(null) }
     var trailerBackdrop by remember { mutableStateOf<String?>(null) }
     var releasingTrailer by remember { mutableStateOf(false) }
     var trailerVisible by remember { mutableStateOf(false) }
@@ -179,36 +379,22 @@ internal fun ModernHeroMediaLayer(
     val currentDisplayedBackdrop by rememberUpdatedState(displayedBackdrop)
     // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
     // and crossfade strictly inside graphicsLayer draw phase (0 painter teardowns, 0 black flashes).
-    var slotAModel by remember { mutableStateOf<ImageRequest?>(imageModel) }
-    var slotBModel by remember { mutableStateOf<ImageRequest?>(null) }
-    var activeSlot by remember { mutableIntStateOf(0) }
+    val slotController = remember { HeroBackdropSlotController<ImageRequest>(initialModel = imageModel) }
     val backdropBlend = remember { Animatable(0f) }
     LaunchedEffect(imageModel) {
         if (imageModel == null) return@LaunchedEffect
-        val activeModel = if (activeSlot == 0) slotAModel else slotBModel
-        if (activeModel == imageModel) return@LaunchedEffect
-        // If a 3rd backdrop arrives mid-fade, target whichever slot is currently less visible.
-        val currentBlend = backdropBlend.value
-        val targetSlot = if (currentBlend > 0f && currentBlend < 1f) {
-            if (currentBlend < 0.5f) 1 else 0
-        } else {
-            if (activeSlot == 0) 1 else 0
-        }
-        if (targetSlot == 0) {
-            slotAModel = imageModel
-        } else {
-            slotBModel = imageModel
-        }
-        activeSlot = targetSlot
-        val targetBlend = if (targetSlot == 0) 0f else 1f
-        if (transitionProgressState.value > 0f) {
-            backdropBlend.snapTo(targetBlend)
-        } else {
-            backdropBlend.animateTo(
-                targetValue = targetBlend,
-                animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay)
-            )
-        }
+        slotController.applyTransition(
+            newModel = imageModel,
+            currentBlend = { backdropBlend.value },
+            isTrailerOverlayVisible = { transitionProgressState.value > 0f },
+            snapBlend = { target -> backdropBlend.snapTo(target) },
+            animateBlend = { target ->
+                backdropBlend.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay)
+                )
+            }
+        )
     }
     // Keep HeroBackdropState in sync for navigation transitions.
     LaunchedEffect(displayedBackdrop) {
@@ -229,7 +415,11 @@ internal fun ModernHeroMediaLayer(
         try {
             withTimeoutOrNull(HERO_TRAILER_HOLD_MS) {
                 snapshotFlow {
-                    currentDisplayedBackdrop != trailerBackdrop && loadedImageModel === currentImageModel
+                    slotController.isReadyForRelease(
+                        currentDisplayedBackdrop = currentDisplayedBackdrop,
+                        trailerBackdrop = trailerBackdrop,
+                        currentImageModel = currentImageModel
+                    )
                 }.first { it }
             }
             transitionProgressState.animateTo(0f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
@@ -246,35 +436,43 @@ internal fun ModernHeroMediaLayer(
             if (heroMediaRect != rect) heroMediaRect = rect
         }
     ) {
-        if (slotAModel != null) {
-            AsyncImage(
-                model = slotAModel,
-                contentDescription = null,
-                onSuccess = { loadedImageModel = slotAModel },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        alpha = (1f - backdropBlend.value) * (1f - transitionProgressState.value)
-                    },
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd
-            )
+        val currentSlotAModel = slotController.slotAModel
+        if (currentSlotAModel != null) {
+            key(slotController.slotAGeneration) {
+                AsyncImage(
+                    model = currentSlotAModel,
+                    contentDescription = null,
+                    onSuccess = { slotController.onSuccess(0, currentSlotAModel) },
+                    onError = { slotController.onError(0, currentSlotAModel) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = (1f - backdropBlend.value) * (1f - transitionProgressState.value)
+                        },
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopEnd
+                )
+            }
         }
-        if (slotBModel != null) {
-            AsyncImage(
-                model = slotBModel,
-                contentDescription = null,
-                onSuccess = { loadedImageModel = slotBModel },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        alpha = backdropBlend.value * (1f - transitionProgressState.value)
-                    },
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd
-            )
+        val currentSlotBModel = slotController.slotBModel
+        if (currentSlotBModel != null) {
+            key(slotController.slotBGeneration) {
+                AsyncImage(
+                    model = currentSlotBModel,
+                    contentDescription = null,
+                    onSuccess = { slotController.onSuccess(1, currentSlotBModel) },
+                    onError = { slotController.onError(1, currentSlotBModel) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = backdropBlend.value * (1f - transitionProgressState.value)
+                        },
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopEnd
+                )
+            }
         }
         if (backgroundTrailerController != null) {
             val fullScreenVal = isFullScreen()
