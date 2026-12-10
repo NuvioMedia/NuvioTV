@@ -1,13 +1,12 @@
 package com.nuvio.tv.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -26,19 +25,16 @@ fun WatchedMarker(
     iconSize: Dp = 20.dp
 ) {
     val palette = NuvioTheme.palette
+    val iconPadding = ((size - iconSize) / 2f).coerceAtLeast(0.dp)
 
-    Box(
+    Icon(
+        imageVector = Icons.Default.Check,
+        tint = palette.onSecondary,
+        contentDescription = stringResource(R.string.episodes_cd_watched),
         modifier = modifier
             .size(size)
             .shadow(10.dp, shape = CircleShape, spotColor = Color.Transparent)
-            .background(palette.accentBrush(), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.Check,
-            tint = palette.onSecondary,
-            contentDescription = stringResource(R.string.episodes_cd_watched),
-            modifier = Modifier.size(iconSize)
-        )
-    }
+            .background(palette.accentBrush(), CircleShape)
+            .padding(iconPadding)
+    )
 }

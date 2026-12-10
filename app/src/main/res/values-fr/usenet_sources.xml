@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">Filtres de recherche par titre</string>
     <string name="usenet_reject_conflicting_ids">Rejeter les ID en conflit</string>
     <string name="usenet_reject_conflicting_ids_hint">Masque les résultats d’une recherche par titre lorsqu’un ID IMDb, TMDB ou TVDB indiqué contredit un ID connu du même catalogue.</string>
     <string name="usenet_strict_title_matching">Masquer les correspondances de titre ambiguës</string>

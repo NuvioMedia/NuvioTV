@@ -50,9 +50,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -508,26 +506,39 @@ fun ContinueWatchingCard(
     val useShortLabels = isPosterStyle || isWideStyle
     val effectiveNextUpLabel = if (useShortLabels) strNextUpShort else strNextUp
     val effectiveNewEpisodeLabel = if (useShortLabels) strNewEpisodeShort else strNewEpisode
-    val nextUpBadgeText = nextUp?.let { info ->
-        if (info.isPremiere) {
-            if (info.hasAired) {
-                strPremiere
-            } else if (useShortLabels) {
-                computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel) ?: strPremiere
+    val today = java.time.LocalDate.now()
+    val nextUpBadgeText = remember(
+        nextUp,
+        useShortLabels,
+        cardContext,
+        today,
+        strPremiere,
+        strNewSeason,
+        effectiveNewEpisodeLabel,
+        strUpcoming,
+        effectiveNextUpLabel
+    ) {
+        nextUp?.let { info ->
+            if (info.isPremiere) {
+                if (info.hasAired) {
+                    strPremiere
+                } else if (useShortLabels) {
+                    computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel) ?: strPremiere
+                } else {
+                    computePremiereBadgeText(cardContext, info.released, info.airDateLabel) ?: strPremiere
+                }
+            } else if (info.isReleaseAlert) {
+                if (info.isNewSeasonRelease) strNewSeason else effectiveNewEpisodeLabel
+            } else if (!info.hasAired) {
+                val airDateText = if (useShortLabels) {
+                    computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel)
+                } else {
+                    computeAirDateBadgeText(cardContext, info.released, info.airDateLabel)
+                }
+                airDateText ?: strUpcoming
             } else {
-                computePremiereBadgeText(cardContext, info.released, info.airDateLabel) ?: strPremiere
+                effectiveNextUpLabel
             }
-        } else if (info.isReleaseAlert) {
-            if (info.isNewSeasonRelease) strNewSeason else effectiveNewEpisodeLabel
-        } else if (!info.hasAired) {
-            val airDateText = if (useShortLabels) {
-                computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel)
-            } else {
-                computeAirDateBadgeText(cardContext, info.released, info.airDateLabel)
-            }
-            airDateText ?: strUpcoming
-        } else {
-            effectiveNextUpLabel
         }
     }
     val remainingText = progress?.let {
@@ -559,18 +570,17 @@ fun ContinueWatchingCard(
             else -> firstNonBlank(progress?.backdrop, progress?.poster)
         }
     }
-    var usesFallbackImage by remember { mutableStateOf(false) }
     // Reset fallback state when the item changes
-    LaunchedEffect(imageModel) { usesFallbackImage = false }
+    var usesFallbackImage by remember(imageModel) { mutableStateOf(false) }
 
     val effectiveImageModel = if (usesFallbackImage) fallbackImageModel else imageModel
     val titleText = remember(progress, nextUp) { progress?.name ?: nextUp?.name.orEmpty() }
     val context = LocalContext.current
-    val strAirsDateForEpisode = computeAirDateBadgeText(context, nextUp?.released, nextUp?.airDateLabel)
-    val episodeTitle = remember(progress, nextUp, context, strAirsDateForEpisode) {
+    val episodeTitle = remember(progress, nextUp, context, today) {
         when {
             progress != null -> progress.episodeTitle?.localizeEpisodeTitle(context)
-            nextUp != null && !nextUp.hasAired -> nextUp.episodeTitle?.localizeEpisodeTitle(context) ?: strAirsDateForEpisode
+            nextUp != null && !nextUp.hasAired -> nextUp.episodeTitle?.localizeEpisodeTitle(context)
+                ?: computeAirDateBadgeText(context, nextUp.released, nextUp.airDateLabel)
             else -> nextUp?.episodeTitle?.localizeEpisodeTitle(context)
         }
     }
@@ -598,10 +608,9 @@ fun ContinueWatchingCard(
     }
 
     // Hold the title still until focus has settled, then let it scroll if it overflows.
-    var titleMarqueeActive by remember { mutableStateOf(false) }
-    LaunchedEffect(isFocused, titleText) {
-        titleMarqueeActive = false
-        if (isFocused) {
+    var titleMarqueeActive by remember(isFocused, titleText) { mutableStateOf(false) }
+    if (isFocused) {
+        LaunchedEffect(titleText) {
             delay(TITLE_MARQUEE_DELAY_MS)
             titleMarqueeActive = true
         }
@@ -775,33 +784,32 @@ fun ContinueWatchingCard(
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer {
-                                compositingStrategy =
-                                    CompositingStrategy.Offscreen
-                            }
-                            .clip(cwClipShape)
-
                             // Gradient overlay for text legibility, only needed when text sits on the artwork.
-                            .drawWithContent {
-                                drawContent()
-                                if (textBelowArtwork) return@drawWithContent
-
+                            .drawWithCache {
                                 val startYPos = size.height * 0.45f
-                                val gradient = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Transparent,
-                                        0.6f to bgColor.copy(alpha = 0.7f),
-                                        1.0f to bgColor.copy(alpha = 0.95f)
-                                    ),
-                                    startY = startYPos,
-                                    endY = size.height
-                                )
-
-                                drawRect(
-                                    brush = gradient,
-                                    topLeft = Offset(-2f, startYPos),
-                                    size = Size(size.width + 4f, (size.height - startYPos) + 4f)
-                                )
+                                val gradient = if (textBelowArtwork) {
+                                    null
+                                } else {
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Transparent,
+                                            0.6f to bgColor.copy(alpha = 0.7f),
+                                            1.0f to bgColor.copy(alpha = 0.95f)
+                                        ),
+                                        startY = startYPos,
+                                        endY = size.height
+                                    )
+                                }
+                                onDrawWithContent {
+                                    drawContent()
+                                    if (gradient != null) {
+                                        drawRect(
+                                            brush = gradient,
+                                            topLeft = Offset(-2f, startYPos),
+                                            size = Size(size.width + 4f, (size.height - startYPos) + 4f)
+                                        )
+                                    }
+                                }
                             },
                         placeholder = backgroundPainter,
                         error = backgroundPainter,
