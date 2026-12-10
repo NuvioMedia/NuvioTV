@@ -559,15 +559,17 @@ fun MetaDetailsScreen(
     val ratingContext = LocalContext.current
     LaunchedEffect(ratingViewModel) {
         ratingViewModel.results.collect { result ->
+            val failed = result.failed.joinToString(", ") { ratingContext.getString(trackingProviderNameRes(it)) }
             val message = when {
-                !result.saved -> ratingContext.getString(
-                    R.string.rating_failed,
-                    result.provider?.let { ratingContext.getString(trackingProviderNameRes(it)) }.orEmpty()
+                !result.saved -> ratingContext.getString(R.string.rating_failed, failed)
+                result.failed.isNotEmpty() -> ratingContext.getString(
+                    if (result.removed) R.string.rating_removed_partially else R.string.rating_saved_partially,
+                    failed
                 )
                 result.removed -> ratingContext.getString(R.string.rating_removed)
                 else -> ratingContext.getString(R.string.rating_saved)
             }
-            viewModel.onEvent(MetaDetailsEvent.OnShowMessage(message, isError = !result.saved))
+            viewModel.onEvent(MetaDetailsEvent.OnShowMessage(message, isError = result.failed.isNotEmpty()))
         }
     }
 

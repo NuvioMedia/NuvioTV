@@ -99,6 +99,11 @@ object MdbListModule {
     ) = MdbListSyncRepository(
         storage, auth, api, profiles.activeProfileId,
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
-        ratingsEnabled = { settings.ratingSource.value == TrackingProviderId.MDBLIST }
+        // Ratings are read when MDBList is where they are shown, and also when ratings go to every
+        // connected service: a removal is only sent where a rating is known to exist.
+        ratingsEnabled = {
+            val source = settings.ratingSource.value
+            source == TrackingProviderId.MDBLIST || source != null && settings.rateOnAllServices.value
+        }
     )
 }

@@ -241,7 +241,8 @@ fun TrackingSettingsContent(
         onRatingsClick = {
             restoreFocusTarget = TrackingFocusTarget.RATINGS
             showRatingSourceDialog = true
-        }
+        },
+        onRateOnAllServicesChange = trackingViewModel::setRateOnAllServices
     )
 
     when (activeProvider) {
@@ -564,7 +565,8 @@ internal fun TrackingSettingsOverview(
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
     onMdbListLibraryListsClick: () -> Unit = {},
     ratingsFocusRequester: FocusRequester? = null,
-    onRatingsClick: () -> Unit = {}
+    onRatingsClick: () -> Unit = {},
+    onRateOnAllServicesChange: (Boolean) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val traktPresentation = traktConnectionPresentation(traktState)
@@ -679,6 +681,26 @@ internal fun TrackingSettingsOverview(
                                 modifier = Modifier
                                     .then(ratingsFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                                     .testTag(TrackingSettingsTestTags.RATINGS)
+                            )
+                        }
+                        val ratingSource = trackingState.ratingSource
+                        if (ratingSource != null && trackingState.canRateOnAllServices) {
+                            val subtitle = stringResource(
+                                R.string.tracking_ratings_all_services_subtitle,
+                                ratingSourceLabel(ratingSource)
+                            )
+                            val simklIsMirror = ratingSource != TrackingProviderId.SIMKL &&
+                                TrackingProviderId.SIMKL in trackingState.availableRatingSources
+                            SettingsToggleRow(
+                                title = stringResource(R.string.tracking_ratings_all_services_title),
+                                subtitle = if (simklIsMirror) {
+                                    subtitle + " " + stringResource(R.string.tracking_ratings_all_services_simkl_note)
+                                } else {
+                                    subtitle
+                                },
+                                checked = trackingState.rateOnAllServices,
+                                onToggle = { onRateOnAllServicesChange(!trackingState.rateOnAllServices) },
+                                modifier = Modifier.testTag(TrackingSettingsTestTags.RATINGS_ALL_SERVICES)
                             )
                         }
                     }
@@ -975,4 +997,5 @@ internal object TrackingSettingsTestTags {
     const val WATCHED_THRESHOLD = "tracking_simkl_watched_threshold"
     const val REWATCH_MODE = "tracking_simkl_rewatch_mode"
     const val RATINGS = "tracking_source_ratings"
+    const val RATINGS_ALL_SERVICES = "tracking_source_ratings_all_services"
 }

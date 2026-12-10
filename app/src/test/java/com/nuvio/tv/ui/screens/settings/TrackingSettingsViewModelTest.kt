@@ -70,6 +70,7 @@ class TrackingSettingsViewModelTest {
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
         val ratings = mockk<TrackingRatings> {
             every { source } returns MutableStateFlow(null)
+            every { rateOnAllServices } returns MutableStateFlow(false)
             every { availableSources(any()) } returns emptyList()
         }
         val viewModel = TrackingSettingsViewModel(controller, settings, mockk(), ratings, trakt, simkl, harness.store, profiles)
@@ -171,5 +172,26 @@ class TrackingSettingsViewModelTest {
         assertEquals(WatchProgressSource.NUVIO_SYNC, state.watchProgressSource)
         assertEquals(LibrarySourceMode.LOCAL, state.librarySourceMode)
         assertEquals(setOf(TrackingProviderId.SIMKL), state.connectedProviderIds)
+    }
+
+    @Test
+    fun `rating on all services is offered only with ratings on and a second service connected`() {
+        val both = setOf(TrackingProviderId.TRAKT, TrackingProviderId.SIMKL)
+        fun state(source: TrackingProviderId?, connected: Set<TrackingProviderId>) = trackingSettingsUiState(
+            watchProgressSource = WatchProgressSource.NUVIO_SYNC,
+            librarySourceMode = LibrarySourceMode.LOCAL,
+            connectedProviderIds = connected,
+            simklPreferences = SimklTrackingPreferences(),
+            ratingSource = source,
+            availableRatingSources = { it.sortedBy(TrackingProviderId::ordinal) },
+            rateOnAllServices = true
+        )
+
+        assertTrue(state(TrackingProviderId.TRAKT, both).canRateOnAllServices)
+        assertTrue(state(TrackingProviderId.TRAKT, both).rateOnAllServices)
+        assertFalse(state(null, both).canRateOnAllServices)
+        assertFalse(state(TrackingProviderId.TRAKT, setOf(TrackingProviderId.TRAKT)).canRateOnAllServices)
+        // A source whose account was signed out is no source at all.
+        assertFalse(state(TrackingProviderId.MDBLIST, both).canRateOnAllServices)
     }
 }

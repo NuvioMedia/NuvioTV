@@ -46,8 +46,13 @@ data class TrackingSettingsUiState(
         TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
     val ratingSource: TrackingProviderId? = null,
     val availableRatingSources: List<TrackingProviderId> = emptyList(),
+    val rateOnAllServices: Boolean = false,
     val isReady: Boolean = false
 ) {
+    /** Rating on every service only means something while ratings are on and a second service takes them. */
+    val canRateOnAllServices: Boolean
+        get() = ratingSource != null && availableRatingSources.size > 1
+
     val availableWatchProgressSources: List<WatchProgressSource>
         get() = availableWatchProgressSources(connectedProviderIds)
 
@@ -83,7 +88,8 @@ internal fun trackingSettingsUiState(
     connectedProviderIds: Set<TrackingProviderId>?,
     simklPreferences: SimklTrackingPreferences,
     ratingSource: TrackingProviderId? = null,
-    availableRatingSources: (Set<TrackingProviderId>) -> List<TrackingProviderId> = { emptyList() }
+    availableRatingSources: (Set<TrackingProviderId>) -> List<TrackingProviderId> = { emptyList() },
+    rateOnAllServices: Boolean = false
 ): TrackingSettingsUiState {
     if (connectedProviderIds == null) return TrackingSettingsUiState()
     val effective = effectiveTrackingSourceSelection(
@@ -99,6 +105,7 @@ internal fun trackingSettingsUiState(
         simklWatchedThresholdPercent = simklPreferences.watchedThresholdPercent,
         ratingSource = ratingSource?.takeIf { it in connectedProviderIds },
         availableRatingSources = availableRatingSources(connectedProviderIds),
+        rateOnAllServices = rateOnAllServices,
         isReady = true
     )
 }
@@ -146,20 +153,23 @@ class TrackingSettingsViewModel @Inject constructor(
                     watchedThresholdPercent = watchedThresholdPercent
                 )
             }
+            // Paired for the same reason as the Simkl preferences: `combine` takes five typed flows.
+            val ratingPreferences = combine(trackingRatings.source, trackingRatings.rateOnAllServices, ::Pair)
             combine(
                 sourceController.watchProgressSource,
                 sourceController.librarySourceMode,
                 connected,
                 simklPreferences,
-                trackingRatings.source
-            ) { watchProgressSource, librarySourceMode, connectedProviderIds, preferences, ratingSource ->
+                ratingPreferences
+            ) { watchProgressSource, librarySourceMode, connectedProviderIds, preferences, (ratingSource, rateOnAllServices) ->
                 trackingSettingsUiState(
                     watchProgressSource = watchProgressSource,
                     librarySourceMode = librarySourceMode,
                     connectedProviderIds = connectedProviderIds,
                     simklPreferences = preferences,
                     ratingSource = ratingSource,
-                    availableRatingSources = trackingRatings::availableSources
+                    availableRatingSources = trackingRatings::availableSources,
+                    rateOnAllServices = rateOnAllServices
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -185,6 +195,12 @@ class TrackingSettingsViewModel @Inject constructor(
     fun selectRatingSource(source: TrackingProviderId?) {
         viewModelScope.launch {
             trackingRatings.setSource(source)
+        }
+    }
+
+    fun setRateOnAllServices(enabled: Boolean) {
+        viewModelScope.launch {
+            trackingRatings.setRateOnAllServices(enabled)
         }
     }
 
