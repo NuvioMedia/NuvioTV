@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.network.NoDelaySocketFactory
+import com.nuvio.tv.data.local.AddonUserAgentPreferences
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.data.remote.api.AniSkipApi
 import com.nuvio.tv.data.remote.api.AnimeSkipApi
@@ -302,11 +303,23 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(
         @Named("addonPermissive") okHttpClient: OkHttpClient,
+        addonUserAgentPreferences: AddonUserAgentPreferences,
         moshi: Moshi
     ): Retrofit =
         Retrofit.Builder()
             .baseUrl("https://placeholder.nuvio.tv/")
-            .client(okHttpClient)
+            .client(
+                okHttpClient.newBuilder()
+                    .addInterceptor { chain ->
+                        val userAgent = addonUserAgentPreferences.userAgentOverride()
+                        val request = chain.request()
+                        chain.proceed(
+                            if (userAgent == null) request
+                            else request.newBuilder().header("User-Agent", userAgent).build()
+                        )
+                    }
+                    .build()
+            )
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
 

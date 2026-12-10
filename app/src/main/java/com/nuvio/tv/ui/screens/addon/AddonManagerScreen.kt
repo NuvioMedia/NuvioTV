@@ -28,12 +28,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -83,6 +85,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -100,6 +103,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
 import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
+import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.data.local.addonUserAgentWithSuffix
+import com.nuvio.tv.data.local.nuvioUserAgent
+import com.nuvio.tv.data.local.sanitizeAddonUserAgentSuffix
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.ExperienceMode
 import com.nuvio.tv.ui.components.TvReorderList
@@ -108,6 +115,9 @@ import com.nuvio.tv.ui.components.TrackingAddonConsentDialog
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.settings.BuiltInUsenetNoticeDialog
+import com.nuvio.tv.ui.screens.settings.SettingsDialogActionButton
+import com.nuvio.tv.ui.screens.settings.SettingsDialogActionRow
+import com.nuvio.tv.ui.screens.settings.SourceField
 import com.nuvio.tv.ui.components.tvReorderDisabledFocusBorder
 import com.nuvio.tv.ui.util.contentTextDirection
 import androidx.lifecycle.Lifecycle
@@ -221,6 +231,10 @@ fun AddonManagerScreen(
     val refreshAddonsFocusRequester = remember { FocusRequester() }
     val catalogOrderFocusRequester = remember { FocusRequester() }
     val collectionsFocusRequester = remember { FocusRequester() }
+    val userAgentSuffixFocusRequester = remember { FocusRequester() }
+    val addonUserAgentSuffix by viewModel.addonUserAgentSuffix.collectAsState()
+    var showUserAgentSuffixDialog by remember { mutableStateOf(false) }
+    var restoreUserAgentSuffixFocus by remember { mutableStateOf(false) }
     var pendingFocusRestore by rememberSaveable { mutableStateOf<AddonManagerFocusTarget?>(null) }
     val experienceModeState by remember(viewModel) {
         viewModel.experienceMode.map<ExperienceMode?, AddonExperienceModeState> {
@@ -716,6 +730,16 @@ fun AddonManagerScreen(
                     } else {
                         null
                     }
+                    // Device-wide, so profiles that cannot manage addons must not change it.
+                    val showUserAgentSuffix = !viewModel.isReadOnly && !isEssential
+                    // The last card above the list sends D-pad down to the first addon.
+                    val downToFirstAddon = if (firstAddonToggleRequester != null) {
+                        Modifier.focusProperties {
+                            down = firstAddonToggleRequester
+                        }
+                    } else {
+                        Modifier
+                    }
                     RefreshAddonsEntryCard(
                         subtitle = refreshAddonsSubtitle,
                         onClick = {
@@ -724,16 +748,18 @@ fun AddonManagerScreen(
                         },
                         modifier = Modifier
                             .focusRequester(refreshAddonsFocusRequester)
-                            .then(
-                                if (firstAddonToggleRequester != null) {
-                                    Modifier.focusProperties {
-                                        down = firstAddonToggleRequester
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
+                            .then(if (showUserAgentSuffix) Modifier else downToFirstAddon)
                     )
+
+                    if (showUserAgentSuffix) {
+                        UserAgentSuffixEntryCard(
+                            suffix = addonUserAgentSuffix,
+                            onClick = { showUserAgentSuffixDialog = true },
+                            modifier = Modifier
+                                .focusRequester(userAgentSuffixFocusRequester)
+                                .then(downToFirstAddon)
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -845,6 +871,29 @@ fun AddonManagerScreen(
                 },
                 onDismiss = { usenetNotice = false }
             )
+        }
+
+        if (showUserAgentSuffixDialog) {
+            val closeUserAgentSuffixDialog = {
+                showUserAgentSuffixDialog = false
+                restoreUserAgentSuffixFocus = true
+            }
+            AddonUserAgentSuffixDialog(
+                initialSuffix = addonUserAgentSuffix,
+                onSave = { suffix ->
+                    viewModel.setAddonUserAgentSuffix(suffix)
+                    closeUserAgentSuffixDialog()
+                },
+                onDismiss = closeUserAgentSuffixDialog
+            )
+        }
+
+        LaunchedEffect(restoreUserAgentSuffixFocus) {
+            if (restoreUserAgentSuffixFocus) {
+                repeat(2) { withFrameNanos { } }
+                runCatching { userAgentSuffixFocusRequester.requestFocus() }
+                restoreUserAgentSuffixFocus = false
+            }
         }
 
         addonUrlPendingDeletion?.let { addonUrl ->
@@ -1212,6 +1261,118 @@ private fun RefreshAddonsEntryCard(
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = NuvioTheme.colors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun UserAgentSuffixEntryCard(
+    suffix: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+            .semantics { role = Role.Button },
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = NuvioTheme.colors.BackgroundCard,
+            focusedContainerColor = NuvioTheme.colors.FocusBackground
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                shape = RoundedCornerShape(18.dp)
+            )
+        ),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Badge,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                    tint = if (isFocused) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary
+                )
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
+                Column {
+                    Text(
+                        text = stringResource(R.string.addon_user_agent_suffix_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, textDirection = TextDirection.Content),
+                        color = NuvioTheme.colors.TextPrimary,
+                    )
+                    Text(
+                        text = stringResource(R.string.addon_user_agent_suffix_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
+            Text(
+                text = suffix.ifBlank { stringResource(R.string.addon_user_agent_suffix_not_set) },
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = if (suffix.isBlank()) NuvioTheme.colors.TextTertiary else NuvioTheme.colors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 280.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddonUserAgentSuffixDialog(
+    initialSuffix: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var value by remember { mutableStateOf(initialSuffix) }
+    val preview = addonUserAgentWithSuffix(BuildConfig.VERSION_NAME, value) ?: nuvioUserAgent()
+    NuvioDialog(
+        title = stringResource(R.string.addon_user_agent_suffix_title),
+        subtitle = stringResource(R.string.addon_user_agent_suffix_description),
+        onDismiss = onDismiss
+    ) {
+        SourceField(
+            label = stringResource(R.string.addon_user_agent_suffix_placeholder),
+            value = value,
+            changed = { value = sanitizeAddonUserAgentSuffix(it) }
+        )
+        Text(
+            text = stringResource(R.string.addon_user_agent_suffix_preview, preview),
+            style = MaterialTheme.typography.bodySmall,
+            color = NuvioTheme.colors.TextSecondary
+        )
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_clear),
+                onClick = { onSave("") }
+            )
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss
+            )
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_save),
+                primary = true,
+                onClick = { onSave(value) }
             )
         }
     }

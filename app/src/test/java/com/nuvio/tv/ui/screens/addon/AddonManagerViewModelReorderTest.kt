@@ -14,6 +14,7 @@ import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
+import com.nuvio.tv.data.local.AddonUserAgentPreferences
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.ExperienceModeDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
@@ -90,6 +91,7 @@ class AddonManagerViewModelReorderTest {
             traktPublicListSourceResolver = mockk<TraktPublicListSourceResolver>(relaxed = true),
             usenetSourceSettings = usenetSettings,
             trackingAddonConsentController = mockk<TrackingAddonConsentController>(relaxed = true),
+            addonUserAgentPreferences = mockk<AddonUserAgentPreferences>(relaxed = true),
             context = mockk<Context>(relaxed = true)
         )
         return vm to addonRepository
