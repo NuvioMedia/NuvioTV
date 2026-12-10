@@ -72,6 +72,17 @@ internal object AutoSyncLibassSubtitles {
             ?: knownIds.firstOrNull { it.endsWith(":$trackId") }
             ?: trackId
 
+    suspend fun restoreOriginal(assHandler: AssHandler, trackId: String, originalText: String) {
+        val libassTrackId = libassTrackId(trackId, trackIdsByHandler[assHandler].orEmpty())
+        synchronized(retimedByHandler) { retimedByHandler[assHandler]?.remove(libassTrackId) }
+        val format = Format.Builder()
+            .setId(libassTrackId)
+            .setSampleMimeType(MimeTypes.TEXT_SSA)
+            .build()
+        val bytes = originalText.toByteArray(Charsets.UTF_8)
+        withContext(AutomaticSubtitleSync.autoSyncDispatcher) { assHandler.replaceTrack(format, bytes) }
+    }
+
     fun clear(assHandler: AssHandler?) {
         if (assHandler == null) return
         retimedByHandler.remove(assHandler)
