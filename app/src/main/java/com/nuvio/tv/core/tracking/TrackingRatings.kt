@@ -7,6 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -116,12 +117,6 @@ class TrackingRatings @Inject constructor(
     suspend fun setRateOnAllServices(enabled: Boolean) {
         settings.setRateOnAllServices(enabled)
         withTimeoutOrNull(SOURCE_APPLY_TIMEOUT_MS) { rateOnAllServices.first { it == enabled } }
-        if (!enabled) return
-        // The other services read their ratings now, so the first write already knows what each one
-        // holds; a service that syncs ratings only for the selected source starts syncing them here.
-        providersById.values
-            .filter { it.providerId != source.value && trackingProviders.isAuthenticated(it.providerId) }
-            .forEach(TrackingRatingProvider::onEnabled)
     }
 
     fun availableSources(connected: Set<TrackingProviderId>): List<TrackingProviderId> =
@@ -165,8 +160,12 @@ class TrackingRatings @Inject constructor(
  * Writes one rating to the service it is shown from and, at the same time, to [mirrors].
  *
  * Only [primary] decides [TrackingRatingWrite.saved], because the rating on screen is read from it.
- * A mirror that already holds the same value is left alone, so a removal never reaches a service
- * where nothing is rated.
+ * A mirror that already holds the new value is left alone.
+ *
+ * A removal goes to every mirror, even one that shows no rating: a service can hold a rating it has
+ * not read yet, such as an episode whose Trakt numbering is still being resolved. Its failure is only
+ * reported where a rating was known to exist, because a service may answer the removal of something
+ * it never rated as an item it could not find.
  *
  * Mirrors get [mirrorWaitMs] past the end of the primary write, so a slow service cannot hold the
  * rating panel open. A mirror still running then finishes in [mirrorScope], and only its outcome goes
@@ -181,18 +180,31 @@ internal suspend fun writeTrackingRating(
     mirrorScope: CoroutineScope,
     mirrorWaitMs: Long
 ): TrackingRatingWrite {
-    val value = rating?.toDouble()
-    val mirrorWrites = mirrors
-        .filter { it.rating(media) != value }
-        .map { mirror -> mirror.providerId to mirrorScope.async { mirror.save(profileId, media, rating) } }
+    val mirrorWrites = mirrors.mapNotNull { mirror ->
+        val stored = mirror.rating(media)
+        if (rating != null && stored == rating.toDouble()) return@mapNotNull null
+        MirrorWrite(
+            providerId = mirror.providerId,
+            reportsFailure = rating != null || stored != null,
+            result = mirrorScope.async { mirror.save(profileId, media, rating) }
+        )
+    }
     val saved = primary.save(profileId, media, rating)
-    withTimeoutOrNull(mirrorWaitMs) { mirrorWrites.map { it.second }.awaitAll() }
+    withTimeoutOrNull(mirrorWaitMs) { mirrorWrites.map(MirrorWrite::result).awaitAll() }
     val failed = buildList {
         if (!saved) add(primary.providerId)
-        mirrorWrites.forEach { (id, write) -> if (write.isCompleted && !write.await()) add(id) }
+        mirrorWrites.forEach { write ->
+            if (write.reportsFailure && write.result.isCompleted && !write.result.await()) add(write.providerId)
+        }
     }
     return TrackingRatingWrite(saved, failed)
 }
+
+private class MirrorWrite(
+    val providerId: TrackingProviderId,
+    val reportsFailure: Boolean,
+    val result: Deferred<Boolean>
+)
 
 private suspend fun TrackingRatingProvider.save(
     profileId: Int,

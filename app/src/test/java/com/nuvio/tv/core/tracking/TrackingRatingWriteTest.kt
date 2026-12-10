@@ -38,17 +38,29 @@ class TrackingRatingWriteTest {
     }
 
     @Test
-    fun `removal skips mirrors where nothing is rated`() = runTest {
-        val trakt = FakeRatings(TrackingProviderId.TRAKT, stored = 7.0)
-        val simkl = FakeRatings(TrackingProviderId.SIMKL)
+    fun `removal reaches mirrors that show no rating`() = runTest {
+        // A mirror can hold a rating it has not read yet, so showing none is no reason to skip it.
         val mdbList = FakeRatings(TrackingProviderId.MDBLIST, stored = 7.0)
+        val trakt = FakeRatings(TrackingProviderId.TRAKT)
+
+        val result = write(mdbList, listOf(trakt), rating = null)
+
+        assertEquals(TrackingRatingWrite(saved = true), result)
+        assertEquals(listOf<Int?>(null), mdbList.writes)
+        assertEquals(listOf<Int?>(null), trakt.writes)
+    }
+
+    @Test
+    fun `failed removal is reported only where a rating was known`() = runTest {
+        val trakt = FakeRatings(TrackingProviderId.TRAKT, stored = 7.0)
+        val simkl = FakeRatings(TrackingProviderId.SIMKL, outcome = { notFound() })
+        val mdbList = FakeRatings(TrackingProviderId.MDBLIST, stored = 7.0, outcome = { notFound() })
 
         val result = write(trakt, listOf(simkl, mdbList), rating = null)
 
         assertTrue(result.saved)
-        assertEquals(listOf<Int?>(null), trakt.writes)
-        assertTrue(simkl.writes.isEmpty())
-        assertEquals(listOf<Int?>(null), mdbList.writes)
+        assertEquals(listOf<Int?>(null), simkl.writes)
+        assertEquals(listOf(TrackingProviderId.MDBLIST), result.failed)
     }
 
     @Test
