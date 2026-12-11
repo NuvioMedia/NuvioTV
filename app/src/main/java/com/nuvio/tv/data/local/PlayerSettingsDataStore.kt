@@ -388,6 +388,9 @@ data class PlayerSettings(
     val allowTruehdPassthrough: Boolean = true,
     val allowDtsPassthrough: Boolean = true,
     val allowDtshdPassthrough: Boolean = true,
+    val allowAacMultichannel: Boolean = true,
+    val allowFlacMultichannel: Boolean = true,
+    val allowOpusMultichannel: Boolean = true,
     val deniedCodecHandling: DeniedCodecHandling = DeniedCodecHandling.DECODE_PCM,
     val audioRejectionsSeen: Set<String> = emptySet(),
     val audioRejectionsConfirmed: Set<String> = emptySet(),
@@ -766,6 +769,9 @@ class PlayerSettingsDataStore @Inject constructor(
     private val allowTruehdPassthroughKey = booleanPreferencesKey("allow_truehd_passthrough")
     private val allowDtsPassthroughKey = booleanPreferencesKey("allow_dts_passthrough")
     private val allowDtshdPassthroughKey = booleanPreferencesKey("allow_dtshd_passthrough")
+    private val allowAacMultichannelKey = booleanPreferencesKey("allow_aac_multichannel")
+    private val allowFlacMultichannelKey = booleanPreferencesKey("allow_flac_multichannel")
+    private val allowOpusMultichannelKey = booleanPreferencesKey("allow_opus_multichannel")
     private val deniedCodecHandlingKey = stringPreferencesKey("denied_codec_handling")
     private val audioRejectionsSeenKey = stringSetPreferencesKey("audio_rejections_seen")
     private val audioRejectionsConfirmedKey = stringSetPreferencesKey("audio_rejections_confirmed")
@@ -1190,6 +1196,9 @@ class PlayerSettingsDataStore @Inject constructor(
                 allowTruehdPassthrough = prefs[allowTruehdPassthroughKey] ?: true,
                 allowDtsPassthrough = prefs[allowDtsPassthroughKey] ?: true,
                 allowDtshdPassthrough = prefs[allowDtshdPassthroughKey] ?: true,
+                allowAacMultichannel = prefs[allowAacMultichannelKey] ?: true,
+                allowFlacMultichannel = prefs[allowFlacMultichannelKey] ?: true,
+                allowOpusMultichannel = prefs[allowOpusMultichannelKey] ?: true,
                 deniedCodecHandling = DeniedCodecHandling.fromStoredString(prefs[deniedCodecHandlingKey]),
                 audioRejectionsSeen = prefs[audioRejectionsSeenKey] ?: emptySet(),
                 audioRejectionsConfirmed = prefs[audioRejectionsConfirmedKey] ?: emptySet(),
@@ -1566,6 +1575,24 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setAllowDtshdPassthrough(enabled: Boolean) {
         store().edit { prefs ->
             prefs[allowDtshdPassthroughKey] = enabled
+        }
+    }
+
+    suspend fun setAllowAacMultichannel(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[allowAacMultichannelKey] = enabled
+        }
+    }
+
+    suspend fun setAllowFlacMultichannel(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[allowFlacMultichannelKey] = enabled
+        }
+    }
+
+    suspend fun setAllowOpusMultichannel(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[allowOpusMultichannelKey] = enabled
         }
     }
 

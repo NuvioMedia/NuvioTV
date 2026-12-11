@@ -556,6 +556,7 @@ private data class SurroundCodecCardItem(
     val title: String,
     val tag: String,
     val active: Boolean,
+    val activeStatusRes: Int = R.string.audio_surround_status_passthrough,
     val onToggle: () -> Unit
 )
 
@@ -638,6 +639,30 @@ private fun SurroundPassthroughFormatsRow(
             tag = stringResource(R.string.audio_surround_codec_dtshd_tag),
             active = settings.allowDtshdPassthrough || deviceOnly,
             onToggle = { onUpdate { setAllowDtshdPassthrough(!settings.allowDtshdPassthrough) } }
+        ),
+        SurroundCodecCardItem(
+            key = "aac_mc",
+            title = stringResource(R.string.audio_surround_codec_aac_short),
+            tag = stringResource(R.string.audio_surround_codec_aac_tag),
+            active = settings.allowAacMultichannel || deviceOnly,
+            activeStatusRes = R.string.audio_surround_status_pcm,
+            onToggle = { onUpdate { setAllowAacMultichannel(!settings.allowAacMultichannel) } }
+        ),
+        SurroundCodecCardItem(
+            key = "flac_mc",
+            title = stringResource(R.string.audio_surround_codec_flac_short),
+            tag = stringResource(R.string.audio_surround_codec_flac_tag),
+            active = settings.allowFlacMultichannel || deviceOnly,
+            activeStatusRes = R.string.audio_surround_status_pcm,
+            onToggle = { onUpdate { setAllowFlacMultichannel(!settings.allowFlacMultichannel) } }
+        ),
+        SurroundCodecCardItem(
+            key = "opus_mc",
+            title = stringResource(R.string.audio_surround_codec_opus_short),
+            tag = stringResource(R.string.audio_surround_codec_opus_tag),
+            active = settings.allowOpusMultichannel || deviceOnly,
+            activeStatusRes = R.string.audio_surround_status_pcm,
+            onToggle = { onUpdate { setAllowOpusMultichannel(!settings.allowOpusMultichannel) } }
         )
     )
     val rowState = rememberLazyListState()
@@ -755,7 +780,7 @@ private fun SurroundCodecCard(
 
             Text(
                 text = stringResource(
-                    if (item.active) R.string.audio_surround_status_passthrough
+                    if (item.active) item.activeStatusRes
                     else R.string.audio_surround_status_blocked
                 ),
                 style = NuvioTheme.textStyles.badge,

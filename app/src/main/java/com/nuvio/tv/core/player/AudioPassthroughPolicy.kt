@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.player
 
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 
 data class AudioPassthroughPolicy(
@@ -8,6 +9,9 @@ data class AudioPassthroughPolicy(
     val allowTrueHd: Boolean = true,
     val allowDts: Boolean = true,
     val allowDtsHd: Boolean = true,
+    val allowAacMultichannel: Boolean = true,
+    val allowFlacMultichannel: Boolean = true,
+    val allowOpusMultichannel: Boolean = true,
     val softwareDecodersAvailable: Boolean = true,
     val learnedDeniedGroups: Set<Group> = emptySet()
 ) {
@@ -27,9 +31,33 @@ data class AudioPassthroughPolicy(
         }
     }
 
+    fun deniesAacMultichannel(): Boolean =
+        softwareDecodersAvailable && !allowAacMultichannel
+
+    fun deniesFlacMultichannel(): Boolean =
+        softwareDecodersAvailable && !allowFlacMultichannel
+
+    fun deniesOpusMultichannel(): Boolean =
+        softwareDecodersAvailable && !allowOpusMultichannel
+
+    fun deniesAnyMultichannelPcmCodec(): Boolean =
+        deniesAacMultichannel() || deniesFlacMultichannel() || deniesOpusMultichannel()
+
+    fun deniesFormat(mimeType: String?, channelCount: Int): Boolean {
+        val multichannel = channelCount > 2 || channelCount == Format.NO_VALUE
+        return when (mimeType) {
+            MimeTypes.AUDIO_AAC -> deniesAacMultichannel() && multichannel
+            MimeTypes.AUDIO_FLAC -> deniesFlacMultichannel() && multichannel
+            MimeTypes.AUDIO_OPUS -> deniesOpusMultichannel() && multichannel
+            else -> deniesPassthrough(mimeType)
+        }
+    }
+
     fun allowsEverything(): Boolean =
         !softwareDecodersAvailable ||
-            (allowAc3 && allowEac3 && allowTrueHd && allowDts && allowDtsHd && learnedDeniedGroups.isEmpty())
+            (allowAc3 && allowEac3 && allowTrueHd && allowDts && allowDtsHd &&
+                allowAacMultichannel && allowFlacMultichannel && allowOpusMultichannel &&
+                learnedDeniedGroups.isEmpty())
 
     companion object {
         val ALLOW_ALL = AudioPassthroughPolicy()

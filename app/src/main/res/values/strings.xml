@@ -931,6 +931,7 @@
     <string name="audio_surround_passthrough_formats">Passthrough Formats</string>
     <string name="audio_surround_passthrough_formats_sub">Keep formats your TV or receiver supports enabled for direct passthrough. Turn off unsupported formats to decode or transcode them using the blocked formats output below.</string>
     <string name="audio_surround_status_passthrough">Passthrough</string>
+    <string name="audio_surround_status_pcm">PCM</string>
     <string name="audio_surround_status_blocked">Blocked</string>
     <string name="audio_surround_codec_ac3_short">AC-3</string>
     <string name="audio_surround_codec_ac3_tag">Dolby Digital</string>
@@ -942,6 +943,12 @@
     <string name="audio_surround_codec_dts_tag">DTS Core</string>
     <string name="audio_surround_codec_dtshd_short">DTS-HD</string>
     <string name="audio_surround_codec_dtshd_tag">MA / HRA / DTS:X</string>
+    <string name="audio_surround_codec_aac_short">AAC</string>
+    <string name="audio_surround_codec_aac_tag">5.1 / 7.1</string>
+    <string name="audio_surround_codec_flac_short">FLAC</string>
+    <string name="audio_surround_codec_flac_tag">5.1 / 7.1</string>
+    <string name="audio_surround_codec_opus_short">Opus</string>
+    <string name="audio_surround_codec_opus_tag">5.1 / 7.1</string>
     <string name="audio_transcoding_handling">Blocked formats output</string>
     <string name="audio_transcoding_handling_dialog_sub">Choose how blocked formats above are played: multichannel PCM, or real-time transcoding to Dolby Digital (AC-3 5.1) or Dolby Digital Plus (E-AC-3 5.1/7.1). Falls back to PCM if the chosen format is unavailable.</string>
     <string name="audio_transcoding_pcm_title">PCM</string>

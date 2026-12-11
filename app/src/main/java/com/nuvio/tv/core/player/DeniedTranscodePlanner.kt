@@ -25,10 +25,20 @@ object DeniedTranscodePlanner {
             return emptySet()
         }
         if (policy.deniesPassthrough(outputMimeType)) return emptySet()
-        return candidateMimeTypes.filter { mime ->
+        val denied = candidateMimeTypes.filter { mime ->
             mime != outputMimeType &&
                 (outputMimeType == MimeTypes.AUDIO_AC3 || mime != MimeTypes.AUDIO_E_AC3_JOC) &&
                 policy.deniesPassthrough(mime)
-        }.toSet()
+        }.toMutableSet()
+        if (policy.deniesAacMultichannel()) {
+            denied.add(MimeTypes.AUDIO_AAC)
+        }
+        if (policy.deniesFlacMultichannel()) {
+            denied.add(MimeTypes.AUDIO_FLAC)
+        }
+        if (policy.deniesOpusMultichannel()) {
+            denied.add(MimeTypes.AUDIO_OPUS)
+        }
+        return denied
     }
 }

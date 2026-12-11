@@ -350,6 +350,10 @@ internal class PlaybackSpeedAwareAudioSink(
         return passthroughPolicy.deniesPassthrough(format.sampleMimeType)
     }
 
+    fun shouldYieldToSoftwareDecoder(format: Format): Boolean {
+        return passthroughPolicy.deniesFormat(format.sampleMimeType, format.channelCount)
+    }
+
     private fun markPcmFallbackIfNeeded(format: Format?, speed: Float): Boolean {
         if (format == null || !isEncodedPassthroughCandidate(format)) {
             return false

@@ -3,6 +3,7 @@ package com.nuvio.tv.core.player
 import androidx.media3.common.MimeTypes
 import com.nuvio.tv.core.player.AudioPassthroughPolicy.Group
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,6 +126,43 @@ class DeniedTranscodePlannerTest {
     @Test
     fun eac3Target_yieldsEmptySet_whenEac3PassthroughIsDenied() {
         val policy = AudioPassthroughPolicy(allowEac3 = false, allowTrueHd = false)
+        val result = DeniedTranscodePlanner.effectiveTranscodeMimes(
+            policy = policy,
+            transcodeDeniedToAc3 = true,
+            forcePassthroughActive = false,
+            outputMimeType = MimeTypes.AUDIO_E_AC3
+        )
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun eac3Target_includesAacFlacAndOpus_whenMultichannelPcmCodecsAreBlocked() {
+        val policy = AudioPassthroughPolicy(
+            allowAacMultichannel = false,
+            allowFlacMultichannel = false,
+            allowOpusMultichannel = false
+        )
+        val result = DeniedTranscodePlanner.effectiveTranscodeMimes(
+            policy = policy,
+            transcodeDeniedToAc3 = true,
+            forcePassthroughActive = false,
+            outputMimeType = MimeTypes.AUDIO_E_AC3
+        )
+        assertEquals(
+            setOf(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_OPUS),
+            result
+        )
+        for (mime in listOf(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_OPUS)) {
+            assertTrue(policy.deniesFormat(mime, 6))
+            assertTrue(policy.deniesFormat(mime, 8))
+            assertFalse(policy.deniesFormat(mime, 2))
+            assertFalse(policy.deniesFormat(mime, 1))
+        }
+    }
+
+    @Test
+    fun eac3Target_excludesAac_whenEac3PassthroughIsDenied() {
+        val policy = AudioPassthroughPolicy(allowEac3 = false, allowAacMultichannel = false)
         val result = DeniedTranscodePlanner.effectiveTranscodeMimes(
             policy = policy,
             transcodeDeniedToAc3 = true,

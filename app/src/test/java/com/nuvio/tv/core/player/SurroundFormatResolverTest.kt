@@ -23,6 +23,9 @@ class SurroundFormatResolverTest {
         allowTrueHd: Boolean = true,
         allowDts: Boolean = true,
         allowDtsHd: Boolean = true,
+        allowAacMultichannel: Boolean = true,
+        allowFlacMultichannel: Boolean = true,
+        allowOpusMultichannel: Boolean = true,
         manualTranscodePreferred: Boolean = false,
         manualChannelTargetChannels: Int? = null,
         direct: DirectSupport? = allClaimed,
@@ -41,6 +44,9 @@ class SurroundFormatResolverTest {
         allowTrueHd = allowTrueHd,
         allowDts = allowDts,
         allowDtsHd = allowDtsHd,
+        allowAacMultichannel = allowAacMultichannel,
+        allowFlacMultichannel = allowFlacMultichannel,
+        allowOpusMultichannel = allowOpusMultichannel,
         manualTranscodePreferred = manualTranscodePreferred,
         manualChannelTargetChannels = manualChannelTargetChannels,
         direct = direct,
@@ -489,5 +495,44 @@ class SurroundFormatResolverTest {
             livePcmProcessingActive = false
         )
         assertTrue(manualDownmixOnly.transcodePreferred)
+    }
+
+    @Test
+    fun manualMode_blockingOnlyMultichannelPcmCodecs_enablesTranscodeToEac3() {
+        val r = resolve(
+            manualMode = true,
+            allowAacMultichannel = false,
+            allowFlacMultichannel = false,
+            allowOpusMultichannel = false,
+            manualTranscodePreferred = true
+        )
+        assertTrue(r.transcodePreferred)
+        assertTrue(r.policy.deniesAacMultichannel())
+        assertTrue(r.policy.deniesFlacMultichannel())
+        assertTrue(r.policy.deniesOpusMultichannel())
+        assertFalse(r.policy.allowsEverything())
+        val mimes = DeniedTranscodePlanner.effectiveTranscodeMimes(
+            policy = r.policy,
+            transcodeDeniedToAc3 = r.transcodePreferred,
+            forcePassthroughActive = false,
+            outputMimeType = MimeTypes.AUDIO_E_AC3
+        )
+        assertEquals(
+            setOf(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_FLAC, MimeTypes.AUDIO_OPUS),
+            mimes
+        )
+    }
+
+    @Test
+    fun autoMode_ignoresManualMultichannelPcmCodecBlocks() {
+        val r = resolve(
+            manualMode = false,
+            allowAacMultichannel = false,
+            allowFlacMultichannel = false,
+            allowOpusMultichannel = false,
+            direct = allClaimed
+        )
+        assertFalse(r.policy.deniesAnyMultichannelPcmCodec())
+        assertFalse(r.transcodePreferred)
     }
 }

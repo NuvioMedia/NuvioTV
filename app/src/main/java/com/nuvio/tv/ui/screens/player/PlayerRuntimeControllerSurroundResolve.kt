@@ -63,6 +63,9 @@ internal fun resolveSurroundForRoute(
             allowTrueHd = playerSettings.allowTruehdPassthrough,
             allowDts = playerSettings.allowDtsPassthrough,
             allowDtsHd = playerSettings.allowDtshdPassthrough,
+            allowAacMultichannel = playerSettings.allowAacMultichannel,
+            allowFlacMultichannel = playerSettings.allowFlacMultichannel,
+            allowOpusMultichannel = playerSettings.allowOpusMultichannel,
             manualTranscodePreferred =
                 playerSettings.deniedCodecHandling != DeniedCodecHandling.DECODE_PCM,
             manualChannelTargetChannels = selectedChannels,
@@ -151,7 +154,8 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
         "SURROUND_RESOLVE_INPLACE: reason=$reason changed=$changed pcmProcessing=$livePcmProcessingActive " +
             "route=$routeKey " +
             "policy=[ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
-            "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} learned=${policy.learnedDeniedGroups}] " +
+            "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} aacMc=${policy.allowAacMultichannel} " +
+            "flacMc=${policy.allowFlacMultichannel} opusMc=${policy.allowOpusMultichannel} learned=${policy.learnedDeniedGroups}] " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
             "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
             "forceOptical=${surround.effectiveForceOptical} channelTarget=${surround.targetChannels}"
@@ -159,7 +163,8 @@ internal fun PlayerRuntimeController.applySurroundResolutionInPlace(reason: Stri
     queuePlaybackRawEventLine(
         "surround_resolve_inplace reason=$reason changed=$changed pcmProcessing=$livePcmProcessingActive " +
             "ac3=${policy.allowAc3} eac3=${policy.allowEac3} truehd=${policy.allowTrueHd} " +
-            "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} " +
+            "dts=${policy.allowDts} dtshd=${policy.allowDtsHd} aacMc=${policy.allowAacMultichannel} " +
+            "flacMc=${policy.allowFlacMultichannel} opusMc=${policy.allowOpusMultichannel} " +
             "transcodePreferred=${surround.resolution.transcodePreferred} " +
             "eac3Target=${surround.eac3Target} limitEac3FiveOne=${surround.limitEac3ToFiveOne} " +
             "forceOptical=${surround.effectiveForceOptical} channelTarget=${surround.targetChannels}"

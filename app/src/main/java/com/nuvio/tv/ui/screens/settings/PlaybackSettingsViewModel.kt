@@ -299,6 +299,18 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setAllowDtshdPassthrough(enabled)
     }
 
+    suspend fun setAllowAacMultichannel(enabled: Boolean) {
+        playerSettingsDataStore.setAllowAacMultichannel(enabled)
+    }
+
+    suspend fun setAllowFlacMultichannel(enabled: Boolean) {
+        playerSettingsDataStore.setAllowFlacMultichannel(enabled)
+    }
+
+    suspend fun setAllowOpusMultichannel(enabled: Boolean) {
+        playerSettingsDataStore.setAllowOpusMultichannel(enabled)
+    }
+
     suspend fun setDeniedCodecHandling(handling: DeniedCodecHandling) {
         playerSettingsDataStore.setDeniedCodecHandling(handling)
     }

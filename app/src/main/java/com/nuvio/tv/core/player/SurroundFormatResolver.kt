@@ -44,6 +44,9 @@ object SurroundFormatResolver {
         allowTrueHd: Boolean,
         allowDts: Boolean,
         allowDtsHd: Boolean,
+        allowAacMultichannel: Boolean = true,
+        allowFlacMultichannel: Boolean = true,
+        allowOpusMultichannel: Boolean = true,
         manualTranscodePreferred: Boolean,
         manualChannelTargetChannels: Int?,
         direct: DirectSupport?,
@@ -70,6 +73,9 @@ object SurroundFormatResolver {
                 allowTrueHd = allowTrueHd,
                 allowDts = allowDts,
                 allowDtsHd = allowDtsHd,
+                allowAacMultichannel = allowAacMultichannel,
+                allowFlacMultichannel = allowFlacMultichannel,
+                allowOpusMultichannel = allowOpusMultichannel,
                 softwareDecodersAvailable = softwareDecodersAvailable,
                 learnedDeniedGroups = learnedDeniedGroups
             )
@@ -98,7 +104,8 @@ object SurroundFormatResolver {
             )
         }
 
-        val anythingDenied = groupRepresentativeMimes.any { policy.deniesPassthrough(it) }
+        val anythingDenied = groupRepresentativeMimes.any { policy.deniesPassthrough(it) } ||
+            policy.deniesAnyMultichannelPcmCodec()
 
         val transcodePreferred = when {
             !anythingDenied || manualChannelTargetChannels == 2 || livePcmProcessingActive -> false
