@@ -1,7 +1,10 @@
 package com.nuvio.tv.data.repository
 
 import com.nuvio.tv.core.auth.AuthManager
+import com.nuvio.tv.data.local.testWatchProgressRepository
+import com.nuvio.tv.data.local.traktProgressProviderMock
 import com.nuvio.tv.inMemoryStoreFactory
+import com.nuvio.tv.profileManagerMock
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.WatchProgressSyncService
 import com.nuvio.tv.core.sync.WatchStateMutationStore
@@ -202,41 +205,17 @@ class WatchProgressRepositoryProfileIsolationTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `remote progress for a profile counts as loaded only on that profile's own provider`() = runTest {
-        val syncDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
         val activeProfile = MutableStateFlow(1)
-        val profileManager = mockk<ProfileManager>()
-        every { profileManager.activeProfileId } returns activeProfile
         val traktLoaded = MutableStateFlow(false)
-        val trakt = mockk<com.nuvio.tv.core.tracking.TrackingProgressProvider>(relaxed = true) {
-            every { providerId } returns com.nuvio.tv.core.tracking.TrackingProviderId.TRAKT
-            every { isAuthenticated } returns MutableStateFlow(true)
-            every { remoteProgressLoaded } returns traktLoaded
-            every { reportedWatchedMovieIds } returns MutableStateFlow(emptySet())
-        }
-        // Profile 1 is local and profile 3 uses Trakt. The active profile's source is what the settings store
-        // holds for it: after a switch, the previous profile's until the new one's is read.
         val activeSource = MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
-        val traktSettings = mockk<TraktSettingsDataStore>(relaxed = true)
-        every { traktSettings.watchProgressSource } returns activeSource
-        every { traktSettings.observeWatchProgressSource(1) } returns MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
-        every { traktSettings.observeWatchProgressSource(3) } returns MutableStateFlow(WatchProgressSource.TRAKT)
-        val repository = WatchProgressRepositoryImpl(
-            watchProgressPreferences = mockk(relaxed = true),
-            traktSettingsDataStore = traktSettings,
-            layoutPreferenceDataStore = mockk(relaxed = true),
-            watchProgressSyncService = mockk(relaxed = true),
-            watchedItemsPreferences = mockk(relaxed = true),
-            watchedItemsSyncService = mockk(relaxed = true),
-            authManager = mockk(relaxed = true),
-            metaRepository = mockk(relaxed = true),
-            tmdbService = mockk(relaxed = true),
-            profileManager = profileManager,
-            trackingProgressProviders = TrackingProgressProviderRegistry(setOf(trakt)),
-            trackingHistoryWriters = TrackingHistoryWriterRegistry(emptySet()),
-            mutationStore = mockk(relaxed = true),
-            serverWatched = mockk(relaxed = true),
-            addonEventDispatcher = mockk(relaxed = true),
-            syncDispatcher = syncDispatcher
+        val traktSettings = mockk<TraktSettingsDataStore>(relaxed = true) {
+            every { watchProgressSource } returns activeSource
+            every { observeWatchProgressSource(1) } returns MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
+            every { observeWatchProgressSource(3) } returns MutableStateFlow(WatchProgressSource.TRAKT)
+        }
+        val repository = testWatchProgressRepository(
+            traktSettings, profileManagerMock(activeProfile), setOf(traktProgressProviderMock(traktLoaded)),
+            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
         )
         val profile1 = mutableListOf<Boolean>()
         val profile3 = mutableListOf<Boolean>()
@@ -244,20 +223,15 @@ class WatchProgressRepositoryProfileIsolationTest {
         backgroundScope.launch(unconfined) { repository.observeRemoteProgressLoaded(1).collect { profile1 += it } }
         backgroundScope.launch(unconfined) { repository.observeRemoteProgressLoaded(3).collect { profile3 += it } }
         testScheduler.advanceUntilIdle()
-
-        // Profile 1 is active and local: its progress is all there.
         assertEquals(true, profile1.last())
         assertEquals(false, profile3.last())
 
-        // Profile 3 becomes active, while the settings store still holds profile 1's source.
         activeProfile.value = 3
         testScheduler.advanceUntilIdle()
         assertEquals(false, profile1.last())
-        assertEquals("loaded on profile 1's provider", false, profile3.last())
-        // The profile-blind signal ends on profile 1's provider (none).
+        assertEquals(false, profile3.last())
         assertEquals(true, repository.observeRemoteProgressLoaded().first())
 
-        // Profile 3's source is read: Trakt, whose first load is not in yet.
         activeSource.value = WatchProgressSource.TRAKT
         testScheduler.advanceUntilIdle()
         assertEquals(false, profile3.last())

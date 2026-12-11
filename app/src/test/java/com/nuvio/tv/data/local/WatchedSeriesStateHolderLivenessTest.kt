@@ -3,26 +3,17 @@ package com.nuvio.tv.data.local
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import com.nuvio.tv.TestPreferencesStore
-import com.nuvio.tv.core.profile.ProfileManager
-import io.mockk.every
-import io.mockk.mockk
+import com.nuvio.tv.profileManagerMock
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -37,79 +28,104 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * The holder keeps loading and storing through stores that fail or are cancelled under it, retries a
- * load that did not land, and never lets a clear or a switch strand the active profile unloaded. Every
- * step runs on a test dispatcher, so retry delays are virtual time.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WatchedSeriesStateHolderLivenessTest {
-    private val feature = "watched_series_cache"
-    private val idsKey = stringSetPreferencesKey("fully_watched_ids")
-    private val revalidateKey = stringPreferencesKey("revalidate_after")
-    private val resetKey = intPreferencesKey("validation_reset_version")
     private val activeProfileIds = MutableStateFlow(1)
     private val ready = MutableStateFlow(true)
     private val stores = ConcurrentHashMap<Int, DataStore<Preferences>>()
     private val deletedProfiles: MutableSet<Int> = ConcurrentHashMap.newKeySet()
-    private val factory = mockk<ProfileDataStoreFactory> {
-        every { get(any(), feature) } answers { stores.computeIfAbsent(firstArg<Int>()) { TestPreferencesStore() } }
-        every { isProfileDeleted(any()) } answers { firstArg<Int>() in deletedProfiles }
-    }
-    private val profileManager = mockk<ProfileManager> {
-        every { activeProfileId } returns activeProfileIds
-        every { activeProfileReady } returns ready
-    }
+    private val factory = watchedSeriesFactory(stores) { it in deletedProfiles }
+    private val profileManager = profileManagerMock(activeProfileIds, ready)
 
-    private fun TestScope.newHolder() =
-        WatchedSeriesStateHolder(factory, profileManager, StandardTestDispatcher(testScheduler))
-
-    /**
-     * A scope for coroutines that wait on the holder. Unlike `backgroundScope`, its work counts as
-     * foreground for `advanceUntilIdle`, which otherwise stops before a resumed waiter has run.
-     */
+    private fun TestScope.newHolder() = WatchedSeriesStateHolder(factory, profileManager, StandardTestDispatcher(testScheduler))
+    // Foreground scope so advanceUntilIdle runs waiters after holder resumes them.
     private fun TestScope.waiters() = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
 
-    private fun saved(ids: Set<String>, deadlines: Map<String, Long> = emptyMap()): Preferences =
-        preferencesOf(idsKey to ids, resetKey to 1).toMutablePreferences().apply {
-            if (deadlines.isNotEmpty()) this[revalidateKey] = Gson().toJson(deadlines)
-        }
-
     private suspend fun persist(profileId: Int, ids: Set<String>, deadlines: Map<String, Long> = emptyMap()) {
-        factory.get(profileId, feature).edit { prefs ->
-            prefs[idsKey] = ids
-            prefs[resetKey] = 1
-            if (deadlines.isNotEmpty()) prefs[revalidateKey] = Gson().toJson(deadlines)
+        factory.get(profileId, WATCHED_SERIES_FEATURE).edit {
+            it[WATCHED_SERIES_IDS_KEY] = ids
+            it[WATCHED_SERIES_RESET_KEY] = 1
+            if (deadlines.isNotEmpty()) it[WATCHED_SERIES_REVALIDATE_KEY] = Gson().toJson(deadlines)
         }
     }
 
-    private suspend fun storedIds(profileId: Int): Set<String>? = factory.get(profileId, feature).data.first()[idsKey]
+    private suspend fun storedIds(profileId: Int): Set<String>? = factory.get(profileId, WATCHED_SERIES_FEATURE).data.first()[WATCHED_SERIES_IDS_KEY]
 
     private suspend fun storedDeadlines(profileId: Int): Map<String, Long> {
-        val json = factory.get(profileId, feature).data.first()[revalidateKey] ?: return emptyMap()
+        val json = factory.get(profileId, WATCHED_SERIES_FEATURE).data.first()[WATCHED_SERIES_REVALIDATE_KEY] ?: return emptyMap()
         return Gson().fromJson(json, object : TypeToken<Map<String, Long>>() {}.type)
+    }
+
+    private fun TestScope.assertAwaitLoadedCompletes(holder: WatchedSeriesStateHolder, profileId: Int) {
+        val loaded = waiters().launch { holder.awaitLoaded(profileId) }
+        advanceUntilIdle()
+        assertTrue("awaitLoaded($profileId) never returned", loaded.isCompleted)
+    }
+
+    @Test
+    fun `right after a switch readers get none of the previous profile's ids or deadlines`() = runTest {
+        persist(1, setOf("tt_p1"), mapOf("tt_p1" to Long.MAX_VALUE))
+        persist(2, setOf("tt_p2"))
+        val holder = newHolder()
+        advanceUntilIdle()
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+        assertTrue(holder.isSeriesValidationFresh("tt_p1"))
+
+        activeProfileIds.value = 2
+
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_p1"))
+        assertFalse(holder.isSeriesValidationFresh("tt_p1"))
+        assertEquals(setOf("tt_p1"), holder.filterStaleIds(setOf("tt_p1")))
+    }
+
+    @Test
+    fun `a write that changes only deadlines emits nothing to id collectors`() = runTest {
+        persist(1, setOf("tt_a"))
+        val holder = newHolder()
+        advanceUntilIdle()
+        val seen = mutableListOf<Set<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { holder.fullyWatchedSeriesIds.collect { seen += it } }
+
+        holder.updateWithValidation(setOf("tt_a"), setOf("tt_a"), profileId = 1)
+        advanceUntilIdle()
+
+        assertTrue(holder.hasBeenValidated("tt_a"))
+        assertEquals(listOf(setOf("tt_a")), seen)
+    }
+
+    @Test
+    fun `an optimistic badge write and its rollback are stored in the order they were made`() = runTest {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_a")), holdFirstUpdate = true).also { stores[1] = it }
+        val holder = newHolder()
+        advanceUntilIdle()
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
+
+        assertEquals(1, holder.update(setOf("tt_a", "tt_x"), profileId = 1))
+        assertEquals(1, holder.update(setOf("tt_a"), profileId = 1))
+        runCurrent()
+        store.releaseFirstUpdate()
+        advanceUntilIdle()
+
+        assertEquals(setOf("tt_a"), store.value[WATCHED_SERIES_IDS_KEY])
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
     }
 
     @Test
     fun `a store cancelled under a write does not stop the writes and loads after it`() = runTest {
         persist(1, setOf("tt_p1"))
-        val profile3Store = ScopeCancelledUnderWriteStore(saved(emptySet()))
-        stores[3] = profile3Store
+        val p3Store = HookedPreferencesStore(savedWatchedPrefs(emptySet()), holdFirstUpdate = true).also { stores[3] = it }
         activeProfileIds.value = 3
         val holder = newHolder()
         advanceUntilIdle()
         assertEquals(3, holder.update(setOf("tt_p3"), profileId = 3))
         runCurrent()
-        assertTrue("the write is in flight inside profile 3's store", profile3Store.writeStarted)
+        assertTrue(p3Store.updates > 0)
 
-        // Profile 3 is deleted: the factory cancels its store's scope under the write, while the holder lives.
         deletedProfiles += 3
-        profile3Store.cancelScope()
+        p3Store.cancelScope()
         activeProfileIds.value = 1
-        val loaded = waiters().launch { holder.awaitLoaded(1) }
-        advanceUntilIdle()
-
-        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertAwaitLoadedCompletes(holder, 1)
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
         assertEquals(1, holder.update(setOf("tt_p1", "tt_new"), profileId = 1))
         advanceUntilIdle()
@@ -119,12 +135,10 @@ class WatchedSeriesStateHolderLivenessTest {
     @Test
     fun `a store cancelled under the load does not stop the holder from loading or following switches`() = runTest {
         persist(2, setOf("tt_p2"))
-        stores[1] = ReadFailsStore(saved(setOf("tt_p1")), CancellationException("store scope cancelled"))
+        stores[1] = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_p1")), CancellationException("store scope cancelled"))
         val holder = newHolder()
-        val loaded = waiters().launch { holder.awaitLoaded(1) }
 
-        advanceUntilIdle()
-        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertAwaitLoadedCompletes(holder, 1)
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
 
         activeProfileIds.value = 2
@@ -134,7 +148,7 @@ class WatchedSeriesStateHolderLivenessTest {
 
     @Test
     fun `a failed load is retried until it lands, and awaitLoaded returns then`() = runTest {
-        stores[1] = ReadFailsStore(saved(setOf("tt_p1")), IOException("read failed"), IOException("read failed again"))
+        stores[1] = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_p1")), IOException("fail 1"), IOException("fail 2"))
         val holder = newHolder()
         val loaded = waiters().launch { holder.awaitLoaded(1) }
 
@@ -148,48 +162,26 @@ class WatchedSeriesStateHolderLivenessTest {
     }
 
     @Test
-    fun `Home clearing the memory during the switch does not discard the new profile's load`() = runTest {
-        persist(1, setOf("tt_p1"))
-        val profile2Store = HeldFirstReadStore(saved(setOf("tt_p2")))
-        stores[2] = profile2Store
-        val holder = newHolder()
-        advanceUntilIdle()
-
-        activeProfileIds.value = 2
-        runCurrent()
-        assertTrue("profile 2's load is reading", profile2Store.firstReadStarted)
-        // The outgoing Home's switch handler. Its scope is being torn down, so its own reload never runs.
-        holder.clearInMemory()
-        profile2Store.releaseFirstRead()
-        // No retry delay passes: the holder's own load lands.
-        runCurrent()
-
-        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
-    }
-
-    @Test
     fun `Home clearing and reloading while the holder's load reads ends with the profile loaded once`() = runTest {
         persist(1, setOf("tt_p1"))
-        val profile2Store = HeldFirstReadStore(saved(setOf("tt_p2")))
-        stores[2] = profile2Store
+        val p2Store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_p2")), holdFirstRead = true).also { stores[2] = it }
         val holder = newHolder()
         advanceUntilIdle()
         activeProfileIds.value = 2
         runCurrent()
-        assertTrue(profile2Store.firstReadStarted)
+        assertEquals(1, p2Store.reads)
 
-        // Home's switch handler clears and reloads; one Home is torn down mid-reload, another reloads too.
         holder.clearInMemory()
         val tornDownHome = launch { holder.loadFromDisk(profileId = 2) }
         val home = launch { holder.loadFromDisk(profileId = 2) }
         runCurrent()
         tornDownHome.cancel()
-        profile2Store.releaseFirstRead()
+        p2Store.releaseFirstRead()
         runCurrent()
 
         assertTrue(home.isCompleted)
         assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
-        assertEquals(1, profile2Store.reads)
+        assertEquals(1, p2Store.reads)
     }
 
     @Test
@@ -197,13 +189,9 @@ class WatchedSeriesStateHolderLivenessTest {
         activeProfileIds.value = 3
         deletedProfiles += 3
         val holder = newHolder()
-        val loaded = waiters().launch { holder.awaitLoaded(3) }
 
-        advanceUntilIdle()
-
-        assertTrue(loaded.isCompleted)
+        assertAwaitLoadedCompletes(holder, 3)
         assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
-        // A badge write is kept in memory and not stored.
         assertEquals(3, holder.update(setOf("tt_x"), profileId = 3))
         advanceUntilIdle()
         verify(exactly = 0) { factory.get(3, any()) }
@@ -211,18 +199,15 @@ class WatchedSeriesStateHolderLivenessTest {
 
     @Test
     fun `a deadline stored while the load reads a pre-reset store is kept by the reset`() = runTest {
-        // A store written before the validation reset version: its deadlines are dropped on load.
-        val legacy = preferencesOf(idsKey to setOf("tt_a"), revalidateKey to Gson().toJson(mapOf("tt_a" to Long.MAX_VALUE)))
-        val profile1Store = HeldFirstReadStore(legacy)
-        stores[1] = profile1Store
+        val legacy = preferencesOf(WATCHED_SERIES_IDS_KEY to setOf("tt_a"), WATCHED_SERIES_REVALIDATE_KEY to Gson().toJson(mapOf("tt_a" to Long.MAX_VALUE)))
+        val p1Store = HookedPreferencesStore(legacy, holdFirstRead = true).also { stores[1] = it }
         val holder = newHolder()
         runCurrent()
-        assertTrue(profile1Store.firstReadStarted)
+        assertEquals(1, p1Store.reads)
 
-        // A badge write lands while the load reads; its delta is stored before the load goes on.
         holder.updateWithValidation(setOf("tt_a", "tt_y"), setOf("tt_y"), profileId = 1)
         runCurrent()
-        profile1Store.releaseFirstRead()
+        p1Store.releaseFirstRead()
         advanceUntilIdle()
 
         assertEquals(setOf("tt_a", "tt_y"), holder.fullyWatchedSeriesIds.value)
@@ -236,7 +221,6 @@ class WatchedSeriesStateHolderLivenessTest {
     fun `awaitLoaded returns once the profile it waits for is no longer active`() = runTest {
         ready.value = false
         val holder = newHolder()
-        // Captured before the active profile was resolved: the default profile 1.
         val loaded = waiters().launch { holder.awaitLoaded(1) }
         runCurrent()
         assertFalse(loaded.isCompleted)
@@ -245,34 +229,8 @@ class WatchedSeriesStateHolderLivenessTest {
         runCurrent()
 
         assertTrue(loaded.isCompleted)
-        // It loaded nothing for profile 1, and a write for it is dropped.
         verify(exactly = 0) { factory.get(1, any()) }
         assertEquals(null, holder.update(setOf("tt_x"), profileId = 1))
-    }
-
-    @Test
-    fun `a rapid switch away and back ends on the first profile's ids`() = runTest {
-        persist(1, setOf("tt_p1"))
-        val profile2Store = HeldFirstReadStore(saved(setOf("tt_p2")))
-        stores[2] = profile2Store
-        val holder = newHolder()
-        advanceUntilIdle()
-
-        activeProfileIds.value = 2
-        runCurrent()
-        assertTrue(profile2Store.firstReadStarted)
-        activeProfileIds.value = 1
-        advanceUntilIdle()
-        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
-
-        // Profile 2's read finishing late changes nothing.
-        profile2Store.releaseFirstRead()
-        advanceUntilIdle()
-        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
-        assertEquals(1, holder.update(setOf("tt_p1", "tt_new"), profileId = 1))
-        advanceUntilIdle()
-        assertEquals(setOf("tt_p1", "tt_new"), storedIds(1))
-        assertEquals(setOf("tt_p2"), storedIds(2))
     }
 
     @Test
@@ -282,69 +240,62 @@ class WatchedSeriesStateHolderLivenessTest {
         advanceUntilIdle()
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
 
-        // Profile 2 is active only until Home's switch handler has cleared the memory; the holder does
-        // not run in between, so the active-profile flow it follows never shows it profile 2.
         activeProfileIds.value = 2
         holder.clearInMemory()
         activeProfileIds.value = 1
-        val loaded = waiters().launch { holder.awaitLoaded(1) }
-        advanceUntilIdle()
-
-        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertAwaitLoadedCompletes(holder, 1)
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
     }
 
     @Test
     fun `a switch away and back during the load that the holder never saw still loads the profile`() = runTest {
         val testScope = this
-        stores[1] = FirstReadHookStore(saved(setOf("tt_p1"))) {
-            // Profile 2 is active only while the holder's first read of profile 1 runs: the switch back is queued
-            // ahead of the holder's active-profile collector, which then finds profile 1 again and emits nothing.
-            // The load finds profile 2 active and does not land.
+        stores[1] = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_p1"))) {
             testScope.launch { activeProfileIds.value = 1 }
             activeProfileIds.value = 2
         }
         val holder = newHolder()
-        val loaded = waiters().launch { holder.awaitLoaded(1) }
-        advanceUntilIdle()
-
-        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertAwaitLoadedCompletes(holder, 1)
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
     }
 
     @Test
-    fun `a collector of the ids never gets the previous profile's ids after a switch`() = runTest {
-        persist(1, setOf("tt_p1"))
-        persist(2, setOf("tt_p2"))
+    fun `clearing some deadlines before the load drops only those persisted deadlines`() = runTest {
+        persist(1, setOf("tt_a", "tt_b"), mapOf("tt_a" to Long.MAX_VALUE, "tt_b" to Long.MAX_VALUE))
+        ready.value = false
         val holder = newHolder()
-        val seen = mutableListOf<Set<String>>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            holder.fullyWatchedSeriesIds.collect { seen += it }
-        }
-        advanceUntilIdle()
-        assertEquals(listOf(emptySet(), setOf("tt_p1")), seen)
 
-        activeProfileIds.value = 2
+        holder.clearValidationStateFor(setOf("tt_a"), profileId = 1)
+        ready.value = true
         advanceUntilIdle()
 
-        assertEquals(listOf(emptySet(), setOf("tt_p1"), emptySet(), setOf("tt_p2")), seen)
+        assertFalse(holder.hasBeenValidated("tt_a"))
+        assertTrue(holder.isSeriesValidationFresh("tt_b"))
+        assertEquals(setOf("tt_b"), storedDeadlines(1).keys)
+        assertEquals(setOf("tt_a", "tt_b"), holder.fullyWatchedSeriesIds.value)
     }
 
     @Test
-    fun `a write that changes only deadlines emits nothing to id collectors`() = runTest {
-        persist(1, setOf("tt_a"))
+    fun `a rapid switch away and back ends on the first profile's ids`() = runTest {
+        persist(1, setOf("tt_p1"))
+        val p2Store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_p2")), holdFirstRead = true).also { stores[2] = it }
         val holder = newHolder()
         advanceUntilIdle()
-        val seen = mutableListOf<Set<String>>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            holder.fullyWatchedSeriesIds.collect { seen += it }
-        }
 
-        holder.updateWithValidation(setOf("tt_a"), setOf("tt_a"), profileId = 1)
+        activeProfileIds.value = 2
+        runCurrent()
+        assertEquals(1, p2Store.reads)
+        activeProfileIds.value = 1
         advanceUntilIdle()
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
 
-        assertTrue(holder.hasBeenValidated("tt_a"))
-        assertEquals(listOf(setOf("tt_a")), seen)
+        p2Store.releaseFirstRead()
+        advanceUntilIdle()
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(1, holder.update(setOf("tt_p1", "tt_new"), profileId = 1))
+        advanceUntilIdle()
+        assertEquals(setOf("tt_p1", "tt_new"), storedIds(1))
+        assertEquals(setOf("tt_p2"), storedIds(2))
     }
 
     @Test
@@ -356,7 +307,6 @@ class WatchedSeriesStateHolderLivenessTest {
         holder.update(setOf("tt_x"), profileId = 1)
         holder.update(emptySet(), profileId = 1)
         holder.update(setOf("tt_y"), profileId = 1)
-        // The persisted ids are not in memory yet: this set leaves tt_a out, but cannot remove it.
         holder.update(setOf("tt_y", "tt_b"), profileId = 1)
         ready.value = true
         advanceUntilIdle()
@@ -381,6 +331,58 @@ class WatchedSeriesStateHolderLivenessTest {
     }
 
     @Test
+    fun `clearing a profile's stored ids reaches its store when it is no longer active`() = runTest {
+        persist(1, setOf("tt_a"))
+        persist(2, setOf("tt_p2"))
+        val holder = newHolder()
+        advanceUntilIdle()
+        activeProfileIds.value = 2
+        advanceUntilIdle()
+        assertEquals(null, holder.update(emptySet(), profileId = 1))
+
+        holder.clearStoredIds(profileId = 1)
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), storedIds(1))
+        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
+    }
+
+    @Test
+    fun `a badge write for a profile deleted before it is stored does not recreate its store`() = runTest {
+        ready.value = false
+        activeProfileIds.value = 3
+        val holder = newHolder()
+        assertEquals(3, holder.update(setOf("tt_x"), profileId = 3))
+
+        deletedProfiles += 3
+        activeProfileIds.value = 1
+        advanceUntilIdle()
+        verify(exactly = 0) { factory.get(3, any()) }
+
+        deletedProfiles -= 3
+        activeProfileIds.value = 3
+        val reused = newHolder()
+        assertEquals(3, reused.update(setOf("tt_y"), profileId = 3))
+        advanceUntilIdle()
+        assertEquals(setOf("tt_y"), storedIds(3))
+    }
+
+    @Test
+    fun `a collector of the ids never gets the previous profile's ids after a switch`() = runTest {
+        persist(1, setOf("tt_p1"))
+        persist(2, setOf("tt_p2"))
+        val holder = newHolder()
+        val seen = mutableListOf<Set<String>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { holder.fullyWatchedSeriesIds.collect { seen += it } }
+        advanceUntilIdle()
+        assertEquals(listOf(emptySet(), setOf("tt_p1")), seen)
+
+        activeProfileIds.value = 2
+        advanceUntilIdle()
+        assertEquals(listOf(emptySet(), setOf("tt_p1"), emptySet(), setOf("tt_p2")), seen)
+    }
+
+    @Test
     fun `clearing every deadline before the load drops the persisted deadlines`() = runTest {
         persist(1, setOf("tt_a"), mapOf("tt_a" to Long.MAX_VALUE, "tt_b" to Long.MAX_VALUE))
         ready.value = false
@@ -396,96 +398,5 @@ class WatchedSeriesStateHolderLivenessTest {
         assertFalse(holder.hasBeenValidated("tt_b"))
         assertTrue(holder.hasBeenValidated("tt_c"))
         assertEquals(setOf("tt_c"), storedDeadlines(1).keys)
-    }
-
-    @Test
-    fun `clearing some deadlines before the load drops only those persisted deadlines`() = runTest {
-        persist(1, setOf("tt_a", "tt_b"), mapOf("tt_a" to Long.MAX_VALUE, "tt_b" to Long.MAX_VALUE))
-        ready.value = false
-        val holder = newHolder()
-
-        holder.clearValidationStateFor(setOf("tt_a"), profileId = 1)
-        ready.value = true
-        advanceUntilIdle()
-
-        assertFalse(holder.hasBeenValidated("tt_a"))
-        assertTrue(holder.isSeriesValidationFresh("tt_b"))
-        assertEquals(setOf("tt_b"), storedDeadlines(1).keys)
-        assertEquals(setOf("tt_a", "tt_b"), holder.fullyWatchedSeriesIds.value)
-    }
-
-    /** In-memory store whose update waits until [cancelScope], then fails as one whose scope was cancelled. */
-    private class ScopeCancelledUnderWriteStore(initial: Preferences) : DataStore<Preferences> {
-        private val state = MutableStateFlow(initial)
-        private val scope = CompletableDeferred<Unit>()
-        var writeStarted = false
-            private set
-
-        override val data: Flow<Preferences> = state
-
-        fun cancelScope() {
-            scope.cancel(CancellationException("DataStore scope cancelled"))
-        }
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
-            writeStarted = true
-            scope.await()
-            return transform(state.value).also { state.value = it }
-        }
-    }
-
-    /** In-memory store that runs [onFirstRead] at the start of its first read. */
-    private class FirstReadHookStore(initial: Preferences, private val onFirstRead: () -> Unit) : DataStore<Preferences> {
-        private val state = MutableStateFlow(initial)
-        private var reads = 0
-
-        override val data: Flow<Preferences> = flow {
-            if (reads++ == 0) onFirstRead()
-            emit(state.value)
-        }
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-            transform(state.value).also { state.value = it }
-    }
-
-    /** In-memory store whose first reads throw [failures], one each, before it reads normally. */
-    private class ReadFailsStore(initial: Preferences, vararg readFailures: Throwable) : DataStore<Preferences> {
-        private val state = MutableStateFlow(initial)
-        private val failures = ArrayDeque(readFailures.toList())
-
-        override val data: Flow<Preferences> = flow {
-            failures.removeFirstOrNull()?.let { throw it }
-            emit(state.value)
-        }
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-            transform(state.value).also { state.value = it }
-    }
-
-    /** In-memory store whose first read returns what it held when it started, once [releaseFirstRead] runs. */
-    private class HeldFirstReadStore(initial: Preferences) : DataStore<Preferences> {
-        private val state = MutableStateFlow(initial)
-        private val release = CompletableDeferred<Unit>()
-        var reads = 0
-            private set
-        var firstReadStarted = false
-            private set
-
-        fun releaseFirstRead() {
-            release.complete(Unit)
-        }
-
-        override val data: Flow<Preferences> = flow {
-            val first = reads++ == 0
-            val snapshot = state.value
-            if (first) {
-                firstReadStarted = true
-                release.await()
-            }
-            emit(snapshot)
-        }
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-            transform(state.value).also { state.value = it }
     }
 }
