@@ -3,41 +3,54 @@ package com.nuvio.tv.ui.screens.home
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.MainDispatcherRule
+import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CachedInProgressItem
 import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.data.local.CachedPremiereEnrichment
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.EpisodeShuffleProfile
 import com.nuvio.tv.data.local.EpisodeShuffleStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
-import com.nuvio.tv.data.local.MDBListSettingsDataStore
+import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.data.local.WatchProgressSource
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
 import com.nuvio.tv.domain.model.EpisodeShuffle
 import com.nuvio.tv.domain.model.EpisodeShuffleSettings
-import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.TmdbSettings
+import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import com.nuvio.tv.domain.repository.WatchProgressRepository
+import com.nuvio.tv.ui.navigation.NavSessionViewModelStoreHolder
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -45,7 +58,9 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeProfileSwitchIsolationTest {
@@ -66,32 +81,54 @@ class HomeProfileSwitchIsolationTest {
     }
 
     @Test
-    fun `CW enrichment cache explicit profileId reads and writes stay isolated across active profile switches`() =
+    fun `CW enrichment cache keys its in-memory snapshot on the written profile, not the active one`() =
         runBlocking {
             val dir = Files.createTempDirectory("cw_profile_isolation").toFile().also { tempDirs += it }
             val activeProfile = MutableStateFlow(1)
-            val context = mockk<Context>(relaxed = true) {
-                every { filesDir } returns dir
-            }
-            val profileManager = mockk<ProfileManager>(relaxed = true) {
-                every { activeProfileId } returns activeProfile
-            }
-            val cache = ContinueWatchingEnrichmentCache(context, profileManager)
+            val cache = ContinueWatchingEnrichmentCache(cacheContext(dir), cacheProfileManager(activeProfile))
 
             val p1InProgress = listOf(sampleInProgress("tt_p1", "Profile 1 Show"))
             val p1NextUp = listOf(sampleNextUp("tt_p1_next", "Profile 1 NextUp"))
             val p2InProgress = listOf(sampleInProgress("tt_p2", "Profile 2 Show"))
 
-            // Switch active profile to 2 BEFORE writing profile 1's snapshot explicitly to profileId = 1.
+            // Profile 2 is active and has its own snapshot. Profile 1's snapshot is then written
+            // explicitly while profile 2 stays active.
             activeProfile.value = 2
+            cache.saveInProgressSnapshot(p2InProgress, force = true, profileId = 2)
             cache.saveInProgressSnapshot(p1InProgress, force = true, profileId = 1)
             cache.saveNextUpSnapshot(p1NextUp, force = true, profileId = 1)
-            cache.saveInProgressSnapshot(p2InProgress, force = true, profileId = 2)
 
+            // Both files have the same length; giving them the same timestamp too leaves only the
+            // profile key to tell the in-memory copy (profile 1's rows) apart from profile 2's file.
+            val cwDir = File(dir, "cw_enrichment")
+            assertEquals(File(cwDir, "inprogress_1.json").length(), File(cwDir, "inprogress_2.json").length())
+            assertTrue(File(cwDir, "inprogress_2.json").setLastModified(File(cwDir, "inprogress_1.json").lastModified()))
+
+            assertEquals(p2InProgress, cache.getInProgressSnapshot(profileId = 2))
             assertEquals(p1InProgress, cache.getInProgressSnapshot(profileId = 1))
             assertEquals(p1NextUp, cache.getNextUpSnapshot(profileId = 1))
-            assertEquals(p2InProgress, cache.getInProgressSnapshot(profileId = 2))
             assertEquals(emptyList<CachedNextUpItem>(), cache.getNextUpSnapshot(profileId = 2))
+        }
+
+    @Test
+    fun `no-next-up seeds and premiere enrichments are saved to and read from the named profile while another is active`() =
+        runBlocking {
+            val dir = Files.createTempDirectory("cw_seed_isolation").toFile().also { tempDirs += it }
+            // The switch to profile 2 has landed by the time profile 1's writes reach the cache.
+            val cache = ContinueWatchingEnrichmentCache(cacheContext(dir), cacheProfileManager(MutableStateFlow(2)))
+            val p1Seeds = mapOf("tt_p1|1|3" to 9_999_999L)
+            val p1Premieres = listOf(CachedPremiereEnrichment(key = "tt_p1|tt_p1:1:1", episodeTitle = "Pilot"))
+
+            cache.saveNoNextUpSeeds(p1Seeds, profileId = 1)
+            cache.savePremiereEnrichments(p1Premieres, profileId = 1)
+
+            val cwDir = File(dir, "cw_enrichment")
+            assertFalse(File(cwDir, "nonextup_2.json").exists())
+            assertFalse(File(cwDir, "premieres_2.json").exists())
+            assertEquals(emptyMap<String, Long>(), cache.getNoNextUpSeeds(profileId = 2))
+            assertEquals(emptyList<CachedPremiereEnrichment>(), cache.getPremiereEnrichments(profileId = 2))
+            assertEquals(p1Seeds, cache.getNoNextUpSeeds(profileId = 1))
+            assertEquals(p1Premieres, cache.getPremiereEnrichments(profileId = 1))
         }
 
     @Test
@@ -170,6 +207,261 @@ class HomeProfileSwitchIsolationTest {
                     "Stale profile 1 CW snapshot must not mark Continue Watching resolved",
                     resolvedFlags.any { it }
                 )
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `CW disk-snapshot restore publishes nothing once another profile is active, before Home's switch handler runs`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val activeProfileId = QueuedSwitchProfileFlow(1)
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { activeProfileReady } returns MutableStateFlow(true)
+                every { this@mockk.activeProfileId } returns activeProfileId
+            }
+            // Profile 1's restore passes its first profile check, then the switch to profile 2 lands
+            // while it reads the dismissed Next Up keys. Home's collector has not been told yet (on a
+            // device it is queued on the main thread behind the restore's publish), so the restore is
+            // not cancelled: only its own profile checks can keep profile 1's rows off profile 2.
+            val switchOnDismissedKeysRead = AtomicBoolean(true)
+            val dismissedKeys = flow {
+                if (switchOnDismissedKeysRead.getAndSet(false)) activeProfileId.switchTo(2)
+                emit(emptySet<String>())
+            }
+            val cwCache = mockk<ContinueWatchingEnrichmentCache>(relaxed = true) {
+                every { cacheCleared } returns MutableStateFlow(0)
+                coEvery { getInProgressSnapshot(1) } returns listOf(sampleInProgress("tt_p1_stale", "Stale Profile 1"))
+                coEvery { getNextUpSnapshot(1) } returns emptyList()
+                coEvery { getInProgressSnapshot(2) } returns emptyList()
+                coEvery { getNextUpSnapshot(2) } returns emptyList()
+            }
+            val viewModel = newViewModel(
+                profileManager = profileManager,
+                cwEnrichmentCache = cwCache,
+                // The CW pipeline stays parked, so the restore is the only code that can publish rows.
+                watchProgressRepository = defaultWatchProgressRepository(progressProviderResolved = false),
+                dismissedNextUpKeys = dismissedKeys
+            )
+            val publishedCw = CopyOnWriteArrayList<List<ContinueWatchingItem>>()
+            val resolvedFlags = CopyOnWriteArrayList<Boolean>()
+            backgroundScope.launch {
+                viewModel._uiState.collect { state ->
+                    if (state.continueWatchingItems.isNotEmpty()) publishedCw += state.continueWatchingItems
+                }
+            }
+            backgroundScope.launch { viewModel._initialCwResolved.collect { resolvedFlags += it } }
+            try {
+                runCurrent()
+                val p1RestoreJob = viewModel.cwSnapshotRestoreJob
+                assertNotNull("profile 1 restore job must be tracked", p1RestoreJob)
+                awaitWithoutAdvancingVirtualTime { p1RestoreJob!!.join() }
+                runCurrent()
+
+                assertFalse("the restore must have read the dismissed keys", switchOnDismissedKeysRead.get())
+                assertFalse("Home has not been told of the switch yet", p1RestoreJob!!.isCancelled)
+                assertTrue(
+                    "Profile 1's restored rows must not be published once profile 2 is active",
+                    publishedCw.isEmpty() && viewModel._uiState.value.continueWatchingItems.isEmpty()
+                )
+                assertFalse(resolvedFlags.any { it })
+
+                // Home's collector now handles the switch and restores profile 2, which has no rows.
+                activeProfileId.deliver()
+                runCurrent()
+                awaitWithoutAdvancingVirtualTime { viewModel.cwSnapshotRestoreJob?.join() }
+                runCurrent()
+                assertNotSame(p1RestoreJob, viewModel.cwSnapshotRestoreJob)
+                assertTrue(publishedCw.isEmpty() && viewModel._uiState.value.continueWatchingItems.isEmpty())
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `profile switch clears the previous profile's Upcoming row with its Continue Watching row`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val activeProfileId = MutableStateFlow(1)
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { activeProfileReady } returns MutableStateFlow(true)
+                every { this@mockk.activeProfileId } returns activeProfileId
+            }
+            val viewModel = newViewModel(
+                profileManager = profileManager,
+                cwEnrichmentCache = emptyCwCache(),
+                watchProgressRepository = defaultWatchProgressRepository(progressProviderResolved = false)
+            )
+            try {
+                runCurrent()
+                val upcoming = ContinueWatchingItem.NextUp(
+                    sampleNextUpInfo("tt_p1_upcoming", "Profile 1 Upcoming").copy(hasAired = false, airDateLabel = "Fri")
+                )
+                viewModel._uiState.update {
+                    it.copy(
+                        continueWatchingItems = listOf(ContinueWatchingItem.NextUp(sampleNextUpInfo("tt_p1_next", "Profile 1 Next"))),
+                        upcomingItems = listOf(upcoming)
+                    )
+                }
+
+                activeProfileId.value = 2
+                runCurrent()
+
+                assertEquals(emptyList<ContinueWatchingItem>(), viewModel._uiState.value.continueWatchingItems)
+                assertEquals(
+                    "Profile 1's Upcoming row must not stay on profile 2's Home",
+                    emptyList<ContinueWatchingItem>(),
+                    viewModel._uiState.value.upcomingItems
+                )
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `CW pipeline cancelled by a profile switch while reading its no-next-up seeds publishes nothing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val activeProfileId = MutableStateFlow(1)
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { activeProfileReady } returns MutableStateFlow(true)
+                every { this@mockk.activeProfileId } returns activeProfileId
+            }
+            val seedsReadStarted = CompletableDeferred<Unit>()
+            val seedsReadGate = CompletableDeferred<Map<String, Long>>()
+            val cwCache = emptyCwCache().also {
+                coEvery { it.getNoNextUpSeeds(1) } coAnswers {
+                    seedsReadStarted.complete(Unit)
+                    seedsReadGate.await()
+                }
+                coEvery { it.getNoNextUpSeeds(2) } returns emptyMap()
+            }
+            val progress = MutableStateFlow(listOf(sampleMovieProgress("tt_p1_movie", "Profile 1 Movie")))
+            val watchProgressRepository = defaultWatchProgressRepository().also {
+                every { it.allProgress } returns progress
+                every { it.activeProviderContinueWatchingCutoffEpochMs(any(), any()) } returns null
+            }
+            val viewModel = newViewModel(
+                profileManager = profileManager,
+                cwEnrichmentCache = cwCache,
+                watchProgressRepository = watchProgressRepository
+            )
+            try {
+                runCurrent()
+                // Profile 1's pipeline cycle is inside its seed read, before it renders anything.
+                awaitWithoutAdvancingVirtualTime { seedsReadStarted.await() }
+                assertTrue(viewModel._uiState.value.continueWatchingItems.isEmpty())
+
+                // The switch cancels profile 1's cycle. Profile 2 has no progress.
+                activeProfileId.value = 2
+                progress.value = emptyList()
+                runCurrent()
+                seedsReadGate.complete(emptyMap())
+                runCurrent()
+
+                assertTrue(
+                    "A cycle cancelled by the switch must not publish profile 1's rows on profile 2",
+                    viewModel._uiState.value.continueWatchingItems.none { it.contentId() == "tt_p1_movie" }
+                )
+                assertFalse(viewModel._initialCwResolved.value)
+                assertNotEquals(
+                    "A cancelled cycle must not claim the no-next-up seeds for profile 1",
+                    1,
+                    viewModel.cwNoNextUpSeedsProfileId
+                )
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `every Continue Watching cache and badge write Home makes names the profile it was computed for`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Home runs profile 1. The cache and the watched-series holder already see profile 2 as
+            // active: the switch has landed between a writer's profile check and its write reaching
+            // them, as when the user switches while a write is on its way. A cache write that does
+            // not name its profile lands in a *_2.json file, and a badge write that does not name it
+            // is taken as profile 2's; the test fails if any of them does.
+            val dir = Files.createTempDirectory("cw_write_pinning").toFile().also { tempDirs += it }
+            val cache = ContinueWatchingEnrichmentCache(cacheContext(dir), cacheProfileManager(MutableStateFlow(2)))
+            val cwDir = File(dir, "cw_enrichment")
+            val holderProfiles = cacheProfileManager(MutableStateFlow(2))
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { activeProfileReady } returns MutableStateFlow(true)
+                every { activeProfileId } returns MutableStateFlow(1)
+            }
+            val progressProviderResolved = MutableStateFlow(false)
+            val progressBatchSaved = CompletableDeferred<Unit>()
+            val watchProgressRepository = defaultWatchProgressRepository().also {
+                every { it.progressProviderResolved } returns progressProviderResolved
+                every { it.allProgress } returns MutableStateFlow(listOf(sampleMovieProgress("tt_movie", "Movie")))
+                every { it.observeNextUpSeeds() } returns MutableStateFlow(listOf(sampleFinishedEpisode("tt_show", "Show")))
+                every { it.activeProviderContinueWatchingCutoffEpochMs(any(), any()) } returns null
+                every { it.shouldUseAsNextUpSeed(any(), any()) } returns true
+                coEvery { it.prepareNextUpSeed(any()) } answers { firstArg() }
+                // Every aired episode of the series is watched, so the badge pass marks it fully watched.
+                coEvery { it.getWatchedShowEpisodes() } returns mapOf("tt_show" to setOf(1 to 1))
+                coEvery { it.getShowIdSiblings() } returns emptyMap()
+                coEvery { it.saveProgressBatch(any(), any(), any()) } coAnswers {
+                    progressBatchSaved.complete(Unit)
+                    Unit
+                }
+            }
+            val watchProgressSource = MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
+            val viewModel = newViewModel(
+                profileManager = profileManager,
+                cwEnrichmentCache = cache,
+                watchProgressRepository = watchProgressRepository,
+                watchProgressSource = watchProgressSource,
+                watchedSeriesProfileManager = holderProfiles
+            )
+            try {
+                runCurrent()
+
+                // 1. A progress source change clears profile 1's snapshots (HomeViewModel's source observer).
+                watchProgressSource.value = WatchProgressSource.TRAKT
+                pumpUntil { cache.snapshotVersion.value >= 2 }
+                assertEquals(2, cache.snapshotVersion.value)
+                // The cache skips a non-forced write within 1 s of the last one; wait so the
+                // pipeline's early in-progress save below is written, not throttled.
+                Thread.sleep(1_100)
+
+                // 2. Profile 1's CW pipeline: the early in-progress save, the no-next-up seeds of a series
+                //    with no episode after the one watched, the lightweight snapshot, and the enriched
+                //    snapshot plus progress metadata once enrichment renamed the movie.
+                viewModel.cwMetaCache["movie:tt_movie"] = sampleMeta("tt_movie", "Movie (enriched)")
+                viewModel.cwMetaCache["series:tt_show"] = sampleMeta(
+                    "tt_show",
+                    "Show",
+                    videos = listOf(CwVideoSummary("tt_show:1:1", "Ep 1", "2020-01-01", null, 1, 1, "Desc 1", true))
+                )
+                progressProviderResolved.value = true
+                pumpUntil { progressBatchSaved.isCompleted }
+                pumpUntil(steps = 5) { false }
+                assertTrue("the enriched movie's metadata must be persisted", progressBatchSaved.isCompleted)
+
+                // 3. The older Next Up reconciliation's snapshot.
+                viewModel.applyConclusiveOlderNextUpResults(
+                    resolvedItems = listOf(ContinueWatchingItem.NextUp(sampleNextUpInfo("tt_older", "Older Show"))),
+                    conclusivelyProcessedContentIds = setOf("tt_older"),
+                    completedSeedsByContent = emptyMap(),
+                    nextUpFromFurthestEpisode = false,
+                    dismissedNextUpKeys = emptySet(),
+                    sortMode = ContinueWatchingSortMode.DEFAULT,
+                    pipelineProfileId = 1,
+                    persistSnapshot = true
+                )
+
+                val profile2Files = cwDir.list().orEmpty().filter { it.endsWith("_2.json") }.sorted()
+                assertEquals("No write may land in profile 2's files", emptyList<String>(), profile2Files)
+                assertTrue(File(cwDir, "nonextup_1.json").readText().contains("tt_show"))
+                assertTrue(File(cwDir, "inprogress_1.json").readText().contains("tt_movie"))
+                assertTrue(File(cwDir, "nextup_1.json").readText().contains("tt_older"))
+                coVerify(atLeast = 1) { watchProgressRepository.saveProgressBatch(any(), false, 1) }
+                coVerify(exactly = 0) { watchProgressRepository.saveProgressBatch(any(), any(), neq(1)) }
+                // The no-next-up validation and the fully-watched badge name profile 1, which the holder
+                // no longer takes; written for the active profile, they would have become profile 2's.
+                val holder = viewModel.watchedSeriesStateHolder
+                assertFalse("tt_show's validation must not be written as profile 2's", holder.hasBeenValidated("tt_show"))
+                assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
             } finally {
                 viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
             }
@@ -312,8 +604,25 @@ class HomeProfileSwitchIsolationTest {
         }
 
     @Test
-    fun `active profile change while Home's ViewModel lives drops the hero backdrop seed`() =
+    fun `ending the nav session drops the hero backdrop seed`() {
+        // A profile switch takes the main UI out of composition, which ends the nav session. The
+        // next session's Home must not be seeded with this session's backdrop.
+        HeroBackdropState.update("https://image.example/session_hero_backdrop.jpg")
+        val session = NavSessionViewModelStoreHolder()
+        session.viewModelStore
+
+        session.endSession()
+
+        assertEquals(null, HeroBackdropState.lastDisplayedUrl)
+        assertEquals(null, HeroBackdropState.currentHeroBackdropUrl)
+    }
+
+    @Test
+    fun `backstop - active profile change while Home's ViewModel lives drops the hero backdrop seed`() =
         runTest(mainDispatcherRule.dispatcher) {
+            // The app tears Home down on a profile switch, so this ViewModel normally never sees the
+            // change. The collector's reset is a backstop for a change it does see, e.g. a profile
+            // deleted on another device while Home is open.
             val profile2Backdrop = "https://image.example/profile2_hero_backdrop.jpg"
             val activeProfileId = MutableStateFlow(2)
             val profileManager = mockk<ProfileManager>(relaxed = true) {
@@ -328,8 +637,6 @@ class HomeProfileSwitchIsolationTest {
                 runCurrent()
                 assertEquals(profile2Backdrop, HeroBackdropState.lastDisplayedUrl)
 
-                // The active profile changes without ending the session, e.g. it was deleted on
-                // another device and the sync fell back to profile 1.
                 activeProfileId.value = 1
                 runCurrent()
 
@@ -339,6 +646,30 @@ class HomeProfileSwitchIsolationTest {
                 viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
             }
         }
+
+    /**
+     * Active profile whose new value is readable before Home's collector is told of it, as on a device
+     * when the switch is still queued on the main thread behind other work. [deliver] tells collectors.
+     */
+    private class QueuedSwitchProfileFlow(initial: Int) : StateFlow<Int> {
+        private val delivered = MutableStateFlow(initial)
+
+        @Volatile
+        private var current = initial
+
+        override val value: Int get() = current
+        override val replayCache: List<Int> get() = listOf(current)
+
+        override suspend fun collect(collector: FlowCollector<Int>): Nothing = delivered.collect(collector)
+
+        fun switchTo(profileId: Int) {
+            current = profileId
+        }
+
+        fun deliver() {
+            delivered.value = current
+        }
+    }
 
     private fun shuffleProfile(profileId: Int) = EpisodeShuffleProfile(
         profileId = profileId,
@@ -352,6 +683,36 @@ class HomeProfileSwitchIsolationTest {
         }
     }
 
+    /**
+     * The pipeline hops to real IO threads, so virtual time is advanced in small steps while they run,
+     * until [done] or [steps] steps (at least 8 s of real time with the default) have passed.
+     */
+    private fun TestScope.pumpUntil(steps: Int = 400, done: () -> Boolean) {
+        repeat(steps) {
+            if (done()) return
+            advanceTimeBy(100)
+            runCurrent()
+            Thread.sleep(20)
+        }
+    }
+
+    private fun cacheContext(dir: File): Context = mockk(relaxed = true) {
+        every { filesDir } returns dir
+    }
+
+    private fun cacheProfileManager(activeProfileId: MutableStateFlow<Int>): ProfileManager = mockk(relaxed = true) {
+        every { this@mockk.activeProfileId } returns activeProfileId
+    }
+
+    private fun emptyCwCache(): ContinueWatchingEnrichmentCache = mockk(relaxed = true) {
+        every { cacheCleared } returns MutableStateFlow(0)
+        every { snapshotVersion } returns MutableStateFlow(0)
+        coEvery { getInProgressSnapshot(any()) } returns emptyList()
+        coEvery { getNextUpSnapshot(any()) } returns emptyList()
+        coEvery { getNoNextUpSeeds(any()) } returns emptyMap()
+        coEvery { getPremiereEnrichments(any()) } returns emptyList()
+    }
+
     private fun defaultWatchProgressRepository(
         progressProviderResolved: Boolean = true
     ): WatchProgressRepository = mockk(relaxed = true) {
@@ -362,6 +723,72 @@ class HomeProfileSwitchIsolationTest {
         every { observeNextUpSeeds() } returns MutableStateFlow(emptyList())
         every { observeWatchedMovieIds() } returns MutableStateFlow(emptySet())
     }
+
+    private fun sampleMovieProgress(contentId: String, name: String) = WatchProgress(
+        contentId = contentId,
+        contentType = "movie",
+        name = name,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = contentId,
+        season = null,
+        episode = null,
+        episodeTitle = null,
+        position = 30_000L,
+        duration = 120_000L,
+        lastWatched = 2_000L
+    )
+
+    private fun sampleFinishedEpisode(contentId: String, name: String) = WatchProgress(
+        contentId = contentId,
+        contentType = "series",
+        name = name,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "$contentId:1:1",
+        season = 1,
+        episode = 1,
+        episodeTitle = "Ep 1",
+        position = 120_000L,
+        duration = 120_000L,
+        lastWatched = 1_000L,
+        progressPercent = 100f
+    )
+
+    private fun sampleMeta(id: String, name: String, videos: List<CwVideoSummary> = emptyList()) = CwMetaSummary(
+        id = id,
+        name = name,
+        poster = null,
+        backdropUrl = null,
+        logo = null,
+        description = null,
+        genres = emptyList(),
+        releaseInfo = null,
+        imdbRating = null,
+        language = null,
+        country = null,
+        videos = videos
+    )
+
+    private fun sampleNextUpInfo(contentId: String, name: String) = NextUpInfo(
+        contentId = contentId,
+        contentType = "series",
+        name = name,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "$contentId:1:2",
+        season = 1,
+        episode = 2,
+        episodeTitle = "Ep 2",
+        thumbnail = null,
+        lastWatched = 1_000L,
+        sortTimestamp = 1_000L,
+        seedSeason = 1,
+        seedEpisode = 1
+    )
 
     private fun sampleInProgress(contentId: String, name: String) = CachedInProgressItem(
         contentId = contentId,
@@ -403,6 +830,16 @@ class HomeProfileSwitchIsolationTest {
         sortTimestamp = 1_000L
     )
 
+    /** In-memory stores, so no DataStore write can outlive the test and touch a deleted directory. */
+    private fun inMemoryStoreFactory(): ProfileDataStoreFactory {
+        val stores = ConcurrentHashMap<Pair<Int, String>, TestPreferencesStore>()
+        return mockk {
+            every { get(any(), any()) } answers {
+                stores.computeIfAbsent(firstArg<Int>() to secondArg<String>()) { TestPreferencesStore() }
+            }
+        }
+    }
+
     private fun newViewModel(
         profileManager: ProfileManager,
         cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk(relaxed = true) {
@@ -411,17 +848,12 @@ class HomeProfileSwitchIsolationTest {
         episodeShuffleStore: EpisodeShuffleStore = mockk(relaxed = true) {
             every { profiles } returns MutableStateFlow(EpisodeShuffleProfile(profileId = 1, available = false))
         },
-        watchProgressRepository: WatchProgressRepository = defaultWatchProgressRepository()
+        watchProgressRepository: WatchProgressRepository = defaultWatchProgressRepository(),
+        dismissedNextUpKeys: Flow<Set<String>> = MutableStateFlow(emptySet()),
+        watchProgressSource: MutableStateFlow<WatchProgressSource> = MutableStateFlow(WatchProgressSource.NUVIO_SYNC),
+        watchedSeriesProfileManager: ProfileManager = profileManager
     ): HomeViewModel {
-        val dir = Files.createTempDirectory("home_profile_iso_ws").toFile().also { tempDirs += it }
-        val storeContext = mockk<Context>(relaxed = true) {
-            every { applicationContext } returns this
-            every { filesDir } returns dir
-        }
-        val watchedSeriesHolder = WatchedSeriesStateHolder(
-            com.nuvio.tv.data.local.ProfileDataStoreFactory(storeContext),
-            profileManager
-        )
+        val watchedSeriesHolder = WatchedSeriesStateHolder(inMemoryStoreFactory(), watchedSeriesProfileManager)
         val layoutPrefs = mockk<LayoutPreferenceDataStore>(relaxed = true) {
             every { heroCatalogSelections } returns MutableStateFlow(emptyList())
             every { showUnairedNextUp } returns MutableStateFlow(true)
@@ -433,9 +865,9 @@ class HomeProfileSwitchIsolationTest {
             )
         }
         val traktPrefs = mockk<TraktSettingsDataStore>(relaxed = true) {
-            every { watchProgressSource } returns MutableStateFlow(com.nuvio.tv.data.local.WatchProgressSource.NUVIO_SYNC)
+            every { this@mockk.watchProgressSource } returns watchProgressSource
             every { continueWatchingDaysCap } returns MutableStateFlow(TraktSettingsDataStore.CONTINUE_WATCHING_DAYS_CAP_ALL)
-            every { dismissedNextUpKeys } returns MutableStateFlow(emptySet())
+            every { this@mockk.dismissedNextUpKeys } returns dismissedNextUpKeys
         }
         val addonRepository = mockk<com.nuvio.tv.domain.repository.AddonRepository>(relaxed = true) {
             every { getInstalledAddons() } returns MutableStateFlow(emptyList())

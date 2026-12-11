@@ -7,9 +7,12 @@ import com.nuvio.tv.core.profile.ProfileManager
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
@@ -68,6 +71,53 @@ class WatchedSeriesStateHolderProfileTest {
 
         assertEquals(setOf("tt0000002"), holder.fullyWatchedSeriesIds.value)
         org.junit.Assert.assertTrue(holder.hasBeenValidated("tt0000002"))
+    }
+
+    @Test
+    fun `a write computed for profile 1 after the switch to profile 2 reaches neither profile 2's memory nor its load`() = runTest {
+        val idsKey = stringSetPreferencesKey("fully_watched_ids")
+        factory.get(1, "watched_series_cache").edit { it[idsKey] = setOf("tt_p1") }
+        factory.get(2, "watched_series_cache").edit { it[idsKey] = setOf("tt_p2") }
+        holder.loadFromDisk(profileId = 1)
+
+        // Home's switch handler: profile 2 becomes active and the in-memory state is cleared.
+        activeProfileFlow.value = 2
+        holder.clearInMemory()
+        // Profile 1's pipeline outlived the switch and publishes badges built from profile 1's ids.
+        holder.updateWithValidation(
+            ids = setOf("tt_p1", "tt_p1_new"),
+            validatedIds = setOf("tt_p1_new"),
+            profileId = 1
+        )
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+
+        holder.loadFromDisk(profileId = 2)
+
+        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_p1_new"))
+        assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
+        assertEquals(setOf("tt_p1"), factory.get(1, "watched_series_cache").data.first()[idsKey])
+    }
+
+    @Test
+    fun `a write for the new profile is dropped while memory still holds the previous profile's ids`() = runTest {
+        val idsKey = stringSetPreferencesKey("fully_watched_ids")
+        factory.get(1, "watched_series_cache").edit { it[idsKey] = setOf("tt_p1") }
+        factory.get(2, "watched_series_cache").edit { it[idsKey] = setOf("tt_p2") }
+        holder.loadFromDisk(profileId = 1)
+
+        // Profile 2 is active, but Home has not cleared profile 1's ids yet. A writer that takes the
+        // active profile adds to the ids it reads, so it would put profile 1's ids into profile 2.
+        activeProfileFlow.value = 2
+        assertNull(holder.update(holder.fullyWatchedSeriesIds.value + "tt_new"))
+        holder.updateWithValidation(holder.fullyWatchedSeriesIds.value + "tt_new", setOf("tt_new"))
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+
+        holder.loadFromDisk(profileId = 2)
+
+        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_new"))
+        assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

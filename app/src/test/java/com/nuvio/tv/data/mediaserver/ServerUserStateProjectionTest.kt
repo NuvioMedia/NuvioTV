@@ -414,10 +414,9 @@ class ServerUserStateProjectionTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun eventImmediatelyAfterProfileSwitchWritesToEventProfileWhenActiveProfileStateFlowLags() = kotlinx.coroutines.test.runTest {
-        server.first.setImportWatchState(connection.id, true)
-
         // StateFlows STILL lag at profile 1 right after setActiveProfile(2), while DataStore already persists 2.
-        // Every read and write must target the event's profile 2, never the lagging activeProfileId=1.
+        // The server repository has profile 2's connections loaded, as it has when it tagged the event
+        // with profile 2. Every read and write must target profile 2, never the lagging activeProfileId=1.
         val laggingActiveProfile = MutableStateFlow(1)
         val laggingResolvedProfile = MutableStateFlow<Int?>(1)
 
@@ -434,7 +433,7 @@ class ServerUserStateProjectionTest {
 
         val localProjection = ServerUserStateProjection(
             catalog = mockk(relaxed = true),
-            repository = server.first,
+            repository = repositoryOnProfile(2),
             watchProgressRepository = localProgressRepo,
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
@@ -460,6 +459,53 @@ class ServerUserStateProjectionTest {
         coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), 1) }
         coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), 1) }
     }
+
+    @Test
+    fun eventIsDroppedWhileTheRepositoryHasAnotherProfilesConnectionsLoaded() = runBlocking {
+        // Profile 1 is active and persisted again, but the server repository still has profile 2's
+        // connections loaded. Profile 2's connection has the same id and imports watch state; that
+        // says nothing about profile 1's, so profile 1's details must not be mirrored with it.
+        val localWatchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true)
+        val localProgressPrefs = mockk<WatchProgressPreferences>()
+        val localProgressRepo = mockk<WatchProgressRepository>(relaxed = true)
+        every { localWatchedPrefs.getWatchedEpisodesForContent(seriesId, 1) } returns flowOf(emptySet())
+        every { localProgressPrefs.getEpisodeProgress(seriesId, 1, 2, 1) } returns flowOf(null)
+        val localProjection = ServerUserStateProjection(
+            catalog = mockk(relaxed = true),
+            repository = repositoryOnProfile(2),
+            watchProgressRepository = localProgressRepo,
+            watchProgressPreferences = localProgressPrefs,
+            watchedItemsPreferences = localWatchedPrefs,
+            profileManager = mockk {
+                every { activeProfileId } returns MutableStateFlow(1)
+                every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
+                coEvery { currentPersistedActiveProfileId() } returns 1
+            }
+        )
+        val details = ServerItemDetails(
+            meta = meta(seriesId, ServerMediaKind.SERIES, "Show"),
+            externalIds = TrackingExternalIds(),
+            userStates = listOf(state(1, played = true), state(2, played = false, positionMs = 30_000L))
+        )
+
+        localProjection.apply(ServerDetailsLoadedEvent(profileId = 1, details = details))
+
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), any()) }
+        coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
+        coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
+    }
+
+    /** A repository with [profileId]'s connections loaded, holding [connection] with watch-state import on. */
+    private fun repositoryOnProfile(profileId: Int): ServerRepository =
+        ServerRepository(
+            persistence = MemoryServerPersistence(),
+            providers = listOf(FakeServerProvider()),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            initialProfileId = profileId
+        ).apply {
+            store(connection, token = "token")
+            setImportWatchState(connection.id, true)
+        }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
