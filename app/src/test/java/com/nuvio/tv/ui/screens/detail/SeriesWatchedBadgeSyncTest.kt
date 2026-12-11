@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -199,14 +200,15 @@ class SeriesWatchedBadgeSyncTest {
             evaluations++
             SeriesWatchedBadge(setOf("tt_x"), allWatched, episodesProfileId = 1)
         }
-        advanceUntilIdle()
+        runCurrent()
+        advanceTimeBy(SeriesWatchedBadgeSync.COMPLETE_EPISODES_WAIT_MS - 1)
         assertEquals("evaluated before the provider's remote progress loaded", 0, evaluations)
         assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
 
         // Trakt's history is in: every episode is watched.
         allWatched = true
         remoteProgressLoaded.value = true
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(1, evaluations)
         assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)

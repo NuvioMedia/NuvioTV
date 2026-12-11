@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
@@ -31,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -45,12 +47,14 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Details' series badge sync against the real progress repository, watched-series holder and Simkl provider:
- * it removes a badge only once the profile's own provider has finished its first load.
+ * it never waits forever, adds a badge whatever the provider's state, and removes one or gives a fresh
+ * deadline only once the profile's own provider has finished its first load.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeriesWatchedBadgeSyncCompletenessTest {
     private val feature = "watched_series_cache"
     private val idsKey = stringSetPreferencesKey("fully_watched_ids")
+    private val revalidateKey = stringPreferencesKey("revalidate_after")
     private val activeProfileIds = MutableStateFlow(1)
     private val stores = ConcurrentHashMap<Int, DataStore<Preferences>>()
     private val factory = mockk<ProfileDataStoreFactory> {
@@ -131,8 +135,74 @@ class SeriesWatchedBadgeSyncCompletenessTest {
 
     private suspend fun storedIds(profileId: Int): Set<String>? = factory.get(profileId, feature).data.first()[idsKey]
 
+    private suspend fun storedDeadlines(profileId: Int): String? =
+        factory.get(profileId, feature).data.first()[revalidateKey]
+
     private fun badge(id: String, allWatched: Boolean, profileId: Int) =
         SeriesWatchedBadge(setOf(id), allWatched, episodesProfileId = profileId)
+
+    @Test
+    fun `a mark while Simkl reports an error still badges the series and the sync ends`() = runTest {
+        // Simkl is the source and connected, but its refresh failed (e.g. offline): its remote progress never
+        // counts as loaded.
+        source(1, WatchProgressSource.SIMKL)
+        activeProfileSource.value = WatchProgressSource.SIMKL
+        simklSync.value = SimklSyncState(hasLoaded = true, errorMessage = "offline")
+        stores[1] = TestPreferencesStore(saved("tt_a"))
+        val repository = repository()
+        val holder = newHolder()
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, repository)
+        advanceUntilIdle()
+        assertFalse(repository.observeRemoteProgressLoaded(1).first())
+
+        // Every episode is marked watched on Details.
+        sync.sync { badge("tt_x", allWatched = true, profileId = 1) }
+        advanceUntilIdle()
+
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
+        assertTrue("the sync is still waiting", screen.coroutineContext.job.children.none { it.isActive })
+        screen.cancel()
+    }
+
+    @Test
+    fun `before the provider's first load a sync neither removes a badge nor gives a fresh deadline`() = runTest {
+        // Simkl is the source and its first load is not in: Details shows the local episodes only.
+        source(1, WatchProgressSource.SIMKL)
+        activeProfileSource.value = WatchProgressSource.SIMKL
+        simklSync.value = SimklSyncState(isLoading = true)
+        stores[1] = TestPreferencesStore(saved("tt_a", "tt_x"))
+        val repository = repository()
+        val holder = newHolder()
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, repository)
+        advanceUntilIdle()
+
+        // Not every local episode of the badged tt_x is watched.
+        sync.sync { badge("tt_x", allWatched = false, profileId = 1) }
+        advanceUntilIdle()
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
+        assertFalse(holder.hasBeenValidated("tt_x"))
+
+        // Another series is marked fully watched: it is badged, without a deadline, so Home still re-checks it.
+        sync.sync { badge("tt_y", allWatched = true, profileId = 1) }
+        advanceUntilIdle()
+        assertEquals(setOf("tt_a", "tt_x", "tt_y"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x", "tt_y"), storedIds(1))
+        assertFalse(holder.hasBeenValidated("tt_y"))
+        assertEquals(null, storedDeadlines(1))
+
+        // Simkl's first load lands and tt_x is still not fully watched: now it is removed and re-validated.
+        simklSync.value = SimklSyncState(hasLoaded = true)
+        sync.sync { badge("tt_x", allWatched = false, profileId = 1) }
+        advanceUntilIdle()
+        assertEquals(setOf("tt_a", "tt_y"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_y"), storedIds(1))
+        assertTrue(holder.isSeriesValidationFresh("tt_x"))
+        screen.cancel()
+    }
 
     @Test
     fun `a profile whose own provider is not resolved yet gets no removal though profile 1's resolved to none`() =
