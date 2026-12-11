@@ -42,9 +42,12 @@ class WatchedSeriesStateHolderProfileTest {
             every { get(any(), any()) } answers {
                 stores.computeIfAbsent(firstArg<Int>() to secondArg<String>()) { TestPreferencesStore() }
             }
+            every { isProfileDeleted(any()) } returns false
         }
+        // Not ready: the holder does not load by itself, so these tests drive every load explicitly.
         val profileManager = mockk<ProfileManager> {
             every { activeProfileId } returns activeProfileFlow
+            every { activeProfileReady } returns MutableStateFlow(false)
         }
         holder = WatchedSeriesStateHolder(factory, profileManager)
     }
@@ -79,7 +82,8 @@ class WatchedSeriesStateHolderProfileTest {
         holder.loadFromDisk(profileId = 1)
         holder.loadFromDisk(profileId = 1)
 
-        assertEquals(setOf("tt0000002"), holder.fullyWatchedSeriesIds.value)
+        // The write made before the load is applied on top of the persisted ids, not instead of them.
+        assertEquals(setOf("tt0000001", "tt0000002"), holder.fullyWatchedSeriesIds.value)
         org.junit.Assert.assertTrue(holder.hasBeenValidated("tt0000002"))
     }
 
@@ -114,7 +118,8 @@ class WatchedSeriesStateHolderProfileTest {
         activeProfileFlow.value = 2
         assertNull(holder.update(holder.fullyWatchedSeriesIds.value + "tt_new"))
         holder.updateWithValidation(holder.fullyWatchedSeriesIds.value + "tt_new", setOf("tt_new"))
-        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+        // Profile 1's ids are still in memory but hidden: readers never get another profile's ids.
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
 
         holder.loadFromDisk(profileId = 2)
         assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
@@ -128,8 +133,12 @@ class WatchedSeriesStateHolderProfileTest {
         val gate = CompletableDeferred<Preferences>()
         val gatedFactory = mockk<ProfileDataStoreFactory> {
             every { get(1, "watched_series_cache") } returns storeReading(flow { emit(gate.await()) })
+            every { isProfileDeleted(any()) } returns false
         }
-        val gatedHolder = WatchedSeriesStateHolder(gatedFactory, mockk { every { activeProfileId } returns activeProfileFlow })
+        val gatedHolder = WatchedSeriesStateHolder(gatedFactory, mockk {
+            every { activeProfileId } returns activeProfileFlow
+            every { activeProfileReady } returns MutableStateFlow(false)
+        })
 
         val loadJob = launch(UnconfinedTestDispatcher(testScheduler)) { gatedHolder.loadFromDisk(profileId = 1) }
         gatedHolder.clearInMemory()

@@ -1962,15 +1962,21 @@ class MetaDetailsViewModel @Inject constructor(
             key in watchedEpisodes || progressMap[key]?.isCompleted() == true
         }
 
-        val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
         val allIds = buildSet {
             add(contentId)
             meta.id.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
             itemId.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
         }
-        val updated = if (allWatched) current + allIds else current - allIds
-        if (updated != current) {
-            watchedSeriesStateHolder.updateWithValidation(updated, allIds)
+        // Changes the profile's saved badge ids only once they are loaded: Details can open before
+        // Home has run (e.g. after a process restore), and a removal needs the saved ids to apply to.
+        val profileId = profileManager.activeProfileId.value
+        viewModelScope.launch {
+            watchedSeriesStateHolder.awaitLoaded(profileId)
+            val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
+            val updated = if (allWatched) current + allIds else current - allIds
+            if (updated != current) {
+                watchedSeriesStateHolder.updateWithValidation(updated, allIds, profileId = profileId)
+            }
         }
         _uiState.update { state ->
             if (state.isMovieWatched == allWatched) state else state.copy(isMovieWatched = allWatched)

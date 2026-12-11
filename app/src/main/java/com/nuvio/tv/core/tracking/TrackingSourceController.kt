@@ -109,7 +109,8 @@ class TrackingSourceController @Inject constructor(
                 }
             }
             watchedItemsPreferences.clearAllKeepingPendingProviderMarks(profileId)
-            watchedSeriesStateHolder.update(emptySet(), profileId)
+            // Straight to [profileId]'s store: a switch during the clears above must not skip it.
+            watchedSeriesStateHolder.clearStoredIds(profileId)
             // The provider refreshes whichever profile is active, so only while that is still [profileId].
             if (profileManager.activeProfileId.value == profileId) {
                 provider.refresh(TrackingRefreshIntent.USER_INITIATED)
