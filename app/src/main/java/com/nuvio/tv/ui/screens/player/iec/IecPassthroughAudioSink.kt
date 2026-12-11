@@ -106,6 +106,7 @@ internal class IecPassthroughAudioSink(
     private var heldTooLong: Boolean = false
     private var capHeadFrames: Long = -1L
     private var capHeadMovedNanos: Long = HEAD_NOT_MOVED
+    private var adaptiveCapFrames: Long = 0L
     @Volatile
     private var keepAliveThread: Thread? = null
     private var lastHealthNanos: Long = 0L
@@ -967,49 +968,14 @@ internal class IecPassthroughAudioSink(
                             return@synchronized if (fillerWriteCode == WRITE_ERROR_DEAD_OBJECT) fillerWriteCode else 0
                         }
                         val head = track.playbackHeadFrames()
+                        val moving = headMoving(track, head)
                         val queued = writtenFrames - head
-                        if (queued >= keepAliveCapFrames(track) && headMoving(head)) {
+                        if (queued >= keepAliveCapFrames(track) && moving) {
                             capHeld = true
                             return@synchronized 0
                         }
                     }
-                    if (pendingOffset == 0 && activeResumedFrame == null &&
-                        mode == Mode.TRUEHD && trueHdSilenceEnabled &&
-                        (silenceRunActive || resumeSanitizeRemaining > 0) &&
-                        frame.size == TrueHdMatPacker.MAT_BUFFER_SIZE
-                    ) {
-                        val scratch = resumeSanitizeScratch
-                            ?: ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE).also { resumeSanitizeScratch = it }
-                        activeResumedFoundMajor = TrueHdMatPacker.sanitizeUntilMajorSync(
-                            src = frame,
-                            dst = scratch,
-                            iecSwapped = track.payload != HbrPayload.MAT
-                        )
-                        activeResumedFrame = scratch
-                    }
-                    val source = activeResumedFrame ?: frame
-                    val count = track.write(source, pendingOffset, source.size - pendingOffset)
-                    if (count > 0) {
-                        if (pendingOffset == 0) {
-                            if (activeResumedFrame != null) {
-                                val budget = if (silenceRunActive) {
-                                    MAX_RESUME_SANITIZE_FRAMES
-                                } else {
-                                    resumeSanitizeRemaining
-                                }
-                                resumeSanitizeRemaining = if (activeResumedFoundMajor) {
-                                    0
-                                } else {
-                                    (budget - 1).coerceAtLeast(0)
-                                }
-                            }
-                            if (silenceRunActive) resetTrueHdSilenceForNextHold(track)
-                        }
-                        pendingOffset += count
-                        writtenBytes += count
-                        if (pendingOffset == frame.size) realEndBytes = writtenBytes
-                    }
-                    count
+                    writeContentChunkLocked(track, frame)
                 }
                 if (written == WRITE_ERROR_DEAD_OBJECT) return reopenAfterDeadOutput(stallIsFatal)
                 if (written < 0) {
@@ -1233,15 +1199,42 @@ internal class IecPassthroughAudioSink(
             // A content frame half written by the playback thread must not be split by filler.
             if (pendingOffset > 0) return
             var written = 0
+            var liveInjected = false
+            var liveQueuedMs = 0L
             do {
                 if (fillerOffset == 0) {
-                    val queued = writtenFrames - track.playbackHeadFrames()
+                    val head = track.playbackHeadFrames()
+                    if (playing) headMoving(track, head)
+                    val queued = writtenFrames - head
                     val lowWater = if (playing) {
                         keepAlivePlayingLowWaterFrames(track)
                     } else {
                         keepAliveLowWaterFrames(track)
                     }
-                    if (queued >= lowWater) return
+                    if (queued >= lowWater) break
+                    // During live playback, drain ready content frames instead of injecting silence ahead of them.
+                    if (playing && pendingFrames.isNotEmpty()) {
+                        var drained = 0
+                        while (pendingFrames.isNotEmpty() && drained < FILLER_FRAMES_PER_TICK) {
+                            val curHead = track.playbackHeadFrames()
+                            val curQueued = writtenFrames - curHead
+                            if (curQueued >= lowWater) break
+                            val frame = pendingFrames.first()
+                            val count = writeContentChunkLocked(track, frame)
+                            if (count <= 0) break
+                            if (pendingOffset == frame.size) {
+                                completeContentFrame(track)
+                                drained++
+                            } else {
+                                return
+                            }
+                        }
+                        if (drained > 0 || pendingFrames.isNotEmpty()) break
+                    }
+                    if (playing && !liveInjected) {
+                        liveInjected = true
+                        liveQueuedMs = queued * 1000L / track.sampleRate
+                    }
                     trueHdFeeder?.let { feeder ->
                         if (!fillerFramePending) {
                             feeder.recycleFrame(fillerFrame)
@@ -1250,10 +1243,61 @@ internal class IecPassthroughAudioSink(
                         }
                     }
                 }
-                if (!writeFiller(track, whole = true)) return
+                if (!writeFiller(track, whole = true)) break
                 written++
             } while (written < FILLER_FRAMES_PER_TICK)
+            if (liveInjected && written > 0) {
+                expandAdaptiveCap(
+                    track = track,
+                    targetFrames = keepAliveCapFrames(track) + KEEP_ALIVE_ADAPTIVE_STEP_MS * track.sampleRate / 1000L,
+                    reason = "live_inject"
+                )
+                val capMs = keepAliveCapFrames(track) * 1000L / track.sampleRate
+                onDiagnosticEvent?.invoke(
+                    "iec_keepalive_live_inject queuedMs=$liveQueuedMs frames=$written capMs=$capMs"
+                )
+            }
         }
+    }
+
+    private fun writeContentChunkLocked(track: IecAudioTrack, frame: ByteArray): Int {
+        if (pendingOffset == 0 && activeResumedFrame == null &&
+            mode == Mode.TRUEHD && trueHdSilenceEnabled &&
+            (silenceRunActive || resumeSanitizeRemaining > 0) &&
+            frame.size == TrueHdMatPacker.MAT_BUFFER_SIZE
+        ) {
+            val scratch = resumeSanitizeScratch
+                ?: ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE).also { resumeSanitizeScratch = it }
+            activeResumedFoundMajor = TrueHdMatPacker.sanitizeUntilMajorSync(
+                src = frame,
+                dst = scratch,
+                iecSwapped = track.payload != HbrPayload.MAT
+            )
+            activeResumedFrame = scratch
+        }
+        val source = activeResumedFrame ?: frame
+        val count = track.write(source, pendingOffset, source.size - pendingOffset)
+        if (count > 0) {
+            if (pendingOffset == 0) {
+                if (activeResumedFrame != null) {
+                    val budget = if (silenceRunActive) {
+                        MAX_RESUME_SANITIZE_FRAMES
+                    } else {
+                        resumeSanitizeRemaining
+                    }
+                    resumeSanitizeRemaining = if (activeResumedFoundMajor) {
+                        0
+                    } else {
+                        (budget - 1).coerceAtLeast(0)
+                    }
+                }
+                if (silenceRunActive) resetTrueHdSilenceForNextHold(track)
+            }
+            pendingOffset += count
+            writtenBytes += count
+            if (pendingOffset == frame.size) realEndBytes = writtenBytes
+        }
+        return count
     }
 
     /** Completes a half-written content frame so that filler, or the next seek's content, starts on a burst boundary. */
@@ -1343,14 +1387,50 @@ internal class IecPassthroughAudioSink(
     }
 
     // By default a started AudioTrack only plays once its buffer is full, so the queue cap only holds while the head
-    // has moved within the last KEEP_ALIVE_HEAD_IDLE_NANOS.
-    private fun headMoving(head: Long): Boolean {
+    // has moved within the last KEEP_ALIVE_HEAD_IDLE_NANOS. Also observes coarse HAL DMA steps during live playback
+    // and widens the content cap automatically so large DMA bursts never trip live keep-alive.
+    private fun headMoving(track: IecAudioTrack, head: Long): Boolean {
         val now = nanoTime()
         if (head != capHeadFrames) {
-            if (capHeadFrames >= 0L) capHeadMovedNanos = now
+            val prevHead = capHeadFrames
+            val prevMoved = capHeadMovedNanos
+            if (prevHead >= 0L) {
+                capHeadMovedNanos = now
+                if (playing && prevHead > 0L && head > prevHead && prevMoved != HEAD_NOT_MOVED) {
+                    val stepFrames = head - prevHead
+                    val stepMs = stepFrames * 1000L / track.sampleRate
+                    val elapsedMs = (now - prevMoved) / 1_000_000L
+                    if (stepMs >= KEEP_ALIVE_COARSE_DMA_STEP_MS &&
+                        stepMs <= KEEP_ALIVE_MAX_CAP_MS &&
+                        elapsedMs in 0L..(stepMs / 2L)
+                    ) {
+                        val target = stepFrames + KEEP_ALIVE_DMA_HEADROOM_MS * track.sampleRate / 1000L
+                        expandAdaptiveCap(track, target, reason = "dma_step_${stepMs}ms")
+                    }
+                }
+            }
             capHeadFrames = head
         }
         return capHeadMovedNanos != HEAD_NOT_MOVED && now - capHeadMovedNanos < KEEP_ALIVE_HEAD_IDLE_NANOS
+    }
+
+    private fun expandAdaptiveCap(track: IecAudioTrack, targetFrames: Long, reason: String) {
+        val maxCap = maxAdaptiveCapFrames(track)
+        val clamped = minOf(targetFrames, maxCap)
+        val current = keepAliveCapFrames(track)
+        if (clamped <= current) return
+        adaptiveCapFrames = clamped
+        val capMs = clamped * 1000L / track.sampleRate
+        onDiagnosticEvent?.invoke("iec_keepalive_cap_expanded capMs=$capMs reason=$reason")
+    }
+
+    private fun maxAdaptiveCapFrames(track: IecAudioTrack): Long {
+        if (track.frameSizeBytes <= 0 || track.sampleRate <= 0) return 0L
+        val fillerBytes = fillerFrame.size.takeIf { it > 0 } ?: TrueHdMatPacker.MAT_BUFFER_SIZE
+        val bufferFrames = track.bufferSizeBytes.toLong() / track.frameSizeBytes
+        val fillerFrames = fillerBytes.toLong() / track.frameSizeBytes
+        val ceiling = KEEP_ALIVE_MAX_CAP_MS * track.sampleRate / 1000L
+        return minOf(ceiling, (bufferFrames - fillerFrames).coerceAtLeast(0L))
     }
 
     private fun awaitHeadMove() {
@@ -1364,8 +1444,11 @@ internal class IecPassthroughAudioSink(
         "queuedMs=$queuedMs filler=$fillerFramesWritten"
     }
 
-    private fun keepAliveCapFrames(track: IecAudioTrack): Long =
-        keepAliveWindow?.capFrames ?: (KEEP_ALIVE_CAP_MS * track.sampleRate / 1000L)
+    private fun keepAliveCapFrames(track: IecAudioTrack): Long {
+        val base = keepAliveWindow?.capFrames ?: (KEEP_ALIVE_CAP_MS * track.sampleRate / 1000L)
+        if (adaptiveCapFrames <= base) return base
+        return minOf(adaptiveCapFrames, maxAdaptiveCapFrames(track)).coerceAtLeast(base)
+    }
 
     private fun keepAliveLowWaterFrames(track: IecAudioTrack): Long =
         keepAliveWindow?.lowWaterFrames ?: (KEEP_ALIVE_LOW_WATER_MS * track.sampleRate / 1000L)
@@ -1602,6 +1685,7 @@ internal class IecPassthroughAudioSink(
                 fillerFramesWritten = 0L
                 heldSinceNanos = NOT_HELD
                 heldTooLong = false
+                adaptiveCapFrames = 0L
                 awaitHeadMove()
             }
             iecBufferSizeBytes = 0
@@ -1662,6 +1746,10 @@ internal class IecPassthroughAudioSink(
         // Content queued in the track while playing; what is left of it after a seek plays out first.
         internal const val MAX_TRUEHD_LEAD_IN_US = 250_000L
         internal const val KEEP_ALIVE_CAP_MS = 120L
+        internal const val KEEP_ALIVE_MAX_CAP_MS = 320L
+        internal const val KEEP_ALIVE_COARSE_DMA_STEP_MS = 40L
+        internal const val KEEP_ALIVE_DMA_HEADROOM_MS = 100L
+        internal const val KEEP_ALIVE_ADAPTIVE_STEP_MS = 60L
         // Below this while paused/seeking the keep-alive adds filler frames so the output never runs dry.
         internal const val KEEP_ALIVE_LOW_WATER_MS = 80L
         // Lower emergency threshold while actively playing so normal 40-80 ms playback-thread or HAL DMA

@@ -367,6 +367,11 @@ class IecKeepAliveTest {
 
         sink.keepAliveTick()
         assertFalse("enough queued, no filler", track.writes.last().filler)
+        // First low-water dip drains any ready pending content frame before resorting to filler.
+        track.playHead = track.written - FRAME
+        sink.keepAliveTick()
+        assertFalse("ready pending content is drained before filler", track.writes.last().filler)
+        // Once pending content is exhausted and the playback thread is still late, filler covers the stall.
         track.playHead = track.written - FRAME
         sink.keepAliveTick()
         assertTrue("the playback thread is late, filler covers the gap", track.writes.last().filler)
@@ -1472,6 +1477,107 @@ class IecKeepAliveTest {
         assertEquals("normal track pause used when keep-alive is off", 1, track.pauses)
         sink.flush()
         assertEquals("normal track flush used when keep-alive is off", 1, track.flushes)
+    }
+
+    @Test
+    fun keepAliveTick_duringLivePlayback_drainsReadyPendingContentInsteadOfInjectingFiller() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+
+        // Fill up to the 120 ms cap so the last accepted batch leaves a ready MAT frame in pendingFrames.
+        var au = 0
+        while (au < 2_000) {
+            track.playHead = au * 16
+            if (!offer(sink, au)) break
+            au++
+        }
+        assertEquals(0, track.writes.count { it.filler })
+
+        // Simulate a sudden HAL DMA burst dropping queued audio to 20 ms (< 40 ms playingLowWater)
+        // while ready content is already waiting in pendingFrames.
+        val contentBefore = track.contents.size
+        track.playHead = track.written - FRAME
+        sink.keepAliveTick()
+
+        assertEquals(
+            "keepAliveTick must drain ready pending content instead of injecting silence during live playback",
+            0,
+            track.writes.count { it.filler }
+        )
+        assertTrue(
+            "expected pending content frame to be written by keepAliveTick",
+            track.contents.size > contentBefore
+        )
+        assertTrue(events.none { it.startsWith("iec_keepalive_live_inject") })
+    }
+
+    @Test
+    fun coarseHalDmaStep_expandsAdaptiveCapAutomatically_withoutAffectingSmoothHals() {
+        // Smooth HAL (20 ms steps): cap stays at default 120 ms.
+        val smoothTrack = HeadTrack()
+        val smoothEvents = mutableListOf<String>()
+        val smoothSink = sink(smoothTrack, smoothEvents)
+        smoothSink.configure(trueHdFormat(), 0, null)
+        smoothSink.play()
+        var au = 0
+        repeat(144) { if (offer(smoothSink, au)) au++ }
+        repeat(6) {
+            smoothTrack.playHead += FRAME
+            clock[0] += 20_000_000L
+            while (au < 2_000 && offer(smoothSink, au)) au++
+        }
+        assertTrue(
+            "smooth 20 ms HAL steps must not expand the 120 ms cap",
+            smoothEvents.none { it.startsWith("iec_keepalive_cap_expanded") }
+        )
+
+        // Coarse Fire TV-like HAL (80 ms DMA jump in 10 ms wall time): cap expands automatically.
+        val coarseTrack = HeadTrack()
+        val coarseEvents = mutableListOf<String>()
+        val coarseSink = sink(coarseTrack, coarseEvents)
+        coarseSink.configure(trueHdFormat(), 0, null)
+        coarseSink.play()
+        au = 0
+        repeat(168) { if (offer(coarseSink, au)) au++ }
+        // Prime headMoving with an initial small step, then simulate an 80 ms (4 MAT frames) DMA burst in 10 ms.
+        coarseTrack.playHead = FRAME
+        clock[0] += 20_000_000L
+        while (au < 2_000 && offer(coarseSink, au)) au++
+        coarseTrack.playHead += 4 * FRAME
+        clock[0] += 10_000_000L
+        while (au < 2_000 && offer(coarseSink, au)) au++
+
+        assertTrue(
+            "coarse 80 ms DMA step should expand adaptive cap, events=$coarseEvents",
+            coarseEvents.any { it.startsWith("iec_keepalive_cap_expanded capMs=180 reason=dma_step_80ms") }
+        )
+        val queuedAfterExpand = coarseTrack.written - coarseTrack.playHead
+        assertTrue(
+            "queue should now fill past 120 ms cap (was ${queuedAfterExpand / FRAME} frames)",
+            queuedAfterExpand > CAP_BYTES
+        )
+    }
+
+    @Test
+    fun emergencyLiveInject_emitsDiagnosticAndExpandsAdaptiveCap() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 48, ptsStartUs = 0L)
+        assertEquals(0, track.writes.count { it.filler })
+
+        // Genuine stall: pendingFrames is empty and only 20 ms (1 frame) remains in track.
+        track.playHead = track.written - FRAME
+        sink.keepAliveTick()
+
+        assertEquals(1, track.writes.count { it.filler })
+        assertTrue(events.any { it.startsWith("iec_keepalive_live_inject queuedMs=20 frames=1 capMs=180") })
+        assertTrue(events.any { it.startsWith("iec_keepalive_cap_expanded capMs=180 reason=live_inject") })
     }
 
     private fun plainDtsFormat(): Format = Format.Builder()
