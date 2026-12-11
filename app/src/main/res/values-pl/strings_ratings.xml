@@ -16,4 +16,5 @@
     <string name="tracking_ratings_off_description">Ukryj przycisk oceniania.</string>
     <string name="tracking_ratings_simkl_description">Oceniaj filmy i seriale. Ocenienie tytułu, którego nie ma na Twoich listach Simkl, doda go do nich.</string>
     <string name="tracking_ratings_mdblist_description">Oceniaj filmy, seriale i odcinki.</string>
+    <string name="tracking_ratings_trakt_description">Oceniaj filmy, seriale i odcinki.</string>
 </resources>

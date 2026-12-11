@@ -216,6 +216,25 @@ public class MatroskaExtractor implements Extractor {
         @Nullable String codecs, @Nullable byte[] dolbyVisionConfigBytes) {
       return null;
     }
+
+    /**
+     * Returns whether this transformer still wants a one-shot peek at an HEVC Dolby Vision RPU
+     * NAL (type 62) to inspect stream metadata (e.g. MEL/FEL, CM version) without rewriting
+     * samples.
+     */
+    default boolean needsDolbyVisionRpuInspection() {
+      return false;
+    }
+
+    /**
+     * Called once with the raw bytes of an in-band HEVC UNSPEC 62 RPU NAL when sample rewriting
+     * is inactive. Returns {@code true} once metadata has been inspected so subsequent samples
+     * bypass inspection completely.
+     */
+    default boolean onDolbyVisionRpuNal(
+        byte[] rpuNalData, @Nullable byte[] dolbyVisionConfigBytes) {
+      return false;
+    }
   }
 
   /**
@@ -249,6 +268,10 @@ public class MatroskaExtractor implements Extractor {
   // Encoders repeat the alternative transfer SEI on random access points, so a few leading
   // samples cover streams whose first sample doesn't carry it.
   private static final int MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES = 8;
+
+  // One-shot inspection cap for in-band UNSPEC 62 RPU NALs when full sample rewriting is off.
+  private static final int MAX_DOVI_RPU_INSPECT_SAMPLES = 5;
+  private static final int MAX_DOVI_RPU_NAL_SIZE = 64 * 1024;
 
   private static final int UNSET_ENTRY_ID = -1;
 
@@ -583,6 +606,7 @@ public class MatroskaExtractor implements Extractor {
   private final ParsableByteArray vorbisNumPageSamples;
   private final ParsableByteArray seekEntryIdBytes;
   private final ParsableByteArray sampleStrippedBytes;
+  private final byte[] rpuNalPeekHeader = new byte[1];
   private final ParsableByteArray subtitleSample;
   private final ParsableByteArray encryptionInitializationVector;
   private final ParsableByteArray encryptionSubsampleData;
@@ -2354,6 +2378,15 @@ public class MatroskaExtractor implements Extractor {
       nalLengthData[2] = 0;
       int nalUnitLengthFieldLength = track.nalUnitLengthFieldLength;
       int nalUnitLengthFieldLengthDiff = 4 - track.nalUnitLengthFieldLength;
+      boolean inspectRpuThisSample =
+          track.isHevc
+              && track.dolbyVisionRpuSamplesToInspect > 0
+              && dolbyVisionSampleTransformer != null
+              && dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection()
+              && !track.hasContentEncryption
+              && zlibSampleSource == null
+              && sampleStrippedBytes.limit() == 0;
+      boolean inspectedRpuInSample = false;
       // NAL units are length delimited, but the decoder requires start code delimited units.
       // Loop until we've written the sample to the track output, replacing length delimiters with
       // start codes as we encounter them.
@@ -2369,6 +2402,37 @@ public class MatroskaExtractor implements Extractor {
           nalStartCode.setPosition(0);
           output.sampleData(nalStartCode, 4);
           sampleBytesWritten += 4;
+          if (inspectRpuThisSample
+              && !inspectedRpuInSample
+              && sampleCurrentNalBytesRemaining >= 2
+              && sampleCurrentNalBytesRemaining <= MAX_DOVI_RPU_NAL_SIZE
+              && sampleBytesRead + sampleCurrentNalBytesRemaining <= size) {
+            boolean peeked;
+            try {
+              peeked = input.peekFully(rpuNalPeekHeader, 0, 1, /* allowEndOfInput= */ true);
+            } finally {
+              input.resetPeekPosition();
+            }
+            if (peeked && ((rpuNalPeekHeader[0] >> 1) & 0x3F) == 62) {
+              byte[] rpuNal = new byte[sampleCurrentNalBytesRemaining];
+              input.readFully(rpuNal, 0, rpuNal.length);
+              sampleBytesRead += rpuNal.length;
+              try {
+                if (dolbyVisionSampleTransformer.onDolbyVisionRpuNal(
+                    rpuNal, track.dolbyVisionConfigBytes)) {
+                  inspectedRpuInSample = true;
+                  track.dolbyVisionRpuSamplesToInspect = 0;
+                }
+              } catch (RuntimeException e) {
+                Log.w(
+                    TAG,
+                    "DolbyVisionSampleTransformer.onDolbyVisionRpuNal failed: " + e.getMessage());
+              }
+              output.sampleData(new ParsableByteArray(rpuNal), rpuNal.length);
+              sampleBytesWritten += rpuNal.length;
+              sampleCurrentNalBytesRemaining = 0;
+            }
+          }
         } else {
           // Write the payload of the NAL unit.
           int bytesWritten = writeToOutput(input, output, sampleCurrentNalBytesRemaining);
@@ -2376,6 +2440,11 @@ public class MatroskaExtractor implements Extractor {
           sampleBytesWritten += bytesWritten;
           sampleCurrentNalBytesRemaining -= bytesWritten;
         }
+      }
+      if (inspectRpuThisSample
+          && !inspectedRpuInSample
+          && track.dolbyVisionRpuSamplesToInspect > 0) {
+        track.dolbyVisionRpuSamplesToInspect--;
       }
     } else if (CODEC_ID_AV1.equals(track.codecId)
         && track.requiresDolbyVisionTransform
@@ -3422,6 +3491,8 @@ public class MatroskaExtractor implements Extractor {
     public boolean isHevc;
     // Leading HEVC samples still to scan for an alternative transfer SEI.
     public int hevcAlternativeTransferSamplesToCheck = MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES;
+    // Leading HEVC Dolby Vision samples still eligible for one-shot RPU metadata inspection.
+    public int dolbyVisionRpuSamplesToInspect;
 
     /** Builds the {@link Format} for the track. */
     @RequiresNonNull("codecId")
@@ -3634,6 +3705,7 @@ public class MatroskaExtractor implements Extractor {
               "Unrecognized codec identifier.", /* cause= */ null);
       }
       @Nullable String hevcCodecsString = codecs;
+      boolean isDolbyVisionTrack = false;
       if (dolbyVisionConfigBytes != null) {
         @Nullable
         DolbyVisionConfig dolbyVisionConfig =
@@ -3646,6 +3718,7 @@ public class MatroskaExtractor implements Extractor {
                 "Ignoring stale Matroska Dolby Vision config: track color metadata indicates SDR");
             dolbyVisionConfigBytes = null;
           } else {
+          isDolbyVisionTrack = true;
           codecs = dolbyVisionConfig.codecs;
           mimeType = MimeTypes.VIDEO_DOLBY_VISION;
           if (dolbyVisionSampleTransformer != null) {
@@ -3677,6 +3750,7 @@ public class MatroskaExtractor implements Extractor {
             || lower.startsWith("dvh1.")
             || lower.startsWith("dvav.")
             || lower.startsWith("dva1.")) {
+          isDolbyVisionTrack = true;
           @Nullable
           String transformedCodecs =
               dolbyVisionSampleTransformer.onDolbyVisionCodecString(codecs, null);
@@ -3802,6 +3876,10 @@ public class MatroskaExtractor implements Extractor {
           dolbyVisionSampleTransformer != null
               && dolbyVisionSampleTransformer.shouldTransform(codecs, dolbyVisionConfigBytes);
       isHevc = CODEC_ID_H265.equals(codecId);
+      dolbyVisionRpuSamplesToInspect =
+          (isHevc && isDolbyVisionTrack && dolbyVisionSampleTransformer != null)
+              ? MAX_DOVI_RPU_INSPECT_SAMPLES
+              : 0;
     }
 
     /** Forces any pending sample metadata to be flushed to the output. */

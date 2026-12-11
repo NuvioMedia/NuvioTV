@@ -121,6 +121,9 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val continueWatchingCardStyleKey = stringPreferencesKey("continue_watching_card_style")
     private val calendarViewModeKey = stringPreferencesKey("calendar_view_mode")
     private val showUnairedNextUpKey = booleanPreferencesKey("show_unaired_next_up")
+    private val showPremieresInCwKey = booleanPreferencesKey("show_premieres_in_cw")
+    private val showLibraryBadgeKey = booleanPreferencesKey("show_library_badge")
+    private val hideCalendarKey = booleanPreferencesKey("hide_calendar")
     private val nextUpFromFurthestEpisodeKey = booleanPreferencesKey("next_up_from_furthest_episode")
     private val blurContinueWatchingNextUpKey = booleanPreferencesKey("blur_continue_watching_next_up")
     private val continueWatchingSortModeKey = stringPreferencesKey("continue_watching_sort_mode")
@@ -410,6 +413,18 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val showUnairedNextUp: Flow<Boolean> = profileFlow { prefs ->
         prefs[showUnairedNextUpKey] ?: true
+    }
+
+    val showPremieresInCw: Flow<Boolean> = profileFlow { prefs ->
+        prefs[showPremieresInCwKey] ?: true
+    }
+
+    val showLibraryBadge: Flow<Boolean> = profileFlow { prefs ->
+        prefs[showLibraryBadgeKey] ?: true
+    }
+
+    val hideCalendar: Flow<Boolean> = profileFlow { prefs ->
+        prefs[hideCalendarKey] ?: false
     }
 
     val nextUpFromFurthestEpisode: StateFlow<Boolean> = profileFlow { prefs ->
@@ -863,6 +878,24 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setShowUnairedNextUp(enabled: Boolean) {
         store().edit { prefs ->
             prefs[showUnairedNextUpKey] = enabled
+        }
+    }
+
+    suspend fun setShowPremieresInCw(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[showPremieresInCwKey] = enabled
+        }
+    }
+
+    suspend fun setShowLibraryBadge(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[showLibraryBadgeKey] = enabled
+        }
+    }
+
+    suspend fun setHideCalendar(hidden: Boolean) {
+        store().edit { prefs ->
+            prefs[hideCalendarKey] = hidden
         }
     }
 

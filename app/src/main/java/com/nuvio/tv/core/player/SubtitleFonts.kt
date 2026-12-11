@@ -30,6 +30,7 @@ object SubtitleFonts {
 class SubtitleFontStore private constructor(private val dir: File) {
     private val json = Json { ignoreUnknownKeys = true }
     private val typefaces = ConcurrentHashMap<String, Typeface>()
+    private val lineHeights = ConcurrentHashMap<String, Float>()
     private val mutableFonts = MutableStateFlow(readIndex())
     val fonts: StateFlow<List<SubtitleFont>> = mutableFonts.asStateFlow()
 
@@ -41,6 +42,12 @@ class SubtitleFontStore private constructor(private val dir: File) {
 
     fun typeface(id: String): Typeface? =
         cachedTypeface(id) ?: if (SubtitleFonts.isCustom(id)) load(id) else null
+
+    fun cachedLineHeightEm(id: String): Float? = lineHeights[id]
+
+    fun lineHeightEm(id: String): Float? = lineHeights[id] ?: fontFile(id)
+        ?.let { runCatching { subtitleFontLineHeightEm(it.readBytes()) }.getOrNull() }
+        ?.also { lineHeights[id] = it }
 
     fun fontFile(id: String): File? = if (SubtitleFonts.isCustom(id)) file(id).takeIf { it.isFile } else null
 
@@ -127,4 +134,31 @@ fun isSupportedSubtitleFont(fileName: String, bytes: ByteArray): Boolean {
         val length = uint32(offset + 12)
         start <= bytes.size && length <= bytes.size - start
     }
+}
+
+fun subtitleFontLineHeightEm(bytes: ByteArray): Float? {
+    if (bytes.size < 12) return null
+    fun uint16(offset: Int) = ((bytes[offset].toInt() and 255) shl 8) or (bytes[offset + 1].toInt() and 255)
+    fun int16(offset: Int) = uint16(offset).toShort().toInt()
+    fun uint32(offset: Int): Long = (0..3).fold(0L) { value, i -> (value shl 8) or (bytes[offset + i].toLong() and 255) }
+    fun table(tag: String, minLength: Int): Int? {
+        val count = uint16(4)
+        if (12L + count * 16L > bytes.size) return null
+        return (0 until count).firstNotNullOfOrNull { index ->
+            val record = 12 + index * 16
+            val start = uint32(record + 8)
+            if (bytes.decodeToString(record, record + 4) == tag && start + minLength <= bytes.size) start.toInt() else null
+        }
+    }
+    val head = table("head", 20) ?: return null
+    val unitsPerEm = uint16(head + 18).takeIf { it > 0 } ?: return null
+    val os2 = table("OS/2", 78)
+    val winHeight = os2?.let { int16(it + 74) + int16(it + 76) } ?: 0
+    val height = if (winHeight != 0) {
+        winHeight
+    } else {
+        val hhea = table("hhea", 8) ?: return null
+        int16(hhea + 4) - int16(hhea + 6)
+    }
+    return (height.toFloat() / unitsPerEm).takeIf { it > 0f }
 }

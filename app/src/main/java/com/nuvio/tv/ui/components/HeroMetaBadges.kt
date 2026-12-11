@@ -37,28 +37,25 @@ internal fun heroAgeRatingBadgeText(ageRating: String?): String? =
  */
 @Composable
 internal fun rememberHeroStatusBadgeText(status: String?, isSeries: Boolean): String? {
-    val strEnded = stringResource(if (isSeries) R.string.series_status_ended else R.string.movie_status_ended)
-    val strContinuing = stringResource(if (isSeries) R.string.series_status_continuing else R.string.movie_status_continuing)
-    val strCurrent = stringResource(if (isSeries) R.string.series_status_current else R.string.movie_status_current)
-    val strCancelled = stringResource(if (isSeries) R.string.series_status_cancelled else R.string.movie_status_cancelled)
-    val strReleased = stringResource(if (isSeries) R.string.series_status_released else R.string.movie_status_released)
-    val strPlanned = stringResource(if (isSeries) R.string.series_status_planned else R.string.movie_status_planned)
-    val strRumored = stringResource(if (isSeries) R.string.series_status_rumored else R.string.movie_status_rumored)
-    val strInProduction = stringResource(if (isSeries) R.string.series_status_in_production else R.string.movie_status_in_production)
-    val strPostProduction = stringResource(if (isSeries) R.string.series_status_post_production else R.string.movie_status_post_production)
-    return remember(status, isSeries, strEnded, strContinuing, strCurrent, strCancelled, strReleased, strPlanned, strRumored, strInProduction, strPostProduction) {
-        when (status?.trim()?.lowercase()) {
-            "ended" -> strEnded.uppercase()
-            "continuing", "returning series" -> strContinuing.uppercase()
-            "current" -> strCurrent.uppercase()
-            "cancelled", "canceled" -> strCancelled.uppercase()
-            "released" -> strReleased.uppercase()
-            "planned" -> strPlanned.uppercase()
-            "rumored" -> strRumored.uppercase()
-            "in production" -> strInProduction.uppercase()
-            "post production" -> strPostProduction.uppercase()
-            else -> status?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-        }
+    val trimmed = status?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val normalized = trimmed.lowercase()
+    val resId = when (normalized) {
+        "ended" -> if (isSeries) R.string.series_status_ended else R.string.movie_status_ended
+        "continuing", "returning series" -> if (isSeries) R.string.series_status_continuing else R.string.movie_status_continuing
+        "current" -> if (isSeries) R.string.series_status_current else R.string.movie_status_current
+        "cancelled", "canceled" -> if (isSeries) R.string.series_status_cancelled else R.string.movie_status_cancelled
+        "released" -> if (isSeries) R.string.series_status_released else R.string.movie_status_released
+        "planned" -> if (isSeries) R.string.series_status_planned else R.string.movie_status_planned
+        "rumored" -> if (isSeries) R.string.series_status_rumored else R.string.movie_status_rumored
+        "in production" -> if (isSeries) R.string.series_status_in_production else R.string.movie_status_in_production
+        "post production" -> if (isSeries) R.string.series_status_post_production else R.string.movie_status_post_production
+        else -> 0
+    }
+    return if (resId != 0) {
+        val localized = stringResource(resId)
+        remember(localized) { localized.uppercase() }
+    } else {
+        remember(trimmed) { trimmed.uppercase() }
     }
 }
 

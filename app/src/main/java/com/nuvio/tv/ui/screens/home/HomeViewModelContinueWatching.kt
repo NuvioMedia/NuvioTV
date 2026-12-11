@@ -294,9 +294,15 @@ private fun Flow<ContinueWatchingSettingsSnapshot>.holdWhilePlayerOpen(): Flow<C
         .distinctUntilChanged { old, new -> old === new }
 
 @OptIn(kotlinx.coroutines.FlowPreview::class)
-internal fun HomeViewModel.loadContinueWatchingPipeline() {
+internal fun HomeViewModel.loadContinueWatchingPipeline(
+    allowZeroInitialDebounce: Boolean = false
+) {
     cwPipelineJob?.cancel()
     cwPipelineJob = viewModelScope.launch {
+        val useZeroInitialDebounce = allowZeroInitialDebounce &&
+            cwInitialZeroDebounceConsumed.compareAndSet(false, true)
+        watchProgressRepository.progressProviderResolved.first { it }
+        watchedSeriesStateHolder.loadFromDisk(profileManager.activeProfileId.value)
         combine(
             combine(
                 watchProgressRepository.allProgress,
@@ -342,7 +348,13 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                 hasLoadedRemoteProgress = hasLoadedRemoteProgress,
                 rewatchRuns = rewatchRuns
             )
-        }.debounce(CW_PROGRESS_DEBOUNCE_MS).holdWhilePlayerOpen().collectLatest { snapshot ->
+        }.debounce {
+            if (useZeroInitialDebounce && !_initialCwResolved.value) {
+                0L
+            } else {
+                CW_PROGRESS_DEBOUNCE_MS
+            }
+        }.holdWhilePlayerOpen().collectLatest { snapshot ->
             cwLastCycleStartedAtMs = System.currentTimeMillis()
             val debug = CwDebugSession()
             val pipelineProfileId = profileManager.activeProfileId.value
@@ -1231,26 +1243,32 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                         state.copy(continueWatchingItems = normalMain, upcomingItems = normalUpcoming)
                     }
                 }
-                SimklContinueWatchingDisplayLogger.log(
-                    buildSimklCwDisplayDiagnosticReport(
-                        displayedItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems,
-                        liveProgress = items,
-                        nextUpSeeds = nextUpSeeds,
-                        watchedItems = allWatchedItems,
-                        freshNextUpItems = nextUpItems,
-                        olderResolvedNextUpItems = persistedOlderItems,
-                        cachedNextUpItems = cachedNextUpItems,
-                        preferFurthestEpisode = nextUpFromFurthestEpisode,
-                        hasLoadedRemoteProgress = snapshot.hasLoadedRemoteProgress
+                val displayedForDiagnostics = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
+                viewModelScope.launch(Dispatchers.Default) {
+                    SimklContinueWatchingDisplayLogger.log(
+                        buildSimklCwDisplayDiagnosticReport(
+                            displayedItems = displayedForDiagnostics,
+                            liveProgress = items,
+                            nextUpSeeds = nextUpSeeds,
+                            watchedItems = allWatchedItems,
+                            freshNextUpItems = nextUpItems,
+                            olderResolvedNextUpItems = persistedOlderItems,
+                            cachedNextUpItems = cachedNextUpItems,
+                            preferFurthestEpisode = nextUpFromFurthestEpisode,
+                            hasLoadedRemoteProgress = snapshot.hasLoadedRemoteProgress
+                        )
                     )
-                )
+                }
                 debug.recordLightweightRendered(
                     count = normalItems.size,
                     elapsedMs = SystemClock.elapsedRealtime() - cycleStartMs
                 )
                 // Signal that the first CW cycle completed (items or confirmed empty).
                 if (!_initialCwResolved.value) {
-                    val hasRealData = normalItems.isNotEmpty() || !useTrackingProvider || items.isNotEmpty()
+                    val hasRealData = normalItems.isNotEmpty() ||
+                        !useTrackingProvider ||
+                        items.isNotEmpty() ||
+                        snapshot.hasLoadedRemoteProgress
                     if (hasRealData) {
                         _initialCwResolved.value = true
                     }
@@ -1258,7 +1276,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
 
                 // Save lightweight CW snapshot to disk immediately so cache stays fresh
                 // even if enrichment is cancelled by collectLatest.
-                viewModelScope.launch(Dispatchers.IO) {
+                if (!useTrackingProvider || snapshot.hasLoadedRemoteProgress || normalItems.isNotEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
                     val currentItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
                     val brokenUrls = com.nuvio.tv.ui.components.brokenImageUrls
                     val ratingVisibility = layoutPreferenceDataStore.detailImdbRatingsVisibility.first()
@@ -1301,6 +1320,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                         runCatching { cwEnrichmentCache.saveNextUpSnapshot(nextUpSnap, force = true) }
                         runCatching { cwEnrichmentCache.saveInProgressSnapshot(ipSnap, force = true) }
                     }
+                }
                 }
 
                 // Rich metadata only runs after the final lightweight CW list is visible.
@@ -2188,10 +2208,16 @@ private suspend fun HomeViewModel.enrichInProgressItem(
     )
 }
 
+internal suspend fun HomeViewModel.enrichPremiereNextUpItem(
+    item: ContinueWatchingItem.NextUp,
+    selectVideo: (CwMetaSummary) -> CwVideoSummary?
+): ContinueWatchingItem.NextUp = enrichNextUpItem(item, cwMetaCache, selectVideo = selectVideo)
+
 private suspend fun HomeViewModel.enrichNextUpItem(
     item: ContinueWatchingItem.NextUp,
     metaCache: MutableMap<String, CwMetaSummary?>,
-    debug: CwDebugSession? = null
+    debug: CwDebugSession? = null,
+    selectVideo: ((CwMetaSummary) -> CwVideoSummary?)? = null
 ): ContinueWatchingItem.NextUp = coroutineScope {
     val progressSeed = item.info.toProgressSeed()
     val shouldEnrichTmdb = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching
@@ -2206,7 +2232,7 @@ private suspend fun HomeViewModel.enrichNextUpItem(
     } else null
 
     val meta = resolveMetaForProgress(progressSeed, metaCache, debug) ?: return@coroutineScope item
-    val video = resolveNextUpVideoFromMeta(progressSeed, meta)
+    val video = selectVideo?.invoke(meta) ?: resolveNextUpVideoFromMeta(progressSeed, meta)
 
     val tmdbData = if (shouldEnrichTmdb) {
         val earlyTmdbId = tmdbIdDeferred?.await()

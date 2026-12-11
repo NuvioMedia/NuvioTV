@@ -34,7 +34,12 @@ data class AddonManagerUiState(
         }
 }
 
-data class BuiltInUsenetRow(val enabled: Boolean, val addonsAbove: List<String>?, val firstUseAccepted: Boolean)
+data class BuiltInUsenetRow(
+    val enabled: Boolean,
+    val addonsAbove: List<String>?,
+    val firstUseAccepted: Boolean,
+    val customName: String = ""
+)
 
 data class PendingChangeInfo(
     val changeId: String,

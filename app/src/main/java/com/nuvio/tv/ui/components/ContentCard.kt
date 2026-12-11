@@ -106,6 +106,7 @@ fun ContentCard(
     trailerPreviewAudioUrl: String? = null,
     onRequestTrailerPreview: (MetaPreview) -> Unit = {},
     isWatched: Boolean = false,
+    isInLibrary: Boolean? = null,
     onFocus: (MetaPreview) -> Unit = {},
     onBackdropExpandedChanged: ((Boolean) -> Unit)? = null,
     expandedDownFocusRequester: FocusRequester? = null,
@@ -139,8 +140,10 @@ fun ContentCard(
     var trailerFirstFrameRendered by remember(trailerPreviewUrl) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(isBackdropExpanded) {
-        onBackdropExpandedChanged?.invoke(isBackdropExpanded)
+    if (onBackdropExpandedChanged != null) {
+        LaunchedEffect(isBackdropExpanded) {
+            onBackdropExpandedChanged(isBackdropExpanded)
+        }
     }
     // The card always tracks live focus so the title marquee can scroll while the card is focused,
     // even when the backdrop-expand / trailer features (which otherwise drive isFocused) are off.
@@ -291,18 +294,22 @@ fun ContentCard(
             }
             builder.build()
         }
-        val logoRequestHeightPx = remember(density) {
-            with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
-        }
-        val logoModel = remember(item.logo, logoRequestWidthPx, logoRequestHeightPx) {
-            item.logo?.let { logoUrl ->
-                ImageRequest.Builder(context)
-                    .data(logoUrl)
-                    .crossfade(false)
-                    .memoryCacheKey("${logoUrl}_${logoRequestWidthPx}x${logoRequestHeightPx}")
-                    .size(width = logoRequestWidthPx, height = logoRequestHeightPx)
-                    .build()
+        val logoModel = if (globalLandscape || isBackdropExpanded) {
+            val logoRequestHeightPx = remember(density) {
+                with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
             }
+            remember(item.logo, logoRequestWidthPx, logoRequestHeightPx) {
+                item.logo?.let { logoUrl ->
+                    ImageRequest.Builder(context)
+                        .data(logoUrl)
+                        .crossfade(false)
+                        .memoryCacheKey("${logoUrl}_${logoRequestWidthPx}x${logoRequestHeightPx}")
+                        .size(width = logoRequestWidthPx, height = logoRequestHeightPx)
+                        .build()
+                }
+            }
+        } else {
+            null
         }
         var logoLoadFailed by remember(item.logo) { mutableStateOf(false) }
         val showExpandedLogo = !item.logo.isNullOrBlank() && !logoLoadFailed
@@ -624,6 +631,13 @@ fun ContentCard(
                             .padding(end = NuvioTheme.spacing.sm, top = NuvioTheme.spacing.sm)
                             .zIndex(2f)
                     )
+                } else if (isInLibrary ?: LocalLibraryMembershipLookup.current.value.contains(item.id, item.apiType)) {
+                    LibraryMarker(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = NuvioTheme.spacing.sm, top = NuvioTheme.spacing.sm)
+                            .zIndex(2f)
+                    )
                 }
             }
         }
@@ -646,6 +660,14 @@ fun ContentCard(
                 // Landscape cards don't change width on expand, so crossfade between
                 // the normal label and the expanded description instead of relying on
                 // the width animation to reveal content.
+                if (!effectiveExpandEnabled) {
+                    ContentCardCollapsedLabels(
+                        name = item.name,
+                        releaseInfo = item.releaseInfo,
+                        focused = isFocused,
+                        reserveExpandSpace = false
+                    )
+                } else {
                 androidx.compose.animation.Crossfade(
                     targetState = isBackdropExpanded,
                     animationSpec = tween(durationMillis = if (globalLandscape) 250 else 0),
@@ -713,35 +735,49 @@ fun ContentCard(
                     }
                     } // Column (expanded)
                 } else {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                    FocusMarqueeText(
-                        text = item.name,
+                    ContentCardCollapsedLabels(
+                        name = item.name,
+                        releaseInfo = item.releaseInfo,
                         focused = isFocused,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NuvioTheme.colors.TextPrimary,
-                        modifier = Modifier.fillMaxWidth(),
+                        reserveExpandSpace = true
                     )
-                    item.releaseInfo?.let { info ->
-                        Spacer(modifier = Modifier.height(2.dp))
-                        FocusMarqueeText(
-                            text = info,
-                            focused = isFocused,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NuvioTheme.extendedColors.textSecondary,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (effectiveExpandEnabled) {
-                        Spacer(modifier = Modifier.height(15.dp))
-                    }
-                    } // Column (collapsed)
                 }
                 } // Crossfade
+                }
             }
             } // Box clipToBounds
         }
         if (!showLabels && effectiveExpandEnabled) {
             Spacer(modifier = Modifier.height(9.dp))
+        }
+    }
+}
+
+@Composable
+private fun ContentCardCollapsedLabels(
+    name: String,
+    releaseInfo: String?,
+    focused: Boolean,
+    reserveExpandSpace: Boolean
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        FocusMarqueeText(
+            text = name,
+            focused = focused,
+            style = MaterialTheme.typography.titleMedium,
+            color = NuvioTheme.colors.TextPrimary,
+        )
+        releaseInfo?.let { info ->
+            Spacer(modifier = Modifier.height(2.dp))
+            FocusMarqueeText(
+                text = info,
+                focused = focused,
+                style = MaterialTheme.typography.labelMedium,
+                color = NuvioTheme.extendedColors.textSecondary,
+            )
+        }
+        if (reserveExpandSpace) {
+            Spacer(modifier = Modifier.height(15.dp))
         }
     }
 }

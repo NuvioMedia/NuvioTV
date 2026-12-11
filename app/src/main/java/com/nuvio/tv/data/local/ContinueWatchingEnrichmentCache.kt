@@ -68,6 +68,19 @@ data class CachedInProgressItem(
     val ratingVisible: Boolean = true
 )
 
+data class CachedPremiereEnrichment(
+    val key: String,
+    val logo: String? = null,
+    val episodeTitle: String? = null,
+    val episodeDescription: String? = null,
+    val thumbnail: String? = null,
+    val imdbRating: Float? = null,
+    val genres: List<String> = emptyList(),
+    val releaseInfo: String? = null,
+    val contentLanguage: String? = null,
+    val storedAtMs: Long = 0L
+)
+
 @Singleton
 class ContinueWatchingEnrichmentCache @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -78,12 +91,23 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         private const val THROTTLE_MS = 1_000L
     }
 
+    private data class CachedSnapshot<T>(
+        val profileId: Int,
+        val lastModified: Long,
+        val length: Long,
+        val value: T
+    )
+
     private val gson = Gson()
     private val mutex = Mutex()
     @Volatile private var lastNextUpWriteMs = 0L
     @Volatile private var lastInProgressWriteMs = 0L
     @Volatile private var lastNextUpHash = 0
     @Volatile private var lastInProgressHash = 0
+    private var nextUpMemoryCache: CachedSnapshot<List<CachedNextUpItem>>? = null
+    private var inProgressMemoryCache: CachedSnapshot<List<CachedInProgressItem>>? = null
+    private var noNextUpMemoryCache: CachedSnapshot<Map<String, Long>>? = null
+    private var premiereMemoryCache: CachedSnapshot<List<CachedPremiereEnrichment>>? = null
 
     /** Incremented when cache is cleared; observers can collect to trigger refresh. */
     private val _cacheCleared = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -95,20 +119,39 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
 
     // --- Next Up snapshot cache ---
 
-    private fun nextUpFile(): File {
-        val profileId = profileManager.activeProfileId.value
+    private fun cacheDir(createIfMissing: Boolean): File {
         val dir = File(context.filesDir, "cw_enrichment")
-        dir.mkdirs()
-        return File(dir, "nextup_${profileId}.json")
+        if (createIfMissing) dir.mkdirs()
+        return dir
     }
+
+    private fun nextUpFile(profileId: Int, createDir: Boolean = false): File =
+        File(cacheDir(createDir), "nextup_${profileId}.json")
 
     suspend fun getNextUpSnapshot(): List<CachedNextUpItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val file = nextUpFile()
-                if (!file.exists()) return@withContext emptyList()
-                gson.fromJson(file.readText(), object : TypeToken<List<CachedNextUpItem>>() {}.type)
-                    ?: emptyList()
+                val profileId = profileManager.activeProfileId.value
+                val file = nextUpFile(profileId)
+                if (!file.exists()) {
+                    if (nextUpMemoryCache?.profileId == profileId) nextUpMemoryCache = null
+                    return@withContext emptyList()
+                }
+                val lastModified = file.lastModified()
+                val length = file.length()
+                val cached = nextUpMemoryCache
+                if (cached != null &&
+                    cached.profileId == profileId &&
+                    cached.lastModified == lastModified &&
+                    cached.length == length
+                ) {
+                    return@withContext cached.value
+                }
+                val parsed: List<CachedNextUpItem> =
+                    gson.fromJson(file.readText(), object : TypeToken<List<CachedNextUpItem>>() {}.type)
+                        ?: emptyList()
+                nextUpMemoryCache = CachedSnapshot(profileId, lastModified, length, parsed)
+                parsed
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read next-up cache: ${e.message}")
                 emptyList()
@@ -128,8 +171,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
         mutex.withLock {
             try {
-                val file = nextUpFile()
-                atomicWrite(file, gson.toJson(items))
+                val profileId = profileManager.activeProfileId.value
+                val file = nextUpFile(profileId, createDir = true)
+                val snapshot = items.toList()
+                atomicWrite(file, gson.toJson(snapshot))
+                nextUpMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
                 lastNextUpWriteMs = System.currentTimeMillis()
                 lastNextUpHash = contentHash
                 _snapshotVersion.value++
@@ -141,20 +187,33 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
 
     // --- In-progress snapshot cache ---
 
-    private fun inProgressFile(): File {
-        val profileId = profileManager.activeProfileId.value
-        val dir = File(context.filesDir, "cw_enrichment")
-        dir.mkdirs()
-        return File(dir, "inprogress_${profileId}.json")
-    }
+    private fun inProgressFile(profileId: Int, createDir: Boolean = false): File =
+        File(cacheDir(createDir), "inprogress_${profileId}.json")
 
     suspend fun getInProgressSnapshot(): List<CachedInProgressItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val file = inProgressFile()
-                if (!file.exists()) return@withContext emptyList()
-                gson.fromJson(file.readText(), object : TypeToken<List<CachedInProgressItem>>() {}.type)
-                    ?: emptyList()
+                val profileId = profileManager.activeProfileId.value
+                val file = inProgressFile(profileId)
+                if (!file.exists()) {
+                    if (inProgressMemoryCache?.profileId == profileId) inProgressMemoryCache = null
+                    return@withContext emptyList()
+                }
+                val lastModified = file.lastModified()
+                val length = file.length()
+                val cached = inProgressMemoryCache
+                if (cached != null &&
+                    cached.profileId == profileId &&
+                    cached.lastModified == lastModified &&
+                    cached.length == length
+                ) {
+                    return@withContext cached.value
+                }
+                val parsed: List<CachedInProgressItem> =
+                    gson.fromJson(file.readText(), object : TypeToken<List<CachedInProgressItem>>() {}.type)
+                        ?: emptyList()
+                inProgressMemoryCache = CachedSnapshot(profileId, lastModified, length, parsed)
+                parsed
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read in-progress cache: ${e.message}")
                 emptyList()
@@ -174,8 +233,11 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
         mutex.withLock {
             try {
-                val file = inProgressFile()
-                atomicWrite(file, gson.toJson(items))
+                val profileId = profileManager.activeProfileId.value
+                val file = inProgressFile(profileId, createDir = true)
+                val snapshot = items.toList()
+                atomicWrite(file, gson.toJson(snapshot))
+                inProgressMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
                 lastInProgressWriteMs = System.currentTimeMillis()
                 lastInProgressHash = contentHash
                 _snapshotVersion.value++
@@ -187,23 +249,35 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
 
     // --- Series confirmed to have no next-up episode ---
 
-    private fun noNextUpFile(): File {
-        val profileId = profileManager.activeProfileId.value
-        val dir = File(context.filesDir, "cw_enrichment")
-        dir.mkdirs()
-        return File(dir, "nonextup_${profileId}.json")
-    }
+    private fun noNextUpFile(profileId: Int, createDir: Boolean = false): File =
+        File(cacheDir(createDir), "nonextup_${profileId}.json")
 
     /** Next-up seed keys confirmed to have no next episode, with the time to look them up again. */
     suspend fun getNoNextUpSeeds(): Map<String, Long> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val file = noNextUpFile()
-                if (!file.exists()) return@withContext emptyMap()
-                gson.fromJson<Map<String, Long>>(
+                val profileId = profileManager.activeProfileId.value
+                val file = noNextUpFile(profileId)
+                if (!file.exists()) {
+                    if (noNextUpMemoryCache?.profileId == profileId) noNextUpMemoryCache = null
+                    return@withContext emptyMap()
+                }
+                val lastModified = file.lastModified()
+                val length = file.length()
+                val cached = noNextUpMemoryCache
+                if (cached != null &&
+                    cached.profileId == profileId &&
+                    cached.lastModified == lastModified &&
+                    cached.length == length
+                ) {
+                    return@withContext cached.value
+                }
+                val parsed: Map<String, Long> = gson.fromJson<Map<String, Long>>(
                     file.readText(),
                     object : TypeToken<Map<String, Long>>() {}.type
                 ) ?: emptyMap()
+                noNextUpMemoryCache = CachedSnapshot(profileId, lastModified, length, parsed)
+                parsed
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read no next-up cache: ${e.message}")
                 emptyMap()
@@ -214,9 +288,62 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     suspend fun saveNoNextUpSeeds(seeds: Map<String, Long>) = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                atomicWrite(noNextUpFile(), gson.toJson(seeds))
+                val profileId = profileManager.activeProfileId.value
+                val file = noNextUpFile(profileId, createDir = true)
+                val snapshot = seeds.toMap()
+                atomicWrite(file, gson.toJson(snapshot))
+                noNextUpMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to write no next-up cache: ${e.message}")
+            }
+        }
+    }
+
+    private fun premiereFile(profileId: Int, createDir: Boolean = false): File =
+        File(cacheDir(createDir), "premieres_${profileId}.json")
+
+    suspend fun getPremiereEnrichments(): List<CachedPremiereEnrichment> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                val profileId = profileManager.activeProfileId.value
+                val file = premiereFile(profileId)
+                if (!file.exists()) {
+                    if (premiereMemoryCache?.profileId == profileId) premiereMemoryCache = null
+                    return@withContext emptyList()
+                }
+                val lastModified = file.lastModified()
+                val length = file.length()
+                val cached = premiereMemoryCache
+                if (cached != null &&
+                    cached.profileId == profileId &&
+                    cached.lastModified == lastModified &&
+                    cached.length == length
+                ) {
+                    return@withContext cached.value
+                }
+                val parsed: List<CachedPremiereEnrichment> = gson.fromJson<List<CachedPremiereEnrichment>>(
+                    file.readText(),
+                    object : TypeToken<List<CachedPremiereEnrichment>>() {}.type
+                ) ?: emptyList()
+                premiereMemoryCache = CachedSnapshot(profileId, lastModified, length, parsed)
+                parsed
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read premiere cache: ${e.message}")
+                emptyList()
+            }
+        }
+    }
+
+    suspend fun savePremiereEnrichments(items: List<CachedPremiereEnrichment>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            try {
+                val profileId = profileManager.activeProfileId.value
+                val file = premiereFile(profileId, createDir = true)
+                val snapshot = items.toList()
+                atomicWrite(file, gson.toJson(snapshot))
+                premiereMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to write premiere cache: ${e.message}")
             }
         }
     }
@@ -227,12 +354,18 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                nextUpFile().delete()
-                inProgressFile().delete()
-                noNextUpFile().delete()
+                val profileId = profileManager.activeProfileId.value
+                nextUpFile(profileId).delete()
+                inProgressFile(profileId).delete()
+                noNextUpFile(profileId).delete()
+                premiereFile(profileId).delete()
+                nextUpMemoryCache = null
+                inProgressMemoryCache = null
+                noNextUpMemoryCache = null
+                premiereMemoryCache = null
                 lastNextUpHash = 0
                 lastInProgressHash = 0
-                Log.d(TAG, "Cleared CW enrichment cache for profile ${profileManager.activeProfileId.value}")
+                Log.d(TAG, "Cleared CW enrichment cache for profile $profileId")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear CW enrichment cache: ${e.message}")
             }

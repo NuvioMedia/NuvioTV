@@ -22,6 +22,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -130,6 +131,71 @@ class WatchProgressRepositoryProfileIsolationTest {
 
         harness.activeProfile.value = 1
         assertEquals(emptySet<String>(), harness.repository.observeWatchedMovieIds().first())
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `progressProviderResolved only turns true after active provider id and state are published`() = runTest {
+        val syncDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val activeProfile = MutableStateFlow(1)
+        val profileManager = mockk<ProfileManager>()
+        every { profileManager.activeProfileId } returns activeProfile
+
+        val provider = mockk<com.nuvio.tv.core.tracking.TrackingProgressProvider>(relaxed = true) {
+            every { providerId } returns com.nuvio.tv.core.tracking.TrackingProviderId.TRAKT
+            every { isAuthenticated } returns MutableStateFlow(true)
+            every { remoteProgressLoaded } returns MutableStateFlow(false)
+            every { reportedWatchedMovieIds } returns MutableStateFlow(emptySet())
+        }
+        val traktSettings = mockk<TraktSettingsDataStore>(relaxed = true)
+        every { traktSettings.watchProgressSource } returns MutableStateFlow(WatchProgressSource.TRAKT)
+
+        val repository = WatchProgressRepositoryImpl(
+            watchProgressPreferences = mockk(relaxed = true),
+            traktSettingsDataStore = traktSettings,
+            layoutPreferenceDataStore = mockk(relaxed = true),
+            watchProgressSyncService = mockk(relaxed = true),
+            watchedItemsPreferences = mockk(relaxed = true),
+            watchedItemsSyncService = mockk(relaxed = true),
+            authManager = mockk(relaxed = true),
+            metaRepository = mockk(relaxed = true),
+            tmdbService = mockk(relaxed = true),
+            profileManager = profileManager,
+            trackingProgressProviders = TrackingProgressProviderRegistry(setOf(provider)),
+            trackingHistoryWriters = TrackingHistoryWriterRegistry(emptySet()),
+            mutationStore = mockk(relaxed = true),
+            serverWatched = mockk(relaxed = true),
+            addonEventDispatcher = mockk(relaxed = true),
+            syncDispatcher = syncDispatcher
+        )
+
+        var observedHasProviderOnResolve: Boolean? = null
+        var observedRemoteLoadedOnResolve: Boolean? = null
+        // Observe synchronously on the exact write that flips progressProviderResolved to true.
+        val observerJob = backgroundScope.launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
+            repository.progressProviderResolved.collect { resolved ->
+                if (resolved) {
+                    observedHasProviderOnResolve = repository.hasActiveTrackingProgressProvider()
+                    observedRemoteLoadedOnResolve = repository.observeRemoteProgressLoaded().first()
+                }
+            }
+        }
+
+        org.junit.Assert.assertFalse(repository.progressProviderResolved.value)
+        testScheduler.runCurrent()
+
+        org.junit.Assert.assertTrue(repository.progressProviderResolved.value)
+        assertEquals(
+            "activeProgressProviderId must already be set at the exact instant progressProviderResolved flips true",
+            true,
+            observedHasProviderOnResolve
+        )
+        assertEquals(
+            "activeProgressProviderState must already reflect provider at the exact instant progressProviderResolved flips true",
+            false,
+            observedRemoteLoadedOnResolve
+        )
+        observerJob.cancel()
     }
 
     private fun harness(activeProfileId: Int): Harness {

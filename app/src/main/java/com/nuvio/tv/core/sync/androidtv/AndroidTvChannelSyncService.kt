@@ -54,13 +54,13 @@ class AndroidTvChannelSyncService @Inject constructor(
 
     @OptIn(FlowPreview::class)
     fun start() {
-        if (!manager.isSupported()) {
-            Log.d(TAG, "Non-leanback device; channel sync skipped")
-            return
-        }
-        TvChannelRefreshJobService.cancelPeriodic(context)
-
         scope.launch {
+            if (!manager.isSupported()) {
+                Log.d(TAG, "Non-leanback device; channel sync skipped")
+                return@launch
+            }
+            TvChannelRefreshJobService.cancelPeriodic(context)
+
             // Observe cache snapshot updates and settings changes to trigger reconciliation.
             // snapshotVersion bumps every time the CW pipeline writes new data to disk cache.
             // We drop the initial value (0) to avoid reconciling with stale disk cache before

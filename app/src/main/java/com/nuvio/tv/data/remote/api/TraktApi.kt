@@ -17,6 +17,8 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktListItemsMutationResponseDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListSummaryDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktMovieDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktPlaybackItemDto
+import com.nuvio.tv.data.remote.dto.trakt.TraktRatingItemDto
+import com.nuvio.tv.data.remote.dto.trakt.TraktRatingsRequestDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktProminentListDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktReorderListsRequestDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktReorderListsResponseDto
@@ -96,12 +98,34 @@ interface TraktApi {
         @Header("Authorization") authorization: String
     ): Response<TraktLastActivitiesResponseDto>
 
+    @GET("sync/ratings/{type}")
+    suspend fun getRatings(
+        @Header("Authorization") authorization: String,
+        @Path("type") type: String,
+        @Query("page") page: Int,
+        @Query("limit") limit: Int
+    ): Response<List<TraktRatingItemDto>>
+
+    @POST("sync/ratings")
+    suspend fun addRatings(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktRatingsRequestDto
+    ): Response<TraktHistoryAddResponseDto>
+
+    @POST("sync/ratings/remove")
+    suspend fun removeRatings(
+        @Header("Authorization") authorization: String,
+        @Body body: TraktRatingsRequestDto
+    ): Response<TraktHistoryRemoveResponseDto>
+
     @GET("sync/playback/{type}")
     suspend fun getPlayback(
         @Header("Authorization") authorization: String,
         @Path("type") type: String,
         @Query("start_at") startAt: String? = null,
-        @Query("end_at") endAt: String? = null
+        @Query("end_at") endAt: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("limit") limit: Int? = null
     ): Response<List<TraktPlaybackItemDto>>
 
     @GET("sync/watched/{type}")
