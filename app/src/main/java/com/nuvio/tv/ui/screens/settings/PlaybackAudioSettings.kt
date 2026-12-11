@@ -4,6 +4,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -237,34 +238,39 @@ internal fun PlaybackAudioSection(
             )
         }
 
-        SurroundChannelTargetRow(
-            selectedTarget = settings.surroundChannelTarget,
-            enabled = enabled && settings.decoderPriority != 0,
-            onSelect = { target -> onUpdate { setSurroundChannelTarget(target) } }
-        )
-
-        SettingsToggleRow(
-            title = stringResource(R.string.audio_use_system_passthrough),
-            subtitle = stringResource(R.string.audio_use_system_passthrough_sub),
-            checked = settings.useSystemPassthrough,
-            onToggle = { onUpdate { setUseSystemPassthrough(!settings.useSystemPassthrough) } },
-            enabled = enabled
+        val selectedPassthroughOutput = when {
+            settings.forceOpticalPassthrough && settings.decoderPriority != 0 -> PassthroughOutputMode.OPTICAL_AC3
+            settings.forceAudioPassthrough && settings.decoderPriority != 2 -> PassthroughOutputMode.FORCE_PASSTHROUGH
+            settings.useSystemPassthrough -> PassthroughOutputMode.ANDROID_SYSTEM
+            else -> PassthroughOutputMode.NUVIO_IEC_MAT
+        }
+        SurroundPassthroughOutputRow(
+            selectedMode = selectedPassthroughOutput,
+            enabled = enabled,
+            forcePassthroughEnabled = enabled && settings.decoderPriority != 2,
+            opticalEnabled = enabled && settings.decoderPriority != 0,
+            onSelect = { mode ->
+                when (mode) {
+                    PassthroughOutputMode.NUVIO_IEC_MAT -> onUpdate { setNuvioIecPassthrough() }
+                    PassthroughOutputMode.OPTICAL_AC3 -> onUpdate { setForceOpticalPassthrough(true) }
+                    PassthroughOutputMode.ANDROID_SYSTEM -> onUpdate { setUseSystemPassthrough(true) }
+                    PassthroughOutputMode.FORCE_PASSTHROUGH -> onUpdate { setForceAudioPassthrough(true) }
+                }
+            }
         )
 
         SettingsActionRow(
             title = stringResource(R.string.audio_surround_reset_iec_probe),
             subtitle = stringResource(R.string.audio_surround_reset_iec_probe_sub),
             value = null,
-            enabled = enabled && !settings.useSystemPassthrough,
+            enabled = enabled && selectedPassthroughOutput == PassthroughOutputMode.NUVIO_IEC_MAT,
             onClick = { onUpdate { resetIecPassthroughProbe() } }
         )
 
-        SettingsToggleRow(
-            title = stringResource(R.string.audio_force_optical_passthrough),
-            subtitle = stringResource(R.string.audio_force_optical_passthrough_sub),
-            checked = settings.forceOpticalPassthrough && settings.decoderPriority != 0,
-            onToggle = { onUpdate { setForceOpticalPassthrough(!settings.forceOpticalPassthrough) } },
-            enabled = enabled && settings.decoderPriority != 0
+        SurroundChannelTargetRow(
+            selectedTarget = settings.surroundChannelTarget,
+            enabled = enabled && settings.decoderPriority != 0,
+            onSelect = { target -> onUpdate { setSurroundChannelTarget(target) } }
         )
 
         SettingsActionRow(
@@ -888,6 +894,87 @@ private fun SurroundChannelTargetRow(
     }
 }
 
+private enum class PassthroughOutputMode {
+    NUVIO_IEC_MAT,
+    OPTICAL_AC3,
+    ANDROID_SYSTEM,
+    FORCE_PASSTHROUGH
+}
+
+@Composable
+private fun SurroundPassthroughOutputRow(
+    selectedMode: PassthroughOutputMode,
+    enabled: Boolean,
+    forcePassthroughEnabled: Boolean,
+    opticalEnabled: Boolean,
+    onSelect: (PassthroughOutputMode) -> Unit
+) {
+    val modes = PassthroughOutputMode.entries
+    val rowState = rememberLazyListState()
+    val itemFocusRequesters = remember(modes.size) { List(modes.size) { FocusRequester() } }
+    var lastFocusedIndex by remember { mutableIntStateOf(modes.indexOf(selectedMode).coerceAtLeast(0)) }
+    val restoreFocusRequester = itemFocusRequesters[lastFocusedIndex.coerceIn(0, modes.lastIndex)]
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SurroundOptionBlockHeader(
+            title = stringResource(R.string.audio_passthrough_output_title),
+            subtitle = stringResource(R.string.audio_passthrough_output_sub),
+            enabled = enabled
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val cardWidth = ((maxWidth - SettingsRowContentInset * 2 - 20.dp) / 3f).coerceAtLeast(160.dp)
+            LazyRow(
+                state = rowState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsOptionRow(restoreFocusRequester),
+                contentPadding = PaddingValues(
+                    horizontal = SettingsRowContentInset,
+                    vertical = NuvioTheme.spacing.xs
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(items = modes, key = { _, mode -> mode.name }) { index, mode ->
+                    val (title, subtitle, cardEnabled) = when (mode) {
+                        PassthroughOutputMode.NUVIO_IEC_MAT -> Triple(
+                            stringResource(R.string.audio_passthrough_output_nuvio_title),
+                            stringResource(R.string.audio_passthrough_output_nuvio_desc),
+                            enabled
+                        )
+                        PassthroughOutputMode.OPTICAL_AC3 -> Triple(
+                            stringResource(R.string.audio_passthrough_output_optical_title),
+                            stringResource(R.string.audio_passthrough_output_optical_desc),
+                            opticalEnabled
+                        )
+                        PassthroughOutputMode.ANDROID_SYSTEM -> Triple(
+                            stringResource(R.string.audio_passthrough_output_android_title),
+                            stringResource(R.string.audio_passthrough_output_android_desc),
+                            enabled
+                        )
+                        PassthroughOutputMode.FORCE_PASSTHROUGH -> Triple(
+                            stringResource(R.string.audio_passthrough_output_force_title),
+                            stringResource(R.string.audio_passthrough_output_force_desc),
+                            forcePassthroughEnabled
+                        )
+                    }
+                    SurroundChoiceCard(
+                        title = title,
+                        subtitle = subtitle,
+                        isSelected = mode == selectedMode,
+                        enabled = cardEnabled,
+                        onFocused = { lastFocusedIndex = index },
+                        onClick = { onSelect(mode) },
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .focusRequester(itemFocusRequesters[index])
+                    )
+                }
+            }
+            SettingsHorizontalScrollIndicators(state = rowState)
+        }
+    }
+}
+
 @Composable
 private fun SurroundChoiceCard(
     title: String,
@@ -895,7 +982,8 @@ private fun SurroundChoiceCard(
     isSelected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val contentAlpha = if (enabled) 1f else 0.4f
@@ -909,6 +997,7 @@ private fun SurroundChoiceCard(
                 val nowFocused = state.isFocused
                 if (isFocused != nowFocused) {
                     isFocused = nowFocused
+                    if (nowFocused) onFocused?.invoke()
                 }
             }
             .semantics {

@@ -914,6 +914,16 @@
     <string name="audio_forget_tunnel_stalls_done">Tunnel stalls cleared. The next video will try tunneling again.</string>
     <string name="audio_use_system_passthrough">System Passthrough</string>
     <string name="audio_use_system_passthrough_sub">Sends TrueHD, DTS-HD, and DTS to your receiver through Android (System path) instead of Nuvio (IEC path). Use this if these formats produce noise, drift, or no audio.</string>
+    <string name="audio_passthrough_output_title">Passthrough Output</string>
+    <string name="audio_passthrough_output_sub">Nuvio sends TrueHD/DTS-HD via MAT/IEC, Optical transcodes surround to AC-3 5.1, Android uses the system path, and Force Passthrough bypasses OS checks for PCM-only TV boxes.</string>
+    <string name="audio_passthrough_output_nuvio_title">Nuvio (MAT / IEC)</string>
+    <string name="audio_passthrough_output_nuvio_desc">TrueHD MAT &amp; IEC 61937</string>
+    <string name="audio_passthrough_output_android_title">Android</string>
+    <string name="audio_passthrough_output_android_desc">System passthrough</string>
+    <string name="audio_passthrough_output_force_title">Force Passthrough</string>
+    <string name="audio_passthrough_output_force_desc">Bypass OS check</string>
+    <string name="audio_passthrough_output_optical_title">Optical / SPDIF</string>
+    <string name="audio_passthrough_output_optical_desc">Force AC-3 5.1</string>
     <string name="audio_force_optical_passthrough">Force AC-3 Transcoding (Optical/SPDIF)</string>
     <string name="audio_force_optical_passthrough_sub">Transcodes multichannel formats (TrueHD, DTS, AAC, etc.) to Dolby Digital 5.1 in real-time for Optical/SPDIF connections.</string>
     <string name="audio_surround_header">Surround Sound</string>

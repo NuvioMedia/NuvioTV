@@ -975,6 +975,12 @@ internal fun PlayerRuntimeController.initializePlayer(
             val isForcePassthroughActive = !isBluetoothAudioOutput &&
                 playerSettings.forceOpticalPassthrough &&
                 playerSettings.decoderPriority != 0
+            // Force bitstream passthrough pins capabilities on API < 29 boxes that report PCM only;
+            // disabled on Bluetooth, Optical transcode, and Prefer app decoders (FFmpeg).
+            val isForceAudioPassthroughActive = !isBluetoothAudioOutput &&
+                !isForcePassthroughActive &&
+                playerSettings.forceAudioPassthrough &&
+                playerSettings.decoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             // Prefer FFmpeg/extension audio decoder on BT so multi-channel TrueHD/DTS always
             // decode to stereo PCM even when the platform MediaCodec path is flaky.
             val effectiveDecoderPriority = if (
@@ -1133,6 +1139,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                 downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
                 downmixLfeLevel = playerSettings.downmixLfeLevel.level,
                 forceOpticalPassthrough = isForcePassthroughActive,
+                forceAudioPassthrough = isForceAudioPassthroughActive,
                 useSystemPassthrough = playerSettings.useSystemPassthrough,
                 losslessTunnel = playerSettings.tunnelLosslessAudio && isTunnelingActiveForCurrentPlayback,
                 deniedTranscodeMimes = deniedTranscodeMimes,
@@ -2558,6 +2565,7 @@ private class SubtitleOffsetRenderersFactory(
     private val downmixNormalizationEnabled: Boolean,
     private val downmixLfeLevel: Float,
     private val forceOpticalPassthrough: Boolean,
+    private val forceAudioPassthrough: Boolean = false,
     private val useSystemPassthrough: Boolean,
     private val losslessTunnel: Boolean = false,
     private val deniedTranscodeMimes: Set<String> = emptySet(),
@@ -2644,7 +2652,7 @@ private class SubtitleOffsetRenderersFactory(
         // cannot advertise AC3/DTS passthrough while audio is routed to A2DP.
         // Non-BT optical: pin expanded capabilities. On a TV, pin the capabilities read now when
         // they include a bitstream format. Otherwise keep live Builder(context).
-        val pinnedTvCapabilities = if (bluetoothForcePcm || forceOpticalPassthrough) {
+        val pinnedTvCapabilities = if (bluetoothForcePcm || forceOpticalPassthrough || forceAudioPassthrough) {
             null
         } else {
             TvAudioCapabilityPin.pinnedCapabilities(context)
@@ -2670,6 +2678,15 @@ private class SubtitleOffsetRenderersFactory(
             bluetoothForcePcm -> {
                 DefaultAudioSink.Builder()
                     .setAudioCapabilities(AudioOutputRouteDetector.bluetoothPcmOnlyCapabilities())
+            }
+            forceAudioPassthrough -> {
+                val forcedEncodings = ForcedPassthroughCapabilities.encodingsFor(passthroughPolicy)
+                android.util.Log.i(
+                    PlayerRuntimeController.TAG,
+                    "Audio sink capabilities pinned for forced passthrough: ${forcedEncodings.joinToString()}"
+                )
+                DefaultAudioSink.Builder()
+                    .setAudioCapabilities(ForcedPassthroughCapabilities.build(passthroughPolicy))
             }
             forceOpticalPassthrough -> {
                 @Suppress("DEPRECATION")
@@ -2706,7 +2723,7 @@ private class SubtitleOffsetRenderersFactory(
         var speedAwareSink: PlaybackSpeedAwareAudioSink? = null
         val iecAudioSink = IecPassthroughAudioSink(
             sink = AudioSyncTaps.wrapAudioSink(baseAudioSink),
-            hbrIecEnabled = !useSystemPassthrough && !forceOpticalPassthrough && !bluetoothForcePcm && !losslessTunnel,
+            hbrIecEnabled = !useSystemPassthrough && !forceAudioPassthrough && !forceOpticalPassthrough && !bluetoothForcePcm && !losslessTunnel,
             onIecBecameReady = {
                 Handler(Looper.getMainLooper()).post {
                     speedAwareSink?.notifyAudioProcessingRequirementChanged()

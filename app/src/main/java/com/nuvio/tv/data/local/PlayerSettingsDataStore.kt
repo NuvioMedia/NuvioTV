@@ -380,6 +380,7 @@ data class PlayerSettings(
     val tunnelingEnabled: Boolean = false,
     val tunnelLosslessAudio: Boolean = false,
     val forceOpticalPassthrough: Boolean = false,
+    val forceAudioPassthrough: Boolean = false,
     val useSystemPassthrough: Boolean = false,
     val surroundFormatMode: SurroundFormatMode = SurroundFormatMode.AUTO,
     val surroundChannelTarget: SurroundChannelTarget = SurroundChannelTarget.AUTO,
@@ -761,6 +762,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val tunnelingEnabledKey = booleanPreferencesKey("tunneling_enabled")
     private val tunnelLosslessAudioKey = booleanPreferencesKey("tunnel_lossless_audio")
     private val forceOpticalPassthroughKey = booleanPreferencesKey("force_optical_passthrough")
+    private val forceAudioPassthroughKey = booleanPreferencesKey("force_audio_passthrough")
     private val useSystemPassthroughKey = booleanPreferencesKey("use_system_passthrough")
     private val surroundFormatModeKey = stringPreferencesKey("surround_format_mode")
     private val surroundChannelTargetKey = stringPreferencesKey("surround_channel_target")
@@ -1188,6 +1190,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 tunnelingEnabled = prefs[tunnelingEnabledKey] ?: false,
                 tunnelLosslessAudio = prefs[tunnelLosslessAudioKey] ?: false,
                 forceOpticalPassthrough = prefs[forceOpticalPassthroughKey] ?: false,
+                forceAudioPassthrough = prefs[forceAudioPassthroughKey] ?: false,
                 useSystemPassthrough = prefs[useSystemPassthroughKey] ?: false,
                 surroundFormatMode = SurroundFormatMode.fromStoredString(prefs[surroundFormatModeKey]),
                 surroundChannelTarget = SurroundChannelTarget.fromStoredString(prefs[surroundChannelTargetKey]),
@@ -1527,6 +1530,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setForceOpticalPassthrough(enabled: Boolean) {
         store().edit { prefs ->
             prefs[forceOpticalPassthroughKey] = enabled
+        }
+    }
+
+    suspend fun setForceAudioPassthrough(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[forceAudioPassthroughKey] = enabled
         }
     }
 

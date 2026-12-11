@@ -880,6 +880,13 @@
     <string name="audio_forget_tunnel_stalls_done">Tünel takılmaları temizlendi. Sonraki videoda tünelleme yeniden denenecek.</string>
     <string name="audio_use_system_passthrough">Sistem Passthrough</string>
     <string name="audio_use_system_passthrough_sub">TrueHD, DTS-HD ve DTS seslerini Nuvio (IEC yolu) yerine Android (Sistem yolu) üzerinden alıcınıza gönderir. Bu biçimlerde gürültü, senkron kayması veya ses yokluğu yaşıyorsanız kullanın.</string>
+    <string name="audio_passthrough_output_title">Passthrough Çıkışı</string>
+    <string name="audio_passthrough_output_sub">Nuvio, TrueHD/DTS-HD seslerini MAT/IEC ile gönderir; Optik çevresel sesi AC-3 5.1\'e dönüştürür; Android sistem yolunu kullanır; Passthrough Zorla ise yalnızca PCM bildiren kutularda OS kontrolünü atlar.</string>
+    <string name="audio_passthrough_output_android_desc">Sistem passthrough</string>
+    <string name="audio_passthrough_output_force_title">Passthrough Zorla</string>
+    <string name="audio_passthrough_output_force_desc">OS kontrolünü atla</string>
+    <string name="audio_passthrough_output_optical_title">Optik / SPDIF</string>
+    <string name="audio_passthrough_output_optical_desc">AC-3 5.1\'e dönüştür</string>
     <string name="audio_surround_header">Çevresel Ses</string>
     <string name="audio_surround_reset_iec_probe">IEC Yoklama Kararını Temizle</string>
     <string name="audio_surround_reset_iec_probe_sub">IEC 61937 çıkışını yeniden test et. Alıcı veya giriş değiştirdikten sonra kayıpsız biçimler PCM\'ye düşüyorsa kullanın.</string>

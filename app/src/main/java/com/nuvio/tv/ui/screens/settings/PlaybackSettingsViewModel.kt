@@ -174,10 +174,32 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setForceOpticalPassthrough(enabled: Boolean) {
         playerSettingsDataStore.setForceOpticalPassthrough(enabled)
+        if (enabled) {
+            playerSettingsDataStore.setUseSystemPassthrough(false)
+            playerSettingsDataStore.setForceAudioPassthrough(false)
+        }
+    }
+
+    suspend fun setForceAudioPassthrough(enabled: Boolean) {
+        playerSettingsDataStore.setForceAudioPassthrough(enabled)
+        if (enabled) {
+            playerSettingsDataStore.setUseSystemPassthrough(false)
+            playerSettingsDataStore.setForceOpticalPassthrough(false)
+        }
     }
 
     suspend fun setUseSystemPassthrough(enabled: Boolean) {
         playerSettingsDataStore.setUseSystemPassthrough(enabled)
+        if (enabled) {
+            playerSettingsDataStore.setForceOpticalPassthrough(false)
+            playerSettingsDataStore.setForceAudioPassthrough(false)
+        }
+    }
+
+    suspend fun setNuvioIecPassthrough() {
+        playerSettingsDataStore.setUseSystemPassthrough(false)
+        playerSettingsDataStore.setForceAudioPassthrough(false)
+        playerSettingsDataStore.setForceOpticalPassthrough(false)
     }
 
     fun resetIecPassthroughProbe() {
