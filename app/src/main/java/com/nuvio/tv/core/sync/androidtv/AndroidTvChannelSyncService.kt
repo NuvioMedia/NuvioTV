@@ -88,6 +88,12 @@ class AndroidTvChannelSyncService @Inject constructor(
      * Called both from the live observer and from [TvChannelRefreshJobService].
      */
     suspend fun reconcileFromCache(settings: ChannelSettingsSnapshot? = null) {
+        // Both snapshots of one profile: a switch between the two reads would mix two profiles' rows.
+        // The boot job runs this in a cold process, where the active profile is the default 1 until
+        // the persisted one is resolved. The settings below follow the active profile, so they are
+        // read after that too.
+        profileManager.activeProfileReady.first { it }
+        val profileId = profileManager.activeProfileId.value
         val resolvedSettings = settings ?: run {
             val daysCap = traktSettingsDataStore.continueWatchingDaysCap.first()
             val dismissed = traktSettingsDataStore.dismissedNextUpKeys.first()
@@ -95,11 +101,6 @@ class AndroidTvChannelSyncService @Inject constructor(
             ChannelSettingsSnapshot(daysCap, dismissed, useEpisodeThumbnails)
         }
 
-        // Both snapshots of one profile: a switch between the two reads would mix two profiles' rows.
-        // The boot job runs this in a cold process, where the active profile is the default 1 until
-        // the persisted one is resolved.
-        profileManager.activeProfileReady.first { it }
-        val profileId = profileManager.activeProfileId.value
         val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot(profileId) }
             .getOrDefault(emptyList())
         val nextUpItems = runCatching { cwEnrichmentCache.getNextUpSnapshot(profileId) }
