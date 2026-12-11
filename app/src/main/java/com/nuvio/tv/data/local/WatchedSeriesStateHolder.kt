@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +40,8 @@ import javax.inject.Singleton
  *
  * Loads the active profile's ids itself, so a screen opened before Home (e.g. Details after a
  * process restore) works on that profile's saved ids. Readers only ever get the active profile's ids.
+ * A load that fails is retried until it lands or the profile changes, and a store that fails or is
+ * cancelled under a write (its profile was deleted) does not stop the writes or loads after it.
  *
  * Uses per-series revalidation deadlines instead of a global TTL:
  * - Default: 7 days after last validation
@@ -62,7 +67,13 @@ class WatchedSeriesStateHolder internal constructor(
         private val VALIDATION_RESET_KEY = intPreferencesKey("validation_reset_version")
         private const val VALIDATION_RESET_VERSION = 1
         private const val DEFAULT_TTL_MS = 7L * 24 * 60 * 60 * 1000 // 7 days
+        /** The wait before the holder retries a load of the active profile that did not land; it doubles up to [LOAD_RETRY_MAX_DELAY_MS]. */
+        internal const val LOAD_RETRY_INITIAL_DELAY_MS = 500L
+        internal const val LOAD_RETRY_MAX_DELAY_MS = 30_000L
     }
+
+    /** A queued DataStore write. [onDropped] runs instead of [run] for an entry the queue drops unrun. */
+    private class QueuedWrite(val run: suspend () -> Unit, val onDropped: () -> Unit = {})
 
     /** Writes made for a profile before its persisted state was loaded, applied on top of it by the load. */
     private data class PendingWrites(
@@ -93,36 +104,16 @@ class WatchedSeriesStateHolder internal constructor(
     @Volatile
     private var stateGeneration: Long = 0L
     /** DataStore writes, applied one at a time in the order they were made. */
-    private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val writes = Channel<QueuedWrite>(Channel.UNLIMITED)
 
     /** The active profile's ids; another profile's ids are never returned, even right after a switch. */
     val fullyWatchedSeriesIds: StateFlow<Set<String>> = ActiveProfileIds()
 
     init {
-        scope.launch {
-            for (write in writes) {
-                try {
-                    write()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to store watched series: ${e.message}")
-                }
-            }
-        }
+        scope.launch { applyQueuedWrites() }
         scope.launch {
             try {
-                profileManager.activeProfileReady.first { it }
-                profileManager.activeProfileId.collectLatest { profileId ->
-                    releaseMemoryOfOtherProfile(profileId)
-                    try {
-                        loadFromDisk(profileId)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to load watched series: ${e.message}")
-                    }
-                }
+                followActiveProfile()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -131,7 +122,55 @@ class WatchedSeriesStateHolder internal constructor(
         }
     }
 
+    /**
+     * Applies the queued writes one at a time. A write that fails is logged and skipped, and so is one
+     * whose store throws [CancellationException] because the store's own scope was cancelled (its profile
+     * was deleted mid-write): only the cancellation of this loop ends it. If it ends, the queue is closed
+     * and whatever is left in it is dropped, so nothing waits on it.
+     */
+    private suspend fun applyQueuedWrites() {
+        try {
+            for (write in writes) {
+                try {
+                    write.run()
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Watched series write cancelled by its store: ${e.message}")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to store watched series: ${e.message}")
+                }
+            }
+        } finally {
+            writes.close()
+            while (true) {
+                val dropped = writes.tryReceive().getOrNull() ?: break
+                dropped.onDropped()
+            }
+        }
+    }
+
+    /**
+     * Loads the active profile once it is resolved and again after every switch. A load that does not
+     * land (it failed, or the profile's memory was cleared while it ran) is retried after a delay that
+     * doubles up to [LOAD_RETRY_MAX_DELAY_MS], until it lands or another profile becomes active.
+     */
+    private suspend fun followActiveProfile() {
+        profileManager.activeProfileReady.first { it }
+        profileManager.activeProfileId.collectLatest { profileId ->
+            releaseMemoryOfOtherProfile(profileId)
+            var retryDelayMs = LOAD_RETRY_INITIAL_DELAY_MS
+            while (true) {
+                loadFromDisk(profileId)
+                if (isLoaded(profileId) || !isActive(profileId)) break
+                delay(retryDelayMs)
+                retryDelayMs = (retryDelayMs * 2).coerceAtMost(LOAD_RETRY_MAX_DELAY_MS)
+            }
+        }
+    }
+
     private fun store(profileId: Int) = factory.get(profileId, FEATURE)
+
+    private fun isActive(profileId: Int) = profileManager.activeProfileId.value == profileId
 
     private fun visibleIds(current: Memory, activeProfileId: Int): Set<String> =
         if (current.profileId == activeProfileId) current.ids else emptySet()
@@ -142,6 +181,13 @@ class WatchedSeriesStateHolder internal constructor(
         return if (current.profileId == profileManager.activeProfileId.value) current.deadlines else emptyMap()
     }
 
+    /**
+     * [fullyWatchedSeriesIds], written out rather than derived with `stateIn`: [value] is computed from
+     * the memory and the active profile on every read, so a reader right after a switch never gets the
+     * previous profile's ids, even before any collector has run. A `stateIn` flow would only update once
+     * its collector ran. Collectors get the same value, deduplicated, so a write that changes only
+     * deadlines emits nothing to them. (Implementing StateFlow needs an opt-in from coroutines 1.9 on.)
+     */
     private inner class ActiveProfileIds : StateFlow<Set<String>> {
         override val value: Set<String>
             get() = visibleIds(memory.value, profileManager.activeProfileId.value)
@@ -166,24 +212,51 @@ class WatchedSeriesStateHolder internal constructor(
         }
     }
 
+    /**
+     * Loads [profileId]'s persisted ids into memory, under the writes made for it before the load. Does
+     * nothing while [profileId] is not the active profile or once it is loaded.
+     *
+     * A failure is logged, not thrown, so a caller such as Home's pipeline carries on: its writes are
+     * applied on top of the persisted ids once a load lands, and the holder retries its own load of the
+     * active profile. Only the caller's own cancellation is passed on; a store cancelled under the read
+     * (its profile was being deleted) counts as a failure.
+     */
     suspend fun loadFromDisk(profileId: Int = profileManager.activeProfileId.value) {
-        if (isLoaded(profileId)) return
+        try {
+            loadPersisted(profileId)
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Watched series load cancelled by its store: ${e.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load watched series: ${e.message}")
+        }
+    }
+
+    private suspend fun loadPersisted(profileId: Int) {
+        if (isLoaded(profileId) || !isActive(profileId)) return
         loadMutex.withLock {
-            if (isLoaded(profileId)) return
+            if (isLoaded(profileId) || !isActive(profileId)) return
             val capturedGeneration = stateGeneration
             // Read only after every write already made has been stored.
             awaitQueuedWrites()
-            val prefs = store(profileId).data.first()
-            val persisted = prefs[KEY] ?: emptySet()
-            val resetVersion = prefs[VALIDATION_RESET_KEY] ?: 0
-            val loadedRevalidateMap = if (resetVersion < VALIDATION_RESET_VERSION) {
-                store(profileId).edit { p ->
-                    p.remove(REVALIDATE_KEY)
-                    p[VALIDATION_RESET_KEY] = VALIDATION_RESET_VERSION
-                }
-                emptyMap()
+            val persisted: Set<String>
+            val loadedRevalidateMap: Map<String, Long>
+            if (factory.isProfileDeleted(profileId)) {
+                // Its store is gone, and opening it would create it again: the profile loads as empty.
+                persisted = emptySet()
+                loadedRevalidateMap = emptyMap()
             } else {
-                parseTimestamps(prefs[REVALIDATE_KEY])
+                val prefs = store(profileId).data.first()
+                persisted = prefs[KEY] ?: emptySet()
+                if ((prefs[VALIDATION_RESET_KEY] ?: 0) < VALIDATION_RESET_VERSION) {
+                    // Deadlines stored before the reset version are dropped. The queue stores the reset: the
+                    // first write to reach the store applies it before its own change (see [enqueueWrite]),
+                    // so a deadline written since the read is kept.
+                    loadedRevalidateMap = emptyMap()
+                    enqueueWrite(profileId) { }
+                } else {
+                    loadedRevalidateMap = parseTimestamps(prefs[REVALIDATE_KEY])
+                }
             }
             synchronized(this) {
                 if (stateGeneration != capturedGeneration || isLoaded(profileId)) {
@@ -212,7 +285,16 @@ class WatchedSeriesStateHolder internal constructor(
         }
     }
 
-    /** Returns once [profileId]'s persisted ids are in memory, or once it is no longer the active profile. */
+    /**
+     * Returns once [profileId]'s persisted ids are in memory, or once [profileId] is no longer the active
+     * profile; a caller that goes on to write checks which of the two happened.
+     *
+     * It never loads by itself; it joins the holder's own load of the active profile, which is retried
+     * until it lands. So a [profileId] captured before the active profile was resolved (the default 1)
+     * is never loaded by mistake: the wait ends when the resolved profile replaces it. While the active
+     * profile's store keeps failing, this keeps waiting with the retries; callers wait in a scope that
+     * ends with their screen.
+     */
     suspend fun awaitLoaded(profileId: Int = profileManager.activeProfileId.value) {
         combine(memory, profileManager.activeProfileId) { current, active ->
             (current.loaded && current.profileId == profileId) || active != profileId
@@ -274,6 +356,10 @@ class WatchedSeriesStateHolder internal constructor(
     /**
      * Replaces [current]'s ids and deadlines and stores what changed as a delta, so a write made before
      * the profile's load changes only what it added or removed. Called with the lock held.
+     *
+     * Before the load, [current] holds only the ids written since, not the persisted ones. A write then
+     * can add ids, or remove ids added since, but cannot remove a persisted id it has not seen: a caller
+     * that removes waits for the load first ([awaitLoaded]).
      */
     private fun write(
         current: Memory,
@@ -312,29 +398,41 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     private fun enqueueWrite(profileId: Int, transform: (MutablePreferences) -> Unit) {
-        writes.trySend {
-            // A deleted profile's store is gone; writing to it would create it again.
-            if (!factory.isProfileDeleted(profileId)) {
-                store(profileId).edit { prefs -> transform(prefs) }
-            }
-        }
+        writes.trySend(
+            QueuedWrite(run = {
+                // A deleted profile's store is gone; writing to it would create it again.
+                if (!factory.isProfileDeleted(profileId)) {
+                    store(profileId).edit { prefs ->
+                        // Deadlines stored before the reset version are dropped by the first write to reach
+                        // the store, before its own change, never after it.
+                        if ((prefs[VALIDATION_RESET_KEY] ?: 0) < VALIDATION_RESET_VERSION) {
+                            prefs.remove(REVALIDATE_KEY)
+                            prefs[VALIDATION_RESET_KEY] = VALIDATION_RESET_VERSION
+                        }
+                        transform(prefs)
+                    }
+                }
+            })
+        )
     }
 
+    /** Waits until every write queued so far has been applied; returns at once if the queue has stopped. */
     private suspend fun awaitQueuedWrites() {
         val stored = CompletableDeferred<Unit>()
-        writes.trySend { stored.complete(Unit) }
+        val queued = writes.trySend(
+            QueuedWrite(run = { stored.complete(Unit) }, onDropped = { stored.complete(Unit) })
+        )
+        if (queued.isFailure) return
         stored.await()
     }
 
     /**
-     * Clear in-memory state only — does NOT touch DataStore on disk. A no-op while the memory already
-     * belongs to the active profile, which the holder has loaded itself.
+     * Clear in-memory state only — does NOT touch DataStore on disk. Drops only memory that belongs to a
+     * profile other than the active one: a no-op while memory is empty or the active profile's, so it never
+     * discards the holder's own load of the active profile (e.g. when a Home that outlived a switch calls it).
      */
-    @Synchronized
     fun clearInMemory() {
-        if (memory.value.profileId == profileManager.activeProfileId.value) return
-        stateGeneration += 1L
-        memory.value = Memory()
+        releaseMemoryOfOtherProfile(profileManager.activeProfileId.value)
     }
 
     /**

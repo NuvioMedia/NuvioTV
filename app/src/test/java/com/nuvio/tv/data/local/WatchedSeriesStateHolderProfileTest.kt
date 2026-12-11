@@ -129,7 +129,7 @@ class WatchedSeriesStateHolderProfileTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `clearInMemory during suspended loadFromDisk prevents stale profile ids from publishing`() = runTest {
+    fun `a load still reading when its profile stops being active publishes nothing`() = runTest {
         val gate = CompletableDeferred<Preferences>()
         val gatedFactory = mockk<ProfileDataStoreFactory> {
             every { get(1, "watched_series_cache") } returns storeReading(flow { emit(gate.await()) })
@@ -141,11 +141,13 @@ class WatchedSeriesStateHolderProfileTest {
         })
 
         val loadJob = launch(UnconfinedTestDispatcher(testScheduler)) { gatedHolder.loadFromDisk(profileId = 1) }
+        activeProfileFlow.value = 2
         gatedHolder.clearInMemory()
         gate.complete(saved("tt_stale_1"))
         loadJob.join()
 
         assertEquals(emptySet<String>(), gatedHolder.fullyWatchedSeriesIds.value)
+        activeProfileFlow.value = 1
         every { gatedFactory.get(1, "watched_series_cache") } returns storeReading(flowOf(saved("tt_fresh_1")))
         gatedHolder.loadFromDisk(profileId = 1)
         assertEquals(setOf("tt_fresh_1"), gatedHolder.fullyWatchedSeriesIds.value)
