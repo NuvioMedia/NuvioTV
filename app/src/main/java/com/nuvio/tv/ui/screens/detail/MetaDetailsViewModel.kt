@@ -577,7 +577,7 @@ class MetaDetailsViewModel @Inject constructor(
                         state.copy(episodeProgressMap = progressMap)
                     }
                 }
-                revalidateLocalWatchedEpisodesAgainstActiveProvider(progressMap)
+                revalidateLocalWatchedEpisodesAgainstActiveProvider(profileId, progressMap)
                 // Recalculate next to watch when progress changes
                 reevaluateSeriesWatchedBadge()
                 calculateNextToWatch()
@@ -596,7 +596,13 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Unmarks [profileId]'s locally watched episodes that the active provider's [providerProgressMap] does not
+     * have as completed. [providerProgressMap] was read for [profileId]; nothing runs once another profile is
+     * active, so one profile's episodes are never pruned by another profile's provider map.
+     */
     private fun revalidateLocalWatchedEpisodesAgainstActiveProvider(
+        profileId: Int,
         providerProgressMap: Map<Pair<Int, Int>, WatchProgress>
     ) {
         if (itemType.equals("other", ignoreCase = true)) return
@@ -604,7 +610,7 @@ class MetaDetailsViewModel @Inject constructor(
         if (providerProgressMap.isEmpty()) return
         val hasCompletedEntries = providerProgressMap.values.any { it.isCompleted() }
         if (!hasCompletedEntries) return
-        val profileId = profileManager.activeProfileId.value
+        if (profileManager.activeProfileId.value != profileId) return
 
         viewModelScope.launch(Dispatchers.IO) {
             if (!watchProgressRepository.activeProviderOwnsCompletedHistoryProjection()) return@launch
@@ -1141,10 +1147,11 @@ class MetaDetailsViewModel @Inject constructor(
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
 
+        // The resolved profile's episodes: until it is resolved the active profile is the default 1. First,
+        // so the remote-progress wait below is on that profile's provider, not the default profile's.
+        profileManager.activeProfileReady.first { it }
         // Wait for remote progress provider (Simkl/Trakt) to finish initial load.
         watchProgressRepository.observeRemoteProgressLoaded().first { it }
-        // The resolved profile's episodes: until it is resolved the active profile is the default 1.
-        profileManager.activeProfileReady.first { it }
         val episodesProfileId = profileManager.activeProfileId.value
 
         // After remote is loaded, getAllEpisodeProgress may start with an onStart{emptyMap()}
