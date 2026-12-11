@@ -29,7 +29,7 @@ class ProfileManager internal constructor(
     private val factory: ProfileDataStoreFactory,
     private val credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore>,
     private val context: Context,
-    dispatcher: CoroutineDispatcher
+    private val dispatcher: CoroutineDispatcher
 ) {
     @Inject
     constructor(
@@ -43,7 +43,10 @@ class ProfileManager internal constructor(
         const val MAX_PROFILES = 6
     }
 
-    /** Collects the profile store; tests pass a test dispatcher to run it step by step. */
+    /**
+     * Collects the profile store, and runs a removed profile's data removal ([dispatcher] is
+     * Dispatchers.IO outside tests); tests pass a test dispatcher to run it step by step.
+     */
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
@@ -149,8 +152,9 @@ class ProfileManager internal constructor(
         if (profiles.value.none { it.id == id }) return false
         // Not cancellable: the profile is marked deleted as soon as its data starts going. A caller
         // cancelled in between (e.g. Back mid-delete) would otherwise leave a listed profile marked
-        // deleted, and its writes would be skipped for the rest of the session.
-        withContext(NonCancellable) {
+        // deleted, and its writes would be skipped for the rest of the session. Off the caller's thread:
+        // callers are screens on the main thread, and the removal does blocking I/O.
+        withContext(NonCancellable + dispatcher) {
             removeLocalProfileData(id)
             profileDataStore.deleteProfile(id)
         }
@@ -173,8 +177,9 @@ class ProfileManager internal constructor(
         (previousIds - remoteIds).forEach { id -> removeLocalProfileData(id) }
     }
 
-    private suspend fun removeLocalProfileData(id: Int) {
-        if (id == 1) return
+    private suspend fun removeLocalProfileData(id: Int) = withContext(dispatcher) {
+        if (id == 1) return@withContext
+        // Credential stores write synchronously (e.g. SharedPreferences.commit()).
         credentialStores.forEach { store -> store.removeProfile(id) }
         deleteProfileDataAsync(id)
     }

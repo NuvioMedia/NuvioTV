@@ -13,6 +13,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -160,6 +161,30 @@ class ProfileManagerRemovedProfileDataTest {
         assertTrue(manager.isProfileDeleted(2))
         assertTrue("a profile marked deleted is still listed", storedProfiles.value.none { it.id == 2 })
         coVerify(exactly = 1) { profileDataStore.deleteProfile(2) }
+    }
+
+    @Test
+    fun `a removed profile's credentials are cleared off the caller's thread`() = runBlocking {
+        // Credential stores write synchronously; a delete is started from a screen's main thread.
+        val io = java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "profile-io") }
+            .asCoroutineDispatcher()
+        try {
+            val removedOn = java.util.concurrent.ConcurrentHashMap<Int, String>()
+            every { credentialStore.removeProfile(any()) } answers {
+                // Without the " @coroutine#n" suffix that coroutine debug mode adds to the name.
+                removedOn[firstArg()] = Thread.currentThread().name.substringBefore(" @coroutine")
+            }
+            val manager = ProfileManager(profileDataStore, factory, setOf(credentialStore), context, io)
+            manager.profiles.first { profiles -> profiles.any { it.id == 2 } }
+
+            manager.deleteProfile(2)
+            // Profile 3 was deleted on another device.
+            manager.replaceAllProfiles(listOf(profile(1)))
+
+            assertEquals(mapOf(2 to "profile-io", 3 to "profile-io"), removedOn.toMap())
+        } finally {
+            io.close()
+        }
     }
 
     private fun nextUp(contentId: String) = CachedNextUpItem(
