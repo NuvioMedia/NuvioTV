@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -1147,12 +1148,13 @@ class MetaDetailsViewModel @Inject constructor(
             if (cachedMdbListRatings == null) viewModelScope.launch { loadMDBListRatings(enriched) }
         }
 
-        // The resolved profile's episodes: until it is resolved the active profile is the default 1. First,
-        // so the remote-progress wait below is on that profile's provider, not the default profile's.
+        // The resolved profile's episodes: until it is resolved the active profile is the default 1.
         profileManager.activeProfileReady.first { it }
-        // Wait for remote progress provider (Simkl/Trakt) to finish initial load.
-        watchProgressRepository.observeRemoteProgressLoaded().first { it }
-        val episodesProfileId = profileManager.activeProfileId.value
+        // Wait for that profile's remote progress provider (Simkl/Trakt) to finish its initial load: the one
+        // its own settings resolve to, not a provider still left from the default or previous profile.
+        val episodesProfileId = profileManager.activeProfileId.flatMapLatest { profileId ->
+            watchProgressRepository.observeRemoteProgressLoaded(profileId).map { loaded -> profileId.takeIf { loaded } }
+        }.filterNotNull().first()
 
         // After remote is loaded, getAllEpisodeProgress may start with an onStart{emptyMap()}
         // then emit real data. Take the first non-empty emission, or fallback to empty after timeout.

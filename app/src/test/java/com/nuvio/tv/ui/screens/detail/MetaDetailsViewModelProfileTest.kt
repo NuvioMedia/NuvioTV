@@ -79,8 +79,10 @@ class MetaDetailsViewModelProfileTest {
 
     /** Every per-profile episode read: the profile it read and what it read. */
     private val reads: MutableList<Pair<Int, String>> = Collections.synchronizedList(mutableListOf())
-    /** Whether the active profile was resolved at each wait for the remote progress load. */
-    private val remoteLoadWaitsReady: MutableList<Boolean> = Collections.synchronizedList(mutableListOf())
+    /** Each wait for a profile's remote progress load: the profile, and whether the active profile was resolved. */
+    private val remoteLoadWaits: MutableList<Pair<Int, Boolean>> = Collections.synchronizedList(mutableListOf())
+    /** Whether each profile's own progress provider has finished its first remote load. */
+    private val remoteLoadedByProfile = ConcurrentHashMap<Int, MutableStateFlow<Boolean>>()
 
     private val completedS1E1 = completed(season = 1, episode = 1)
     private val episodeProgress = mapOf(
@@ -106,10 +108,13 @@ class MetaDetailsViewModelProfileTest {
             reads += profileId to "allProgress"
             flowOf(allProgressByProfile.getValue(profileId))
         }
+        // Profile 1 resolved to no provider, so the profile-blind signals read as resolved and loaded.
         every { progressProviderResolved } returns MutableStateFlow(true)
-        every { observeRemoteProgressLoaded() } answers {
-            remoteLoadWaitsReady += ready.value
-            MutableStateFlow(true)
+        every { observeRemoteProgressLoaded() } returns MutableStateFlow(true)
+        every { observeRemoteProgressLoaded(any<Int>()) } answers {
+            val profileId = firstArg<Int>()
+            remoteLoadWaits += profileId to ready.value
+            remoteLoadedByProfile.computeIfAbsent(profileId) { MutableStateFlow(true) }
         }
         every { activeProviderOwnsCompletedHistoryProjection() } returns true
         every { isWatchedByVideoId(any(), any()) } returns null
@@ -150,10 +155,10 @@ class MetaDetailsViewModelProfileTest {
             assertEquals(setOf(contentId), storedIds(3))
             assertEquals(null, storedIds(1))
             assertTrue("profile 1's episode data was read: $reads", reads.none { it.first == 1 })
-            assertTrue("the remote progress wait ran", remoteLoadWaitsReady.isNotEmpty())
+            assertTrue("the remote progress wait ran", remoteLoadWaits.isNotEmpty())
             assertTrue(
-                "the remote progress wait started before the active profile was resolved: $remoteLoadWaitsReady",
-                remoteLoadWaitsReady.all { it }
+                "a remote progress wait was not for the resolved profile 3, after it was resolved: $remoteLoadWaits",
+                remoteLoadWaits.all { it == (3 to true) }
             )
             viewModel.viewModelScope.cancel()
         }
@@ -195,6 +200,32 @@ class MetaDetailsViewModelProfileTest {
                 coVerify(timeout = 1_000) { watchedItemsPreferences.unmarkAsWatchedBatch(any(), any(), 3) }
             }.isSuccess
             assertFalse("profile 3's watched episodes were unmarked from profile 1's progress", unmarkedProfile3)
+            viewModel.viewModelScope.cancel()
+        }
+
+    @Test
+    fun `the next-to-watch precompute waits for the resolved profile's own provider, not profile 1's`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            // Profile 3 is resolved and active. Its own provider has not finished its first remote load, while the
+            // profile-blind signal, still on profile 1's provider (none), reads as loaded.
+            activeProfileIds.value = 3
+            ready.value = true
+            val profile3Loaded = MutableStateFlow(false)
+            remoteLoadedByProfile[3] = profile3Loaded
+            val holder = WatchedSeriesStateHolder(factory, profileManager, mainDispatcherRule.dispatcher)
+            val viewModel = viewModel("series", holder)
+            advanceUntilIdle()
+            val progressReadsBefore = reads.count { it == (3 to "progress") }
+
+            profile3Loaded.value = true
+            advanceUntilIdle()
+
+            assertEquals(
+                "the precompute did not read profile 3's progress exactly once, after its provider loaded: $reads",
+                1,
+                reads.count { it == (3 to "progress") } - progressReadsBefore
+            )
+            assertTrue("profile 1's episode data was read: $reads", reads.none { it.first == 1 })
             viewModel.viewModelScope.cancel()
         }
 

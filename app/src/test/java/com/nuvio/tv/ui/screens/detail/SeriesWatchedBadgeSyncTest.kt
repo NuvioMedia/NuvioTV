@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -31,7 +32,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 
-/** Details' series badge sync: one at a time, for the resolved profile, from the episodes as they are once its ids are loaded. */
+/**
+ * Details' series badge sync: one at a time, for the resolved profile, from the episodes as they are once its
+ * provider's first load is in and its ids are loaded. [SeriesWatchedBadgeSyncCompletenessTest] covers the
+ * sync with the real repository and provider states.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeriesWatchedBadgeSyncTest {
     private val feature = "watched_series_cache"
@@ -48,11 +53,13 @@ class SeriesWatchedBadgeSyncTest {
         every { activeProfileReady } returns ready
     }
 
-    private val providerResolved = MutableStateFlow(true)
+    /** Whether the active profile's own progress provider has finished its first remote load. */
     private val remoteProgressLoaded = MutableStateFlow(true)
     private val progress = mockk<WatchProgressRepository> {
-        every { progressProviderResolved } returns providerResolved
-        every { observeRemoteProgressLoaded() } returns remoteProgressLoaded
+        every { observeRemoteProgressLoaded(any<Int>()) } answers {
+            val profileId = firstArg<Int>()
+            combine(remoteProgressLoaded, activeProfileIds) { loaded, active -> loaded && active == profileId }
+        }
     }
 
     private fun saved(vararg ids: String): Preferences =
@@ -178,7 +185,7 @@ class SeriesWatchedBadgeSyncTest {
     }
 
     @Test
-    fun `the badge waits for the profile's progress provider to resolve and finish its first remote load`() = runTest {
+    fun `the badge waits for the profile's progress provider to finish its first remote load`() = runTest {
         // Details restored after process death for a Trakt user: the series is fully watched and badged, but
         // until Trakt's history is in, the episodes on screen are only the local ones, not all of them watched.
         stores[1] = TestPreferencesStore(saved("tt_a", "tt_x"))
@@ -187,19 +194,11 @@ class SeriesWatchedBadgeSyncTest {
         var evaluations = 0
         var allWatched = false
 
-        // The provider is not resolved yet; until it is, the repository reports remote progress as loaded.
-        providerResolved.value = false
-        remoteProgressLoaded.value = true
+        remoteProgressLoaded.value = false
         sync.sync {
             evaluations++
             SeriesWatchedBadge(setOf("tt_x"), allWatched, episodesProfileId = 1)
         }
-        advanceUntilIdle()
-        assertEquals("evaluated before the provider was resolved", 0, evaluations)
-
-        // Trakt is resolved, and its first remote load is running.
-        remoteProgressLoaded.value = false
-        providerResolved.value = true
         advanceUntilIdle()
         assertEquals("evaluated before the provider's remote progress loaded", 0, evaluations)
         assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
