@@ -6,6 +6,7 @@ import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -23,17 +24,27 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class ProfileManager @Inject constructor(
+class ProfileManager internal constructor(
     private val profileDataStore: ProfileDataStore,
     private val factory: ProfileDataStoreFactory,
     private val credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore>,
-    @ApplicationContext private val context: Context
+    private val context: Context,
+    dispatcher: CoroutineDispatcher
 ) {
+    @Inject
+    constructor(
+        profileDataStore: ProfileDataStore,
+        factory: ProfileDataStoreFactory,
+        credentialStores: Set<@JvmSuppressWildcards ProfileScopedCredentialStore>,
+        @ApplicationContext context: Context
+    ) : this(profileDataStore, factory, credentialStores, context, Dispatchers.IO)
+
     companion object {
         const val MAX_PROFILES = 6
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Collects the profile store; tests pass a test dispatcher to run it step by step. */
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, null)
