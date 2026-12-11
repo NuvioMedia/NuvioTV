@@ -457,7 +457,23 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            PartyEffects(partyRepository)
+            val activeProfileId by profileManager.activeProfileId.collectAsState()
+            val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
+            val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
+            var postStartupReady by remember { mutableStateOf(false) }
+            LaunchedEffect(startupLoadingState.complete) {
+                if (startupLoadingState.complete) {
+                    postStartupReady = true
+                }
+            }
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(3_000L)
+                postStartupReady = true
+            }
+
+            if (postStartupReady) {
+                PartyEffects(partyRepository)
+            }
 
             LaunchedEffect(hasSeenAuthQrOnFirstLaunch, authState) {
                 if (hasSeenAuthQrOnFirstLaunch == false && authState is AuthState.FullAccount) {
@@ -466,9 +482,6 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            val activeProfileId by profileManager.activeProfileId.collectAsState()
-            val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
-            val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
             val profiles by profileManager.profiles.collectAsState()
             val hasEverSelectedProfile by profileManager.hasEverSelectedProfile.collectAsState()
             val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
@@ -516,11 +529,13 @@ open class MainActivity : ComponentActivity() {
             val hasProfileAvatarAccess = avatarMemberAccess.entitlements
                 .includes(CosmeticEntitlement.PROFILE_AVATARS)
 
-            LaunchedEffect(hasProfileAvatarAccess) {
-                avatarCatalog = runCatching {
-                    avatarRepository.getAvatarCatalog(hasProfileAvatarAccess)
+            LaunchedEffect(postStartupReady, hasProfileAvatarAccess) {
+                if (!postStartupReady) return@LaunchedEffect
+                avatarCatalog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        avatarRepository.getAvatarCatalog(hasProfileAvatarAccess)
+                    }.getOrDefault(emptyList())
                 }
-                    .getOrDefault(emptyList())
             }
 
             val activeProfileAvatarImageUrl = remember(activeProfile, avatarCatalog) {
@@ -1375,30 +1390,17 @@ open class MainActivity : ComponentActivity() {
                         complete = startupLoadingState.complete,
                         destination = startupDestination
                     )
-                    val animatedSplashAlpha by animateFloatAsState(
-                        targetValue = if (showSplash) 1f else 0f,
-                        animationSpec = tween(if (showSplash) 0 else 400),
-                        label = "startupSplashAlpha"
-                    )
-                    val splashAlpha = if (showSplash) 1f else animatedSplashAlpha
-                    LaunchedEffect(splashAlpha, startupDestination) {
-                        if (splashAlpha == 0f && startupDestination != StartupDestination.ProfileSelection) {
+                    StartupSplashOverlay(
+                        showSplash = showSplash,
+                        startupDestination = startupDestination,
+                        splashBackground = splashBackground,
+                        onSplashHidden = {
                             focusedSplashColor = null
                             focusedSplashBgUrl = null
                             focusedSplashCacheKey = null
                             focusedSplashTheme = null
                         }
-                    }
-                    if (splashAlpha > 0f) {
-                        com.nuvio.tv.ui.components.StartupSplashScreen(
-                            profileColorHex = splashBackground.profileColorHex,
-                            profileBackgroundUrl = splashBackground.backgroundUrl,
-                            backgroundCacheKey = splashBackground.backgroundCacheKey,
-                            skipGradient = splashBackground.skipGradient,
-                            brandWordmarkRes = splashBackground.brandWordmarkRes,
-                            modifier = Modifier.graphicsLayer { alpha = splashAlpha }
-                        )
-                    }
+                    )
                     }
                 }
                 }
@@ -1415,18 +1417,38 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun runForegroundResumeSync() {
+        (application as? NuvioApplication)?.startDeferredServices()
+        memberAccessRepository.refreshIfStale()
+        startupSyncService.requestForegroundSync()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            deviceSessionRegistration.requestForegroundRegistration()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
-        memberAccessRepository.refreshIfStale()
-        lifecycleScope.launch {
-            deviceSessionRegistration.requestForegroundRegistration()
-            startupSyncService.requestForegroundSync()
+        val firstResume = isFirstResumeAfterCreate
+        if (firstResume) {
+            isFirstResumeAfterCreate = false
+            val syncDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
+            val dispatchOnce = {
+                if (syncDispatched.compareAndSet(false, true)) {
+                    runForegroundResumeSync()
+                }
+            }
+            fullyDrawnReporter.addOnReportDrawnListener { dispatchOnce() }
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(3_000L)
+                dispatchOnce()
+            }
+        } else {
+            runForegroundResumeSync()
         }
-        lifecycleScope.launch {
-            val refreshIntent = if (isFirstResumeAfterCreate) {
-                isFirstResumeAfterCreate = false
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val refreshIntent = if (firstResume) {
                 TrackingRefreshIntent.INVALIDATED
             } else {
                 TrackingRefreshIntent.AUTOMATIC
@@ -1951,6 +1973,29 @@ private fun LegacySidebarButton(
 }
 }
 
+// Auto-collapse the floating pill back to icon-only when the user reveals
+// its label (DPAD UP from content) and then leaves it idle. The DPAD DOWN
+// path already collapses it instantly, this just covers the case where the
+// user releases UP and walks away.
+@Composable
+private fun FloatingPillAutoCollapseEffect(
+    showSidebar: Boolean,
+    isFloatingPillIconOnly: Boolean,
+    keepFloatingPillExpanded: Boolean,
+    isSidebarExpanded: Boolean,
+    pillExpandRequestCount: androidx.compose.runtime.IntState,
+    onCollapse: () -> Unit
+) {
+    val requestCount = pillExpandRequestCount.intValue
+    LaunchedEffect(isFloatingPillIconOnly, keepFloatingPillExpanded, showSidebar, isSidebarExpanded, requestCount) {
+        if (!showSidebar || isFloatingPillIconOnly || keepFloatingPillExpanded || isSidebarExpanded) {
+            return@LaunchedEffect
+        }
+        delay(SIDEBAR_AUTO_COLLAPSE_DELAY_MS)
+        onCollapse()
+    }
+}
+
 @Composable
 private fun ModernSidebarScaffold(
     longPressBackHeld: MutableState<Boolean>,
@@ -1990,7 +2035,7 @@ private fun ModernSidebarScaffold(
     var sidebarHasFocus by remember { mutableStateOf(false) }
     var focusedDrawerIndex by remember { mutableStateOf(-1) }
     var isFloatingPillIconOnly by remember { mutableStateOf(false) }
-    var pillExpandRequestCount by remember { mutableIntStateOf(0) }
+    val pillExpandRequestCountState = remember { mutableIntStateOf(0) }
     val keepFloatingPillExpanded = false
     val keepSidebarFocusDuringCollapse =
         isSidebarExpanded || sidebarCollapsePending || pendingContentFocusTransfer
@@ -2024,7 +2069,7 @@ private fun ModernSidebarScaffold(
     LaunchedEffect(selectedDrawerRoute) {
         if (showSidebar && !isSidebarExpanded) {
             isFloatingPillIconOnly = false
-            pillExpandRequestCount++
+            pillExpandRequestCountState.intValue += 1
         }
     }
 
@@ -2052,20 +2097,14 @@ private fun ModernSidebarScaffold(
         sidebarCollapsePending = false
     }
 
-    // Auto-collapse the expanded sidebar after a short period of inactivity.
-    // The timer resets every time focus moves between drawer items, so the
-
-    // Auto-collapse the floating pill back to icon-only when the user reveals
-    // its label (DPAD UP from content) and then leaves it idle. The DPAD DOWN
-    // path already collapses it instantly, this just covers the case where the
-    // user releases UP and walks away.
-    LaunchedEffect(isFloatingPillIconOnly, keepFloatingPillExpanded, showSidebar, isSidebarExpanded, pillExpandRequestCount) {
-        if (!showSidebar || isFloatingPillIconOnly || keepFloatingPillExpanded || isSidebarExpanded) {
-            return@LaunchedEffect
-        }
-        delay(SIDEBAR_AUTO_COLLAPSE_DELAY_MS)
-        isFloatingPillIconOnly = true
-    }
+    FloatingPillAutoCollapseEffect(
+        showSidebar = showSidebar,
+        isFloatingPillIconOnly = isFloatingPillIconOnly,
+        keepFloatingPillExpanded = keepFloatingPillExpanded,
+        isSidebarExpanded = isSidebarExpanded,
+        pillExpandRequestCount = pillExpandRequestCountState,
+        onCollapse = { isFloatingPillIconOnly = true }
+    )
 
     val sidebarVisible = showSidebar && (isSidebarExpanded || !sidebarCollapsed)
     val sidebarHazeState = remember { HazeState() }
@@ -2211,7 +2250,7 @@ private fun ModernSidebarScaffold(
                                 Key.DirectionDown -> isFloatingPillIconOnly = true
                                 Key.DirectionUp -> {
                                     isFloatingPillIconOnly = false
-                                    pillExpandRequestCount++
+                                    pillExpandRequestCountState.intValue += 1
                                 }
                                 else -> Unit
                             }
@@ -2567,6 +2606,40 @@ private fun DrawerItemIcon(
             contentDescription = null,
             tint = iconTint,
             modifier = iconModifier
+        )
+    }
+}
+
+@Composable
+internal fun StartupSplashOverlay(
+    showSplash: Boolean,
+    startupDestination: StartupDestination,
+    splashBackground: SplashBackground,
+    onSplashHidden: () -> Unit
+) {
+    val animatedSplashAlpha = animateFloatAsState(
+        targetValue = if (showSplash) 1f else 0f,
+        animationSpec = tween(if (showSplash) 0 else 400),
+        label = "startupSplashAlpha"
+    )
+    val splashVisible by remember(showSplash) {
+        derivedStateOf { showSplash || animatedSplashAlpha.value > 0f }
+    }
+    LaunchedEffect(splashVisible, showSplash, startupDestination) {
+        if (!splashVisible && !showSplash && startupDestination != StartupDestination.ProfileSelection) {
+            onSplashHidden()
+        }
+    }
+    if (splashVisible) {
+        com.nuvio.tv.ui.components.StartupSplashScreen(
+            profileColorHex = splashBackground.profileColorHex,
+            profileBackgroundUrl = splashBackground.backgroundUrl,
+            backgroundCacheKey = splashBackground.backgroundCacheKey,
+            skipGradient = splashBackground.skipGradient,
+            brandWordmarkRes = splashBackground.brandWordmarkRes,
+            modifier = Modifier.graphicsLayer {
+                alpha = if (showSplash) 1f else animatedSplashAlpha.value
+            }
         )
     }
 }
