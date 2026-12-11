@@ -181,10 +181,11 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
         return
     }
 
-    // The layout preference flow is debounced, so on a cold start the saved hero
-    // sources are still unknown when the first catalogs publish, and the hero
-    // falls back to whichever catalog answered first. Read them before loading
-    // so the hero only ever renders its own sources.
+    // currentHeroCatalogKeys is otherwise only filled by the layout preference
+    // collector, a separate coroutine with no ordering guarantee against this
+    // load. If it hasn't emitted yet, the hero-only catalogs are left out below
+    // and the hero falls back to whichever catalog answered first. Read the
+    // saved hero sources before loading so the hero only ever renders its own.
     currentHeroCatalogKeys = layoutPreferenceDataStore.heroCatalogSelections.first()
 
     activeCatalogLoadSignature = signature
@@ -443,7 +444,8 @@ internal fun HomeViewModel.releaseStartupFlushHoldAndFlush(
  * fills in missing hero catalog data so the hero section can render.
  *
  * Called from the presentation pipeline when [currentHeroCatalogKeys] arrives
- * after the initial catalog load (due to the layout preference debounce).
+ * after the initial catalog load (the layout-preferences collector runs
+ * independently of the load and can emit after it starts).
  */
 internal fun HomeViewModel.loadHeroCatalogsPipeline() {
     val heroCatalogKeys = currentHeroCatalogKeys

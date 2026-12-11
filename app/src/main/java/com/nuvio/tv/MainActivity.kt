@@ -1973,6 +1973,10 @@ private fun LegacySidebarButton(
 }
 }
 
+// Auto-collapse the floating pill back to icon-only when the user reveals
+// its label (DPAD UP from content) and then leaves it idle. The DPAD DOWN
+// path already collapses it instantly, this just covers the case where the
+// user releases UP and walks away.
 @Composable
 private fun FloatingPillAutoCollapseEffect(
     showSidebar: Boolean,
@@ -2092,9 +2096,6 @@ private fun ModernSidebarScaffold(
         isSidebarExpanded = false
         sidebarCollapsePending = false
     }
-
-    // Auto-collapse the expanded sidebar after a short period of inactivity.
-    // The timer resets every time focus moves between drawer items, so the
 
     FloatingPillAutoCollapseEffect(
         showSidebar = showSidebar,
