@@ -127,6 +127,10 @@ internal class PlaybackSpeedAwareAudioSink(
 
     fun isIecHbrActive(): Boolean = iecSink?.isIecActive == true
 
+    fun onPositionReset(positionUs: Long) {
+        iecSink?.onPositionReset(positionUs)
+    }
+
     fun demandsNonTunnelledVideo(format: Format): Boolean = iecSink?.claimsHbr(format) == true
 
     fun hbrDemandsNonTunnelledVideo(format: Format): Boolean =
