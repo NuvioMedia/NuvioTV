@@ -68,10 +68,10 @@ class SeriesWatchedBadgeSyncTest {
         // The episodes change twice while the profile's ids load: the first sync is superseded.
         sync.sync {
             olderEvaluations++
-            SeriesWatchedBadge(setOf("tt_x"), allWatched = true)
+            SeriesWatchedBadge(setOf("tt_x"), allWatched = true, episodesProfileId = 1)
         }
         runCurrent()
-        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = false) }
+        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = false, episodesProfileId = 1) }
         store.releaseFirstRead()
         advanceUntilIdle()
 
@@ -88,7 +88,7 @@ class SeriesWatchedBadgeSyncTest {
         val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
         var allWatched = true
 
-        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched) }
+        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched, episodesProfileId = 1) }
         runCurrent()
         // An episode is unmarked while the ids load; no newer sync is asked for yet.
         allWatched = false
@@ -107,7 +107,7 @@ class SeriesWatchedBadgeSyncTest {
         val holder = newHolder()
         val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
 
-        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = true) }
+        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = true, episodesProfileId = 3) }
         runCurrent()
         activeProfileIds.value = 3
         ready.value = true
@@ -116,6 +116,32 @@ class SeriesWatchedBadgeSyncTest {
         assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
         assertEquals(setOf("tt_a", "tt_x"), storedIds(3))
         assertTrue("profile 1 was written to", stores[1] == null || storedIds(1) == null)
+    }
+
+    @Test
+    fun `a badge computed from the default profile's episodes is not written to the resolved profile`() = runTest {
+        // Details restored after process death on profile 3, where the series is fully watched and badged. The
+        // active profile is still the default 1, and the episodes on screen are still 1's: none watched.
+        ready.value = false
+        stores[3] = TestPreferencesStore(saved("tt_a", "tt_x"))
+        val holder = newHolder()
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
+
+        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = false, episodesProfileId = 1) }
+        runCurrent()
+        activeProfileIds.value = 3
+        ready.value = true
+        advanceUntilIdle()
+
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x"), storedIds(3))
+
+        // Profile 3's episodes arrive, one of them now unwatched: that sync is written.
+        sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = false, episodesProfileId = 3) }
+        advanceUntilIdle()
+
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a"), storedIds(3))
     }
 
     /** In-memory store whose first read returns what it held when it started, once [releaseFirstRead] runs. */

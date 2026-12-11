@@ -7,8 +7,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** A series' fully-watched badge as Details sees it: the ids it is saved under, and whether every episode is watched. */
-internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatched: Boolean)
+/**
+ * A series' fully-watched badge as Details sees it: the ids it is saved under, whether every episode is
+ * watched, and the profile whose episodes that was computed from (null while it is not one known profile).
+ */
+internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatched: Boolean, val episodesProfileId: Int?)
 
 /**
  * Keeps a series' fully-watched badge in the active profile's saved badge ids in step with Details.
@@ -17,7 +20,9 @@ internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatche
  * profile to be resolved (before that it is the default 1, and a write for it would be dropped) and for
  * that profile's saved ids to be loaded (Details can open before Home, e.g. after a process restore, and
  * a removal needs the saved ids to apply to). Only then does it evaluate the badge, so it writes what
- * the screen shows now, never a value captured before the wait.
+ * the screen shows now, never a value captured before the wait. A badge computed from another profile's
+ * episodes (e.g. the default profile's, before the resolved profile's arrived) is not written; the
+ * screen syncs again once that profile's episodes arrive.
  */
 internal class SeriesWatchedBadgeSync(
     private val scope: CoroutineScope,
@@ -36,6 +41,7 @@ internal class SeriesWatchedBadgeSync(
             // awaitLoaded also returns when another profile became active; that one is not this sync's.
             if (profileManager.activeProfileId.value != profileId) return@launch
             val badge = evaluate() ?: return@launch
+            if (badge.episodesProfileId != profileId) return@launch
             val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
             val updated = if (badge.allWatched) current + badge.seriesIds else current - badge.seriesIds
             if (updated != current) {
