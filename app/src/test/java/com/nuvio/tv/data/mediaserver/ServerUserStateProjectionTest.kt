@@ -104,6 +104,69 @@ class ServerUserStateProjectionTest {
     }
 
     @Test
+    fun detailsForAProfileDeletedWhileTheyApplyWriteNothingToIt() = runBlocking {
+        val provider = FakeServerProvider()
+        val repository = ServerRepository(
+            persistence = MemoryServerPersistence(),
+            providers = listOf(provider),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            initialProfileId = 2
+        )
+        val profile2Connection = ServerConnection(
+            id = "cp2",
+            providerId = provider.id,
+            name = "Box P2",
+            address = "https://fake.example",
+            remoteServerId = "server-2",
+            remoteUserId = "user-2",
+            userName = "viewer",
+            credentialRef = "kcp2",
+            libraries = listOf(FakeServerProvider.MOVIE_LIBRARY, FakeServerProvider.SERIES_LIBRARY),
+            importWatchState = true
+        )
+        repository.store(profile2Connection, token = "token")
+        val showId = ServerItemRef(profile2Connection.id, FakeServerProvider.SHOW_ID).encode()
+        val profile2Deleted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val localWatchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true)
+        val localProgressPrefs = mockk<WatchProgressPreferences>()
+        val localProgressRepo = mockk<WatchProgressRepository>(relaxed = true)
+        every { localWatchedPrefs.getWatchedEpisodesForContent(showId, 2) } returns flowOf(setOf(1 to 3))
+        // Profile 2 is deleted while its stored progress is read.
+        every { localProgressPrefs.getEpisodeProgress(showId, 1, 2, 2) } returns flow {
+            profile2Deleted.set(true)
+            emit(null)
+        }
+        val localProjection = ServerUserStateProjection(
+            catalog = mockk(relaxed = true),
+            repository = repository,
+            watchProgressRepository = localProgressRepo,
+            watchProgressPreferences = localProgressPrefs,
+            watchedItemsPreferences = localWatchedPrefs,
+            profileManager = mockk {
+                every { isProfileDeleted(any()) } answers { firstArg<Int>() == 2 && profile2Deleted.get() }
+                every { activeProfileId } returns MutableStateFlow(2)
+                every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(2)
+                coEvery { currentPersistedActiveProfileId() } returns 2
+            }
+        )
+        val details = ServerItemDetails(
+            meta = meta(showId, ServerMediaKind.SERIES, "Show"),
+            externalIds = TrackingExternalIds(),
+            userStates = listOf(
+                state(1, played = true),
+                state(2, played = false, positionMs = 30_000L),
+                state(3, played = false)
+            )
+        )
+
+        localProjection.apply(ServerDetailsLoadedEvent(profileId = 2, details = details))
+
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), any()) }
+        coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
+        coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
+    }
+
+    @Test
     fun ignoresItemsFromUnknownConnections() = runBlocking {
         val details = ServerItemDetails(
             meta = meta(ServerItemRef("missing", "1").encode(), ServerMediaKind.MOVIE, "Film"),

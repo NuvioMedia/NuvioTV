@@ -1,0 +1,99 @@
+package com.nuvio.tv.core.sync.androidtv
+
+import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.CachedInProgressItem
+import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.domain.model.WatchProgress
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AndroidTvChannelSyncServiceProfileTest {
+
+    @Test
+    fun `the launcher channel shows one profile's rows when a switch lands between its two snapshot reads`() = runBlocking {
+        val activeProfile = MutableStateFlow(1)
+        val inProgress = mapOf(1 to listOf(inProgress("tt_p1_movie")), 2 to listOf(inProgress("tt_p2_movie")))
+        val nextUp = mapOf(1 to listOf(nextUp("tt_p1_show")), 2 to listOf(nextUp("tt_p2_show")))
+        val cache = mockk<ContinueWatchingEnrichmentCache> {
+            // The switch to profile 2 lands while the in-progress snapshot is read.
+            coEvery { getInProgressSnapshot() } coAnswers {
+                inProgress.getValue(activeProfile.value).also { activeProfile.value = 2 }
+            }
+            coEvery { getInProgressSnapshot(any()) } coAnswers {
+                inProgress.getValue(firstArg()).also { activeProfile.value = 2 }
+            }
+            coEvery { getNextUpSnapshot() } coAnswers { nextUp.getValue(activeProfile.value) }
+            coEvery { getNextUpSnapshot(any()) } coAnswers { nextUp.getValue(firstArg()) }
+        }
+        val manager = mockk<AndroidTvChannelManager>(relaxed = true)
+        val layoutPreferences = mockk<LayoutPreferenceDataStore> {
+            every { customPosterUrlPattern } returns flowOf("")
+            every { customPosterEnabledScreens } returns flowOf(emptySet())
+        }
+        val service = AndroidTvChannelSyncService(
+            context = mockk(relaxed = true),
+            manager = manager,
+            cwEnrichmentCache = cache,
+            layoutPreferenceDataStore = layoutPreferences,
+            traktSettingsDataStore = mockk(relaxed = true),
+            tvRecommendationManager = mockk(relaxed = true),
+            profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
+        )
+
+        service.reconcileFromCache(
+            AndroidTvChannelSyncService.ChannelSettingsSnapshot(
+                daysCap = TraktSettingsDataStore.CONTINUE_WATCHING_DAYS_CAP_ALL,
+                dismissedNextUp = emptySet(),
+                useEpisodeThumbnails = false
+            )
+        )
+
+        val reconciled = slot<List<WatchProgress>>()
+        coVerify(exactly = 1) { manager.reconcile(capture(reconciled)) }
+        assertEquals(setOf("tt_p1_movie", "tt_p1_show"), reconciled.captured.map { it.contentId }.toSet())
+    }
+
+    private fun inProgress(contentId: String) = CachedInProgressItem(
+        contentId = contentId,
+        contentType = "movie",
+        name = contentId,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = contentId,
+        season = null,
+        episode = null,
+        episodeTitle = null,
+        position = 30_000L,
+        duration = 120_000L,
+        lastWatched = 2_000L,
+        progressPercent = 0.25f
+    )
+
+    private fun nextUp(contentId: String) = CachedNextUpItem(
+        contentId = contentId,
+        contentType = "series",
+        name = contentId,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "$contentId:1:2",
+        season = 1,
+        episode = 2,
+        episodeTitle = "Ep 2",
+        thumbnail = null,
+        lastWatched = 1_000L,
+        sortTimestamp = 1_000L
+    )
+}

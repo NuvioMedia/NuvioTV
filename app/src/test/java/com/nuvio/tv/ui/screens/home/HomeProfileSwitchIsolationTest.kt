@@ -382,6 +382,8 @@ class HomeProfileSwitchIsolationTest {
             // is taken as profile 2's; the test fails if any of them does.
             val dir = Files.createTempDirectory("cw_write_pinning").toFile().also { tempDirs += it }
             val cache = ContinueWatchingEnrichmentCache(cacheContext(dir), cacheProfileManager(MutableStateFlow(2)))
+            var cacheClockMs = 1_000_000L
+            cache.nowMs = { cacheClockMs }
             val cwDir = File(dir, "cw_enrichment")
             val holderProfiles = cacheProfileManager(MutableStateFlow(2))
             val profileManager = mockk<ProfileManager>(relaxed = true) {
@@ -420,9 +422,9 @@ class HomeProfileSwitchIsolationTest {
                 watchProgressSource.value = WatchProgressSource.TRAKT
                 pumpUntil { cache.snapshotVersion.value >= 2 }
                 assertEquals(2, cache.snapshotVersion.value)
-                // The cache skips a non-forced write within 1 s of the last one; wait so the
-                // pipeline's early in-progress save below is written, not throttled.
-                Thread.sleep(1_100)
+                // The cache skips a non-forced write within 1 s of the last one; move its clock past
+                // that so the pipeline's early in-progress save below is written, not throttled.
+                cacheClockMs += 1_100L
 
                 // 2. Profile 1's CW pipeline: the early in-progress save, the no-next-up seeds of a series
                 //    with no episode after the one watched, the lightweight snapshot, and the enriched

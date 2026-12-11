@@ -4,7 +4,10 @@ import android.content.Context
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.remote.supabase.CalendarRemoteSeries
 import com.nuvio.tv.data.remote.supabase.SupabaseCalendarRemoteDataSource
 import com.nuvio.tv.domain.model.AuthState
@@ -20,13 +23,17 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -179,6 +186,75 @@ class CalendarRepositoryTest {
         assertEquals(listOf("tt1"), fetched.toList())
     }
 
+    @Test
+    fun `after a switch the calendar pairs the new profile's stored rows with its own Next Up rows`() = runBlocking {
+        // More followed series than the target limit: the two listed first only stay targets while
+        // the calendar or Continue Watching says one of their episodes is upcoming.
+        val libraryIds = (0 until CALENDAR_MAX_TARGETS + 2).map { "tt%07d".format(it) }
+        val upcomingInProfile1Cw = libraryIds[0]
+        val upcomingInProfile2Calendar = libraryIds[1]
+        val activeProfile = MutableStateFlow(1)
+        val nowMs = System.currentTimeMillis()
+        newStore().write(
+            "user_p2",
+            CalendarSnapshot(
+                series = listOf(
+                    CalendarSeries(
+                        contentId = upcomingInProfile2Calendar,
+                        contentType = "series",
+                        episodes = listOf(
+                            CalendarEpisode("$upcomingInProfile2Calendar:1:1", 1, 1, "Pilot", upcomingRelease())
+                        ),
+                        fetchedAt = nowMs,
+                        nextRefreshAt = nowMs + 86_400_000L
+                    )
+                )
+            )
+        )
+        val profile1NextUp = listOf(unairedNextUp(upcomingInProfile1Cw))
+        val cwEnrichmentCache = mockk<ContinueWatchingEnrichmentCache> {
+            every { snapshotVersion } returns MutableStateFlow(1)
+            coEvery { getNextUpSnapshot() } answers { if (activeProfile.value == 1) profile1NextUp else emptyList() }
+            coEvery { getNextUpSnapshot(1) } returns profile1NextUp
+            coEvery { getNextUpSnapshot(2) } returns emptyList()
+        }
+        val repository = newRepository(libraryIds, activeProfile, cwEnrichmentCache)
+        val latest = MutableStateFlow<List<String>>(emptyList())
+        val collector = launch(Dispatchers.IO) {
+            repository.targets.collect { targets -> latest.value = targets.map { it.contentId } }
+        }
+        try {
+            withTimeout(5_000) { latest.first { upcomingInProfile1Cw in it } }
+
+            activeProfile.value = 2
+
+            val afterSwitch = withTimeout(5_000) { latest.first { upcomingInProfile2Calendar in it } }
+            assertFalse(
+                "profile 1's Continue Watching Next Up row must not keep a target in profile 2's calendar",
+                upcomingInProfile1Cw in afterSwitch
+            )
+        } finally {
+            collector.cancelAndJoin()
+        }
+    }
+
+    private fun unairedNextUp(contentId: String) = CachedNextUpItem(
+        contentId = contentId,
+        contentType = "series",
+        name = contentId,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "$contentId:2:1",
+        season = 2,
+        episode = 1,
+        episodeTitle = null,
+        thumbnail = null,
+        hasAired = false,
+        lastWatched = 1_000L,
+        sortTimestamp = 1_000L
+    )
+
     private suspend fun refreshAndWait(repository: CalendarRepository, runs: Int) {
         repository.refresh()
         withTimeout(5_000) { repository.completedRefreshes.first { it >= runs } }
@@ -189,9 +265,16 @@ class CalendarRepositoryTest {
         return CalendarStore(context)
     }
 
-    private fun newRepository(libraryIds: List<String>): CalendarRepository {
+    private fun newRepository(
+        libraryIds: List<String>,
+        activeProfile: MutableStateFlow<Int> = MutableStateFlow(1),
+        cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk {
+            every { snapshotVersion } returns MutableStateFlow(0)
+            coEvery { getNextUpSnapshot(any()) } returns emptyList()
+        }
+    ): CalendarRepository {
         val authManager = mockk<AuthManager> { every { authState } returns this@CalendarRepositoryTest.authState }
-        val profileManager = mockk<ProfileManager> { every { activeProfileId } returns MutableStateFlow(1) }
+        val profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
         val libraryRepository = mockk<LibraryRepository> {
             every { libraryItems } returns flowOf(libraryIds.mapIndexed { index, id -> libraryEntry(id, index.toLong()) })
         }
@@ -211,10 +294,7 @@ class CalendarRepositoryTest {
             profileManager = profileManager,
             libraryRepository = libraryRepository,
             watchProgressRepository = watchProgressRepository,
-            cwEnrichmentCache = mockk {
-                every { snapshotVersion } returns MutableStateFlow(0)
-                coEvery { getNextUpSnapshot(any()) } returns emptyList()
-            }
+            cwEnrichmentCache = cwEnrichmentCache
         )
     }
 

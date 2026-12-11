@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -60,6 +61,60 @@ class ContinueWatchingSnapshotEvictionTest {
         assertEquals(listOf("p1_kept"), cache.getNextUpSnapshot(1).map { it.contentId })
         assertEquals(profile2InProgress, cache.getInProgressSnapshot(2))
         assertEquals(profile2NextUp, cache.getNextUpSnapshot(2))
+    }
+
+    @Test
+    fun `a Next Up snapshot saved while the eviction runs is not overwritten with rows read before it`() = runBlocking {
+        val dir = Files.createTempDirectory("cw_sync_eviction_race").toFile().also { tempDirs += it }
+        val context = mockk<Context>(relaxed = true) {
+            every { filesDir } returns dir
+        }
+        val profileManager = mockk<ProfileManager>(relaxed = true) {
+            every { activeProfileId } returns MutableStateFlow(1)
+        }
+        val realCache = ContinueWatchingEnrichmentCache(context, profileManager)
+        realCache.saveInProgressSnapshot(listOf(inProgress("kept"), inProgress("deleted")), force = true, profileId = 1)
+        realCache.saveNextUpSnapshot(listOf(nextUp("kept"), nextUp("deleted")), force = true, profileId = 1)
+        val pipelineNextUp = listOf(nextUp("kept"), nextUp("new_from_pipeline"))
+        var pipelineSaved = false
+        suspend fun pipelineSave() {
+            if (pipelineSaved) return
+            pipelineSaved = true
+            realCache.saveNextUpSnapshot(pipelineNextUp, force = true, profileId = 1)
+        }
+        // The eviction works on the real cache. Home's pipeline saves profile 1's Next Up snapshot as soon
+        // as the eviction lets go of the cache: right after its Next Up read if it reads and writes
+        // separately, or once the whole eviction has run if it holds the cache throughout.
+        val cache = mockk<ContinueWatchingEnrichmentCache> {
+            coEvery { getInProgressSnapshot(1) } coAnswers { realCache.getInProgressSnapshot(1) }
+            coEvery { getNextUpSnapshot(1) } coAnswers { realCache.getNextUpSnapshot(1).also { pipelineSave() } }
+            coEvery { saveInProgressSnapshot(any(), any(), any()) } coAnswers {
+                realCache.saveInProgressSnapshot(firstArg(), secondArg(), thirdArg())
+            }
+            coEvery { saveNextUpSnapshot(any(), any(), any()) } coAnswers {
+                realCache.saveNextUpSnapshot(firstArg(), secondArg(), thirdArg())
+            }
+            coEvery { retainSnapshotEntries(1, any()) } coAnswers {
+                realCache.retainSnapshotEntries(1, secondArg())
+                pipelineSave()
+            }
+        }
+        val watchProgressPreferences = mockk<WatchProgressPreferences> {
+            coEvery { getAllRawEntries(1) } returns mapOf(
+                "kept" to progress("kept"),
+                "new_from_pipeline" to progress("new_from_pipeline")
+            )
+        }
+
+        evictDeletedContinueWatchingSnapshots(
+            profileId = 1,
+            watchProgressPreferences = watchProgressPreferences,
+            cwEnrichmentCache = cache
+        )
+
+        assertTrue(pipelineSaved)
+        assertEquals(listOf("kept", "new_from_pipeline"), realCache.getNextUpSnapshot(1).map { it.contentId })
+        assertEquals(listOf("kept"), realCache.getInProgressSnapshot(1).map { it.contentId })
     }
 
     private fun progress(contentId: String) = WatchProgress(
