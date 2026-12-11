@@ -1,6 +1,9 @@
 package com.nuvio.tv.core.tracking
 
+import com.nuvio.tv.TestPreferencesStore
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressSource
 import com.nuvio.tv.data.local.WatchedItemsPreferences
@@ -10,8 +13,15 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TrackingSourceControllerCwSnapshotTest {
@@ -70,4 +80,45 @@ class TrackingSourceControllerCwSnapshotTest {
         mockk(relaxed = true), watchedItems, mockk(relaxed = true), mockk(relaxed = true),
         holder, cwCache, profileManagerMock(activeProfile)
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `selecting a provider clears the selecting profile's stored badge ids even after a switch`() = runTest {
+        val activeProfile = MutableStateFlow(1)
+        val idsKey = stringSetPreferencesKey("fully_watched_ids")
+        val profile1Store = TestPreferencesStore(
+            preferencesOf(idsKey to setOf("tt_watched"), intPreferencesKey("validation_reset_version") to 1)
+        )
+        val factory = mockk<ProfileDataStoreFactory> {
+            every { get(1, "watched_series_cache") } returns profile1Store
+            every { get(2, "watched_series_cache") } returns TestPreferencesStore()
+            every { isProfileDeleted(any()) } returns false
+        }
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns activeProfile
+            every { activeProfileReady } returns MutableStateFlow(true)
+        }
+        val holder = WatchedSeriesStateHolder(factory, profileManager, StandardTestDispatcher(testScheduler))
+        advanceUntilIdle()
+        assertEquals(setOf("tt_watched"), holder.fullyWatchedSeriesIds.value)
+        val settings = mockk<TraktSettingsDataStore>(relaxed = true)
+        coEvery { settings.getWatchProgressSource(1) } returns WatchProgressSource.NUVIO_SYNC
+        val provider = mockk<TrackingProgressProvider>(relaxed = true)
+        every { provider.providerId } returns TrackingProviderId.TRAKT
+        every { provider.clearsLocalProgressOnSelection } returns false
+        // The switch to profile 2 lands while profile 1's watched items are cleared.
+        val watchedItems = mockk<WatchedItemsPreferences>(relaxed = true)
+        coEvery { watchedItems.clearAllKeepingPendingProviderMarks(1) } answers { activeProfile.value = 2 }
+        val controller = TrackingSourceController(
+            settings, TrackingProgressProviderRegistry(setOf(provider)), TrackingLibraryProviderRegistry(emptySet()),
+            mockk(relaxed = true), watchedItems, mockk(relaxed = true), mockk(relaxed = true),
+            holder, mockk(relaxed = true), profileManager
+        )
+
+        controller.selectWatchProgressSource(WatchProgressSource.TRAKT)
+        advanceUntilIdle()
+
+        // Profile 1's badges were built from the source it just left; they must not come back on its Home.
+        assertEquals(emptySet<String>(), profile1Store.value[idsKey])
+    }
 }
