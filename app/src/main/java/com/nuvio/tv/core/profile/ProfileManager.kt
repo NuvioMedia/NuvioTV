@@ -190,8 +190,9 @@ class ProfileManager internal constructor(
         return true
     }
 
-    private suspend fun deleteProfileDataAsync(profileId: Int) = withContext(Dispatchers.IO) {
-        if (profileId == 1) return@withContext
+    /** Runs on [dispatcher], from [removeLocalProfileData]. */
+    private suspend fun deleteProfileDataAsync(profileId: Int) {
+        if (profileId == 1) return
 
         factory.clearProfile(profileId)
 

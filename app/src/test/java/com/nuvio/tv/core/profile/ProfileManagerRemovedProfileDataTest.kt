@@ -187,6 +187,29 @@ class ProfileManagerRemovedProfileDataTest {
         }
     }
 
+    @Test
+    fun `a removed profile's files are removed on the manager's dispatcher`() = runBlocking {
+        val io = java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "profile-io") }
+            .asCoroutineDispatcher()
+        try {
+            val clearedOn = java.util.concurrent.ConcurrentHashMap<Int, String>()
+            coEvery { factory.clearProfile(any()) } coAnswers {
+                // Without the " @coroutine#n" suffix that coroutine debug mode adds to the name.
+                clearedOn[firstArg()] = Thread.currentThread().name.substringBefore(" @coroutine")
+            }
+            val manager = ProfileManager(profileDataStore, factory, setOf(credentialStore), context, io)
+            manager.profiles.first { profiles -> profiles.any { it.id == 2 } }
+
+            manager.deleteProfile(2)
+            // Profile 3 was deleted on another device.
+            manager.replaceAllProfiles(listOf(profile(1)))
+
+            assertEquals(mapOf(2 to "profile-io", 3 to "profile-io"), clearedOn.toMap())
+        } finally {
+            io.close()
+        }
+    }
+
     private fun nextUp(contentId: String) = CachedNextUpItem(
         contentId = contentId,
         contentType = "series",
