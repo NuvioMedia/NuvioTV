@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
+import com.nuvio.tv.domain.repository.WatchProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -17,17 +18,20 @@ internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatche
  * Keeps a series' fully-watched badge in the active profile's saved badge ids in step with Details.
  *
  * One sync runs at a time: a newer [sync] cancels the one before it. Each sync waits for the active
- * profile to be resolved (before that it is the default 1, and a write for it would be dropped) and for
- * that profile's saved ids to be loaded (Details can open before Home, e.g. after a process restore, and
- * a removal needs the saved ids to apply to). Only then does it evaluate the badge, so it writes what
- * the screen shows now, never a value captured before the wait. A badge computed from another profile's
- * episodes (e.g. the default profile's, before the resolved profile's arrived) is not written; the
- * screen syncs again once that profile's episodes arrive.
+ * profile to be resolved (before that it is the default 1, and a write for it would be dropped), for its
+ * progress provider to be resolved and to finish its first remote load (before that, e.g. after a process
+ * restore for a Trakt or Simkl user, the episodes on screen can be the local ones only, and a badge
+ * computed from them could remove a saved one), and for that profile's saved ids to be loaded (Details
+ * can open before Home, and a removal needs the saved ids to apply to). Only then does it evaluate the
+ * badge, so it writes what the screen shows now, never a value captured before the wait. A badge computed
+ * from another profile's episodes (e.g. the default profile's, before the resolved profile's arrived) is
+ * not written; the screen syncs again once that profile's episodes arrive.
  */
 internal class SeriesWatchedBadgeSync(
     private val scope: CoroutineScope,
     private val profileManager: ProfileManager,
-    private val watchedSeriesStateHolder: WatchedSeriesStateHolder
+    private val watchedSeriesStateHolder: WatchedSeriesStateHolder,
+    private val watchProgressRepository: WatchProgressRepository
 ) {
     private var job: Job? = null
 
@@ -36,6 +40,8 @@ internal class SeriesWatchedBadgeSync(
         job?.cancel()
         job = scope.launch {
             profileManager.activeProfileReady.first { it }
+            watchProgressRepository.progressProviderResolved.first { it }
+            watchProgressRepository.observeRemoteProgressLoaded().first { it }
             val profileId = profileManager.activeProfileId.value
             watchedSeriesStateHolder.awaitLoaded(profileId)
             // awaitLoaded also returns when another profile became active; that one is not this sync's.

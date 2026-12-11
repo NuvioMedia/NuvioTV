@@ -9,6 +9,7 @@ import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
+import com.nuvio.tv.domain.repository.WatchProgressRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -47,6 +48,13 @@ class SeriesWatchedBadgeSyncTest {
         every { activeProfileReady } returns ready
     }
 
+    private val providerResolved = MutableStateFlow(true)
+    private val remoteProgressLoaded = MutableStateFlow(true)
+    private val progress = mockk<WatchProgressRepository> {
+        every { progressProviderResolved } returns providerResolved
+        every { observeRemoteProgressLoaded() } returns remoteProgressLoaded
+    }
+
     private fun saved(vararg ids: String): Preferences =
         preferencesOf(idsKey to ids.toSet(), intPreferencesKey("validation_reset_version") to 1)
 
@@ -63,7 +71,7 @@ class SeriesWatchedBadgeSyncTest {
         val store = HeldFirstReadStore(saved("tt_a"))
         stores[1] = store
         val holder = newHolder()
-        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
         var olderEvaluations = 0
 
         // The episodes change twice while the profile's ids load: the first sync is superseded.
@@ -86,7 +94,7 @@ class SeriesWatchedBadgeSyncTest {
         val store = HeldFirstReadStore(saved("tt_a", "tt_x"))
         stores[1] = store
         val holder = newHolder()
-        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
         var allWatched = true
 
         sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched, episodesProfileId = 1) }
@@ -106,7 +114,7 @@ class SeriesWatchedBadgeSyncTest {
         ready.value = false
         stores[3] = TestPreferencesStore(saved("tt_a"))
         val holder = newHolder()
-        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
 
         sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = true, episodesProfileId = 3) }
         runCurrent()
@@ -126,7 +134,7 @@ class SeriesWatchedBadgeSyncTest {
         ready.value = false
         stores[3] = TestPreferencesStore(saved("tt_a", "tt_x"))
         val holder = newHolder()
-        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder)
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
 
         sync.sync { SeriesWatchedBadge(setOf("tt_x"), allWatched = false, episodesProfileId = 1) }
         runCurrent()
@@ -154,7 +162,7 @@ class SeriesWatchedBadgeSyncTest {
             every { activeProfileReady } returns ready
         }
         val holder = WatchedSeriesStateHolder(factory, hookedProfileManager, StandardTestDispatcher(testScheduler))
-        val sync = SeriesWatchedBadgeSync(screenScope(), hookedProfileManager, holder)
+        val sync = SeriesWatchedBadgeSync(screenScope(), hookedProfileManager, holder, progress)
         advanceUntilIdle()
 
         sync.sync {
@@ -167,6 +175,43 @@ class SeriesWatchedBadgeSyncTest {
 
         assertEquals(setOf("tt_a", "tt_home", "tt_x"), holder.fullyWatchedSeriesIds.value)
         assertEquals(setOf("tt_a", "tt_home", "tt_x"), storedIds(1))
+    }
+
+    @Test
+    fun `the badge waits for the profile's progress provider to resolve and finish its first remote load`() = runTest {
+        // Details restored after process death for a Trakt user: the series is fully watched and badged, but
+        // until Trakt's history is in, the episodes on screen are only the local ones, not all of them watched.
+        stores[1] = TestPreferencesStore(saved("tt_a", "tt_x"))
+        val holder = newHolder()
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
+        var evaluations = 0
+        var allWatched = false
+
+        // The provider is not resolved yet; until it is, the repository reports remote progress as loaded.
+        providerResolved.value = false
+        remoteProgressLoaded.value = true
+        sync.sync {
+            evaluations++
+            SeriesWatchedBadge(setOf("tt_x"), allWatched, episodesProfileId = 1)
+        }
+        advanceUntilIdle()
+        assertEquals("evaluated before the provider was resolved", 0, evaluations)
+
+        // Trakt is resolved, and its first remote load is running.
+        remoteProgressLoaded.value = false
+        providerResolved.value = true
+        advanceUntilIdle()
+        assertEquals("evaluated before the provider's remote progress loaded", 0, evaluations)
+        assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
+
+        // Trakt's history is in: every episode is watched.
+        allWatched = true
+        remoteProgressLoaded.value = true
+        advanceUntilIdle()
+
+        assertEquals(1, evaluations)
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x"), storedIds(1))
     }
 
     /** The active profile, running [onNextRead] once at the next read of its value, before returning it. */

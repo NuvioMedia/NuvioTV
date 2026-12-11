@@ -190,7 +190,8 @@ class MetaDetailsViewModel @Inject constructor(
      *  updated to [Meta.id] once meta loads (typically an IMDB ID like "tt0396375").
      *  This ensures progress is read from the same key it was written under. */
     private val _effectiveContentId = MutableStateFlow(itemId)
-    private val seriesBadgeSync = SeriesWatchedBadgeSync(viewModelScope, profileManager, watchedSeriesStateHolder)
+    private val seriesBadgeSync =
+        SeriesWatchedBadgeSync(viewModelScope, profileManager, watchedSeriesStateHolder, watchProgressRepository)
     private val episodeSources = DetailEpisodeSources(profileManager, watchedItemsPreferences, watchProgressRepository)
     /** The profiles the state's watched episodes and episode progress were read from; null until first read. */
     private var watchedEpisodesProfileId: Int? = null
