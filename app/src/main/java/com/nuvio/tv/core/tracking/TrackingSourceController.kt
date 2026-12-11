@@ -114,11 +114,12 @@ class TrackingSourceController @Inject constructor(
                 }
             }
             watchedItemsPreferences.clearAllKeepingPendingProviderMarks(profileId)
+            // Again, after the clears above: a Home pipeline run during them can have stored badge ids
+            // computed from the source [profileId] just left. Straight to its store, so a switch during
+            // the clears does not skip it.
+            watchedSeriesStateHolder.clearStoredIds(profileId)
             // The provider refreshes whichever profile is active, so only while that is still [profileId].
             if (profileManager.activeProfileId.value == profileId) {
-                // Again, after the clears above: a Home pipeline run during them can have stored badge ids
-                // computed from the source [profileId] just left.
-                watchedSeriesStateHolder.clearStoredIds(profileId)
                 provider.refresh(TrackingRefreshIntent.USER_INITIATED)
             }
         } else if (source == WatchProgressSource.NUVIO_SYNC) {
