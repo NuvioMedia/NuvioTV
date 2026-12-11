@@ -1,14 +1,24 @@
 package com.nuvio.tv.data.local
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,29 +84,24 @@ class WatchedSeriesStateHolderProfileTest {
     }
 
     @Test
-    fun `a write computed for profile 1 after the switch to profile 2 reaches neither profile 2's memory nor its load`() = runTest {
-        val idsKey = stringSetPreferencesKey("fully_watched_ids")
-        factory.get(1, "watched_series_cache").edit { it[idsKey] = setOf("tt_p1") }
-        factory.get(2, "watched_series_cache").edit { it[idsKey] = setOf("tt_p2") }
-        holder.loadFromDisk(profileId = 1)
+    fun `a late validated write after a switch changes neither profile's stored ids`() = runTest {
+        val key = stringSetPreferencesKey("fully_watched_ids")
+        val first = factory.get(1, "watched_series_cache")
+        val second = factory.get(2, "watched_series_cache")
+        first.edit { it[key] = setOf("tt_p1") }
+        second.edit { it[key] = setOf("tt_p2") }
+        holder.loadFromDisk(1)
 
-        // Home's switch handler: profile 2 becomes active and the in-memory state is cleared.
         activeProfileFlow.value = 2
         holder.clearInMemory()
-        // Profile 1's pipeline outlived the switch and publishes badges built from profile 1's ids.
-        holder.updateWithValidation(
-            ids = setOf("tt_p1", "tt_p1_new"),
-            validatedIds = setOf("tt_p1_new"),
-            profileId = 1
-        )
+        holder.updateWithValidation(setOf("tt_p1", "tt_p1_new"), setOf("tt_p1_new"), profileId = 1)
         assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
 
-        holder.loadFromDisk(profileId = 2)
-
+        holder.loadFromDisk(2)
         assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
         assertFalse(holder.hasBeenValidated("tt_p1_new"))
-        assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
-        assertEquals(setOf("tt_p1"), factory.get(1, "watched_series_cache").data.first()[idsKey])
+        assertEquals(setOf("tt_p2"), second.data.first()[key])
+        assertEquals(setOf("tt_p1"), first.data.first()[key])
     }
 
     @Test
@@ -106,66 +111,39 @@ class WatchedSeriesStateHolderProfileTest {
         factory.get(2, "watched_series_cache").edit { it[idsKey] = setOf("tt_p2") }
         holder.loadFromDisk(profileId = 1)
 
-        // Profile 2 is active, but Home has not cleared profile 1's ids yet. A writer that takes the
-        // active profile adds to the ids it reads, so it would put profile 1's ids into profile 2.
         activeProfileFlow.value = 2
         assertNull(holder.update(holder.fullyWatchedSeriesIds.value + "tt_new"))
         holder.updateWithValidation(holder.fullyWatchedSeriesIds.value + "tt_new", setOf("tt_new"))
         assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
 
         holder.loadFromDisk(profileId = 2)
-
         assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
         assertFalse(holder.hasBeenValidated("tt_new"))
         assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `clearInMemory during suspended loadFromDisk prevents stale profile ids from publishing`() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<androidx.datastore.preferences.core.Preferences>()
-        val gatedStore = mockk<androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>(relaxed = true) {
-            every { data } returns kotlinx.coroutines.flow.flow { emit(gate.await()) }
-        }
+        val gate = CompletableDeferred<Preferences>()
         val gatedFactory = mockk<ProfileDataStoreFactory> {
-            every { get(1, "watched_series_cache") } returns gatedStore
+            every { get(1, "watched_series_cache") } returns storeReading(flow { emit(gate.await()) })
         }
-        val profileManager = mockk<ProfileManager> {
-            every { activeProfileId } returns activeProfileFlow
-        }
-        val gatedHolder = WatchedSeriesStateHolder(gatedFactory, profileManager)
+        val gatedHolder = WatchedSeriesStateHolder(gatedFactory, mockk { every { activeProfileId } returns activeProfileFlow })
 
-        val loadJob = launch(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)) {
-            gatedHolder.loadFromDisk(profileId = 1)
-        }
-        // Invalidate in-memory state while loadFromDisk(1) is suspended waiting on DataStore.
+        val loadJob = launch(UnconfinedTestDispatcher(testScheduler)) { gatedHolder.loadFromDisk(profileId = 1) }
         gatedHolder.clearInMemory()
-
-        gate.complete(
-            androidx.datastore.preferences.core.preferencesOf(
-                stringSetPreferencesKey("fully_watched_ids") to setOf("tt_stale_1"),
-                androidx.datastore.preferences.core.intPreferencesKey("validation_reset_version") to 1
-            )
-        )
+        gate.complete(saved("tt_stale_1"))
         loadJob.join()
 
-        assertEquals(
-            "Stale load invalidated by clearInMemory must not publish old profile ids",
-            emptySet<String>(),
-            gatedHolder.fullyWatchedSeriesIds.value
-        )
-
-        // loadedForProfileId must not have been set to 1, so a subsequent loadFromDisk(1) still loads.
-        val freshStore = mockk<androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>(relaxed = true) {
-            every { data } returns kotlinx.coroutines.flow.flowOf(
-                androidx.datastore.preferences.core.preferencesOf(
-                    stringSetPreferencesKey("fully_watched_ids") to setOf("tt_fresh_1"),
-                    androidx.datastore.preferences.core.intPreferencesKey("validation_reset_version") to 1
-                )
-            )
-        }
-        every { gatedFactory.get(1, "watched_series_cache") } returns freshStore
+        assertEquals(emptySet<String>(), gatedHolder.fullyWatchedSeriesIds.value)
+        every { gatedFactory.get(1, "watched_series_cache") } returns storeReading(flowOf(saved("tt_fresh_1")))
         gatedHolder.loadFromDisk(profileId = 1)
         assertEquals(setOf("tt_fresh_1"), gatedHolder.fullyWatchedSeriesIds.value)
     }
+
+    private fun saved(vararg ids: String) =
+        preferencesOf(stringSetPreferencesKey("fully_watched_ids") to ids.toSet(), intPreferencesKey("validation_reset_version") to 1)
+
+    private fun storeReading(data: Flow<Preferences>): DataStore<Preferences> = mockk(relaxed = true) { every { this@mockk.data } returns data }
 }

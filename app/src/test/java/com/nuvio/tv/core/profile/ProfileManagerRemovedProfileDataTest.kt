@@ -1,7 +1,7 @@
 package com.nuvio.tv.core.profile
 
 import android.content.Context
-import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.cachedNextUp
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
@@ -32,6 +32,8 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class ProfileManagerRemovedProfileDataTest {
 
@@ -111,7 +113,6 @@ class ProfileManagerRemovedProfileDataTest {
     fun `a sync listing an id whose local delete has not finished lets that profile's writes through`() = runTest {
         val realFactory = ProfileDataStoreFactory(context)
         val manager = ProfileManager(profileDataStore, realFactory, setOf(credentialStore), context)
-        // Profile 3's local delete marked its id deleted but has not removed it from the list yet.
         realFactory.clearProfile(3)
 
         manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3)))
@@ -127,11 +128,9 @@ class ProfileManagerRemovedProfileDataTest {
         manager.profiles.first { profiles -> profiles.any { it.id == 3 } }
         manager.deleteProfile(3)
         assertTrue(realFactory.isProfileDeleted(3))
-        // Another device created a profile with id 3. A screen that reacts to the new list writes for it
-        // at once, before replaceAllProfiles returns.
         coEvery { profileDataStore.replaceAllProfiles(any()) } coAnswers {
             storedProfiles.value = firstArg()
-            cache.saveNextUpSnapshot(listOf(nextUp("tt_new_profile_3")), force = true, profileId = 3)
+            cache.saveNextUpSnapshot(listOf(cachedNextUp("tt_new_profile_3")), force = true, profileId = 3)
         }
 
         manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3)))
@@ -143,13 +142,9 @@ class ProfileManagerRemovedProfileDataTest {
     fun `a profile delete finishes when its caller is cancelled after the data started going`() = runBlocking {
         val clearing = CompletableDeferred<Unit>()
         val releaseClear = CompletableDeferred<Unit>()
-        val markedDeleted = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val markedDeleted = ConcurrentHashMap.newKeySet<Int>()
         val gatedFactory = mockk<ProfileDataStoreFactory>(relaxed = true) {
-            coEvery { clearProfile(2) } coAnswers {
-                markedDeleted += 2
-                clearing.complete(Unit)
-                releaseClear.await()
-            }
+            coEvery { clearProfile(2) } coAnswers { markedDeleted += 2; clearing.complete(Unit); releaseClear.await() }
             every { isProfileDeleted(any()) } answers { firstArg<Int>() in markedDeleted }
         }
         val manager = ProfileManager(profileDataStore, gatedFactory, setOf(credentialStore), context)
@@ -157,58 +152,30 @@ class ProfileManagerRemovedProfileDataTest {
 
         val deletion = launch(Dispatchers.Default) { manager.deleteProfile(2) }
         clearing.await()
-        // Back is pressed while the profile's data is being cleared: the caller's scope is cancelled.
         deletion.cancel()
         releaseClear.complete(Unit)
         deletion.join()
 
         assertTrue(manager.isProfileDeleted(2))
-        assertTrue("a profile marked deleted is still listed", storedProfiles.value.none { it.id == 2 })
+        assertTrue(storedProfiles.value.none { it.id == 2 })
         coVerify(exactly = 1) { profileDataStore.deleteProfile(2) }
     }
 
     @Test
-    fun `a removed profile's credentials are cleared off the caller's thread`() = runBlocking {
-        // Credential stores write synchronously; a delete is started from a screen's main thread.
-        val io = java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "profile-io") }
-            .asCoroutineDispatcher()
+    fun `a removed profile's credentials and files are removed on the manager's dispatcher`() = runBlocking {
+        val io = Executors.newSingleThreadExecutor { Thread(it, "profile-io") }.asCoroutineDispatcher()
         try {
-            val removedOn = java.util.concurrent.ConcurrentHashMap<Int, String>()
-            every { credentialStore.removeProfile(any()) } answers {
-                // Without the " @coroutine#n" suffix that coroutine debug mode adds to the name.
-                removedOn[firstArg()] = Thread.currentThread().name.substringBefore(" @coroutine")
-            }
+            val removedOn = ConcurrentHashMap<String, String>()
+            fun record(step: String) { removedOn[step] = Thread.currentThread().name.substringBefore(" @coroutine") }
+            every { credentialStore.removeProfile(any()) } answers { record("credentials ${firstArg<Int>()}") }
+            coEvery { factory.clearProfile(any()) } coAnswers { record("files ${firstArg<Int>()}") }
             val manager = ProfileManager(profileDataStore, factory, setOf(credentialStore), context, io)
             manager.profiles.first { profiles -> profiles.any { it.id == 2 } }
 
             manager.deleteProfile(2)
-            // Profile 3 was deleted on another device.
             manager.replaceAllProfiles(listOf(profile(1)))
 
-            assertEquals(mapOf(2 to "profile-io", 3 to "profile-io"), removedOn.toMap())
-        } finally {
-            io.close()
-        }
-    }
-
-    @Test
-    fun `a removed profile's files are removed on the manager's dispatcher`() = runBlocking {
-        val io = java.util.concurrent.Executors.newSingleThreadExecutor { task -> Thread(task, "profile-io") }
-            .asCoroutineDispatcher()
-        try {
-            val clearedOn = java.util.concurrent.ConcurrentHashMap<Int, String>()
-            coEvery { factory.clearProfile(any()) } coAnswers {
-                // Without the " @coroutine#n" suffix that coroutine debug mode adds to the name.
-                clearedOn[firstArg()] = Thread.currentThread().name.substringBefore(" @coroutine")
-            }
-            val manager = ProfileManager(profileDataStore, factory, setOf(credentialStore), context, io)
-            manager.profiles.first { profiles -> profiles.any { it.id == 2 } }
-
-            manager.deleteProfile(2)
-            // Profile 3 was deleted on another device.
-            manager.replaceAllProfiles(listOf(profile(1)))
-
-            assertEquals(mapOf(2 to "profile-io", 3 to "profile-io"), clearedOn.toMap())
+            assertEquals(listOf("credentials 2", "files 2", "credentials 3", "files 3").associateWith { "profile-io" }, removedOn.toMap())
         } finally {
             io.close()
         }
@@ -218,9 +185,7 @@ class ProfileManagerRemovedProfileDataTest {
     @Test
     fun `a sync that lands during a local delete never leaves the id unlisted and unmarked`() = runTest {
         val realFactory = ProfileDataStoreFactory(context)
-        val manager = ProfileManager(
-            profileDataStore, realFactory, setOf(credentialStore), context, StandardTestDispatcher(testScheduler)
-        )
+        val manager = ProfileManager(profileDataStore, realFactory, setOf(credentialStore), context, StandardTestDispatcher(testScheduler))
         val unlisting = CompletableDeferred<Unit>()
         val releaseUnlist = CompletableDeferred<Unit>()
         coEvery { profileDataStore.deleteProfile(2) } coAnswers {
@@ -233,41 +198,18 @@ class ProfileManagerRemovedProfileDataTest {
 
         val deletion = launch { manager.deleteProfile(2) }
         try {
-            // The delete has removed profile 2's data and is about to unlist it.
             unlisting.await()
             assertTrue(realFactory.isProfileDeleted(2))
-            // A sync lands now. The server still lists profile 2: its remote delete runs after the local one.
             val sync = launch { manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3))) }
             runCurrent()
             releaseUnlist.complete(Unit)
             advanceUntilIdle()
             assertTrue(deletion.isCompleted && sync.isCompleted)
-
-            // Listed and writable, or unlisted and marked deleted; never unlisted with its writes let through.
-            val listed = storedProfiles.value.any { it.id == 2 }
-            val marked = realFactory.isProfileDeleted(2)
-            assertTrue("profile 2 is listed=$listed and marked deleted=$marked", listed != marked)
+            assertTrue(storedProfiles.value.any { it.id == 2 } != realFactory.isProfileDeleted(2))
         } finally {
-            // The delete's list removal is not cancellable: a failure above must not leave it waiting.
             releaseUnlist.complete(Unit)
         }
     }
-
-    private fun nextUp(contentId: String) = CachedNextUpItem(
-        contentId = contentId,
-        contentType = "series",
-        name = contentId,
-        poster = null,
-        backdrop = null,
-        logo = null,
-        videoId = "$contentId:1:2",
-        season = 1,
-        episode = 2,
-        episodeTitle = "Ep 2",
-        thumbnail = null,
-        lastWatched = 1_000L,
-        sortTimestamp = 1_000L
-    )
 
     private fun profileFiles(id: Int) = listOf(
         "datastore/library_preferences_p$id.preferences_pb",

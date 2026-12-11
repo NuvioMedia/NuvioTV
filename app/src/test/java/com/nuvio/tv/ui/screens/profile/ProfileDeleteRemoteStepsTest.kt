@@ -28,11 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * A profile delete has a local half (ProfileManager) and a remote half (the server's data and profile
- * list). Back during the delete clears the screen's ViewModel, which cancels its scope; the remote half
- * must still run, or the next pull lists the profile again, empty.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileDeleteRemoteStepsTest {
 
@@ -41,18 +36,12 @@ class ProfileDeleteRemoteStepsTest {
 
     private val localDeleteStarted = CompletableDeferred<Unit>()
     private val finishLocalDelete = CompletableDeferred<Unit>()
-
     private val profileManager = mockk<ProfileManager>(relaxed = true) {
         every { activeProfileId } returns MutableStateFlow(1)
-        every { profiles } returns MutableStateFlow(listOf(profile(1), profile(2)))
+        every { profiles } returns MutableStateFlow((1..2).map { UserProfile(it, "Profile $it", "#1E88E5") })
         every { activeProfile } returns null
-        coEvery { deleteProfile(2) } coAnswers {
-            localDeleteStarted.complete(Unit)
-            finishLocalDelete.await()
-            true
-        }
+        coEvery { deleteProfile(2) } coAnswers { localDeleteStarted.complete(Unit); finishLocalDelete.await(); true }
     }
-
     private val profileSyncService = mockk<ProfileSyncService>(relaxed = true) {
         coEvery { pullProfileLockStates() } returns Result.success(emptyMap())
         coEvery { deleteProfileData(any()) } returns Result.success(Unit)
@@ -63,22 +52,11 @@ class ProfileDeleteRemoteStepsTest {
     fun `Back during a delete on the profile screen still deletes the profile on the server`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = ProfileSelectionViewModel(
-                profileManager = profileManager,
-                profileSyncService = profileSyncService,
-                profileSettingsSyncService = mockk(relaxed = true),
-                avatarRepository = mockk(relaxed = true),
-                profileBackgroundRepository = mockk<ProfileBackgroundRepository>(relaxed = true) {
-                    every { catalog } returns MutableStateFlow(emptyList())
-                },
-                memberAccessRepository = mockk<MemberAccessRepository>(relaxed = true) {
-                    every { access } returns MutableStateFlow(MemberAccess.None)
-                },
-                profileLockStateDataStore = mockk<ProfileLockStateDataStore>(relaxed = true) {
-                    every { pinEnabled } returns flowOf(emptyMap())
-                },
-                themeDataStore = mockk<ThemeDataStore>(relaxed = true) {
-                    every { observeThemeForProfile(any()) } returns flowOf(null)
-                }
+                profileManager, profileSyncService, mockk(relaxed = true), mockk(relaxed = true),
+                mockk<ProfileBackgroundRepository>(relaxed = true) { every { catalog } returns MutableStateFlow(emptyList()) },
+                mockk<MemberAccessRepository>(relaxed = true) { every { access } returns MutableStateFlow(MemberAccess.None) },
+                mockk<ProfileLockStateDataStore>(relaxed = true) { every { pinEnabled } returns flowOf(emptyMap()) },
+                mockk<ThemeDataStore>(relaxed = true) { every { observeThemeForProfile(any()) } returns flowOf(null) }
             )
             assertRemoteDeleteSurvivesBack(viewModel, viewModel::deleteProfile)
         }
@@ -95,7 +73,6 @@ class ProfileDeleteRemoteStepsTest {
         runCurrent()
         assertTrue("the local delete is running", localDeleteStarted.isCompleted)
 
-        // Back: the screen's ViewModel is cleared, which cancels its scope.
         viewModel.viewModelScope.cancel()
         finishLocalDelete.complete(Unit)
         runCurrent()
@@ -103,6 +80,4 @@ class ProfileDeleteRemoteStepsTest {
         coVerify(exactly = 1) { profileSyncService.deleteProfileData(2) }
         coVerify(exactly = 1) { profileSyncService.pushToRemote() }
     }
-
-    private fun profile(id: Int) = UserProfile(id = id, name = "Profile $id", avatarColorHex = "#1E88E5")
 }

@@ -1,10 +1,10 @@
 package com.nuvio.tv.core.calendar
 
 import android.content.Context
+import com.nuvio.tv.cachedNextUp
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.core.profile.ProfileManager
-import com.nuvio.tv.data.local.CachedNextUpItem
 import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
@@ -188,72 +188,34 @@ class CalendarRepositoryTest {
 
     @Test
     fun `after a switch the calendar pairs the new profile's stored rows with its own Next Up rows`() = runBlocking {
-        // More followed series than the target limit: the two listed first only stay targets while
-        // the calendar or Continue Watching says one of their episodes is upcoming.
+        // More followed series than the target limit so the first two stay only via CW or calendar.
         val libraryIds = (0 until CALENDAR_MAX_TARGETS + 2).map { "tt%07d".format(it) }
-        val upcomingInProfile1Cw = libraryIds[0]
-        val upcomingInProfile2Calendar = libraryIds[1]
+        val (p1CwId, p2CalId) = libraryIds[0] to libraryIds[1]
         val activeProfile = MutableStateFlow(1)
         val nowMs = System.currentTimeMillis()
         newStore().write(
             "user_p2",
-            CalendarSnapshot(
-                series = listOf(
-                    CalendarSeries(
-                        contentId = upcomingInProfile2Calendar,
-                        contentType = "series",
-                        episodes = listOf(
-                            CalendarEpisode("$upcomingInProfile2Calendar:1:1", 1, 1, "Pilot", upcomingRelease())
-                        ),
-                        fetchedAt = nowMs,
-                        nextRefreshAt = nowMs + 86_400_000L
-                    )
-                )
-            )
+            CalendarSnapshot(listOf(CalendarSeries(p2CalId, "series", episodes = listOf(CalendarEpisode("$p2CalId:1:1", 1, 1, "Pilot", upcomingRelease())), fetchedAt = nowMs, nextRefreshAt = nowMs + 86_400_000L)))
         )
-        val profile1NextUp = listOf(unairedNextUp(upcomingInProfile1Cw))
-        val cwEnrichmentCache = mockk<ContinueWatchingEnrichmentCache> {
+        val p1NextUp = listOf(cachedNextUp(p1CwId, season = 2, episode = 1, episodeTitle = null, hasAired = false))
+        val cwCache = mockk<ContinueWatchingEnrichmentCache> {
             every { snapshotVersion } returns MutableStateFlow(1)
-            coEvery { getNextUpSnapshot() } answers { if (activeProfile.value == 1) profile1NextUp else emptyList() }
-            coEvery { getNextUpSnapshot(1) } returns profile1NextUp
+            coEvery { getNextUpSnapshot() } answers { if (activeProfile.value == 1) p1NextUp else emptyList() }
+            coEvery { getNextUpSnapshot(1) } returns p1NextUp
             coEvery { getNextUpSnapshot(2) } returns emptyList()
         }
-        val repository = newRepository(libraryIds, activeProfile, cwEnrichmentCache)
+        val repository = newRepository(libraryIds, activeProfile, cwCache)
         val latest = MutableStateFlow<List<String>>(emptyList())
-        val collector = launch(Dispatchers.IO) {
-            repository.targets.collect { targets -> latest.value = targets.map { it.contentId } }
-        }
+        val collector = launch(Dispatchers.IO) { repository.targets.collect { latest.value = it.map { s -> s.contentId } } }
         try {
-            withTimeout(5_000) { latest.first { upcomingInProfile1Cw in it } }
-
+            withTimeout(5_000) { latest.first { p1CwId in it } }
             activeProfile.value = 2
-
-            val afterSwitch = withTimeout(5_000) { latest.first { upcomingInProfile2Calendar in it } }
-            assertFalse(
-                "profile 1's Continue Watching Next Up row must not keep a target in profile 2's calendar",
-                upcomingInProfile1Cw in afterSwitch
-            )
+            val afterSwitch = withTimeout(5_000) { latest.first { p2CalId in it } }
+            assertFalse(p1CwId in afterSwitch)
         } finally {
             collector.cancelAndJoin()
         }
     }
-
-    private fun unairedNextUp(contentId: String) = CachedNextUpItem(
-        contentId = contentId,
-        contentType = "series",
-        name = contentId,
-        poster = null,
-        backdrop = null,
-        logo = null,
-        videoId = "$contentId:2:1",
-        season = 2,
-        episode = 1,
-        episodeTitle = null,
-        thumbnail = null,
-        hasAired = false,
-        lastWatched = 1_000L,
-        sortTimestamp = 1_000L
-    )
 
     private suspend fun refreshAndWait(repository: CalendarRepository, runs: Int) {
         repository.refresh()

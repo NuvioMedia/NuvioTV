@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.repository
 
 import com.nuvio.tv.core.auth.AuthManager
+import com.nuvio.tv.inMemoryStoreFactory
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.WatchProgressSyncService
 import com.nuvio.tv.core.sync.WatchStateMutationStore
@@ -199,62 +200,44 @@ class WatchProgressRepositoryProfileIsolationTest {
     }
 
     @Test
-    fun `explicit profile saveProgressBatch writes the real stores of that profile while another is active`() = runTest {
-        val activeProfile = MutableStateFlow(2)
-        val profileManager = mockk<ProfileManager>()
-        every { profileManager.activeProfileId } returns activeProfile
-        val stores = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, com.nuvio.tv.TestPreferencesStore>()
-        val factory = mockk<com.nuvio.tv.data.local.ProfileDataStoreFactory>()
-        every { factory.get(any(), any()) } answers {
-            stores.computeIfAbsent(firstArg<Int>() to secondArg<String>()) { com.nuvio.tv.TestPreferencesStore() }
-        }
-        val progressPreferences = WatchProgressPreferences(factory, profileManager)
-        val watchedPreferences = WatchedItemsPreferences(factory, profileManager)
-        val traktSettings = mockk<TraktSettingsDataStore>(relaxed = true)
-        every { traktSettings.watchProgressSource } returns MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
-        val repository = WatchProgressRepositoryImpl(
-            watchProgressPreferences = progressPreferences,
-            traktSettingsDataStore = traktSettings,
-            layoutPreferenceDataStore = mockk<LayoutPreferenceDataStore>(relaxed = true),
-            watchProgressSyncService = mockk<WatchProgressSyncService>(relaxed = true),
-            watchedItemsPreferences = watchedPreferences,
-            watchedItemsSyncService = mockk<WatchedItemsSyncService>(relaxed = true),
-            authManager = mockk<AuthManager>(relaxed = true),
-            metaRepository = mockk<MetaRepository>(relaxed = true),
-            tmdbService = mockk<TmdbService>(relaxed = true),
-            profileManager = profileManager,
-            trackingProgressProviders = TrackingProgressProviderRegistry(emptySet()),
-            trackingHistoryWriters = TrackingHistoryWriterRegistry(emptySet()),
-            mutationStore = mockk<WatchStateMutationStore>(relaxed = true),
-            serverWatched = mockk(relaxed = true),
-            addonEventDispatcher = mockk(relaxed = true)
-        )
+    fun `explicit profile saveProgressBatch writes only that profile while another is active`() = runTest {
+        val harness = harness(activeProfileId = 2)
         val partial = progress("partial", position = 2_000L, duration = 10_000L)
         val completed = progress("completed", position = 9_500L, duration = 10_000L)
 
-        // Profile 2 is active; the batch belongs to profile 1.
-        repository.saveProgressBatch(listOf(partial, completed), syncRemote = false, profileId = 1)
+        harness.repository.saveProgressBatch(listOf(partial, completed), syncRemote = false, profileId = 1)
 
-        assertEquals(
-            setOf("partial", "completed"),
-            progressPreferences.getAllRawEntries(profileId = 1).values.mapTo(mutableSetOf()) { it.contentId }
-        )
-        assertEquals(emptyMap<String, WatchProgress>(), progressPreferences.getAllRawEntries(profileId = 2))
-        assertEquals(
-            listOf("completed"),
-            watchedPreferences.observeAllItems(1).first().map { it.contentId }
-        )
-        assertEquals(emptyList<String>(), watchedPreferences.observeAllItems(2).first().map { it.contentId })
+        coVerify(exactly = 1) { harness.progressPreferences.saveProgressBatch(listOf(partial, completed), 1) }
+        coVerify(exactly = 1) { harness.watchedPreferences.markAsWatchedBatch(match { it.single().contentId == "completed" }, 1) }
+        coVerify(exactly = 0) { harness.progressPreferences.saveProgressBatch(any(), neq(1)) }
+        coVerify(exactly = 0) { harness.watchedPreferences.markAsWatchedBatch(any(), neq(1)) }
     }
 
-    private fun harness(activeProfileId: Int): Harness {
+    @Test
+    fun `explicit profile saveProgressBatch lands in that profile's real stores while another is active`() = runTest {
+        val harness = harness(activeProfileId = 2, realStores = true)
+
+        harness.repository.saveProgressBatch(
+            listOf(progress("partial", position = 2_000L, duration = 10_000L), progress("completed", position = 9_500L, duration = 10_000L)),
+            syncRemote = false, profileId = 1
+        )
+
+        assertEquals(setOf("partial", "completed"), harness.progressPreferences.getAllRawEntries(profileId = 1).values.mapTo(mutableSetOf()) { it.contentId })
+        assertEquals(emptyMap<String, WatchProgress>(), harness.progressPreferences.getAllRawEntries(profileId = 2))
+        assertEquals(listOf("completed"), harness.watchedPreferences.observeAllItems(1).first().map { it.contentId })
+        assertEquals(emptyList<String>(), harness.watchedPreferences.observeAllItems(2).first().map { it.contentId })
+    }
+
+    private fun harness(activeProfileId: Int, realStores: Boolean = false): Harness {
         val activeProfile = MutableStateFlow(activeProfileId)
         val profileManager = mockk<ProfileManager>()
         every { profileManager.activeProfileId } returns activeProfile
 
-        val progressPreferences = mockk<WatchProgressPreferences>(relaxed = true)
-        coEvery { progressPreferences.getAllRawEntries(any()) } returns emptyMap()
-        val watchedPreferences = mockk<WatchedItemsPreferences>(relaxed = true)
+        val factory = if (realStores) inMemoryStoreFactory() else null
+        val progressPreferences = if (factory != null) WatchProgressPreferences(factory, profileManager) else {
+            mockk<WatchProgressPreferences>(relaxed = true).also { coEvery { it.getAllRawEntries(any()) } returns emptyMap() }
+        }
+        val watchedPreferences = if (factory != null) WatchedItemsPreferences(factory, profileManager) else mockk<WatchedItemsPreferences>(relaxed = true)
         val mutationStore = mockk<WatchStateMutationStore>(relaxed = true)
         val authManager = mockk<AuthManager>(relaxed = true)
         every { authManager.isAuthenticated } returns false
