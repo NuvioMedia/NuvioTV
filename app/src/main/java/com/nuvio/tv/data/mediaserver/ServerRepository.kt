@@ -79,7 +79,9 @@ class ServerRepository(
 
     /**
      * [connectionId] as [profileId] stores it, or null while another profile's connections are loaded.
-     * The loaded profile is checked after the read: [load] sets it before it replaces the connections.
+     * The loaded profile is checked after the read, so a reader for the previous profile never gets the
+     * new profile's list. [load] sets the profile just before it replaces the connections, so a reader
+     * for the profile being loaded can, in that instant, still see the old list and get null.
      */
     fun connection(connectionId: String, profileId: Int): ServerConnection? {
         ensureLoaded()
