@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usenet_indexer_advanced_description">Khớp tiêu đề, danh mục, thời gian chờ và tác nhân người dùng</string>
     <string name="usenet_reject_conflicting_ids">Từ chối ID xung đột</string>
     <string name="usenet_reject_conflicting_ids_hint">Ẩn kết quả tìm kiếm tiêu đề khi một ID IMDb, TMDB hoặc TVDB được báo cáo không khớp với ID đã biết từ cùng một danh mục.</string>
     <string name="usenet_strict_title_matching">Ẩn kết quả khớp tiêu đề không rõ ràng</string>
@@ -179,10 +180,22 @@
     <string name="usenet_search_user_agent">Tác nhân người dùng cho tìm kiếm/API</string>
     <string name="usenet_search_user_agent_description">Cách Nuvio tự định danh khi tìm kiếm trên trình chỉ mục, kiểm tra tính năng và thử kết nối. Chỉ thay đổi nếu trình chỉ mục yêu cầu giá trị khác.</string>
     <string name="usenet_download_user_agent">Tác nhân người dùng tải xuống NZB</string>
-    <string name="usenet_download_user_agent_description">Cách Nuvio tự định danh khi tải xuống NZB (lượt lấy). Tác nhân người dùng riêng của tiện ích sẽ được ưu tiên hơn. Chỉ thay đổi nếu trình chỉ mục yêu cầu giá trị khác.</string>
+    <string name="usenet_download_user_agent_description">Cách Nuvio tự định danh khi tải xuống NZB (lượt lấy). Tác nhân người dùng riêng của trình chỉ mục hoặc tiện ích sẽ được ưu tiên hơn. Chỉ thay đổi nếu trình chỉ mục yêu cầu giá trị khác.</string>
     <string name="usenet_user_agent_default">%1$s (mặc định)</string>
     <string name="usenet_user_agent_invalid">Sử dụng văn bản thuần trên một dòng, tối đa 256 ký tự.</string>
     <string name="usenet_user_agent_reset">Đặt lại mặc định</string>
+    <string name="usenet_user_agent_global">Cài đặt chung (%1$s)</string>
+    <string name="usenet_user_agent_use_global">Sử dụng cài đặt chung</string>
+    <string name="usenet_indexer_search_user_agent_description">Gửi tới trình chỉ mục này khi tìm kiếm, kiểm tra khả năng hỗ trợ và thử nghiệm. Giữ nguyên cài đặt chung trừ khi trình chỉ mục này yêu cầu giá trị khác.</string>
+    <string name="usenet_indexer_download_user_agent_description">Gửi khi tải xuống tệp NZB của trình chỉ mục này. Giữ nguyên cài đặt chung trừ khi trình chỉ mục này yêu cầu giá trị khác.</string>
+    <string name="usenet_indexer_movie_categories">Danh mục phim</string>
+    <string name="usenet_indexer_tv_categories">Danh mục chương trình TV</string>
+    <string name="usenet_indexer_categories_hint">Các số danh mục Newznab, phân tách bằng dấu phẩy. Bỏ trống để tìm kiếm %1$s cho phim và %2$s cho TV. Thêm danh mục riêng của trình chỉ mục khi nó xếp một số bản phát hành ra ngoài các số đó.</string>
+    <string name="usenet_indexer_categories_invalid">Sử dụng các số danh mục phân tách bằng dấu phẩy, ví dụ 2000,2100.</string>
+    <string name="usenet_indexer_timeout">Thời gian chờ yêu cầu</string>
+    <string name="usenet_indexer_timeout_description">Thời gian tối đa mỗi yêu cầu đến trình chỉ mục này có thể mất trước khi được tính là thất bại.</string>
+    <string name="usenet_indexer_timeout_default">Mặc định (%1$d s)</string>
+    <string name="usenet_seconds">%1$d s</string>
     <string name="usenet_section_providers">Nhà cung cấp NNTP</string>
     <string name="usenet_section_indexers">Trình chỉ mục Newznab</string>
     <string name="usenet_section_none">Chưa thêm mục nào</string>
