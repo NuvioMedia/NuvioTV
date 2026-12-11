@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -60,7 +62,11 @@ class ServerUserStateProjection(
                 try {
                     apply(event)
                 } catch (error: CancellationException) {
-                    throw error
+                    // Only this collector's own cancellation ends it. A store whose own scope was
+                    // cancelled under the apply (its profile was deleted) throws one too; that event
+                    // is dropped and the next one applied.
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Server user state apply cancelled by its store", error)
                 } catch (error: Exception) {
                     Log.w(TAG, "Unable to apply server user state", error)
                 }

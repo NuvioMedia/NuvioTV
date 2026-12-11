@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -232,6 +233,49 @@ class ServerUserStateProjectionTest {
         // Deleted before the details arrive: nothing of it is read.
         localProjection.apply(ServerDetailsLoadedEvent(profileId = 2, details = details))
         io.mockk.verify(exactly = 1) { localProgressPrefs.getEpisodeProgress(any(), any(), any(), any()) }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aStoreCancelledUnderAnApplyDropsThatEventAndKeepsApplyingLaterOnes() = kotlinx.coroutines.test.runTest {
+        server.first.setImportWatchState(connection.id, true)
+        // The first read throws as a DataStore of a profile deleted mid-apply does (its scope was cancelled).
+        every { watchedPreferences.getWatchedEpisodesForContent(seriesId, 1) } returnsMany listOf(
+            flow { throw kotlinx.coroutines.CancellationException("store scope cancelled") },
+            flowOf(emptySet())
+        )
+        val events = kotlinx.coroutines.channels.Channel<ServerDetailsLoadedEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val collectingProjection = ServerUserStateProjection(
+            catalog = mockk(relaxed = true) {
+                every { detailsLoaded } returns events.receiveAsFlow()
+            },
+            repository = server.first,
+            watchProgressRepository = progressRepository,
+            watchProgressPreferences = progressPreferences,
+            watchedItemsPreferences = watchedPreferences,
+            profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
+                every { activeProfileId } returns MutableStateFlow(1)
+                every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
+                coEvery { currentPersistedActiveProfileId() } returns 1
+            },
+            dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        val details = ServerItemDetails(
+            meta = meta(seriesId, ServerMediaKind.SERIES, "Show"),
+            externalIds = TrackingExternalIds(),
+            userStates = listOf(state(1, played = true))
+        )
+
+        collectingProjection.start()
+        events.trySend(ServerDetailsLoadedEvent(profileId = 1, details = details))
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 0) { watchedPreferences.markAsWatchedBatch(any(), any()) }
+
+        events.trySend(ServerDetailsLoadedEvent(profileId = 1, details = details))
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { watchedPreferences.markAsWatchedBatch(match { it.single().episode == 1 }, 1) }
     }
 
     @Test
