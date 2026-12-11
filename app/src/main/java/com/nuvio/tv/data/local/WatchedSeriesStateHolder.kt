@@ -154,7 +154,10 @@ class WatchedSeriesStateHolder internal constructor(
      * and after its memory was dropped without a switch this saw (a switch away and back that the
      * active-profile flow conflated, with [clearInMemory] in between). A load that does not land (it
      * failed, or the profile's memory was cleared while it ran) is retried after a delay that doubles up
-     * to [LOAD_RETRY_MAX_DELAY_MS], until it lands or another profile becomes active.
+     * to [LOAD_RETRY_MAX_DELAY_MS], until it lands or another profile becomes active. A load skipped
+     * because another profile was active by then waits for [profileId] to be active again: a switch away
+     * and back that the combined flow below never saw would otherwise leave [profileId] unloaded, while a
+     * switch it does see replaces this wait with the new profile's load.
      */
     private suspend fun followActiveProfile() {
         profileManager.activeProfileReady.first { it }
@@ -166,7 +169,11 @@ class WatchedSeriesStateHolder internal constructor(
             var retryDelayMs = LOAD_RETRY_INITIAL_DELAY_MS
             while (true) {
                 loadFromDisk(profileId)
-                if (isLoaded(profileId) || !isActive(profileId)) break
+                if (isLoaded(profileId)) break
+                if (!isActive(profileId)) {
+                    profileManager.activeProfileId.first { it == profileId }
+                    continue
+                }
                 delay(retryDelayMs)
                 retryDelayMs = (retryDelayMs * 2).coerceAtMost(LOAD_RETRY_MAX_DELAY_MS)
             }

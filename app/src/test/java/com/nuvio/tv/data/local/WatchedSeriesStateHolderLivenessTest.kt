@@ -295,6 +295,24 @@ class WatchedSeriesStateHolderLivenessTest {
     }
 
     @Test
+    fun `a switch away and back during the load that the holder never saw still loads the profile`() = runTest {
+        val testScope = this
+        stores[1] = FirstReadHookStore(saved(setOf("tt_p1"))) {
+            // Profile 2 is active only while the holder's first read of profile 1 runs: the switch back is queued
+            // ahead of the holder's active-profile collector, which then finds profile 1 again and emits nothing.
+            // The load finds profile 2 active and does not land.
+            testScope.launch { activeProfileIds.value = 1 }
+            activeProfileIds.value = 2
+        }
+        val holder = newHolder()
+        val loaded = waiters().launch { holder.awaitLoaded(1) }
+        advanceUntilIdle()
+
+        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+    }
+
+    @Test
     fun `a collector of the ids never gets the previous profile's ids after a switch`() = runTest {
         persist(1, setOf("tt_p1"))
         persist(2, setOf("tt_p2"))
@@ -414,6 +432,20 @@ class WatchedSeriesStateHolderLivenessTest {
             scope.await()
             return transform(state.value).also { state.value = it }
         }
+    }
+
+    /** In-memory store that runs [onFirstRead] at the start of its first read. */
+    private class FirstReadHookStore(initial: Preferences, private val onFirstRead: () -> Unit) : DataStore<Preferences> {
+        private val state = MutableStateFlow(initial)
+        private var reads = 0
+
+        override val data: Flow<Preferences> = flow {
+            if (reads++ == 0) onFirstRead()
+            emit(state.value)
+        }
+
+        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+            transform(state.value).also { state.value = it }
     }
 
     /** In-memory store whose first reads throw [failures], one each, before it reads normally. */
