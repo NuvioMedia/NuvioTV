@@ -480,7 +480,6 @@
     <string name="settings_layout">Indeling</string>
     <string name="settings_content_discovery">Inhoud &amp; ontdekken</string>
     <string name="settings_content_discovery_subtitle">Add-ons, plug-ins, catalogi en ontdekkingsbronnen</string>
-    <string name="settings_content_discovery_addons_subtitle">Beheer add-ons, catalogusvolgorde en collecties</string>
     <string name="settings_content_discovery_plugins_subtitle">Beheer repositories en streamproviders</string>
     <string name="settings_plugins">Plug-ins</string>
     <string name="settings_plugins_subtitle">Repositories en providers</string>

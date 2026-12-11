@@ -67,6 +67,8 @@
     <string name="usenet_hide_duplicates">Ascunde versiunile duplicate</string>
     <string name="usenet_show_release_names">Afișează numele versiunilor</string>
     <string name="usenet_show_release_names_description">Afișează numele versiunii pentru fiecare rezultat deasupra detaliilor. Când este ascuns, grupul de release apare la finalul detaliilor.</string>
+    <string name="usenet_stream_formatter">Folosește formatarea Debrid</string>
+    <string name="usenet_stream_formatter_description">Afișează fiecare rezultat cu șabloanele din Servicii conectate → Formatare, la fel ca sursele Debrid, în locul detaliilor obișnuite.</string>
     <string name="usenet_hide_duplicates_description">Afișează o singură dată o versiune găsită de mai multe indexere, de la indexerul cu cea mai mare prioritate.</string>
     <string name="usenet_provider_test">Testează furnizorul</string>
     <string name="usenet_provider_test_running">Se conectează la furnizor…</string>

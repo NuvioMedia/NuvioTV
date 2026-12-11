@@ -25,6 +25,7 @@ import com.nuvio.tv.ui.screens.player.autosync.applyAutoSyncSidecarTimeline
 import com.nuvio.tv.ui.screens.player.autosync.maxAlignmentShiftMs
 import com.nuvio.tv.ui.screens.player.autosync.replaceAutoSyncSidecarSubtitle
 import com.nuvio.tv.ui.screens.player.autosync.searchAfterSelectedFailed
+import com.nuvio.tv.ui.screens.player.autosync.toAutoSyncDetails
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -93,6 +94,13 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     ) {
         return
     }
+    val override = autoSyncOverrides[selectedSubtitle.url]
+    if (override == AutoSyncOverride.DISABLED) {
+        cancelAutomaticSubtitleSync()
+        AutoSyncSyncedSubtitle.mark(selectedSubtitle.url, AutoSyncState.DISABLED)
+        return
+    }
+    val forceAudio = override == AutoSyncOverride.AUDIO
     if (
         candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH &&
         !AutoSyncPreferences.claimStartupRun(hashCode(), currentStreamUrl)
@@ -100,7 +108,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
         return
     }
     if (isUsingMpvEngine()) {
-        runMpvAutomaticSubtitleSync(selectedSubtitle, candidateScope)
+        runMpvAutomaticSubtitleSync(selectedSubtitle, candidateScope, forceAudio)
         return
     }
 
@@ -201,11 +209,13 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 onReferenceReady = {},
                 onAnalysisOutcome = { outcome -> analysisOutcome = outcome },
             )
-            var resolved = search(
-                withAlternatives = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH,
-            )
+            var resolved = if (forceAudio) {
+                null
+            } else {
+                search(withAlternatives = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH)
+            }
             if (
-                resolved == null && stillRelevant() &&
+                resolved == null && !forceAudio && stillRelevant() &&
                 candidateScope.searchAfterSelectedFailed(analysisOutcome)
             ) {
                 Log.d(
@@ -303,6 +313,9 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 rememberAddonSubtitleSelection(chosenSubtitle)
             }
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
+            AutoSyncSyncedSubtitle.publish(
+                resolved.timeline.toAutoSyncDetails(chosenSubtitle.url, applied = withinToleranceMs == null),
+            )
             AutoSyncSyncedSubtitle.mark(
                 chosenSubtitle.url,
                 if (withinToleranceMs != null) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED,
@@ -334,6 +347,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
 private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
     selectedSubtitle: Subtitle,
     candidateScope: AutoSyncCandidateScope,
+    forceAudio: Boolean,
 ) {
     automaticSubtitleSyncJob?.cancel()
 
@@ -384,11 +398,13 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
                 onAnalysisOutcome = { outcome -> analysisOutcome = outcome },
                 allowLiveReference = false,
             )
-            var resolved = search(
-                withAlternatives = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH,
-            )
+            var resolved = if (forceAudio) {
+                null
+            } else {
+                search(withAlternatives = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH)
+            }
             if (
-                resolved == null && streamUnchanged() &&
+                resolved == null && !forceAudio && streamUnchanged() &&
                 _uiState.value.selectedAddonSubtitle?.url == selectedUrl &&
                 candidateScope.searchAfterSelectedFailed(analysisOutcome)
             ) {
@@ -460,6 +476,9 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             }
             if (!withinTolerance) updateMpvAvailableTracks()
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
+            AutoSyncSyncedSubtitle.publish(
+                resolved.timeline.toAutoSyncDetails(chosenSubtitle.url, applied = !withinTolerance),
+            )
             AutoSyncSyncedSubtitle.mark(
                 chosenSubtitle.url,
                 if (withinTolerance) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED,
@@ -487,7 +506,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
     }
 }
 
-private fun PlayerRuntimeController.isLibassAddonSubtitle(subtitle: Subtitle): Boolean =
+internal fun PlayerRuntimeController.isLibassAddonSubtitle(subtitle: Subtitle): Boolean =
     PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) == MimeTypes.TEXT_SSA &&
         _exoPlayer?.getAssHandlerCompat() != null
 
@@ -627,6 +646,9 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 rememberAddonSubtitleSelection(chosenSubtitle)
             }
             if (!resolved.reused) setSubtitleDelayMs(targetMs = 0, showOverlay = false)
+            AutoSyncSyncedSubtitle.publish(
+                resolved.timeline.toAutoSyncDetails(chosenSubtitle.url, applied = !withinTolerance),
+            )
             AutoSyncSyncedSubtitle.mark(
                 chosenSubtitle.url,
                 if (withinTolerance) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED,

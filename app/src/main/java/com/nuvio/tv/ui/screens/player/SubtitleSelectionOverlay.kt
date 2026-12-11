@@ -35,11 +35,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.util.keepLtr
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontFamily
@@ -84,6 +87,7 @@ import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncedChip
 
@@ -110,10 +114,13 @@ internal fun SubtitleSelectionOverlay(
     onInternalTrackSelected: (Int) -> Unit,
     onAddonSubtitleSelected: (Subtitle) -> Unit,
     onDisableSubtitles: () -> Unit,
+    isSyncPanelOpen: Boolean = false,
+    onOpenSyncPanel: () -> Unit = {},
     onEvent: (PlayerEvent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val autoSyncEnabled by AutoSyncPreferences.enabled.collectAsState()
     val noneLabel = stringResource(R.string.subtitle_none)
     val unknownLabel = stringResource(R.string.subtitle_language_unknown)
     val builtInLabel = stringResource(R.string.subtitle_built_in)
@@ -255,6 +262,17 @@ internal fun SubtitleSelectionOverlay(
     }
     val languageItemRequesters = rememberFocusRequesterMap(languageItems.map { it.key })
     val optionItemRequesters = rememberFocusRequesterMap(subtitleOptions.map { it.id })
+    var syncPanelWasOpen by remember(visible) { mutableStateOf(false) }
+    LaunchedEffect(isSyncPanelOpen) {
+        if (isSyncPanelOpen) {
+            syncPanelWasOpen = true
+        } else if (syncPanelWasOpen) {
+            syncPanelWasOpen = false
+            withFrameNanos { }
+            val targetId = activeOptionFocusId ?: selectedOptionId
+            runCatching { targetId?.let { optionItemRequesters[it]?.requestFocus() } }
+        }
+    }
     val styleRequesters = rememberStyleFocusRequesters()
     val optionRailVisible = selectedLanguageKey != SubtitleOffLanguageKey
     val styleRailVisible = optionRailVisible && (revealStyleRail || subtitleOptions.any { it.isSelected })
@@ -586,10 +604,10 @@ internal fun SubtitleSelectionOverlay(
                         onOptionLongPressed = { optionId ->
                             activeOptionFocusId = optionId
                             activeRail = OverlayFocusRail.OPTION
-                            if (optionId == selectedOptionId) {
-                                selectedOptionId = null
-                                revealStyleRail = false
-                                onDisableSubtitles()
+                            val isSelectedAddon = optionId == selectedOptionId &&
+                                subtitleOptions.firstOrNull { it.id == optionId }?.addonSubtitle != null
+                            if (isSelectedAddon && autoSyncEnabled) {
+                                onOpenSyncPanel()
                             }
                         }
                     )
@@ -694,6 +712,7 @@ private fun SubtitleLanguageRail(
             contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
             modifier = Modifier
                 .heightIn(max = 720.dp)
+                .dpadRepeatThrottle()
         ) {
             items(items = items, key = { item -> item.key }) { item ->
                 SubtitleLanguageCard(
@@ -789,6 +808,9 @@ private fun SubtitleOptionsRail(
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
                     modifier = Modifier
                         .heightIn(max = 720.dp)
+                        // A held key repeats faster than a slow box moves focus here over playback, which
+                        // starves frames: the list freezes, then jumps on release.
+                        .dpadRepeatThrottle()
                 ) {
                     items(items = options, key = { option -> option.id }) { option ->
                         SubtitleOptionCard(

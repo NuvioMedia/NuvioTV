@@ -85,21 +85,32 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         mpv.addObserver(failureObserver)
     }
 
-    fun setMedia(url: String, headers: Map<String, String>, startPositionMs: Long = 0L) {
+    fun setMedia(
+        url: String,
+        headers: Map<String, String>,
+        startPositionMs: Long = 0L,
+        startPercent: Float? = null
+    ) {
         playbackFailure.set(null)
         ensureInitialized()
+        val percentStart = startPercent?.takeIf { startPositionMs <= 0L && it > 0f && it < 100f }
         val requestKey = buildMediaRequestKey(url = url, headers = headers) +
-            "#start=${startPositionMs.coerceAtLeast(0L)}"
+            "#start=${startPositionMs.coerceAtLeast(0L)}" +
+            (percentStart?.let { "#startPercent=$it" } ?: "")
         if (hasQueuedInitialMedia && requestKey == lastMediaRequestKey) {
             return
         }
         applyHeaders(headers)
         markMediaRequested(url)
-        val startOption = startPositionMs
-            .takeIf { it > 0L }
+        val startValue = when {
+            startPositionMs > 0L -> String.format(Locale.US, "+%.3f", startPositionMs / 1000.0)
+            percentStart != null -> String.format(Locale.US, "%.4f%%", percentStart)
+            else -> null
+        }
+        val startOption = startValue
             ?.let {
                 buildList {
-                    add(String.format(Locale.US, "start=+%.3f", it / 1000.0))
+                    add("start=$it")
                     // Avoid decoding forward from a distant keyframe before showing resumed Hi10P video.
                     if (hi10pGnextSoftwareFallbackActive) add("hr-seek=no")
                 }.joinToString(",")

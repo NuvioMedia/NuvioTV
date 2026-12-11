@@ -2528,7 +2528,6 @@
     <string name="licenses_attributions_torbox_body">Nuvio terhubung ke TorBox untuk autentikasi akun, akses pustaka cloud, pemeriksaan cache, dan fitur pemutaran cloud. Nuvio tidak berafiliasi dengan atau didukung oleh TorBox.</string>
     <string name="settings_content_discovery">Konten &amp; Penemuan</string>
     <string name="settings_content_discovery_subtitle">Add-on, plugin, katalog, dan sumber penemuan</string>
-    <string name="settings_content_discovery_addons_subtitle">Kelola add-on, urutan katalog, dan koleksi</string>
     <string name="settings_content_discovery_plugins_subtitle">Kelola repositori dan penyedia stream</string>
     <string name="settings_tracking_title">Pelacakan</string>
     <string name="settings_tracking_description">Hubungkan penyedia pelacakan dan pilih yang menggerakkan Pustaka dan Lanjutkan Menonton Anda.</string>

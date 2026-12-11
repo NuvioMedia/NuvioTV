@@ -53,6 +53,8 @@ data class LastPlaybackDiagnostics(
     val dv7DoviSuccess: Int = 0,
     val dv7DoviSignalRewrites: Int = 0,
     val dvSourceProfile: String? = null,
+    val dvEnhancementLayer: String? = null, // "MEL" or "FEL" for Profile 7
+    val dvCmVersion: String? = null,        // "CMv2.9" or "CMv4.0"
     // Set only when a profile 5 or 7 source actually finished converting, so the card can report
     // the last real conversion rather than every playback that merely considered one.
     val dvConvertEndedAtMs: Long = 0L,
@@ -101,6 +103,8 @@ data class LastPlaybackDiagnostics(
         put("dv7DoviSuccess", dv7DoviSuccess)
         put("dv7DoviSignalRewrites", dv7DoviSignalRewrites)
         put("dvSourceProfile", dvSourceProfile ?: JSONObject.NULL)
+        put("dvEnhancementLayer", dvEnhancementLayer ?: JSONObject.NULL)
+        put("dvCmVersion", dvCmVersion ?: JSONObject.NULL)
         put("dvConvertEndedAtMs", dvConvertEndedAtMs)
         put("videoResolution", videoResolution ?: JSONObject.NULL)
         put("videoCodec", videoCodec ?: JSONObject.NULL)
@@ -147,6 +151,8 @@ data class LastPlaybackDiagnostics(
                 dv7DoviSuccess = o.optInt("dv7DoviSuccess", 0),
                 dv7DoviSignalRewrites = o.optInt("dv7DoviSignalRewrites", 0),
                 dvSourceProfile = o.optString("dvSourceProfile", "").let { if (it.isBlank() || it == "null") null else it },
+                dvEnhancementLayer = o.optString("dvEnhancementLayer", "").let { if (it.isBlank() || it == "null") null else it },
+                dvCmVersion = o.optString("dvCmVersion", "").let { if (it.isBlank() || it == "null") null else it },
                 dvConvertEndedAtMs = o.optLong("dvConvertEndedAtMs", 0L),
                 videoResolution = o.optString("videoResolution", "").let { if (it.isBlank() || it == "null") null else it },
                 videoCodec = o.optString("videoCodec", "").let { if (it.isBlank() || it == "null") null else it },

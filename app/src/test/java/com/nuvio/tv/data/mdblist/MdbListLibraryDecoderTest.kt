@@ -176,4 +176,25 @@ class MdbListLibraryDecoderTest {
         assertEquals(setOf(MDBLIST_WATCHLIST_KEY), projection.membership("tmdb:1", "anime"))
         assertTrue(projection.membership("tt1", "series").isEmpty())
     }
+
+    @Test
+    fun `saved membership counts the watchlist and own lists but not external or liked lists`() {
+        fun movie(tmdb: Long) = MdbListLibraryItem(MdbListItemType.MOVIE, MdbListMedia(MdbListIds(tmdb = tmdb), "Movie $tmdb"), rank = 1)
+        val external = MdbListExternalList(id = 3, name = "External")
+        val projection = MdbListLibraryProjection(MdbListLibrarySnapshot(
+            lists = listOf(MdbListLibraryList(id = 7, name = "Mine", private = false)),
+            externalLists = listOf(external),
+            itemsByList = mapOf(
+                MDBLIST_WATCHLIST_KEY to listOf(movie(1)),
+                MDBLIST_TEST_LIST_KEY to listOf(movie(2)),
+                external.key to listOf(movie(3)),
+                "${MDBLIST_LIKED_LIST_KEY_PREFIX}4" to listOf(movie(4))
+            )
+        ))
+        assertTrue(projection.isSaved("tmdb:1", "movie"))
+        assertTrue(projection.isSaved("tmdb:2", "movie"))
+        assertFalse(projection.isSaved("tmdb:3", "movie"))
+        assertFalse(projection.isSaved("tmdb:4", "movie"))
+        assertEquals(setOf(external.key), projection.membership("tmdb:3", "movie"))
+    }
 }

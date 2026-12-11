@@ -428,7 +428,6 @@
     <string name="settings_layout">লেআউট</string>
     <string name="settings_content_discovery">কন্টেন্ট ও ডিসকভারি</string>
     <string name="settings_content_discovery_subtitle">অ্যাডন, প্লাগইন, ক্যাটালগ এবং ডিসকভারি সোর্স</string>
-    <string name="settings_content_discovery_addons_subtitle">অ্যাডন, ক্যাটালগ অর্ডার এবং কালেকশন ম্যানেজ করুন</string>
     <string name="settings_content_discovery_plugins_subtitle">রিপোজিটরি এবং স্ট্রিম প্রোভাইডার ম্যানেজ করুন</string>
     <string name="settings_plugins">প্লাগইনস</string>
     <string name="settings_plugins_subtitle">রিপোজিটরি এবং প্রোভাইডার</string>

@@ -7,35 +7,59 @@ import com.nuvio.tv.domain.model.EpisodeShuffle
 import com.nuvio.tv.domain.model.ShuffleSurface
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal data class HomeShuffleRefresh(val visit: Long = System.nanoTime(), val metadata: Int = 0)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal fun HomeViewModel.createShuffleHomeState(): StateFlow<HomeUiState> {
-    val finished = finishedShuffleSeeds().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val shuffleEnabled = episodeShuffleStore.profiles
+        .map { it.available && it.shows.values.any { show -> show.enabled } }
+        .distinctUntilChanged()
+    val finished = shuffleEnabled
+        .flatMapLatest { enabled ->
+            if (!enabled) flowOf(emptyList()) else finishedShuffleSeeds()
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     viewModelScope.launch {
         finished.collectLatest { seeds -> seeds.forEach { resolveCwMeta(it) } }
     }
+    val profileAndWatched = episodeShuffleStore.profiles
+        .distinctUntilChanged()
+        .flatMapLatest { profile ->
+        if (!profile.available || profile.shows.values.none { show -> show.enabled }) {
+            flowOf(profile to emptyMap())
+        } else {
+            combine(watchProgressRepository.watchedItems, watchProgressRepository.allProgress) { watched, progress ->
+                val keys = watched.mapNotNull { item ->
+                    item.season?.let { season -> item.episode?.let { item.contentId to (season to it) } }
+                } + progress.filter { it.isCompleted() }.mapNotNull { item ->
+                    item.season?.let { season -> item.episode?.let { item.contentId to (season to it) } }
+                }
+                keys.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+            }
+                .flowOn(shuffleComputeDispatcher)
+                .distinctUntilChanged()
+                .map { watched -> profile to watched }
+        }
+    }
     return combine(
         _uiState,
-        episodeShuffleStore.profiles,
-        combine(watchProgressRepository.watchedItems, watchProgressRepository.allProgress) { watched, progress ->
-            val keys = watched.mapNotNull { item ->
-                item.season?.let { season -> item.episode?.let { item.contentId to (season to it) } }
-            } + progress.filter { it.isCompleted() }.mapNotNull { item ->
-                item.season?.let { season -> item.episode?.let { item.contentId to (season to it) } }
-            }
-            keys.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
-        }.distinctUntilChanged(),
+        profileAndWatched,
         shuffleHomeRefresh,
         finished
-    ) { state, profile, watched, refresh, seeds ->
+    ) { state, (profile, watched), refresh, seeds ->
         val cards = seeds.mapNotNull { seed -> cachedCwMeta(seed.contentType, seed.contentId)?.let(seed::toShuffleCard) }
         applyHomeShuffle(state, profile, watched, episodeShuffle, refresh.visit, continueWatchingSortMode, cards) { id, type ->
             cachedCwMeta(type, id)?.videos?.map { video ->

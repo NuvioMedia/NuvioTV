@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableBitArray
 import androidx.media3.common.util.ParsableByteArray
@@ -13,7 +14,7 @@ import androidx.media3.extractor.ts.TsPayloadReader
 /**
  * Reads a Blu-ray DTS-HD stream (HDMV stream types 0x85 and 0x86). Each frame is a DTS core
  * followed by its extension substream, often in a PES packet of its own. A frame is emitted whole
- * as one DTS sample, as Matroska delivers DTS-HD to the DTS decoder and to passthrough, once the
+ * as one DTS-HD sample, as Matroska delivers DTS-HD to the DTS decoder and to passthrough, once the
  * next core starts. Media3's DTS reader would emit the core and the extension substream as
  * separate samples and switch the track format between them.
  */
@@ -29,6 +30,10 @@ internal class BdavDtsHdReader(
     private var packetTimeUs = C.TIME_UNSET
 
     private var formatEmitted = false
+    private var dtsHdFormatResolved = false
+    private var pendingFormat: Format? = null
+    private var formatChannelCount = 0
+    private var formatSampleRate = 0
     private var frameDurationUs = 0L
 
     private var frame = ByteArray(16 * 1024)
@@ -84,13 +89,15 @@ internal class BdavDtsHdReader(
             position = when {
                 matches(packet, position, packetLength, CORE_SYNC) -> {
                     flushFrame()
-                    if (!formatEmitted) emitFormat(position)
+                    if (!formatEmitted && pendingFormat == null) parseCoreFormat(position)
                     frameTimeUs = if (packetTimeUnused) packetTimeUs else nextFrameTimeUs
                     packetTimeUnused = false
                     position + appendBlock(position, coreLength(position))
                 }
-                frameLength > 0 && matches(packet, position, packetLength, EXTENSION_SUBSTREAM_SYNC) ->
+                frameLength > 0 && matches(packet, position, packetLength, EXTENSION_SUBSTREAM_SYNC) -> {
+                    onExtensionSubstream(position)
                     position + appendBlock(position, extensionSubstreamLength(packet, position, packetLength))
+                }
                 else -> nextSync(position + 1)
             }
         }
@@ -130,9 +137,18 @@ internal class BdavDtsHdReader(
 
     /** Writes the frame as one sample. Data is only written whole, so a seek never leaves a partial sample. */
     private fun flushFrame() {
-        if (frameLength > 0 && formatEmitted && frameTimeUs != C.TIME_UNSET) {
-            output.sampleData(ParsableByteArray(frame.copyOf(frameLength)), frameLength)
-            output.sampleMetadata(frameTimeUs, C.BUFFER_FLAG_KEY_FRAME, frameLength, 0, null)
+        if (frameLength > 0 && frameTimeUs != C.TIME_UNSET) {
+            if (!formatEmitted) {
+                val format = pendingFormat
+                if (format != null) {
+                    output.format(format)
+                    formatEmitted = true
+                }
+            }
+            if (formatEmitted) {
+                output.sampleData(ParsableByteArray(frame.copyOf(frameLength)), frameLength)
+                output.sampleMetadata(frameTimeUs, C.BUFFER_FLAG_KEY_FRAME, frameLength, 0, null)
+            }
         }
         nextFrameTimeUs = if (frameTimeUs != C.TIME_UNSET && frameDurationUs > 0) frameTimeUs + frameDurationUs else C.TIME_UNSET
         frameLength = 0
@@ -140,14 +156,48 @@ internal class BdavDtsHdReader(
         bytesOwed = 0
     }
 
-    private fun emitFormat(position: Int) {
+    /**
+     * An extension substream makes the access unit DTS-HD, not the plain DTS the core header
+     * declares. Upgrading before the first sample flushes lets preparation see AUDIO_DTS_HD
+     * immediately without emitting a transient AUDIO_DTS track format first.
+     *
+     * Keep the core sample rate (and core frame duration) rather than ExSS nuMaxSampleRate:
+     * Media3's DefaultAudioSink computes encoded DTS/DTS-HD frame counts from the leading core
+     * header (512 samples at 48 kHz), so reporting 96 kHz would halve framesToDurationUs() and
+     * cap getCurrentPositionUs() at half speed. Channel count is taken from ExSS (e.g. 7.1) to
+     * match Matroska DTS-HD MA tracks.
+     */
+    private fun onExtensionSubstream(position: Int) {
+        if (dtsHdFormatResolved || formatSampleRate <= 0) return
+        val header = runCatching {
+            DtsUtil.parseDtsHdHeader(packet.copyOfRange(position, packetLength))
+        }.getOrNull()
+        val channelCount = header?.channelCount?.takeIf { it > 0 } ?: formatChannelCount
+        dtsHdFormatResolved = true
+        val hdFormat = Format.Builder()
+            .setId(formatId)
+            .setContainerMimeType(MimeTypes.VIDEO_MP2T)
+            .setSampleMimeType(MimeTypes.AUDIO_DTS_HD)
+            .setChannelCount(channelCount)
+            .setSampleRate(formatSampleRate)
+            .setLanguage(language)
+            .setRoleFlags(roleFlags)
+            .build()
+        pendingFormat = hdFormat
+        if (formatEmitted) {
+            output.format(hdFormat)
+        }
+    }
+
+    private fun parseCoreFormat(position: Int) {
         if (position + CORE_HEADER_LENGTH > packetLength) return
         val header = packet.copyOfRange(position, position + CORE_HEADER_LENGTH)
         val format = DtsUtil.parseDtsFormat(header, formatId, language, roleFlags, MimeTypes.VIDEO_MP2T, null)
         if (format.sampleRate <= 0) return
         frameDurationUs = DtsUtil.parseDtsAudioSampleCount(header) * C.MICROS_PER_SECOND / format.sampleRate
-        output.format(format)
-        formatEmitted = true
+        formatChannelCount = format.channelCount
+        formatSampleRate = format.sampleRate
+        if (!dtsHdFormatResolved) pendingFormat = format
     }
 
     companion object {
