@@ -1,0 +1,46 @@
+package com.nuvio.tv.ui.screens.detail
+
+import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.WatchedSeriesStateHolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** A series' fully-watched badge as Details sees it: the ids it is saved under, and whether every episode is watched. */
+internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatched: Boolean)
+
+/**
+ * Keeps a series' fully-watched badge in the active profile's saved badge ids in step with Details.
+ *
+ * One sync runs at a time: a newer [sync] cancels the one before it. Each sync waits for the active
+ * profile to be resolved (before that it is the default 1, and a write for it would be dropped) and for
+ * that profile's saved ids to be loaded (Details can open before Home, e.g. after a process restore, and
+ * a removal needs the saved ids to apply to). Only then does it evaluate the badge, so it writes what
+ * the screen shows now, never a value captured before the wait.
+ */
+internal class SeriesWatchedBadgeSync(
+    private val scope: CoroutineScope,
+    private val profileManager: ProfileManager,
+    private val watchedSeriesStateHolder: WatchedSeriesStateHolder
+) {
+    private var job: Job? = null
+
+    /** Syncs the badge [evaluate] returns once the wait is over; nothing when it returns null. */
+    fun sync(evaluate: () -> SeriesWatchedBadge?) {
+        job?.cancel()
+        job = scope.launch {
+            profileManager.activeProfileReady.first { it }
+            val profileId = profileManager.activeProfileId.value
+            watchedSeriesStateHolder.awaitLoaded(profileId)
+            // awaitLoaded also returns when another profile became active; that one is not this sync's.
+            if (profileManager.activeProfileId.value != profileId) return@launch
+            val badge = evaluate() ?: return@launch
+            val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
+            val updated = if (badge.allWatched) current + badge.seriesIds else current - badge.seriesIds
+            if (updated != current) {
+                watchedSeriesStateHolder.updateWithValidation(updated, badge.seriesIds, profileId = profileId)
+            }
+        }
+    }
+}

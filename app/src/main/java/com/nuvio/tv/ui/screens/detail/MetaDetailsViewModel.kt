@@ -190,6 +190,7 @@ class MetaDetailsViewModel @Inject constructor(
      *  updated to [Meta.id] once meta loads (typically an IMDB ID like "tt0396375").
      *  This ensures progress is read from the same key it was written under. */
     private val _effectiveContentId = MutableStateFlow(itemId)
+    private val seriesBadgeSync = SeriesWatchedBadgeSync(viewModelScope, profileManager, watchedSeriesStateHolder)
     private val _optimisticMarks = mutableSetOf<Pair<Int, Int>>()
     private val _optimisticUnmarks = mutableSetOf<Pair<Int, Int>>()
 
@@ -1946,13 +1947,23 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun reevaluateSeriesWatchedBadge() {
+        val badge = currentSeriesWatchedBadge() ?: return
+        // The saved badge ids change once the profile is resolved and its ids are loaded, from the
+        // episodes as they are then; a newer call replaces this one.
+        seriesBadgeSync.sync(::currentSeriesWatchedBadge)
+        _uiState.update { state ->
+            if (state.isMovieWatched == badge.allWatched) state else state.copy(isMovieWatched = badge.allWatched)
+        }
+    }
+
+    /** The series' badge from the episodes Details shows now, or null when it is not a series with episodes. */
+    private fun currentSeriesWatchedBadge(): SeriesWatchedBadge? {
         val contentId = _effectiveContentId.value
-        val meta = _uiState.value.meta ?: return
-        val isSeries = isSeriesLikeType(meta.apiType)
-        if (!isSeries) return
+        val meta = _uiState.value.meta ?: return null
+        if (!isSeriesLikeType(meta.apiType)) return null
 
         val episodes = meta.watchableEpisodes()
-        if (episodes.isEmpty()) return
+        if (episodes.isEmpty()) return null
 
         val watchedEpisodes = _uiState.value.watchedEpisodes
         val progressMap = _uiState.value.episodeProgressMap
@@ -1967,20 +1978,7 @@ class MetaDetailsViewModel @Inject constructor(
             meta.id.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
             itemId.takeIf { it.isNotBlank() && it != contentId }?.let { add(it) }
         }
-        // Changes the profile's saved badge ids only once they are loaded: Details can open before
-        // Home has run (e.g. after a process restore), and a removal needs the saved ids to apply to.
-        val profileId = profileManager.activeProfileId.value
-        viewModelScope.launch {
-            watchedSeriesStateHolder.awaitLoaded(profileId)
-            val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
-            val updated = if (allWatched) current + allIds else current - allIds
-            if (updated != current) {
-                watchedSeriesStateHolder.updateWithValidation(updated, allIds, profileId = profileId)
-            }
-        }
-        _uiState.update { state ->
-            if (state.isMovieWatched == allWatched) state else state.copy(isMovieWatched = allWatched)
-        }
+        return SeriesWatchedBadge(allIds, allWatched)
     }
 
     private fun calculateNextToWatch() {
