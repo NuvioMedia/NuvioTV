@@ -843,7 +843,6 @@ private fun ProfileSelectionBackground(
     val gradientMid = lerp(baseBg, animatedAvatarColor, 0.14f)
     val halfFadeStrong = animatedAvatarColor.copy(alpha = 0.26f)
     val halfFadeSoft = animatedAvatarColor.copy(alpha = 0.08f)
-    val halfFadeRtl = isRtlLayout()
 
     AnimatedContent(
         targetState = profileBackground,
@@ -887,21 +886,12 @@ private fun ProfileSelectionBackground(
                         )
                         .background(
                             brush = Brush.horizontalGradient(
-                                colorStops = if (halfFadeRtl) {
-                                    arrayOf(
-                                        0f to Color.Transparent,
-                                        0.28f to Color.Transparent,
-                                        0.55f to halfFadeSoft,
-                                        1f to halfFadeStrong
-                                    )
-                                } else {
-                                    arrayOf(
-                                        0f to halfFadeStrong,
-                                        0.45f to halfFadeSoft,
-                                        0.72f to Color.Transparent,
-                                        1f to Color.Transparent
-                                    )
-                                }
+                                colorStops = arrayOf(
+                                    0f to halfFadeStrong,
+                                    0.45f to halfFadeSoft,
+                                    0.72f to Color.Transparent,
+                                    1f to Color.Transparent
+                                )
                             )
                         )
                 )
