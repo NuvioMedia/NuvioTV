@@ -140,10 +140,12 @@ internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
     }
 
     if (!persistSnapshot) return
+    // The rows are read here, right after this profile's update. Read after the switch to IO they
+    // could belong to another profile by then, e.g. after a switch and back (A -> B -> A).
+    val shownItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
     withContext(Dispatchers.IO) {
         if (profileManager.activeProfileId.value != pipelineProfileId) return@withContext
-        val snapshot = (_uiState.value.continueWatchingItems + _uiState.value.upcomingItems)
-            .toCachedNextUpSnapshot(com.nuvio.tv.ui.components.brokenImageUrls)
+        val snapshot = shownItems.toCachedNextUpSnapshot(com.nuvio.tv.ui.components.brokenImageUrls)
         runCatching {
             cwEnrichmentCache.saveNextUpSnapshot(snapshot, force = true, profileId = pipelineProfileId)
         }

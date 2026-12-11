@@ -265,10 +265,12 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         File(cacheDir(createDir), "nonextup_${profileId}.json")
 
     /** Next-up seed keys confirmed to have no next episode, with the time to look them up again. */
-    suspend fun getNoNextUpSeeds(): Map<String, Long> = withContext(Dispatchers.IO) {
+    suspend fun getNoNextUpSeeds(): Map<String, Long> =
+        getNoNextUpSeeds(profileManager.activeProfileId.value)
+
+    suspend fun getNoNextUpSeeds(profileId: Int): Map<String, Long> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
                 val file = noNextUpFile(profileId)
                 if (!file.exists()) {
                     if (noNextUpMemoryCache?.profileId == profileId) noNextUpMemoryCache = null
@@ -297,14 +299,17 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
     }
 
-    suspend fun saveNoNextUpSeeds(seeds: Map<String, Long>) = withContext(Dispatchers.IO) {
+    suspend fun saveNoNextUpSeeds(
+        seeds: Map<String, Long>,
+        profileId: Int? = null
+    ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val file = noNextUpFile(profileId, createDir = true)
+                val targetProfileId = profileId ?: profileManager.activeProfileId.value
+                val file = noNextUpFile(targetProfileId, createDir = true)
                 val snapshot = seeds.toMap()
                 atomicWrite(file, gson.toJson(snapshot))
-                noNextUpMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
+                noNextUpMemoryCache = CachedSnapshot(targetProfileId, file.lastModified(), file.length(), snapshot)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to write no next-up cache: ${e.message}")
             }
@@ -314,10 +319,12 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     private fun premiereFile(profileId: Int, createDir: Boolean = false): File =
         File(cacheDir(createDir), "premieres_${profileId}.json")
 
-    suspend fun getPremiereEnrichments(): List<CachedPremiereEnrichment> = withContext(Dispatchers.IO) {
+    suspend fun getPremiereEnrichments(): List<CachedPremiereEnrichment> =
+        getPremiereEnrichments(profileManager.activeProfileId.value)
+
+    suspend fun getPremiereEnrichments(profileId: Int): List<CachedPremiereEnrichment> = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
                 val file = premiereFile(profileId)
                 if (!file.exists()) {
                     if (premiereMemoryCache?.profileId == profileId) premiereMemoryCache = null
@@ -346,14 +353,17 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
         }
     }
 
-    suspend fun savePremiereEnrichments(items: List<CachedPremiereEnrichment>) = withContext(Dispatchers.IO) {
+    suspend fun savePremiereEnrichments(
+        items: List<CachedPremiereEnrichment>,
+        profileId: Int? = null
+    ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val file = premiereFile(profileId, createDir = true)
+                val targetProfileId = profileId ?: profileManager.activeProfileId.value
+                val file = premiereFile(targetProfileId, createDir = true)
                 val snapshot = items.toList()
                 atomicWrite(file, gson.toJson(snapshot))
-                premiereMemoryCache = CachedSnapshot(profileId, file.lastModified(), file.length(), snapshot)
+                premiereMemoryCache = CachedSnapshot(targetProfileId, file.lastModified(), file.length(), snapshot)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to write premiere cache: ${e.message}")
             }

@@ -279,6 +279,15 @@ private class CwDebugSession {
     fun logSummary(cancelled: Boolean = false) = Unit
 }
 
+/** [read]'s result, or [default] when it fails. Cancellation is rethrown, never turned into [default]. */
+private inline fun <T> readOrDefault(default: T, read: () -> T): T = try {
+    read()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    default
+}
+
 /**
  * Holds pipeline runs while the in-app player is open. Home is covered then, and a rebuild (for
  * example when the episode crosses the watched threshold) allocates enough to stall playback
@@ -441,15 +450,17 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                 // Load cached CW snapshots for instant render before Trakt responds
                 val (cachedNextUp, cachedInProgress) = coroutineScope {
                     val nextUpDeferred = async(Dispatchers.IO) {
-                        runCatching { cwEnrichmentCache.getNextUpSnapshot(pipelineProfileId) }.getOrDefault(emptyList())
+                        readOrDefault(emptyList()) { cwEnrichmentCache.getNextUpSnapshot(pipelineProfileId) }
                     }
                     val inProgressDeferred = async(Dispatchers.IO) {
-                        runCatching { cwEnrichmentCache.getInProgressSnapshot(pipelineProfileId) }.getOrDefault(emptyList())
+                        readOrDefault(emptyList()) { cwEnrichmentCache.getInProgressSnapshot(pipelineProfileId) }
                     }
                     nextUpDeferred.await() to inProgressDeferred.await()
                 }
                 if (cwNoNextUpSeedsProfileId != pipelineProfileId) {
-                    val storedNoNextUp = runCatching { cwEnrichmentCache.getNoNextUpSeeds() }.getOrDefault(emptyMap())
+                    // A cancelled read ends this cycle. Swallowed, a cycle cancelled by a profile
+                    // switch went on to publish its rows and claim the seeds for its profile.
+                    val storedNoNextUp = readOrDefault(emptyMap()) { cwEnrichmentCache.getNoNextUpSeeds(pipelineProfileId) }
                     cwNoNextUpSeeds.clear()
                     cwNoNextUpSeeds.putAll(storedNoNextUp)
                     cwNoNextUpSeedsProfileId = pipelineProfileId
@@ -723,6 +734,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                 val publishedPartialNextUpCount = AtomicInteger(0)
                 val partialPublishMutex = Mutex()
                 val nextUpItems = buildLightweightNextUpItems(
+                    pipelineProfileId = pipelineProfileId,
                     allProgress = recentItems,
                     nextUpSeeds = recentNextUpSeeds,
                     inProgressItems = inProgressOnly,
@@ -818,7 +830,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                     if (currentKeys == cwLastBadgeEpisodeKeys) {
                         // Keys unchanged — just re-run publishBadgeUpdate with cached data
                         // in case in-memory badge episode cache was populated by a prior cycle.
-                        publishBadgeUpdate(allWatchedEpisodes)
+                        publishBadgeUpdate(allWatchedEpisodes, pipelineProfileId)
                         return@launch
                     }
                     cwLastBadgeEpisodeKeys = currentKeys.toSet()
@@ -891,7 +903,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                     }
 
                     // Single badge evaluation after all meta is resolved.
-                    publishBadgeUpdate(allWatchedEpisodes)
+                    publishBadgeUpdate(allWatchedEpisodes, pipelineProfileId)
                 }
 
                 // --- CW next-up injection ---
@@ -972,7 +984,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                     }
                                     val item = buildNextUpItem(
                                         progress = seed,
-                                        showUnairedNextUp = showUnairedNextUp
+                                        showUnairedNextUp = showUnairedNextUp,
+                                        pipelineProfileId = pipelineProfileId
                                     ).also { resolved ->
                                         logSimklAsyncNextUpResolution(
                                             seed = seed,
@@ -997,7 +1010,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                             clearStaleFullyWatchedForAiredNextUp(
                                                 contentId = seed.contentId,
                                                 nextSeason = item.info.season,
-                                                nextEpisode = item.info.episode
+                                                nextEpisode = item.info.episode,
+                                                pipelineProfileId = pipelineProfileId
                                             )
                                         }
                                         discoveredNextUpItems.add(item)
@@ -1069,7 +1083,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                             fullyWatchedSeriesIds.updateWithValidation(
                                                 fullyWatchedSeriesIds.fullyWatchedSeriesIds.value,
                                                 setOf(seed.contentId),
-                                                mapOf(seed.contentId to deadline)
+                                                mapOf(seed.contentId to deadline),
+                                                profileId = pipelineProfileId
                                             )
                                         }
                                     }
@@ -1081,7 +1096,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                 // discovered during async inject and persists their
                                 // deadlines so they're skipped on next launch.
                                 val asyncWatchedEpisodes = watchProgressRepository.getWatchedShowEpisodes()
-                                publishBadgeUpdate(asyncWatchedEpisodes)
+                                publishBadgeUpdate(asyncWatchedEpisodes, pipelineProfileId)
 
                                 if (conclusivelyProcessedOlderContentIds.isNotEmpty()) {
                                     val itemsToInject = if (cutoffMs != null) {
@@ -1277,8 +1292,10 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                 // Save lightweight CW snapshot to disk immediately so cache stays fresh
                 // even if enrichment is cancelled by collectLatest.
                 if (!useTrackingProvider || snapshot.hasLoadedRemoteProgress || normalItems.isNotEmpty()) {
-                    viewModelScope.launch(Dispatchers.IO) {
+                    // The rows are read now, while they are this cycle's. Read inside the job, after a
+                    // switch and back (A -> B -> A) they could be B's and still pass the check below.
                     val currentItems = _uiState.value.continueWatchingItems + _uiState.value.upcomingItems
+                    viewModelScope.launch(Dispatchers.IO) {
                     val brokenUrls = com.nuvio.tv.ui.components.brokenImageUrls
                     val ratingVisibility = layoutPreferenceDataStore.detailImdbRatingsVisibility.first()
                     val nextUpSnap = currentItems.mapNotNull { item ->
@@ -1530,6 +1547,7 @@ private fun resolveVideoForProgress(progress: WatchProgress, meta: CwMetaSummary
 }
 
 private suspend fun HomeViewModel.buildLightweightNextUpItems(
+    pipelineProfileId: Int,
     allProgress: List<WatchProgress>,
     nextUpSeeds: List<WatchProgress>,
     inProgressItems: List<ContinueWatchingItem.InProgress>,
@@ -1662,6 +1680,7 @@ private suspend fun HomeViewModel.buildLightweightNextUpItems(
                 val nextUp = buildNextUpItem(
                     progress = remappedProgress,
                     showUnairedNextUp = showUnairedNextUp,
+                    pipelineProfileId = pipelineProfileId,
                     debug = debug
                 ) ?: run {
                     // If meta was not available (network error, addon timeout),
@@ -1692,7 +1711,8 @@ private suspend fun HomeViewModel.buildLightweightNextUpItems(
                             clearStaleFullyWatchedForAiredNextUp(
                                 contentId = progress.contentId,
                                 nextSeason = nextUp.info.season,
-                                nextEpisode = nextUp.info.episode
+                                nextEpisode = nextUp.info.episode,
+                                pipelineProfileId = pipelineProfileId
                             )
                             logNextUpDecision(
                                 "keep contentId=${progress.contentId} name=${progress.name} " +
@@ -1732,9 +1752,15 @@ private suspend fun HomeViewModel.buildLightweightNextUpItems(
     val persistNowMs = System.currentTimeMillis()
     cwNoNextUpSeeds.entries.removeIf { it.value <= persistNowMs }
     val noNextUpAfter = cwNoNextUpSeeds.toMap()
-    if (noNextUpAfter != noNextUpBefore && cwNoNextUpSeedsProfileId == profileManager.activeProfileId.value) {
+    if (
+        noNextUpAfter != noNextUpBefore &&
+        cwNoNextUpSeedsProfileId == pipelineProfileId &&
+        profileManager.activeProfileId.value == pipelineProfileId
+    ) {
+        // The write outlives cancellation, so it names the profile the seeds were loaded for: a
+        // switch while it waits for the cache must not move them into the new profile's file.
         withContext(NonCancellable) {
-            runCatching { cwEnrichmentCache.saveNoNextUpSeeds(noNextUpAfter) }
+            runCatching { cwEnrichmentCache.saveNoNextUpSeeds(noNextUpAfter, profileId = pipelineProfileId) }
         }
     }
 
@@ -2013,6 +2039,7 @@ internal fun splitUpcomingItems(
 private suspend fun HomeViewModel.buildNextUpItem(
     progress: WatchProgress,
     showUnairedNextUp: Boolean,
+    pipelineProfileId: Int,
     debug: CwDebugSession? = null
 ): ContinueWatchingItem.NextUp? {
     debug?.recordNextUpAttempt(progress)
@@ -2060,7 +2087,8 @@ private suspend fun HomeViewModel.buildNextUpItem(
             fullyWatchedSeriesIds.updateWithValidation(
                 fullyWatchedSeriesIds.fullyWatchedSeriesIds.value,
                 setOf(progress.contentId),
-                mapOf(progress.contentId to deadline)
+                mapOf(progress.contentId to deadline),
+                profileId = pipelineProfileId
             )
         }
         return null
@@ -3060,7 +3088,8 @@ private suspend fun HomeViewModel.applyContinueWatchingEnrichmentOverlay(
 private fun HomeViewModel.clearStaleFullyWatchedForAiredNextUp(
     contentId: String,
     nextSeason: Int?,
-    nextEpisode: Int?
+    nextEpisode: Int?,
+    pipelineProfileId: Int
 ) {
     val toRemove = buildSet {
         add(contentId)
@@ -3075,7 +3104,8 @@ private fun HomeViewModel.clearStaleFullyWatchedForAiredNextUp(
         fullyWatchedSeriesIds.updateWithValidation(
             ids = current - toRemove,
             validatedIds = toRemove,
-            revalidateAt = toRemove.associateWith { Long.MAX_VALUE }
+            revalidateAt = toRemove.associateWith { Long.MAX_VALUE },
+            profileId = pipelineProfileId
         )
     }
     synchronized(cwBadgeEpisodeCache) {
@@ -3097,7 +3127,8 @@ private fun HomeViewModel.clearStaleFullyWatchedForAiredNextUp(
 }
 
 private fun HomeViewModel.publishBadgeUpdate(
-    allWatchedEpisodes: Map<String, Set<Pair<Int, Int>>>
+    allWatchedEpisodes: Map<String, Set<Pair<Int, Int>>>,
+    pipelineProfileId: Int
 ) {
     val validatedNotFullyWatched = mutableSetOf<String>()
     val updatedFullyWatched = allWatchedEpisodes.keys
@@ -3164,7 +3195,7 @@ private fun HomeViewModel.publishBadgeUpdate(
             put(contentId, Long.MAX_VALUE)
         }
     }
-    fullyWatchedSeriesIds.updateWithValidation(merged, allValidatedIds, revalidateAt)
+    fullyWatchedSeriesIds.updateWithValidation(merged, allValidatedIds, revalidateAt, profileId = pipelineProfileId)
 }
 
 /**

@@ -99,11 +99,18 @@ internal fun ContinueWatchingItem.NextUp.withPremiereEnrichment(enriched: Cached
 
 private suspend fun HomeViewModel.loadLibraryPremiereEnrichment() {
     if (libraryPremiereEnrichmentLoaded) return
-    cwEnrichmentCache.getPremiereEnrichments().forEach { entry -> libraryPremiereEnrichment.putIfAbsent(entry.key, entry) }
+    val profileId = profileManager.activeProfileId.value
+    val stored = cwEnrichmentCache.getPremiereEnrichments(profileId)
+    // A profile switch during the read cleared the map for the new profile; it loads its own.
+    if (profileManager.activeProfileId.value != profileId) return
+    stored.forEach { entry -> libraryPremiereEnrichment.putIfAbsent(entry.key, entry) }
     libraryPremiereEnrichmentLoaded = true
 }
 
 private suspend fun HomeViewModel.enrichLibraryPremieres(cards: List<ContinueWatchingItem.NextUp>): Boolean {
+    // The cards are this profile's; the save below names it, so a switch while it waits for the
+    // cache cannot write them to the profile that became active.
+    val profileId = profileManager.activeProfileId.value
     val staleBefore = System.currentTimeMillis() - PREMIERE_ENRICHMENT_TTL_MS
     val stale = cards.filter { card ->
         val key = card.premiereEnrichmentKey()
@@ -145,9 +152,12 @@ private suspend fun HomeViewModel.enrichLibraryPremieres(cards: List<ContinueWat
         )
         enrichedAny = true
     }
-    if (enrichedAny) {
+    if (enrichedAny && profileManager.activeProfileId.value == profileId) {
         val keys = cards.mapTo(HashSet()) { it.premiereEnrichmentKey() }
-        cwEnrichmentCache.savePremiereEnrichments(libraryPremiereEnrichment.values.filter { it.key in keys })
+        cwEnrichmentCache.savePremiereEnrichments(
+            libraryPremiereEnrichment.values.filter { it.key in keys },
+            profileId = profileId
+        )
     }
     return enrichedAny
 }

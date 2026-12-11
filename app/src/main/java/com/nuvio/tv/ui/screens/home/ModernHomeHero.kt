@@ -356,8 +356,9 @@ internal fun ModernHeroMediaLayer(
     // during rapid nav / scroll). Only update when enrichment is not active.
     val rawBackdrop by remember { derivedStateOf { latestHeroBackdrop.value() } }
     val enriching by remember { derivedStateOf { latestEnrichmentActive.value() } }
-    // Seeded from the last displayed backdrop so returning from Details does not flash. HomeViewModel
-    // resets it for a new Home session, so a profile switch starts from the neutral background.
+    // Seeded from the last displayed backdrop so returning from Details does not flash. The seed is
+    // reset when a nav session ends and when HomeViewModel starts a new Home session, so a profile
+    // switch starts from the neutral background.
     val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: rawBackdrop) }
     val displayedBackdrop = if (rawBackdrop != null && !enriching) {
         rawBackdrop!!.also { displayedBackdropRef[0] = it }

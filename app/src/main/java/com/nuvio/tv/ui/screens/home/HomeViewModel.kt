@@ -414,7 +414,8 @@ class HomeViewModel @Inject constructor(
 
     init {
         // Each Home session, including the one a profile switch starts, begins without the
-        // previous session's hero backdrop. Home -> Details -> Back keeps this ViewModel, and the seed.
+        // previous session's hero backdrop (the nav session end resets it too). Home -> Details ->
+        // Back keeps this ViewModel, and the seed.
         HeroBackdropState.reset()
         viewModelScope.launch {
             layoutPreferenceDataStore.focusedPosterTrailerContinueInDetails.collect { enabled ->
@@ -470,6 +471,8 @@ class HomeViewModel @Inject constructor(
             profileManager.activeProfileId.collect { newId ->
                 if (newId != previousProfileId) {
                     previousProfileId = newId
+                    // Backstop only: a profile switch ends the nav session, which resets the seed and
+                    // tears this Home down. This covers a profile change while this ViewModel lives.
                     HeroBackdropState.reset()
                     // Cancel old pipelines — prevents racing writes from stale coroutines.
                     cwPipelineJob?.cancel()
@@ -502,7 +505,11 @@ class HomeViewModel @Inject constructor(
                     cwPendingRewatchCloseContentIds.clear()
                     cwOptimisticRewatchRuns.value = emptyMap()
                     _uiState.update {
-                        it.copy(layoutPreferencesReady = false, continueWatchingItems = emptyList())
+                        it.copy(
+                            layoutPreferencesReady = false,
+                            continueWatchingItems = emptyList(),
+                            upcomingItems = emptyList()
+                        )
                     }
                     clearFocusState()
                     _gridFocusState.value = HomeScreenFocusState()

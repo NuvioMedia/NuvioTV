@@ -451,7 +451,8 @@ class PosterOptionsController @Inject constructor(
         // Optimistic UI update — badge changes immediately
         val currentIds = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
         val optimisticIds = if (currentlyWatched) currentIds - item.id else currentIds + item.id
-        watchedSeriesStateHolder.update(optimisticIds)
+        // The profile the optimistic ids were written for, or null when the holder dropped them.
+        val optimisticProfileId = watchedSeriesStateHolder.update(optimisticIds)
 
         _state.update { it.copy(isWatchedPending = true) }
         scope.launch {
@@ -464,8 +465,11 @@ class PosterOptionsController @Inject constructor(
                 }
             }.onFailure { error ->
                 Log.w(TAG, "Failed to toggle series watched for ${canonical.id}: ${error.message}")
-                // Revert optimistic update on failure
-                watchedSeriesStateHolder.update(currentIds)
+                // Revert optimistic update on failure, for the profile it was made in: after a
+                // profile switch the holder drops it instead of writing it to the new profile.
+                if (optimisticProfileId != null) {
+                    watchedSeriesStateHolder.update(currentIds, optimisticProfileId)
+                }
             }
             _state.update { it.copy(isWatchedPending = false) }
         }

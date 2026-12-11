@@ -84,7 +84,9 @@ class ServerUserStateProjection(
     ) {
         val meta = details.meta
         val ref = ServerItemRef.parse(meta.id) ?: return
-        val connection = repository.connection(ref.connectionId)?.takeIf { it.importWatchState } ?: return
+        // Only [profileId]'s own connection decides whether its watch state is imported. While the
+        // repository has another profile loaded that is unknown, so the details are dropped.
+        val connection = repository.connection(ref.connectionId, profileId)?.takeIf { it.importWatchState } ?: return
         val isSeries = meta.type == ContentType.SERIES
 
         val progress = details.userStates

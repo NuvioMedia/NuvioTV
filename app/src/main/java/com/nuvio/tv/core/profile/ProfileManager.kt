@@ -170,9 +170,11 @@ class ProfileManager @Inject constructor(
             pluginCodeDir.deleteRecursively()
         }
 
-        // Continue Watching cache that Home shows before its pipeline has run.
+        // Continue Watching cache that Home shows before its pipeline has run. Profile ids are reused,
+        // so every per-profile file goes, or a new profile with this id would start with them.
+        val cwCacheFiles = listOf("inprogress", "nextup", "nonextup", "premieres").map { "${it}_$profileId.json" }
         File(context.filesDir, "cw_enrichment").listFiles()?.forEach { file ->
-            if (file.name == "inprogress_$profileId.json" || file.name == "nextup_$profileId.json") {
+            if (file.name in cwCacheFiles) {
                 file.delete()
             }
         }

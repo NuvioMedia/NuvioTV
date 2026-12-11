@@ -77,6 +77,17 @@ class ServerRepository(
         return mutableState.value.connections.firstOrNull { it.id == connectionId }
     }
 
+    /**
+     * [connectionId] as [profileId] stores it, or null while another profile's connections are loaded.
+     * The loaded profile is checked after the read: [load] sets it before it replaces the connections.
+     */
+    fun connection(connectionId: String, profileId: Int): ServerConnection? {
+        ensureLoaded()
+        val connections = mutableState.value.connections
+        if (loadedProfileId != profileId) return null
+        return connections.firstOrNull { it.id == connectionId }
+    }
+
     fun enabledConnections(): List<ServerConnection> {
         ensureLoaded()
         return mutableState.value.enabledConnections

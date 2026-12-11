@@ -96,9 +96,11 @@ class TrackingSourceController @Inject constructor(
 
     private suspend fun applyWatchProgressSource(source: WatchProgressSource, profileId: Int) {
         settingsDataStore.setWatchProgressSource(source, profileId)
-        if (profileManager.activeProfileId.value != profileId) return
+        // The stored source changed for [profileId] even when it is no longer active, so its
+        // snapshots of the previous source go too. They name [profileId] and touch no other profile.
         continueWatchingEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true, profileId = profileId)
         continueWatchingEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true, profileId = profileId)
+        if (profileManager.activeProfileId.value != profileId) return
         val provider = source.providerId?.let(progressProviders::provider)
         if (provider != null) {
             if (provider.clearsLocalProgressOnSelection) {
@@ -107,8 +109,11 @@ class TrackingSourceController @Inject constructor(
                 }
             }
             watchedItemsPreferences.clearAllKeepingPendingProviderMarks(profileId)
-            watchedSeriesStateHolder.update(emptySet())
-            provider.refresh(TrackingRefreshIntent.USER_INITIATED)
+            watchedSeriesStateHolder.update(emptySet(), profileId)
+            // The provider refreshes whichever profile is active, so only while that is still [profileId].
+            if (profileManager.activeProfileId.value == profileId) {
+                provider.refresh(TrackingRefreshIntent.USER_INITIATED)
+            }
         } else if (source == WatchProgressSource.NUVIO_SYNC) {
             repopulateWatchedItemsFromNuvioSync(profileId)
             if (profileManager.activeProfileId.value == profileId) {
