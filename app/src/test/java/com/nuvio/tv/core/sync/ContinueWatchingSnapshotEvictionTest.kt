@@ -10,7 +10,12 @@ import com.nuvio.tv.domain.model.WatchProgress
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,21 +78,26 @@ class ContinueWatchingSnapshotEvictionTest {
             every { activeProfileId } returns MutableStateFlow(1)
         }
         val realCache = ContinueWatchingEnrichmentCache(context, profileManager)
-        realCache.saveInProgressSnapshot(listOf(inProgress("kept"), inProgress("deleted")), force = true, profileId = 1)
+        realCache.saveInProgressSnapshot(listOf(inProgress("movie_kept"), inProgress("movie_deleted")), force = true, profileId = 1)
         realCache.saveNextUpSnapshot(listOf(nextUp("kept"), nextUp("deleted")), force = true, profileId = 1)
         val pipelineNextUp = listOf(nextUp("kept"), nextUp("new_from_pipeline"))
-        var pipelineSaved = false
-        suspend fun pipelineSave() {
-            if (pipelineSaved) return
-            pipelineSaved = true
-            realCache.saveNextUpSnapshot(pipelineNextUp, force = true, profileId = 1)
+        var pipelineSave: Job? = null
+        // Home's pipeline saves profile 1's Next Up snapshot. It is started without dispatching, so it runs
+        // here until it waits for the cache lock: with the lock held it queues behind the eviction, with
+        // the lock free it is stored before this returns.
+        fun startPipelineSave() {
+            if (pipelineSave != null) return
+            pipelineSave = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
+                realCache.saveNextUpSnapshot(pipelineNextUp, force = true, profileId = 1)
+            }
         }
-        // The eviction works on the real cache. Home's pipeline saves profile 1's Next Up snapshot as soon
-        // as the eviction lets go of the cache: right after its Next Up read if it reads and writes
-        // separately, or once the whole eviction has run if it holds the cache throughout.
+        // The eviction works on the real cache. The pipeline save starts right after the eviction's Next Up
+        // read if the eviction reads and writes through separate calls, and otherwise while the cache filters
+        // the Next Up rows it read: inside its lock if it holds one lock throughout, between its read and its
+        // write if it takes the lock twice.
         val cache = mockk<ContinueWatchingEnrichmentCache> {
             coEvery { getInProgressSnapshot(1) } coAnswers { realCache.getInProgressSnapshot(1) }
-            coEvery { getNextUpSnapshot(1) } coAnswers { realCache.getNextUpSnapshot(1).also { pipelineSave() } }
+            coEvery { getNextUpSnapshot(1) } coAnswers { realCache.getNextUpSnapshot(1).also { startPipelineSave() } }
             coEvery { saveInProgressSnapshot(any(), any(), any()) } coAnswers {
                 realCache.saveInProgressSnapshot(firstArg(), secondArg(), thirdArg())
             }
@@ -95,12 +105,13 @@ class ContinueWatchingSnapshotEvictionTest {
                 realCache.saveNextUpSnapshot(firstArg(), secondArg(), thirdArg())
             }
             coEvery { retainSnapshotEntries(1, any()) } coAnswers {
-                realCache.retainSnapshotEntries(1, secondArg())
-                pipelineSave()
+                val keep = secondArg<Set<String>>()
+                realCache.retainSnapshotEntries(1, SaveWhileFilteringNextUp(keep, nextUpIds = setOf("kept", "deleted"), ::startPipelineSave))
             }
         }
         val watchProgressPreferences = mockk<WatchProgressPreferences> {
             coEvery { getAllRawEntries(1) } returns mapOf(
+                "movie_kept" to progress("movie_kept"),
                 "kept" to progress("kept"),
                 "new_from_pipeline" to progress("new_from_pipeline")
             )
@@ -111,10 +122,24 @@ class ContinueWatchingSnapshotEvictionTest {
             watchProgressPreferences = watchProgressPreferences,
             cwEnrichmentCache = cache
         )
+        val save = pipelineSave
+        assertTrue("the pipeline save never started", save != null)
+        save!!.join()
 
-        assertTrue(pipelineSaved)
         assertEquals(listOf("kept", "new_from_pipeline"), realCache.getNextUpSnapshot(1).map { it.contentId })
-        assertEquals(listOf("kept"), realCache.getInProgressSnapshot(1).map { it.contentId })
+        assertEquals(listOf("movie_kept"), realCache.getInProgressSnapshot(1).map { it.contentId })
+    }
+
+    /** The ids to keep; the first lookup of a Next Up row's id starts the pipeline save. */
+    private class SaveWhileFilteringNextUp(
+        private val keep: Set<String>,
+        private val nextUpIds: Set<String>,
+        private val onNextUpLookup: () -> Unit
+    ) : Set<String> by keep {
+        override fun contains(element: String): Boolean {
+            if (element in nextUpIds) onNextUpLookup()
+            return element in keep
+        }
     }
 
     private fun progress(contentId: String) = WatchProgress(

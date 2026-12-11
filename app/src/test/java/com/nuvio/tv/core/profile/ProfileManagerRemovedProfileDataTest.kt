@@ -1,6 +1,8 @@
 package com.nuvio.tv.core.profile
 
 import android.content.Context
+import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.UserProfile
@@ -9,11 +11,16 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,6 +31,8 @@ import java.nio.file.Files
 class ProfileManagerRemovedProfileDataTest {
 
     private lateinit var tempDir: File
+    private lateinit var context: Context
+    private lateinit var profileDataStore: ProfileDataStore
     private lateinit var factory: ProfileDataStoreFactory
     private lateinit var credentialStore: ProfileScopedCredentialStore
     private lateinit var manager: ProfileManager
@@ -32,10 +41,10 @@ class ProfileManagerRemovedProfileDataTest {
     @Before
     fun setUp() {
         tempDir = Files.createTempDirectory("profile_manager_test").toFile()
-        val context = mockk<Context>(relaxed = true) {
+        context = mockk<Context>(relaxed = true) {
             every { filesDir } returns tempDir
         }
-        val profileDataStore = mockk<ProfileDataStore>(relaxed = true) {
+        profileDataStore = mockk<ProfileDataStore>(relaxed = true) {
             every { profilesList } returns storedProfiles
             every { activeProfileId } returns flowOf(1)
             every { hasEverSelectedProfile } returns flowOf(true)
@@ -92,6 +101,82 @@ class ProfileManagerRemovedProfileDataTest {
         kept.forEach { assertTrue("${it.path} should be kept", it.exists()) }
         verify(exactly = 1) { credentialStore.removeProfile(2) }
     }
+
+    @Test
+    fun `a sync listing an id whose local delete has not finished lets that profile's writes through`() = runTest {
+        val realFactory = ProfileDataStoreFactory(context)
+        val manager = ProfileManager(profileDataStore, realFactory, setOf(credentialStore), context)
+        // Profile 3's local delete marked its id deleted but has not removed it from the list yet.
+        realFactory.clearProfile(3)
+
+        manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3)))
+
+        assertFalse(realFactory.isProfileDeleted(3))
+    }
+
+    @Test
+    fun `a profile reusing a deleted id has its writes stored from the moment a sync lists it`() = runTest {
+        val realFactory = ProfileDataStoreFactory(context)
+        val manager = ProfileManager(profileDataStore, realFactory, setOf(credentialStore), context)
+        val cache = ContinueWatchingEnrichmentCache(context, manager)
+        manager.profiles.first { profiles -> profiles.any { it.id == 3 } }
+        manager.deleteProfile(3)
+        assertTrue(realFactory.isProfileDeleted(3))
+        // Another device created a profile with id 3. A screen that reacts to the new list writes for it
+        // at once, before replaceAllProfiles returns.
+        coEvery { profileDataStore.replaceAllProfiles(any()) } coAnswers {
+            storedProfiles.value = firstArg()
+            cache.saveNextUpSnapshot(listOf(nextUp("tt_new_profile_3")), force = true, profileId = 3)
+        }
+
+        manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3)))
+
+        assertEquals(listOf("tt_new_profile_3"), cache.getNextUpSnapshot(3).map { it.contentId })
+    }
+
+    @Test
+    fun `a profile delete finishes when its caller is cancelled after the data started going`() = runBlocking {
+        val clearing = CompletableDeferred<Unit>()
+        val releaseClear = CompletableDeferred<Unit>()
+        val markedDeleted = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        val gatedFactory = mockk<ProfileDataStoreFactory>(relaxed = true) {
+            coEvery { clearProfile(2) } coAnswers {
+                markedDeleted += 2
+                clearing.complete(Unit)
+                releaseClear.await()
+            }
+            every { isProfileDeleted(any()) } answers { firstArg<Int>() in markedDeleted }
+        }
+        val manager = ProfileManager(profileDataStore, gatedFactory, setOf(credentialStore), context)
+        manager.profiles.first { profiles -> profiles.any { it.id == 2 } }
+
+        val deletion = launch(Dispatchers.Default) { manager.deleteProfile(2) }
+        clearing.await()
+        // Back is pressed while the profile's data is being cleared: the caller's scope is cancelled.
+        deletion.cancel()
+        releaseClear.complete(Unit)
+        deletion.join()
+
+        assertTrue(manager.isProfileDeleted(2))
+        assertTrue("a profile marked deleted is still listed", storedProfiles.value.none { it.id == 2 })
+        coVerify(exactly = 1) { profileDataStore.deleteProfile(2) }
+    }
+
+    private fun nextUp(contentId: String) = CachedNextUpItem(
+        contentId = contentId,
+        contentType = "series",
+        name = contentId,
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "$contentId:1:2",
+        season = 1,
+        episode = 2,
+        episodeTitle = "Ep 2",
+        thumbnail = null,
+        lastWatched = 1_000L,
+        sortTimestamp = 1_000L
+    )
 
     private fun profileFiles(id: Int) = listOf(
         "datastore/library_preferences_p$id.preferences_pb",

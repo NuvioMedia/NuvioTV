@@ -12,8 +12,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -48,7 +50,10 @@ class AndroidTvChannelSyncServiceProfileTest {
             layoutPreferenceDataStore = layoutPreferences,
             traktSettingsDataStore = mockk(relaxed = true),
             tvRecommendationManager = mockk(relaxed = true),
-            profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
+            profileManager = mockk<ProfileManager> {
+                every { activeProfileId } returns activeProfile
+                every { activeProfileReady } returns MutableStateFlow(true)
+            }
         )
 
         service.reconcileFromCache(
@@ -62,6 +67,52 @@ class AndroidTvChannelSyncServiceProfileTest {
         val reconciled = slot<List<WatchProgress>>()
         coVerify(exactly = 1) { manager.reconcile(capture(reconciled)) }
         assertEquals(setOf("tt_p1_movie", "tt_p1_show"), reconciled.captured.map { it.contentId }.toSet())
+    }
+
+    @Test
+    fun `a reconcile in a cold process waits for the persisted profile instead of reading the default one`() = runBlocking {
+        // The boot job runs before the persisted active profile (3) is resolved; until then it is the default 1.
+        val activeProfile = MutableStateFlow(1)
+        val ready = MutableStateFlow(false)
+        val inProgress = mapOf(1 to listOf(inProgress("tt_p1_movie")), 3 to listOf(inProgress("tt_p3_movie")))
+        val nextUp = mapOf(1 to listOf(nextUp("tt_p1_show")), 3 to listOf(nextUp("tt_p3_show")))
+        val cache = mockk<ContinueWatchingEnrichmentCache> {
+            coEvery { getInProgressSnapshot(any()) } coAnswers { inProgress.getValue(firstArg()) }
+            coEvery { getNextUpSnapshot(any()) } coAnswers { nextUp.getValue(firstArg()) }
+        }
+        val manager = mockk<AndroidTvChannelManager>(relaxed = true)
+        val service = AndroidTvChannelSyncService(
+            context = mockk(relaxed = true),
+            manager = manager,
+            cwEnrichmentCache = cache,
+            layoutPreferenceDataStore = mockk<LayoutPreferenceDataStore> {
+                every { customPosterUrlPattern } returns flowOf("")
+                every { customPosterEnabledScreens } returns flowOf(emptySet())
+            },
+            traktSettingsDataStore = mockk(relaxed = true),
+            tvRecommendationManager = mockk(relaxed = true),
+            profileManager = mockk<ProfileManager> {
+                every { activeProfileId } returns activeProfile
+                every { activeProfileReady } returns ready
+            }
+        )
+
+        val reconcile = launch(start = CoroutineStart.UNDISPATCHED) {
+            service.reconcileFromCache(
+                AndroidTvChannelSyncService.ChannelSettingsSnapshot(
+                    daysCap = TraktSettingsDataStore.CONTINUE_WATCHING_DAYS_CAP_ALL,
+                    dismissedNextUp = emptySet(),
+                    useEpisodeThumbnails = false
+                )
+            )
+        }
+        activeProfile.value = 3
+        ready.value = true
+        reconcile.join()
+
+        val reconciled = slot<List<WatchProgress>>()
+        coVerify(exactly = 1) { manager.reconcile(capture(reconciled)) }
+        assertEquals(setOf("tt_p3_movie", "tt_p3_show"), reconciled.captured.map { it.contentId }.toSet())
     }
 
     private fun inProgress(contentId: String) = CachedInProgressItem(

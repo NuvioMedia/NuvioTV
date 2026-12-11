@@ -8,6 +8,7 @@ import com.nuvio.tv.domain.model.UserProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
@@ -135,8 +136,13 @@ class ProfileManager @Inject constructor(
     suspend fun deleteProfile(id: Int): Boolean {
         if (id == 1) return false
         if (profiles.value.none { it.id == id }) return false
-        removeLocalProfileData(id)
-        profileDataStore.deleteProfile(id)
+        // Not cancellable: the profile is marked deleted as soon as its data starts going. A caller
+        // cancelled in between (e.g. Back mid-delete) would otherwise leave a listed profile marked
+        // deleted, and its writes would be skipped for the rest of the session.
+        withContext(NonCancellable) {
+            removeLocalProfileData(id)
+            profileDataStore.deleteProfile(id)
+        }
         return true
     }
 
@@ -147,10 +153,13 @@ class ProfileManager @Inject constructor(
      */
     suspend fun replaceAllProfiles(remoteProfiles: List<UserProfile>) {
         val previousIds = profileDataStore.profilesList.first().map { it.id }.toSet()
-        profileDataStore.replaceAllProfiles(remoteProfiles)
         val remoteIds = remoteProfiles.map { it.id }.toSet()
+        // Every listed id, before the list is published: a listed profile can become active at once,
+        // and its writes are skipped while its id is still marked deleted (a reused id, or a local
+        // delete of the same id that has not finished).
+        remoteIds.forEach { id -> factory.markProfileCreated(id) }
+        profileDataStore.replaceAllProfiles(remoteProfiles)
         (previousIds - remoteIds).forEach { id -> removeLocalProfileData(id) }
-        (remoteIds - previousIds).forEach { id -> factory.markProfileCreated(id) }
     }
 
     private suspend fun removeLocalProfileData(id: Int) {

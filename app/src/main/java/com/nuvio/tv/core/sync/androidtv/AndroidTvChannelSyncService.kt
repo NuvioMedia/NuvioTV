@@ -96,6 +96,9 @@ class AndroidTvChannelSyncService @Inject constructor(
         }
 
         // Both snapshots of one profile: a switch between the two reads would mix two profiles' rows.
+        // The boot job runs this in a cold process, where the active profile is the default 1 until
+        // the persisted one is resolved.
+        profileManager.activeProfileReady.first { it }
         val profileId = profileManager.activeProfileId.value
         val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot(profileId) }
             .getOrDefault(emptyList())

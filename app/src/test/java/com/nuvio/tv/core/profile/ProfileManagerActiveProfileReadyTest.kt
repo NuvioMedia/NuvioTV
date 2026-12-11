@@ -13,18 +13,26 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
 
 class ProfileManagerActiveProfileReadyTest {
 
+    /**
+     * ProfileManager's `resolvedActiveProfileId` and `activeProfileId` each collect the persisted active
+     * profile on their own. On a cold start either collector can run last. Each case holds one of the
+     * two subscriptions, so both orders are covered whichever flow ProfileManager declares first.
+     */
     @Test
     fun `the active profile is ready only once activeProfileId holds the persisted profile`() = runBlocking {
-        // ProfileManager's flows each collect the persisted active profile on their own. Each
-        // subscription gets its own flow here, in the order ProfileManager subscribes. The second one
-        // feeds activeProfileId and is held, as on a cold start where its collector runs last.
+        for (heldSubscription in 0..1) {
+            assertReadyWaitsForHeldSubscription(heldSubscription)
+        }
+    }
+
+    private suspend fun assertReadyWaitsForHeldSubscription(heldSubscription: Int) {
         val persisted = 3
-        val activeProfileIdSubscription = 1
         val released = CompletableDeferred<Unit>()
         val delivered: MutableList<CompletableDeferred<Unit>> = Collections.synchronizedList(mutableListOf())
         val profileDataStore = mockk<ProfileDataStore>(relaxed = true) {
@@ -32,7 +40,7 @@ class ProfileManagerActiveProfileReadyTest {
                 val index = delivered.size
                 val done = CompletableDeferred<Unit>().also { delivered += it }
                 flow {
-                    if (index == activeProfileIdSubscription) released.await()
+                    if (index == heldSubscription) released.await()
                     emit(persisted)
                     done.complete(Unit)
                 }
@@ -44,20 +52,26 @@ class ProfileManagerActiveProfileReadyTest {
             every { startupSplashEnabled } returns flowOf(true)
         }
         val manager = ProfileManager(profileDataStore, mockk(relaxed = true), emptySet(), mockk<Context>(relaxed = true))
+        assertEquals("ProfileManager subscribes to the persisted active profile twice", 2, delivered.size)
 
-        // Every subscription but the held one has delivered the persisted profile.
+        // The other subscription has delivered the persisted profile; the held one has not.
         withTimeout(5_000) {
-            delivered.toList().filterIndexed { index, _ -> index != activeProfileIdSubscription }.awaitAll()
+            delivered.toList().filterIndexed { index, _ -> index != heldSubscription }.awaitAll()
         }
-        assertEquals(persisted, manager.resolvedActiveProfileId.value)
-        assertEquals(1, manager.activeProfileId.value)
+        val resolved = manager.resolvedActiveProfileId.value
+        val active = manager.activeProfileId.value
+        assertTrue(
+            "exactly one of the two flows holds the persisted profile (resolved=$resolved, active=$active)",
+            (resolved == persisted) != (active == persisted)
+        )
         assertFalse(
-            "a reader that waits for readiness would capture the default profile 1",
+            "a reader that waits for readiness would capture resolved=$resolved, active=$active",
             manager.activeProfileReady.value
         )
 
         released.complete(Unit)
         withTimeout(5_000) { manager.activeProfileReady.first { it } }
         assertEquals(persisted, manager.activeProfileId.value)
+        assertEquals(persisted, manager.resolvedActiveProfileId.value)
     }
 }

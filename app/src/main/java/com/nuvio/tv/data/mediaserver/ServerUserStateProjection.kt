@@ -84,23 +84,30 @@ class ServerUserStateProjection(
     ) {
         val meta = details.meta
         val ref = ServerItemRef.parse(meta.id) ?: return
+        // Checked before each read and each write: [profileId] can be deleted while a read suspends,
+        // and opening its stores again, to read or to write, would recreate them.
+        fun profileDeleted() = profileManager.isProfileDeleted(profileId)
+        if (profileDeleted()) return
         // Only [profileId]'s own connection decides whether its watch state is imported. While the
         // repository has another profile loaded that is unknown, so the details are dropped.
         val connection = repository.connection(ref.connectionId, profileId)?.takeIf { it.importWatchState } ?: return
         val isSeries = meta.type == ContentType.SERIES
-        // Checked before each write: [profileId] can be deleted while a read suspends, and a write to
-        // it would recreate its stores.
-        fun profileDeleted() = profileManager.isProfileDeleted(profileId)
 
-        val progress = details.userStates
+        val candidates = details.userStates
             .filter { !it.played && it.positionMs > 0L && it.durationMs > 0L && it.lastPlayedEpochMs != null }
             .map { it.toProgress(meta, isSeries, ServerCatalog.baseUrl(connection.id)) }
-            .filter { isNewer(it, isSeries, profileId) }
+        val progress = mutableListOf<WatchProgress>()
+        for (candidate in candidates) {
+            if (profileDeleted()) return
+            if (isNewer(candidate, isSeries, profileId)) progress += candidate
+        }
         if (profileDeleted()) return
         watchProgressRepository.saveProgressBatch(progress, syncRemote = false, profileId = profileId)
 
         val states = details.userStates.filter { !isSeries || (it.season != null && it.episode != null) }
+        if (profileDeleted()) return
         val watchedEpisodes = if (isSeries) watchedItemsPreferences.getWatchedEpisodesForContent(meta.id, profileId).first() else emptySet()
+        if (profileDeleted()) return
         val movieWatched = !isSeries && watchedItemsPreferences.observeAllItems(profileId).first()
             .any { it.contentId == meta.id && it.season == null && it.episode == null }
         fun ServerUserState.isWatchedLocally(): Boolean =
