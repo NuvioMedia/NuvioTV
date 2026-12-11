@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +50,13 @@ class ProfileManager internal constructor(
      * Dispatchers.IO outside tests); tests pass a test dispatcher to run it step by step.
      */
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    /**
+     * Held by a local delete and by a sync's [replaceAllProfiles], so neither runs inside the other. A
+     * sync that listed an id mid-delete would clear its deleted mark, and the delete would then unlist it:
+     * an unlisted, unmarked id whose in-flight writes recreate its files for the next profile to reuse it.
+     */
+    private val profileListMutex = Mutex()
 
     val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -155,8 +164,10 @@ class ProfileManager internal constructor(
         // deleted, and its writes would be skipped for the rest of the session. Off the caller's thread:
         // callers are screens on the main thread, and the removal does blocking I/O.
         withContext(NonCancellable + dispatcher) {
-            removeLocalProfileData(id)
-            profileDataStore.deleteProfile(id)
+            profileListMutex.withLock {
+                removeLocalProfileData(id)
+                profileDataStore.deleteProfile(id)
+            }
         }
         return true
     }
@@ -166,12 +177,12 @@ class ProfileManager internal constructor(
      * were deleted on another device, so their local data goes too: profile ids are reused, and
      * the next profile created with the same id would otherwise inherit it.
      */
-    suspend fun replaceAllProfiles(remoteProfiles: List<UserProfile>) {
+    suspend fun replaceAllProfiles(remoteProfiles: List<UserProfile>) = profileListMutex.withLock {
         val previousIds = profileDataStore.profilesList.first().map { it.id }.toSet()
         val remoteIds = remoteProfiles.map { it.id }.toSet()
         // Every listed id, before the list is published: a listed profile can become active at once,
         // and its writes are skipped while its id is still marked deleted (a reused id, or a local
-        // delete of the same id that has not finished).
+        // delete of the same id that finished before this sync).
         remoteIds.forEach { id -> factory.markProfileCreated(id) }
         profileDataStore.replaceAllProfiles(remoteProfiles)
         (previousIds - remoteIds).forEach { id -> removeLocalProfileData(id) }

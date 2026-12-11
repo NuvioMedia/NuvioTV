@@ -13,12 +13,16 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -207,6 +211,45 @@ class ProfileManagerRemovedProfileDataTest {
             assertEquals(mapOf(2 to "profile-io", 3 to "profile-io"), clearedOn.toMap())
         } finally {
             io.close()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a sync that lands during a local delete never leaves the id unlisted and unmarked`() = runTest {
+        val realFactory = ProfileDataStoreFactory(context)
+        val manager = ProfileManager(
+            profileDataStore, realFactory, setOf(credentialStore), context, StandardTestDispatcher(testScheduler)
+        )
+        val unlisting = CompletableDeferred<Unit>()
+        val releaseUnlist = CompletableDeferred<Unit>()
+        coEvery { profileDataStore.deleteProfile(2) } coAnswers {
+            unlisting.complete(Unit)
+            releaseUnlist.await()
+            storedProfiles.value = storedProfiles.value.filterNot { it.id == 2 }
+        }
+        advanceUntilIdle()
+        assertTrue(manager.profiles.value.any { it.id == 2 })
+
+        val deletion = launch { manager.deleteProfile(2) }
+        try {
+            // The delete has removed profile 2's data and is about to unlist it.
+            unlisting.await()
+            assertTrue(realFactory.isProfileDeleted(2))
+            // A sync lands now. The server still lists profile 2: its remote delete runs after the local one.
+            val sync = launch { manager.replaceAllProfiles(listOf(profile(1), profile(2), profile(3))) }
+            runCurrent()
+            releaseUnlist.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(deletion.isCompleted && sync.isCompleted)
+
+            // Listed and writable, or unlisted and marked deleted; never unlisted with its writes let through.
+            val listed = storedProfiles.value.any { it.id == 2 }
+            val marked = realFactory.isProfileDeleted(2)
+            assertTrue("profile 2 is listed=$listed and marked deleted=$marked", listed != marked)
+        } finally {
+            // The delete's list removal is not cancellable: a failure above must not leave it waiting.
+            releaseUnlist.complete(Unit)
         }
     }
 
