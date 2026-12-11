@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.ProfileSyncService
 import com.nuvio.tv.domain.model.UserProfile
+import com.nuvio.tv.ui.screens.addon.AddonManagementAccess
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,6 +28,13 @@ class ProfileSettingsViewModel @Inject constructor(
     val isPrimaryProfileActive: StateFlow<Boolean> = profileManager.activeProfileId
         .map { it == 1 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val isAddonManagementReadOnly: StateFlow<Boolean> = combine(
+        profileManager.activeProfileId,
+        profileManager.profiles
+    ) { activeId, profiles ->
+        AddonManagementAccess.isReadOnly(profiles.firstOrNull { it.id == activeId })
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AddonManagementAccess.isReadOnly(profileManager.activeProfile))
 
     val canAddProfile: Boolean
         get() = profileManager.canCreateProfile
