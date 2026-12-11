@@ -251,6 +251,100 @@ class IecKeepAliveTest {
     }
 
     @Test
+    fun seekLandingBeforeTheFirstMajorSync_clockStartsAtTheSeekPositionAndContentPlaysOnTime() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 48, ptsStartUs = 0L)
+        track.playOut()
+        sink.getCurrentPositionUs(false)
+        sink.pause()
+        sink.flush()
+        val seekPts = 5_000_000L
+        sink.onPositionReset(seekPts)
+        sink.play()
+        track.playOut()
+        val writesBeforeSeek = track.writes.size
+
+        val skippedUnits = 72
+        var pts = seekPts
+        for (i in 0 until skippedUnits + 48) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i == skippedUnits)
+            assertTrue("unit $i", sink.handleBuffer(ByteBuffer.wrap(unit), pts, 1))
+            pts += AU_US
+        }
+        val contentStartUs = seekPts + skippedUnits * AU_US
+        assertTrue(events.any { it.contains("anchorPts=$contentStartUs") && it.contains("leadInFrames=3") })
+
+        val firstContent = (writesBeforeSeek until track.writes.size).first { !track.writes[it].filler }
+        val contentByte = track.writes.take(firstContent).sumOf { it.bytes }
+        assertTrue(
+            "three lead-in frames right before the content",
+            (firstContent - 3 until firstContent).all { track.writes[it].filler && track.writes[it].bytes == FRAME }
+        )
+        val clockStartUs = contentStartUs - 3 * 20_000L
+        track.playHead = contentByte - 3 * FRAME
+        clock[0] += 40_000_000L
+        assertEquals("lead-in starts at the seek position", clockStartUs, sink.getCurrentPositionUs(false))
+        assertTrue(kotlin.math.abs(clockStartUs - seekPts) < 10_000L)
+        track.playHead = contentByte
+        clock[0] += 60_000_000L
+        assertEquals("content plays at its own time", contentStartUs, sink.getCurrentPositionUs(false))
+    }
+
+    @Test
+    fun aDiscontinuityAfterTheReset_keepsTheSeekPositionForTheLeadIn() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 48, ptsStartUs = 0L)
+        track.playOut()
+        sink.getCurrentPositionUs(false)
+        sink.pause()
+        sink.flush()
+        val seekPts = 5_000_000L
+        sink.onPositionReset(seekPts)
+        sink.handleDiscontinuity()
+        sink.play()
+        track.playOut()
+        var pts = seekPts
+        for (i in 0 until 120) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i == 72)
+            assertTrue("unit $i", sink.handleBuffer(ByteBuffer.wrap(unit), pts, 1))
+            pts += AU_US
+        }
+        assertTrue(events.any { it.contains("anchorPts=${seekPts + 72 * AU_US}") && it.contains("leadInFrames=3") })
+    }
+
+    @Test
+    fun seekWithoutAKnownResetPosition_keepsTheOldStart() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 48, ptsStartUs = 0L)
+        track.playOut()
+        sink.getCurrentPositionUs(false)
+        sink.pause()
+        sink.flush()
+        sink.play()
+        track.playOut()
+        val seekPts = 5_000_000L
+        var pts = seekPts
+        for (i in 0 until 120) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i == 72)
+            sink.handleBuffer(ByteBuffer.wrap(unit), pts, 1)
+            pts += AU_US
+        }
+        assertTrue(events.any { it.contains("leadInFrames=0 clockStartPts=${seekPts + 72 * AU_US}") })
+    }
+
+    @Test
     fun whilePlaying_contentStopsAtTheCapAndFillerCoversAStall() {
         val track = HeadTrack()
         val sink = sink(track)

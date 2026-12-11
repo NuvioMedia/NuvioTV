@@ -51,6 +51,7 @@ internal class IecPassthroughAudioSink(
     private var discardedAuSinceReset: Int = 0
     private var writtenBytes: Long = 0L
     private var headAnchorFrames: Long = 0L
+    private var resetPositionUs: Long = C.TIME_UNSET
     @Volatile
     private var playing: Boolean = false
     private var handledEndOfStream: Boolean = false
@@ -329,6 +330,7 @@ internal class IecPassthroughAudioSink(
     }
 
     override fun flush() {
+        resetPositionUs = C.TIME_UNSET
         if (isIecActive) {
             if (isKeepAliveActive) {
                 synchronized(writeLock) {
@@ -659,19 +661,51 @@ internal class IecPassthroughAudioSink(
         return need
     }
 
+    /**
+     * The position the player restarts from after a seek. The first TrueHD unit that can start the
+     * stream (a major sync) usually lies a little past it, so the clock would start ahead of the
+     * picture; [anchorTrueHd] fills that gap with filler that counts as playing time instead.
+     */
+    fun onPositionReset(positionUs: Long) {
+        resetPositionUs = positionUs
+    }
+
     private fun anchorTrueHd(bufferPtsUs: Long, startedInBuffer: Boolean, discardedInBuffer: Int) {
         val offsetUs = if (startedInBuffer) {
             discardedInBuffer * 40L * C.MICROS_PER_SECOND / matPacker.baseSampleRate()
         } else {
             0L
         }
-        startPtsUs = bufferPtsUs + offsetUs
-        val deltaUs = if (firstBufferPtsUs != C.TIME_UNSET) startPtsUs - firstBufferPtsUs else 0L
+        val contentStartUs = bufferPtsUs + offsetUs
+        val leadInFrames = queueTrueHdLeadIn(contentStartUs)
+        startPtsUs = contentStartUs - leadInFrames * trueHdLeadInFrameUs()
+        resetPositionUs = C.TIME_UNSET
+        val deltaUs = if (firstBufferPtsUs != C.TIME_UNSET) contentStartUs - firstBufferPtsUs else 0L
         val line = "iec_anchor mode=TRUEHD bufferPts=$bufferPtsUs discardedAu=$discardedAuSinceReset " +
-            "inBuffer=$discardedInBuffer anchorPts=$startPtsUs deltaUs=$deltaUs " +
-            "leftoverFallback=${!startedInBuffer}"
+            "inBuffer=$discardedInBuffer anchorPts=$contentStartUs deltaUs=$deltaUs " +
+            "leftoverFallback=${!startedInBuffer} leadInFrames=$leadInFrames clockStartPts=$startPtsUs"
         onDiagnosticEvent?.invoke(line)
         android.util.Log.i("IecPassthrough", line)
+    }
+
+    private fun trueHdLeadInFrameUs(): Long {
+        val track = iecTrack ?: return 0L
+        if (track.frameSizeBytes <= 0 || track.sampleRate <= 0 || fillerFrame.isEmpty()) return 0L
+        return fillerFrame.size.toLong() / track.frameSizeBytes * C.MICROS_PER_SECOND / track.sampleRate
+    }
+
+    /** Queues whole filler frames ahead of the first content frame so the clock starts at the reset position. */
+    private fun queueTrueHdLeadIn(contentStartUs: Long): Int {
+        if (!isKeepAliveActive || resetPositionUs == C.TIME_UNSET) return 0
+        val leadUs = contentStartUs - resetPositionUs
+        val frameUs = trueHdLeadInFrameUs()
+        if (leadUs <= 0L || leadUs > MAX_TRUEHD_LEAD_IN_US || frameUs <= 0L) return 0
+        val frames = ((leadUs + frameUs / 2) / frameUs).toInt()
+        repeat(frames) {
+            pendingFrames.add(fillerFrame.copyOf())
+            sourcesOnFrame.add(0)
+        }
+        return frames
     }
 
     private fun moveDtsCarrierIfNeeded(buffer: ByteBuffer, maxTwoChannelBytes: Int): Boolean {
@@ -1531,6 +1565,7 @@ internal class IecPassthroughAudioSink(
         leftover = ByteArray(0)
         startPtsUs = C.TIME_UNSET
         firstBufferPtsUs = C.TIME_UNSET
+        if (!keepTrack) resetPositionUs = C.TIME_UNSET
         discardedAuSinceReset = 0
         if (keepTrack) dtsDuration.clearPts() else dtsDuration.reset()
         if (!keepTrack) {
@@ -1625,6 +1660,7 @@ internal class IecPassthroughAudioSink(
         private const val FRAME_POOL_LIMIT = 8
         private const val NOT_HELD = Long.MIN_VALUE
         // Content queued in the track while playing; what is left of it after a seek plays out first.
+        internal const val MAX_TRUEHD_LEAD_IN_US = 250_000L
         internal const val KEEP_ALIVE_CAP_MS = 120L
         // Below this while paused/seeking the keep-alive adds filler frames so the output never runs dry.
         internal const val KEEP_ALIVE_LOW_WATER_MS = 80L

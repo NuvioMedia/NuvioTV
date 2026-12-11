@@ -129,6 +129,11 @@ internal class PlaybackSpeedAwareAudioRenderer(
         return MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)
     }
 
+    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        super.onPositionReset(positionUs, joining)
+        playbackSpeedAwareAudioSink.onPositionReset(positionUs)
+    }
+
     override fun onDisabled() {
         // Release any active PCM MediaCodec decoder so the next enable re-evaluates
         // shouldUseBypass() cleanly when returning to native passthrough.
