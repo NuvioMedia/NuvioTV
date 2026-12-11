@@ -318,6 +318,21 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     /**
+     * Changes [profileId]'s badge ids by [transform], applied to the ids in memory under the lock, so a
+     * change computed from a read of the ids cannot drop a write that lands in between. Returns
+     * [profileId], or null when the write was dropped, as [update] does.
+     */
+    @Synchronized
+    fun updateIds(
+        profileId: Int = profileManager.activeProfileId.value,
+        transform: (Set<String>) -> Set<String>
+    ): Int? {
+        val current = claimMemoryFor(profileId) ?: return null
+        write(current, transform(current.ids), current.deadlines)
+        return profileId
+    }
+
+    /**
      * Clears [profileId]'s stored badge ids, whether or not it is still active or its ids are in
      * memory (e.g. when its progress source changed). The in-memory ids go too while they are its own.
      */

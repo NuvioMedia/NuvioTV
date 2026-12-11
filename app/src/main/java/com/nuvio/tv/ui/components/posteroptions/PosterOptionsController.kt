@@ -448,11 +448,14 @@ class PosterOptionsController @Inject constructor(
 
         val currentlyWatched = state.isWatched
 
-        // Optimistic UI update — badge changes immediately
-        val currentIds = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
-        val optimisticIds = if (currentlyWatched) currentIds - item.id else currentIds + item.id
-        // The profile the optimistic ids were written for, or null when the holder dropped them.
-        val optimisticProfileId = watchedSeriesStateHolder.update(optimisticIds)
+        // Optimistic UI update — badge changes immediately. Only this series' id changes, and only this
+        // id is reverted: the profile's saved ids can load in the meantime, and a copy of the ids taken
+        // now would drop them on revert.
+        val seriesId = item.id
+        // The profile the optimistic change was made for, or null when the holder dropped it.
+        val optimisticProfileId = watchedSeriesStateHolder.updateIds { ids ->
+            if (currentlyWatched) ids - seriesId else ids + seriesId
+        }
 
         _state.update { it.copy(isWatchedPending = true) }
         scope.launch {
@@ -468,7 +471,9 @@ class PosterOptionsController @Inject constructor(
                 // Revert optimistic update on failure, for the profile it was made in: after a
                 // profile switch the holder drops it instead of writing it to the new profile.
                 if (optimisticProfileId != null) {
-                    watchedSeriesStateHolder.update(currentIds, optimisticProfileId)
+                    watchedSeriesStateHolder.updateIds(optimisticProfileId) { ids ->
+                        if (currentlyWatched) ids + seriesId else ids - seriesId
+                    }
                 }
             }
             _state.update { it.copy(isWatchedPending = false) }
