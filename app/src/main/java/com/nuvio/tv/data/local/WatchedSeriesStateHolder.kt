@@ -150,14 +150,19 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     /**
-     * Loads the active profile once it is resolved and again after every switch. A load that does not
-     * land (it failed, or the profile's memory was cleared while it ran) is retried after a delay that
-     * doubles up to [LOAD_RETRY_MAX_DELAY_MS], until it lands or another profile becomes active.
+     * Loads the active profile once it is resolved, and again whenever it is not loaded: after a switch,
+     * and after its memory was dropped without a switch this saw (a switch away and back that the
+     * active-profile flow conflated, with [clearInMemory] in between). A load that does not land (it
+     * failed, or the profile's memory was cleared while it ran) is retried after a delay that doubles up
+     * to [LOAD_RETRY_MAX_DELAY_MS], until it lands or another profile becomes active.
      */
     private suspend fun followActiveProfile() {
         profileManager.activeProfileReady.first { it }
-        profileManager.activeProfileId.collectLatest { profileId ->
+        combine(profileManager.activeProfileId, memory) { profileId, current ->
+            profileId to (current.loaded && current.profileId == profileId)
+        }.distinctUntilChanged().collectLatest { (profileId, loaded) ->
             releaseMemoryOfOtherProfile(profileId)
+            if (loaded) return@collectLatest
             var retryDelayMs = LOAD_RETRY_INITIAL_DELAY_MS
             while (true) {
                 loadFromDisk(profileId)

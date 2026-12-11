@@ -276,6 +276,25 @@ class WatchedSeriesStateHolderLivenessTest {
     }
 
     @Test
+    fun `a switch away and back that the holder never saw, with a clear between, still reloads the profile`() = runTest {
+        persist(1, setOf("tt_p1"))
+        val holder = newHolder()
+        advanceUntilIdle()
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+
+        // Profile 2 is active only until Home's switch handler has cleared the memory; the holder does
+        // not run in between, so the active-profile flow it follows never shows it profile 2.
+        activeProfileIds.value = 2
+        holder.clearInMemory()
+        activeProfileIds.value = 1
+        val loaded = waiters().launch { holder.awaitLoaded(1) }
+        advanceUntilIdle()
+
+        assertTrue("awaitLoaded(1) never returned", loaded.isCompleted)
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+    }
+
+    @Test
     fun `a collector of the ids never gets the previous profile's ids after a switch`() = runTest {
         persist(1, setOf("tt_p1"))
         persist(2, setOf("tt_p2"))
