@@ -112,6 +112,20 @@ class MDBListMediaResponseDtoTest {
     }
 
     @Test
+    fun `certification keywords match the whole name after the last dot`() {
+        fun certified(keyword: String) = parse(
+            """{"ratings":[{"source":"tomatoes","value":80}],"keywords":[{"name":"$keyword"}]}"""
+        ).tomatoesCertified
+
+        assertTrue(certified("certified-fresh"))
+        assertTrue(certified("mdblist.certified-fresh"))
+        assertTrue(certified("a.b.certified-fresh"))
+        assertFalse(certified("uncertified-fresh"))
+        assertFalse(certified("certified-fresh.old"))
+        assertFalse(certified("certified-fresher"))
+    }
+
+    @Test
     fun `missing scores stay hidden even with certification keywords`() {
         val ratings = parse("""{"keywords":["certified-fresh","certified-hot"]}""")
         assertTrue(ratings.isEmpty())

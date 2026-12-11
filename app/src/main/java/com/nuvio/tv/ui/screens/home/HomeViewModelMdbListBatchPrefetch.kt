@@ -1,17 +1,20 @@
 package com.nuvio.tv.ui.screens.home
 
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val ROW_FOCUS_DEBOUNCE_MS = 250L
+
+/** Gathers the items of one ratings batch, which resume within a few milliseconds of each other. */
+private const val RATINGS_APPLY_WINDOW_MS = 32L
 
 internal fun HomeViewModel.onFocusedRowChangedForMdbBatch(rowKey: String?) {
     if (rowKey == null) return
@@ -73,33 +76,68 @@ private suspend fun HomeViewModel.batchFetchRatingsForRowAndNext(focusedRowKey: 
     batchFetchRatingsForItems(itemsToFetch)
 }
 
+private sealed interface MdbRatingsOutcome {
+    data class Rated(val itemId: String, val ratings: MDBListRatings) : MdbRatingsOutcome
+    data class Missing(val itemId: String) : MdbRatingsOutcome
+    data object Failed : MdbRatingsOutcome
+}
+
 private suspend fun HomeViewModel.batchFetchRatingsForItems(items: List<MetaPreview>) {
     if (items.isEmpty()) return
 
     try {
         coroutineScope {
-            items.map { item ->
-                async(Dispatchers.IO) {
-                    try {
+            // The ratings loader answers a whole batch at once, so its items resume together.
+            // One consumer applies what has arrived in a single home state update.
+            val outcomes = Channel<MdbRatingsOutcome>(Channel.UNLIMITED)
+            items.forEach { item ->
+                launch(Dispatchers.IO) {
+                    val outcome = try {
                         val result = mdbListRepository.getRatingsForMeta(
                             meta = item.toMdbMeta(),
                             fallbackItemId = item.id,
                             fallbackItemType = item.apiType
                         )
                         if (result != null) {
-                            updateCatalogItemMdbListRatings(item.id, result.ratings)
+                            MdbRatingsOutcome.Rated(item.id, result.ratings)
                         } else {
-                            mdbBatchNegativeIds.add(item.id)
+                            MdbRatingsOutcome.Missing(item.id)
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                        MdbRatingsOutcome.Failed
+                    }
+                    outcomes.send(outcome)
                 }
-            }.awaitAll()
+            }
+
+            var pending = items.size
+            while (pending > 0) {
+                val arrived = mutableListOf(outcomes.receive())
+                delay(RATINGS_APPLY_WINDOW_MS)
+                while (true) {
+                    arrived += outcomes.tryReceive().getOrNull() ?: break
+                }
+                pending -= arrived.size
+                applyMdbRatingsOutcomes(arrived)
+            }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) { }
+}
+
+private fun HomeViewModel.applyMdbRatingsOutcomes(outcomes: List<MdbRatingsOutcome>) {
+    val ratingsById = LinkedHashMap<String, MDBListRatings>()
+    outcomes.forEach { outcome ->
+        when (outcome) {
+            is MdbRatingsOutcome.Rated -> ratingsById[outcome.itemId] = outcome.ratings
+            is MdbRatingsOutcome.Missing -> mdbBatchNegativeIds.add(outcome.itemId)
+            MdbRatingsOutcome.Failed -> Unit
+        }
+    }
+    updateCatalogItemsMdbListRatings(ratingsById)
 }
 
 private fun HomeViewModel.isMdbBatchPrefetchEnabled(): Boolean {
