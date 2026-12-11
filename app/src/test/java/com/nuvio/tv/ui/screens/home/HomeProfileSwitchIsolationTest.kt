@@ -62,6 +62,7 @@ class HomeProfileSwitchIsolationTest {
         created.clear()
         tempDirs.forEach { it.deleteRecursively() }
         tempDirs.clear()
+        HeroBackdropState.reset()
     }
 
     @Test
@@ -277,6 +278,63 @@ class HomeProfileSwitchIsolationTest {
                     profile2State.info.episode
                 )
                 collectorJob.cancel()
+            } finally {
+                viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun `Home session after a profile switch does not seed the hero with the previous profile's backdrop`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val profile1Backdrop = "https://image.example/profile1_hero_backdrop.jpg"
+            val activeProfileId = MutableStateFlow(1)
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { this@mockk.activeProfileReady } returns MutableStateFlow(true)
+                every { this@mockk.activeProfileId } returns activeProfileId
+            }
+            val profile1Home = newViewModel(profileManager = profileManager)
+            runCurrent()
+            // Profile 1's Modern hero displays its backdrop; Home -> Details -> Back keeps this
+            // ViewModel, so the seed must survive while the session lives.
+            HeroBackdropState.update(profile1Backdrop)
+            runCurrent()
+            assertEquals(profile1Backdrop, HeroBackdropState.lastDisplayedUrl)
+
+            // Switching profile ends the nav session: profile 1's Home is cleared and profile 2's
+            // Home starts with a new ViewModel before its hero composes and reads the seed.
+            profile1Home.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            activeProfileId.value = 2
+            newViewModel(profileManager = profileManager)
+            runCurrent()
+
+            assertEquals(null, HeroBackdropState.lastDisplayedUrl)
+            assertEquals(null, HeroBackdropState.currentHeroBackdropUrl)
+        }
+
+    @Test
+    fun `active profile change while Home's ViewModel lives drops the hero backdrop seed`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val profile2Backdrop = "https://image.example/profile2_hero_backdrop.jpg"
+            val activeProfileId = MutableStateFlow(2)
+            val profileManager = mockk<ProfileManager>(relaxed = true) {
+                every { this@mockk.activeProfileReady } returns MutableStateFlow(true)
+                every { this@mockk.activeProfileId } returns activeProfileId
+            }
+            val viewModel = newViewModel(profileManager = profileManager)
+            try {
+                runCurrent()
+                // The profile collector is subscribed by now and must not drop a seed of the same profile.
+                HeroBackdropState.update(profile2Backdrop)
+                runCurrent()
+                assertEquals(profile2Backdrop, HeroBackdropState.lastDisplayedUrl)
+
+                // The active profile changes without ending the session, e.g. it was deleted on
+                // another device and the sync fell back to profile 1.
+                activeProfileId.value = 1
+                runCurrent()
+
+                assertEquals(null, HeroBackdropState.lastDisplayedUrl)
+                assertEquals(null, HeroBackdropState.currentHeroBackdropUrl)
             } finally {
                 viewModel.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
             }

@@ -413,6 +413,9 @@ class HomeViewModel @Inject constructor(
         get() = trailerPreviewAudioUrlsState
 
     init {
+        // Each Home session, including the one a profile switch starts, begins without the
+        // previous session's hero backdrop. Home -> Details -> Back keeps this ViewModel, and the seed.
+        HeroBackdropState.reset()
         viewModelScope.launch {
             layoutPreferenceDataStore.focusedPosterTrailerContinueInDetails.collect { enabled ->
                 continueTrailerInDetails = enabled
@@ -467,6 +470,7 @@ class HomeViewModel @Inject constructor(
             profileManager.activeProfileId.collect { newId ->
                 if (newId != previousProfileId) {
                     previousProfileId = newId
+                    HeroBackdropState.reset()
                     // Cancel old pipelines — prevents racing writes from stale coroutines.
                     cwPipelineJob?.cancel()
                     cwPipelineJob = null
