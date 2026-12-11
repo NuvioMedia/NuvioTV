@@ -38,6 +38,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -50,8 +53,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import java.util.Collections
@@ -183,6 +186,7 @@ class MetaDetailsViewModelProfileTest {
     @Test
     fun `progress read for one profile never unmarks another profile's watched episodes`() =
         runTest(mainDispatcherRule.dispatcher) {
+            onTestDispatcherForIo()
             ready.value = true
             val holder = WatchedSeriesStateHolder(factory, profileManager, mainDispatcherRule.dispatcher)
             val viewModel = viewModel("series", holder)
@@ -195,11 +199,10 @@ class MetaDetailsViewModelProfileTest {
             advanceUntilIdle()
 
             assertEquals(setOf(1 to 1), viewModel.state().watchedEpisodes)
-            // The re-check runs on Dispatchers.IO: give a wrong unmark time to land.
-            val unmarkedProfile3 = runCatching {
-                coVerify(timeout = 1_000) { watchedItemsPreferences.unmarkAsWatchedBatch(any(), any(), 3) }
-            }.isSuccess
-            assertFalse("profile 3's watched episodes were unmarked from profile 1's progress", unmarkedProfile3)
+            // The re-check, on Dispatchers.IO, ran on the test dispatcher too: a wrong unmark has landed by now.
+            // Dispatchers is restored first: coVerify would record its own coroutine's calls to the static mock.
+            restoreDispatchers()
+            coVerify(exactly = 0) { watchedItemsPreferences.unmarkAsWatchedBatch(any(), any(), 3) }
             viewModel.viewModelScope.cancel()
         }
 
@@ -228,6 +231,21 @@ class MetaDetailsViewModelProfileTest {
             assertTrue("profile 1's episode data was read: $reads", reads.none { it.first == 1 })
             viewModel.viewModelScope.cancel()
         }
+
+    /** Runs what the screen launches on Dispatchers.IO on the test dispatcher, so virtual time covers it. */
+    private fun onTestDispatcherForIo() {
+        mockkStatic(Dispatchers::class)
+        ioOnTestDispatcher = true
+        every { Dispatchers.IO } returns mainDispatcherRule.dispatcher
+    }
+
+    private var ioOnTestDispatcher = false
+
+    @After
+    fun restoreDispatchers() {
+        if (ioOnTestDispatcher) unmockkStatic(Dispatchers::class)
+        ioOnTestDispatcher = false
+    }
 
     private fun TestScope.viewModel(itemType: String, holder: WatchedSeriesStateHolder): MetaDetailsViewModel {
         val meta = Meta(
