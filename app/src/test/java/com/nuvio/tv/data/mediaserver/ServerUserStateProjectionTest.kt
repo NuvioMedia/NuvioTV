@@ -34,6 +34,7 @@ class ServerUserStateProjectionTest {
         watchProgressPreferences = progressPreferences,
         watchedItemsPreferences = watchedPreferences,
         profileManager = mockk {
+            every { isProfileDeleted(any()) } returns false
             every { activeProfileId } returns MutableStateFlow(1)
             every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
             coEvery { currentPersistedActiveProfileId() } returns 1
@@ -135,6 +136,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = progressPreferences,
             watchedItemsPreferences = watchedPreferences,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns MutableStateFlow(1)
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
@@ -196,6 +198,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -256,6 +259,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -296,6 +300,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns MutableStateFlow(1)
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
@@ -383,6 +388,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { this@mockk.activeProfileReady } returns activeProfileReady
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -438,6 +444,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns laggingActiveProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns laggingResolvedProfile
@@ -477,6 +484,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns MutableStateFlow(1)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
                 coEvery { currentPersistedActiveProfileId() } returns 1
@@ -533,6 +541,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
@@ -589,6 +598,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)

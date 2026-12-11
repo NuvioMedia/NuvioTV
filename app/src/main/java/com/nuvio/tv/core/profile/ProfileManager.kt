@@ -12,9 +12,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.take
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,8 +40,16 @@ class ProfileManager @Inject constructor(
     val activeProfileId: StateFlow<Int> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, 1)
 
-    val activeProfileReady: StateFlow<Boolean> = profileDataStore.activeProfileId
-        .map { true }
+    /**
+     * True once [activeProfileId] holds the persisted profile. Each flow above collects the store on
+     * its own, so readiness waits for [activeProfileId] itself: a reader that waits for it and then
+     * reads [activeProfileId] never gets the default profile 1 on a cold start. Stays true after.
+     */
+    val activeProfileReady: StateFlow<Boolean> = combine(resolvedActiveProfileId, activeProfileId) { resolved, active ->
+        resolved != null && resolved == active
+    }
+        .filter { it }
+        .take(1)
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     val hasEverSelectedProfile: StateFlow<Boolean> = profileDataStore.hasEverSelectedProfile
@@ -69,6 +79,12 @@ class ProfileManager @Inject constructor(
         get() = profiles.value.size < MAX_PROFILES
 
     suspend fun currentPersistedActiveProfileId(): Int = profileDataStore.activeProfileId.first()
+
+    /**
+     * True from the moment [profileId]'s data starts being deleted until a profile reusing its id is
+     * created. Writes pinned to a profile skip it, so they cannot recreate a deleted profile's files.
+     */
+    fun isProfileDeleted(profileId: Int): Boolean = factory.isProfileDeleted(profileId)
 
     suspend fun setActiveProfile(id: Int) {
         val exists = profiles.value.any { it.id == id }

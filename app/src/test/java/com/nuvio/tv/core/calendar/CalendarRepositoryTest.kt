@@ -213,7 +213,7 @@ class CalendarRepositoryTest {
             watchProgressRepository = watchProgressRepository,
             cwEnrichmentCache = mockk {
                 every { snapshotVersion } returns MutableStateFlow(0)
-                coEvery { getNextUpSnapshot() } returns emptyList()
+                coEvery { getNextUpSnapshot(any()) } returns emptyList()
             }
         )
     }

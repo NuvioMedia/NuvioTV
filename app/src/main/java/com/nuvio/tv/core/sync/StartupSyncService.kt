@@ -55,7 +55,8 @@ internal data class SurfacePullFreshness(
 /**
  * Drops Continue Watching snapshot entries of [profileId] whose watch progress no longer exists.
  * Reads and writes target [profileId] explicitly, so a profile switch while the sync runs cannot
- * filter or overwrite the snapshots of the profile that became active.
+ * filter or overwrite the snapshots of the profile that became active. The cache filters under one
+ * lock, so a snapshot the Home pipeline saves meanwhile is not overwritten with older rows.
  */
 internal suspend fun evictDeletedContinueWatchingSnapshots(
     profileId: Int,
@@ -64,16 +65,7 @@ internal suspend fun evictDeletedContinueWatchingSnapshots(
 ) {
     val currentContentIds = watchProgressPreferences.getAllRawEntries(profileId)
         .values.mapTo(mutableSetOf()) { it.contentId }
-    val cachedInProgress = cwEnrichmentCache.getInProgressSnapshot(profileId)
-    val cachedNextUp = cwEnrichmentCache.getNextUpSnapshot(profileId)
-    val filteredInProgress = cachedInProgress.filter { it.contentId in currentContentIds }
-    val filteredNextUp = cachedNextUp.filter { it.contentId in currentContentIds }
-    if (filteredInProgress.size != cachedInProgress.size) {
-        cwEnrichmentCache.saveInProgressSnapshot(filteredInProgress, force = true, profileId = profileId)
-    }
-    if (filteredNextUp.size != cachedNextUp.size) {
-        cwEnrichmentCache.saveNextUpSnapshot(filteredNextUp, force = true, profileId = profileId)
-    }
+    cwEnrichmentCache.retainSnapshotEntries(profileId, currentContentIds)
 }
 
 @Singleton

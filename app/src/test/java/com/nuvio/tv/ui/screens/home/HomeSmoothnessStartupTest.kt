@@ -287,7 +287,7 @@ class HomeSmoothnessStartupTest {
             activeProfileId.value = 1
             assertEquals(inProgressProfile1, cache.getInProgressSnapshot())
 
-            cache.clearAll()
+            cache.clearAll(profileId = 1)
             assertEquals(emptyList<CachedInProgressItem>(), cache.getInProgressSnapshot())
             assertEquals(emptyMap<String, Long>(), cache.getNoNextUpSeeds())
         } finally {

@@ -88,11 +88,15 @@ class ServerUserStateProjection(
         // repository has another profile loaded that is unknown, so the details are dropped.
         val connection = repository.connection(ref.connectionId, profileId)?.takeIf { it.importWatchState } ?: return
         val isSeries = meta.type == ContentType.SERIES
+        // Checked before each write: [profileId] can be deleted while a read suspends, and a write to
+        // it would recreate its stores.
+        fun profileDeleted() = profileManager.isProfileDeleted(profileId)
 
         val progress = details.userStates
             .filter { !it.played && it.positionMs > 0L && it.durationMs > 0L && it.lastPlayedEpochMs != null }
             .map { it.toProgress(meta, isSeries, ServerCatalog.baseUrl(connection.id)) }
             .filter { isNewer(it, isSeries, profileId) }
+        if (profileDeleted()) return
         watchProgressRepository.saveProgressBatch(progress, syncRemote = false, profileId = profileId)
 
         val states = details.userStates.filter { !isSeries || (it.season != null && it.episode != null) }
@@ -103,11 +107,13 @@ class ServerUserStateProjection(
             if (isSeries) (season!! to episode!!) in watchedEpisodes else movieWatched
 
         val (played, unplayed) = states.partition { it.played }
+        if (profileDeleted()) return
         watchedItemsPreferences.markAsWatchedBatch(
             played.filterNot { it.isWatchedLocally() }.map { it.toWatchedItem(meta, isSeries) },
             profileId
         )
         val unwatched = unplayed.filter { it.isWatchedLocally() }
+        if (profileDeleted()) return
         if (isSeries) {
             watchedItemsPreferences.unmarkAsWatchedBatch(meta.id, unwatched.map { it.season!! to it.episode!! }, profileId)
         } else if (unwatched.isNotEmpty()) {
