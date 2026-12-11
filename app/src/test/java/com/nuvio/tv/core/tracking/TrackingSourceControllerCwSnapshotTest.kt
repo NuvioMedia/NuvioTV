@@ -153,4 +153,48 @@ class TrackingSourceControllerCwSnapshotTest {
         // Profile 1's badges were built from the source it just left; they must not come back on its Home.
         assertEquals(emptySet<String>(), profile1Store.value[idsKey])
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `badge ids Home stores during the provider's clears are cleared too`() = runTest {
+        val activeProfile = MutableStateFlow(1)
+        val idsKey = stringSetPreferencesKey("fully_watched_ids")
+        val profile1Store = TestPreferencesStore(
+            preferencesOf(idsKey to setOf("tt_watched"), intPreferencesKey("validation_reset_version") to 1)
+        )
+        val factory = mockk<ProfileDataStoreFactory> {
+            every { get(1, "watched_series_cache") } returns profile1Store
+            every { isProfileDeleted(any()) } returns false
+        }
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns activeProfile
+            every { activeProfileReady } returns MutableStateFlow(true)
+        }
+        val holder = WatchedSeriesStateHolder(factory, profileManager, StandardTestDispatcher(testScheduler))
+        advanceUntilIdle()
+        assertEquals(setOf("tt_watched"), holder.fullyWatchedSeriesIds.value)
+        val settings = mockk<TraktSettingsDataStore>(relaxed = true)
+        coEvery { settings.getWatchProgressSource(1) } returns WatchProgressSource.NUVIO_SYNC
+        val provider = mockk<TrackingProgressProvider>(relaxed = true)
+        every { provider.providerId } returns TrackingProviderId.TRAKT
+        every { provider.clearsLocalProgressOnSelection } returns false
+        // Home's pipeline, still on the previous source's progress, stores its badge ids again while profile 1's
+        // watched items are cleared.
+        val watchedItems = mockk<WatchedItemsPreferences>(relaxed = true)
+        coEvery { watchedItems.clearAllKeepingPendingProviderMarks(1) } answers {
+            holder.updateWithValidation(setOf("tt_watched"), setOf("tt_watched"), profileId = 1)
+        }
+        val controller = TrackingSourceController(
+            settings, TrackingProgressProviderRegistry(setOf(provider)), TrackingLibraryProviderRegistry(emptySet()),
+            mockk(relaxed = true), watchedItems, mockk(relaxed = true), mockk(relaxed = true),
+            holder, mockk(relaxed = true), profileManager
+        )
+
+        controller.selectWatchProgressSource(WatchProgressSource.TRAKT)
+        advanceUntilIdle()
+
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+        assertEquals(emptySet<String>(), profile1Store.value[idsKey])
+        coVerify(exactly = 1) { provider.refresh(any()) }
+    }
 }
