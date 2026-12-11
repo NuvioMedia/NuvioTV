@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -666,7 +668,9 @@ private fun SurroundPassthroughFormatsRow(
         )
     )
     val rowState = rememberLazyListState()
-    val firstCodecFocusRequester = remember { FocusRequester() }
+    val itemFocusRequesters = remember(items.size) { List(items.size) { FocusRequester() } }
+    var lastFocusedIndex by remember { mutableIntStateOf(0) }
+    val restoreFocusRequester = itemFocusRequesters[lastFocusedIndex.coerceIn(0, items.lastIndex)]
 
     Column(modifier = Modifier.fillMaxWidth()) {
         SurroundOptionBlockHeader(
@@ -679,7 +683,7 @@ private fun SurroundPassthroughFormatsRow(
                 state = rowState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .settingsOptionRow(firstCodecFocusRequester),
+                    .settingsOptionRow(restoreFocusRequester),
                 contentPadding = PaddingValues(
                     horizontal = SettingsRowContentInset,
                     vertical = NuvioTheme.spacing.xs
@@ -690,11 +694,8 @@ private fun SurroundPassthroughFormatsRow(
                     SurroundCodecCard(
                         item = item,
                         enabled = enabled,
-                        modifier = if (index == 0) {
-                            Modifier.focusRequester(firstCodecFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        onFocused = { lastFocusedIndex = index },
+                        modifier = Modifier.focusRequester(itemFocusRequesters[index])
                     )
                 }
             }
@@ -707,6 +708,7 @@ private fun SurroundPassthroughFormatsRow(
 private fun SurroundCodecCard(
     item: SurroundCodecCardItem,
     enabled: Boolean,
+    onFocused: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -722,6 +724,7 @@ private fun SurroundCodecCard(
                 val nowFocused = state.isFocused
                 if (isFocused != nowFocused) {
                     isFocused = nowFocused
+                    if (nowFocused) onFocused()
                 }
             }
             .semantics {
@@ -784,6 +787,7 @@ private fun SurroundCodecCard(
                     else R.string.audio_surround_status_blocked
                 ),
                 style = NuvioTheme.textStyles.badge,
+                fontWeight = FontWeight.Bold,
                 color = (if (item.active) NuvioTheme.colors.Secondary else NuvioTheme.colors.Error)
                     .copy(alpha = contentAlpha),
                 maxLines = 1,
