@@ -81,6 +81,38 @@ class TrackingSourceControllerCwSnapshotTest {
         holder, cwCache, profileManagerMock(activeProfile)
     )
 
+    @Test
+    fun `a switch while the CW snapshots are cleared still clears the selecting profile's stored badge ids`() = runTest {
+        val activeProfile = MutableStateFlow(1)
+        val settings = mockk<TraktSettingsDataStore>(relaxed = true)
+        coEvery { settings.getWatchProgressSource(1) } returns WatchProgressSource.NUVIO_SYNC
+        val provider = mockk<TrackingProgressProvider>(relaxed = true)
+        every { provider.providerId } returns TrackingProviderId.TRAKT
+        // The switch to profile 2 lands while profile 1's Next Up snapshot is cleared, before the
+        // controller checks the active profile.
+        val cwCache = mockk<ContinueWatchingEnrichmentCache>(relaxed = true)
+        coEvery { cwCache.saveNextUpSnapshot(any(), any(), 1) } coAnswers {
+            activeProfile.value = 2
+            Unit
+        }
+        val holder = mockk<WatchedSeriesStateHolder>(relaxed = true)
+        val watchedItems = mockk<WatchedItemsPreferences>(relaxed = true)
+        val controller = TrackingSourceController(
+            settings, TrackingProgressProviderRegistry(setOf(provider)), TrackingLibraryProviderRegistry(emptySet()),
+            mockk(relaxed = true), watchedItems, mockk(relaxed = true), mockk(relaxed = true),
+            holder, cwCache, mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
+        )
+
+        controller.selectWatchProgressSource(WatchProgressSource.TRAKT)
+
+        // Profile 1's badge ids were built from the source it just left.
+        io.mockk.verify(exactly = 1) { holder.clearStoredIds(1) }
+        io.mockk.verify(exactly = 0) { holder.clearStoredIds(neq(1)) }
+        // The provider clears and the refresh still run only while profile 1 is active.
+        coVerify(exactly = 0) { watchedItems.clearAllKeepingPendingProviderMarks(any()) }
+        coVerify(exactly = 0) { provider.refresh(any()) }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `selecting a provider clears the selecting profile's stored badge ids even after a switch`() = runTest {

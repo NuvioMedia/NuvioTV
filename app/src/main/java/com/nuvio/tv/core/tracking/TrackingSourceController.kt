@@ -100,8 +100,13 @@ class TrackingSourceController @Inject constructor(
         // snapshots of the previous source go too. They name [profileId] and touch no other profile.
         continueWatchingEnrichmentCache.saveInProgressSnapshot(emptyList(), force = true, profileId = profileId)
         continueWatchingEnrichmentCache.saveNextUpSnapshot(emptyList(), force = true, profileId = profileId)
-        if (profileManager.activeProfileId.value != profileId) return
         val provider = source.providerId?.let(progressProviders::provider)
+        if (provider != null) {
+            // Straight to [profileId]'s store, before the active-profile check: its badge ids were built
+            // from the source it just left, and a switch during the saves above must not skip them.
+            watchedSeriesStateHolder.clearStoredIds(profileId)
+        }
+        if (profileManager.activeProfileId.value != profileId) return
         if (provider != null) {
             if (provider.clearsLocalProgressOnSelection) {
                 watchProgressPreferences.clearAllPreservingNonTraktIds(profileId) { contentId ->
@@ -109,8 +114,6 @@ class TrackingSourceController @Inject constructor(
                 }
             }
             watchedItemsPreferences.clearAllKeepingPendingProviderMarks(profileId)
-            // Straight to [profileId]'s store: a switch during the clears above must not skip it.
-            watchedSeriesStateHolder.clearStoredIds(profileId)
             // The provider refreshes whichever profile is active, so only while that is still [profileId].
             if (profileManager.activeProfileId.value == profileId) {
                 provider.refresh(TrackingRefreshIntent.USER_INITIATED)
