@@ -485,6 +485,24 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     /**
+     * [updateWithValidation] with the ids [transform] makes of [profileId]'s ids in memory, under the lock,
+     * as [updateIds] does: a write for another series that lands between a caller's read of the ids and its
+     * own write is kept. Does nothing when [transform] leaves the ids unchanged, so [validatedIds] are
+     * re-validated only by a change.
+     */
+    @Synchronized
+    fun updateIdsWithValidation(
+        validatedIds: Set<String>,
+        profileId: Int = profileManager.activeProfileId.value,
+        transform: (Set<String>) -> Set<String>
+    ) {
+        val current = claimMemoryFor(profileId) ?: return
+        val ids = transform(current.ids)
+        if (ids == current.ids) return
+        updateWithValidation(ids, validatedIds, profileId = profileId)
+    }
+
+    /**
      * Returns true if the given series does not yet need re-validation.
      */
     fun isSeriesValidationFresh(contentId: String): Boolean {

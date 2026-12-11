@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -142,6 +143,43 @@ class SeriesWatchedBadgeSyncTest {
 
         assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
         assertEquals(setOf("tt_a"), storedIds(3))
+    }
+
+    @Test
+    fun `a write for another series that lands between the sync's read and its write is kept`() = runTest {
+        stores[1] = TestPreferencesStore(saved("tt_a"))
+        val hookedActiveProfile = ReadHookStateFlow(MutableStateFlow(1))
+        val hookedProfileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns hookedActiveProfile
+            every { activeProfileReady } returns ready
+        }
+        val holder = WatchedSeriesStateHolder(factory, hookedProfileManager, StandardTestDispatcher(testScheduler))
+        val sync = SeriesWatchedBadgeSync(screenScope(), hookedProfileManager, holder)
+        advanceUntilIdle()
+
+        sync.sync {
+            // Home's pipeline badges another series while the sync updates the ids: here, at the sync's next
+            // read of the active profile, which reading the ids and writing them both make.
+            hookedActiveProfile.onNextRead = { holder.updateIds(1) { ids -> ids + "tt_home" } }
+            SeriesWatchedBadge(setOf("tt_x"), allWatched = true, episodesProfileId = 1)
+        }
+        advanceUntilIdle()
+
+        assertEquals(setOf("tt_a", "tt_home", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_home", "tt_x"), storedIds(1))
+    }
+
+    /** The active profile, running [onNextRead] once at the next read of its value, before returning it. */
+    private class ReadHookStateFlow(private val backing: MutableStateFlow<Int>) : StateFlow<Int> by backing {
+        var onNextRead: (() -> Unit)? = null
+
+        override val value: Int
+            get() {
+                val hook = onNextRead
+                onNextRead = null
+                hook?.invoke()
+                return backing.value
+            }
     }
 
     /** In-memory store whose first read returns what it held when it started, once [releaseFirstRead] runs. */

@@ -42,10 +42,9 @@ internal class SeriesWatchedBadgeSync(
             if (profileManager.activeProfileId.value != profileId) return@launch
             val badge = evaluate() ?: return@launch
             if (badge.episodesProfileId != profileId) return@launch
-            val current = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
-            val updated = if (badge.allWatched) current + badge.seriesIds else current - badge.seriesIds
-            if (updated != current) {
-                watchedSeriesStateHolder.updateWithValidation(updated, badge.seriesIds, profileId = profileId)
+            // Changed under the holder's lock, so a write for another series (e.g. Home's) is kept.
+            watchedSeriesStateHolder.updateIdsWithValidation(badge.seriesIds, profileId) { ids ->
+                if (badge.allWatched) ids + badge.seriesIds else ids - badge.seriesIds
             }
         }
     }
