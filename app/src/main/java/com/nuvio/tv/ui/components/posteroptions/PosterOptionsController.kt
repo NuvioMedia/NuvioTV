@@ -452,7 +452,8 @@ class PosterOptionsController @Inject constructor(
         // id is reverted: the profile's saved ids can load in the meantime, and a copy of the ids taken
         // now would drop them on revert.
         val seriesId = item.id
-        // The profile the optimistic change was made for, or null when the holder dropped it.
+        // The profile the optimistic change was made for, or null when the holder dropped it or it changed
+        // nothing (the series' badge already matched): then there is nothing to revert.
         val optimisticProfileId = watchedSeriesStateHolder.updateIds { ids ->
             if (currentlyWatched) ids - seriesId else ids + seriesId
         }

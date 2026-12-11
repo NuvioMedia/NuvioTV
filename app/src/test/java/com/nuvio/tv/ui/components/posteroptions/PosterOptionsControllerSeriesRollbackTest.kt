@@ -103,6 +103,43 @@ class PosterOptionsControllerSeriesRollbackTest {
         screenScope.cancel()
     }
 
+    @Test
+    fun `a failed series toggle whose optimistic change matched the badge already reverts nothing`() = runTest {
+        val store = HeldFirstReadStore(preferencesOf(idsKey to setOf("tt_a"), intPreferencesKey("validation_reset_version") to 1))
+        store.releaseFirstRead()
+        val factory = mockk<ProfileDataStoreFactory> {
+            every { get(1, "watched_series_cache") } returns store
+            every { isProfileDeleted(any()) } returns false
+        }
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns MutableStateFlow(1)
+            every { activeProfileReady } returns MutableStateFlow(true)
+        }
+        val holder = WatchedSeriesStateHolder(factory, profileManager, StandardTestDispatcher(testScheduler))
+        val remoteAnswers = CompletableDeferred<Unit>()
+        val metaRepository = mockk<MetaRepository> {
+            every { getMetaFromPrimaryAddon(any(), any()) } returns flow<NetworkResult<Meta>> { remoteAnswers.await() }
+        }
+        val controller = controller(holder, metaRepository)
+        val screenScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        controller.bind(screenScope)
+        controller.show(series("tt_x"), addonBaseUrl = null)
+        advanceUntilIdle()
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
+
+        // Home badges the series right before the menu's toggle, which still shows it unwatched: the toggle's
+        // optimistic add changes nothing.
+        holder.updateIds(1) { ids -> ids + "tt_x" }
+        controller.toggleSeriesWatched()
+        remoteAnswers.complete(Unit)
+        advanceUntilIdle()
+
+        // The failed toggle reverts nothing, so Home's badge stays.
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a", "tt_x"), store.value[idsKey])
+        screenScope.cancel()
+    }
+
     private fun controller(holder: WatchedSeriesStateHolder, metaRepository: MetaRepository): PosterOptionsController {
         val libraryRepository = mockk<LibraryRepository>(relaxed = true) {
             every { sourceMode } returns flowOf(LibrarySourceMode.LOCAL)

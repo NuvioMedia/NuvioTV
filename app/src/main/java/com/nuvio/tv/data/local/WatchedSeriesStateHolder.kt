@@ -332,7 +332,8 @@ class WatchedSeriesStateHolder internal constructor(
     /**
      * Changes [profileId]'s badge ids by [transform], applied to the ids in memory under the lock, so a
      * change computed from a read of the ids cannot drop a write that lands in between. Returns
-     * [profileId], or null when the write was dropped, as [update] does.
+     * [profileId] when the ids changed; null when the write was dropped, as [update] does, or when
+     * [transform] left the ids as they were, so a caller reverts only a change it made.
      */
     @Synchronized
     fun updateIds(
@@ -340,7 +341,9 @@ class WatchedSeriesStateHolder internal constructor(
         transform: (Set<String>) -> Set<String>
     ): Int? {
         val current = claimMemoryFor(profileId) ?: return null
-        write(current, transform(current.ids), current.deadlines)
+        val ids = transform(current.ids)
+        if (ids == current.ids) return null
+        write(current, ids, current.deadlines)
         return profileId
     }
 
