@@ -6,21 +6,35 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.profileManagerMock
 import java.io.IOException
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,6 +94,54 @@ class SimklSyncRepositoryStorageTest {
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `remote progress stays unloaded during a retry after a failed sync`() = runTest {
+        val releaseRetry = CompletableDeferred<Unit>()
+        var attempts = 0
+        val engine = mockk<SimklSyncEngine>()
+        coEvery { engine.synchronize(any()) } coAnswers {
+            if (attempts++ == 0) throw IOException("offline")
+            releaseRetry.await()
+            firstArg<SimklSyncSnapshot>()
+        }
+        val auth = mockk<SimklAuthStorage> {
+            every { state } returns MutableStateFlow(SimklAuthState(isAuthenticated = true))
+        }
+        val settings = mockk<TraktSettingsDataStore> {
+            every { simklRewatchMode } returns MutableStateFlow(SimklRewatchMode.OFF)
+        }
+        val layout = mockk<LayoutPreferenceDataStore> {
+            every { nextUpFromFurthestEpisode } returns MutableStateFlow(false)
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        mockkStatic(Dispatchers::class)
+        try {
+            every { Dispatchers.IO } returns dispatcher
+            every { Dispatchers.Default } returns dispatcher
+            val repository = SimklSyncRepository(
+                engine, FakeSimklSyncStorage(), mockk(relaxed = true), auth, profileManagerMock(), settings
+            )
+            val provider = SimklTrackingProgressProvider(repository, mockk(relaxed = true), auth, layout, settings)
+            runCurrent()
+            repository.refresh(TrackingRefreshIntent.AUTOMATIC)
+            assertEquals("offline", repository.state.value.errorMessage)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            val retry = launch { repository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+            runCurrent()
+            assertEquals(2, attempts)
+            assertTrue(repository.state.value.isLoading)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            releaseRetry.complete(Unit)
+            retry.join()
+            assertTrue(provider.remoteProgressLoaded.first())
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
+    }
 
     @Test
     fun `commitScrobble with pause writes only to playback storage and does not re-serialize base snapshot`() = runTest {
