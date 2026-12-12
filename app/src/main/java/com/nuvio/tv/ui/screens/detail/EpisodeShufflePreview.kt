@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -55,6 +56,9 @@ import com.nuvio.tv.ui.components.PlayManualOverrideDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
+import com.nuvio.tv.ui.util.contentTextDirection
+import com.nuvio.tv.ui.util.isRtlLayout
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @Composable
 internal fun EpisodeShufflePreview(
@@ -79,6 +83,7 @@ internal fun EpisodeShufflePreview(
     var showPlayOptions by remember(episode.id) { mutableStateOf(false) }
     var restorePlayFocusToken by remember { mutableIntStateOf(0) }
     val compact = LocalConfiguration.current.screenHeightDp < 600
+    val isRtl = isRtlLayout()
 
     Dialog(
         onDismissRequest = { if (!starting) onBack() },
@@ -93,7 +98,13 @@ internal fun EpisodeShufflePreview(
         }
         Column(
             modifier = Modifier.fillMaxSize()
-                .background(Brush.linearGradient(listOf(Color(0xFF070707), Color(0xFF101010), Color(0xFF151515))))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF070707), Color(0xFF101010), Color(0xFF151515)),
+                        start = if (isRtl) Offset(Float.POSITIVE_INFINITY, 0f) else Offset.Zero,
+                        end = if (isRtl) Offset(0f, Float.POSITIVE_INFINITY) else Offset.Infinite
+                    )
+                )
                 .onPreviewKeyEvent { event ->
                     if (starting) return@onPreviewKeyEvent true
                     val native = event.nativeKeyEvent
@@ -138,11 +149,16 @@ internal fun EpisodeShufflePreview(
                         color = NuvioTheme.colors.Primary)
                     Text(stringResource(R.string.season_episode_format, episode.season ?: 0, episode.episode ?: 0),
                         style = MaterialTheme.typography.titleMedium, color = NuvioTheme.colors.TextSecondary)
-                    Text(episode.title.localizeEpisodeTitle(LocalContext.current),
-                        style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
+                    val episodeName = episode.title.localizeEpisodeTitle(LocalContext.current)
+                    Text(episodeName,
+                        modifier = Modifier.align(episodeName.contentTextDirection().toAbsoluteAlignment()),
+                        style = (if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge)
+                            .copy(textDirection = episodeName.contentTextDirection()),
                         color = NuvioTheme.colors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     episode.overview?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = NuvioTheme.colors.TextSecondary,
+                        Text(it, modifier = Modifier.align(it.contentTextDirection().toAbsoluteAlignment()),
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = it.contentTextDirection()),
+                            color = NuvioTheme.colors.TextSecondary,
                             maxLines = if (compact) 3 else 4, overflow = TextOverflow.Ellipsis)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
