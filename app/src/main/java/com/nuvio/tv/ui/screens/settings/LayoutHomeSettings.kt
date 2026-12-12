@@ -55,46 +55,23 @@ internal fun LayoutHomeLayoutSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
-    val firstHomeLayoutFocusRequester = remember { FocusRequester() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .settingsOptionRow(firstHomeLayoutFocusRequester),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-    ) {
-        listOf(HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC).forEachIndexed { index, layout ->
-            LayoutCard(
-                layout = layout,
-                isSelected = uiState.selectedLayout == layout,
-                onClick = { onEvent(LayoutSettingsEvent.SelectLayout(layout)) },
-                modifier = Modifier
-                    .weight(1f)
-                    .then(if (index == 0) Modifier.focusRequester(firstHomeLayoutFocusRequester) else Modifier)
-            )
+    LayoutOptionRow(
+        selectedLayout = uiState.selectedLayout,
+        onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectLayout(layout)) }
+    )
+
+    LayoutPerLayoutToggles(
+        layout = uiState.selectedLayout,
+        fullScreenBackdropEnabled = uiState.modernHeroFullScreenBackdropEnabled,
+        onToggleFullScreenBackdrop = {
+            onEvent(LayoutSettingsEvent.SetModernHeroFullScreenBackdropEnabled(!uiState.modernHeroFullScreenBackdropEnabled))
+        },
+        classicFocusGradientEnabled = uiState.classicFocusGradientEnabled,
+        classicFocusGradientSubtitle = stringResource(R.string.layout_classic_focus_gradient_sub),
+        onToggleClassicFocusGradient = {
+            onEvent(LayoutSettingsEvent.SetClassicFocusGradientEnabled(!uiState.classicFocusGradientEnabled))
         }
-    }
-
-    if (uiState.selectedLayout == HomeLayout.MODERN) {
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_fullscreen_hero_backdrop),
-            subtitle = stringResource(R.string.layout_fullscreen_hero_backdrop_sub),
-            checked = uiState.modernHeroFullScreenBackdropEnabled,
-            onToggle = {
-                onEvent(LayoutSettingsEvent.SetModernHeroFullScreenBackdropEnabled(!uiState.modernHeroFullScreenBackdropEnabled))
-            }
-        )
-    }
-
-    if (uiState.selectedLayout == HomeLayout.CLASSIC) {
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_classic_focus_gradient),
-            subtitle = stringResource(R.string.layout_classic_focus_gradient_sub),
-            checked = uiState.classicFocusGradientEnabled,
-            onToggle = {
-                onEvent(LayoutSettingsEvent.SetClassicFocusGradientEnabled(!uiState.classicFocusGradientEnabled))
-            }
-        )
-    }
+    )
 
     if (uiState.selectedLayout != HomeLayout.MODERN) {
         SettingsToggleRow(
@@ -136,6 +113,154 @@ internal fun LayoutHomeLayoutSection(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun LayoutSearchLayoutSection(
+    uiState: LayoutSettingsUiState,
+    onEvent: (LayoutSettingsEvent) -> Unit
+) = LayoutScopedLayoutSection(
+    followHome = uiState.searchLayoutFollowHome,
+    onToggleFollowHome = {
+        onEvent(LayoutSettingsEvent.SetSearchLayoutFollowHome(!uiState.searchLayoutFollowHome))
+    },
+    layout = uiState.searchLayout,
+    onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectSearchLayout(layout)) },
+    fullScreenBackdropEnabled = uiState.searchModernHeroFullScreenBackdropEnabled,
+    onToggleFullScreenBackdrop = {
+        onEvent(
+            LayoutSettingsEvent.SetSearchModernHeroFullScreenBackdropEnabled(
+                !uiState.searchModernHeroFullScreenBackdropEnabled
+            )
+        )
+    },
+    classicFocusGradientEnabled = uiState.searchClassicFocusGradientEnabled,
+    classicFocusGradientSubtitle = stringResource(R.string.layout_search_classic_focus_gradient_sub),
+    onToggleClassicFocusGradient = {
+        onEvent(
+            LayoutSettingsEvent.SetSearchClassicFocusGradientEnabled(
+                !uiState.searchClassicFocusGradientEnabled
+            )
+        )
+    }
+)
+
+@Composable
+internal fun LayoutDiscoverLayoutSection(
+    uiState: LayoutSettingsUiState,
+    onEvent: (LayoutSettingsEvent) -> Unit
+) = LayoutScopedLayoutSection(
+    followHome = uiState.discoverLayoutFollowHome,
+    onToggleFollowHome = {
+        onEvent(LayoutSettingsEvent.SetDiscoverLayoutFollowHome(!uiState.discoverLayoutFollowHome))
+    },
+    layout = uiState.discoverLayout,
+    onSelectLayout = { layout -> onEvent(LayoutSettingsEvent.SelectDiscoverLayout(layout)) },
+    fullScreenBackdropEnabled = uiState.discoverModernHeroFullScreenBackdropEnabled,
+    onToggleFullScreenBackdrop = {
+        onEvent(
+            LayoutSettingsEvent.SetDiscoverModernHeroFullScreenBackdropEnabled(
+                !uiState.discoverModernHeroFullScreenBackdropEnabled
+            )
+        )
+    },
+    classicFocusGradientEnabled = uiState.discoverClassicFocusGradientEnabled,
+    classicFocusGradientSubtitle = stringResource(R.string.layout_discover_classic_focus_gradient_sub),
+    onToggleClassicFocusGradient = {
+        onEvent(
+            LayoutSettingsEvent.SetDiscoverClassicFocusGradientEnabled(
+                !uiState.discoverClassicFocusGradientEnabled
+            )
+        )
+    }
+)
+
+@Composable
+private fun LayoutScopedLayoutSection(
+    followHome: Boolean,
+    onToggleFollowHome: () -> Unit,
+    layout: HomeLayout,
+    onSelectLayout: (HomeLayout) -> Unit,
+    fullScreenBackdropEnabled: Boolean,
+    onToggleFullScreenBackdrop: () -> Unit,
+    classicFocusGradientEnabled: Boolean,
+    classicFocusGradientSubtitle: String,
+    onToggleClassicFocusGradient: () -> Unit
+) {
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_follow_home),
+        subtitle = stringResource(R.string.layout_follow_home_sub),
+        checked = followHome,
+        onToggle = onToggleFollowHome
+    )
+
+    if (!followHome) {
+        LayoutOptionRow(
+            selectedLayout = layout,
+            onSelectLayout = onSelectLayout
+        )
+        LayoutPerLayoutToggles(
+            layout = layout,
+            fullScreenBackdropEnabled = fullScreenBackdropEnabled,
+            onToggleFullScreenBackdrop = onToggleFullScreenBackdrop,
+            classicFocusGradientEnabled = classicFocusGradientEnabled,
+            classicFocusGradientSubtitle = classicFocusGradientSubtitle,
+            onToggleClassicFocusGradient = onToggleClassicFocusGradient
+        )
+    }
+}
+
+@Composable
+private fun LayoutPerLayoutToggles(
+    layout: HomeLayout,
+    fullScreenBackdropEnabled: Boolean,
+    onToggleFullScreenBackdrop: () -> Unit,
+    classicFocusGradientEnabled: Boolean,
+    classicFocusGradientSubtitle: String,
+    onToggleClassicFocusGradient: () -> Unit
+) {
+    if (layout == HomeLayout.MODERN) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_fullscreen_hero_backdrop),
+            subtitle = stringResource(R.string.layout_fullscreen_hero_backdrop_sub),
+            checked = fullScreenBackdropEnabled,
+            onToggle = onToggleFullScreenBackdrop
+        )
+    }
+
+    if (layout == HomeLayout.CLASSIC) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_classic_focus_gradient),
+            subtitle = classicFocusGradientSubtitle,
+            checked = classicFocusGradientEnabled,
+            onToggle = onToggleClassicFocusGradient
+        )
+    }
+}
+
+@Composable
+private fun LayoutOptionRow(
+    selectedLayout: HomeLayout,
+    onSelectLayout: (HomeLayout) -> Unit
+) {
+    val firstOptionFocusRequester = remember { FocusRequester() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsOptionRow(firstOptionFocusRequester),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+    ) {
+        listOf(HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC).forEachIndexed { index, layout ->
+            LayoutCard(
+                layout = layout,
+                isSelected = selectedLayout == layout,
+                onClick = { onSelectLayout(layout) },
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (index == 0) Modifier.focusRequester(firstOptionFocusRequester) else Modifier)
+            )
         }
     }
 }

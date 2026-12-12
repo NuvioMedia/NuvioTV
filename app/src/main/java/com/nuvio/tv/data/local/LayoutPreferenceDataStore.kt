@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -71,6 +72,18 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")
+    private val searchLayoutFollowHomeKey = booleanPreferencesKey("search_layout_follow_home")
+    private val searchLayoutKey = stringPreferencesKey("search_layout")
+    private val searchModernHeroFullScreenBackdropKey =
+        booleanPreferencesKey("search_modern_hero_full_screen_backdrop")
+    private val searchClassicFocusGradientEnabledKey =
+        booleanPreferencesKey("search_classic_focus_gradient_enabled")
+    private val discoverLayoutFollowHomeKey = booleanPreferencesKey("discover_layout_follow_home")
+    private val discoverLayoutKey = stringPreferencesKey("discover_layout")
+    private val discoverModernHeroFullScreenBackdropKey =
+        booleanPreferencesKey("discover_modern_hero_full_screen_backdrop")
+    private val discoverClassicFocusGradientEnabledKey =
+        booleanPreferencesKey("discover_classic_focus_gradient_enabled")
     private val hasChosenKey = booleanPreferencesKey("has_chosen_layout")
     private val heroCatalogKey = stringPreferencesKey("hero_catalog_key")
     private val heroCatalogKeysKey = stringPreferencesKey("hero_catalog_keys")
@@ -166,13 +179,49 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun positiveOrDefault(value: Int?, defaultValue: Int): Int =
         value?.takeIf { it > 0 } ?: defaultValue
 
+    private fun parseHomeLayout(rawName: String?): HomeLayout =
+        rawName?.let { name ->
+            try {
+                HomeLayout.valueOf(name)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        } ?: HomeLayout.MODERN
+
     val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.MODERN.name
-        try {
-            HomeLayout.valueOf(layoutName)
-        } catch (e: IllegalArgumentException) {
-            HomeLayout.MODERN
-        }
+        parseHomeLayout(prefs[layoutKey])
+    }
+
+    val searchLayoutFollowHome: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchLayoutFollowHomeKey] ?: true
+    }
+
+    val searchLayout: Flow<HomeLayout> = profileFlow { prefs ->
+        parseHomeLayout(prefs[searchLayoutKey] ?: prefs[layoutKey])
+    }
+
+    val searchModernHeroFullScreenBackdropEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchModernHeroFullScreenBackdropKey] ?: prefs[modernHeroFullScreenBackdropKey] ?: false
+    }
+
+    val searchClassicFocusGradientEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[searchClassicFocusGradientEnabledKey] ?: prefs[classicFocusGradientEnabledKey] ?: false
+    }
+
+    val discoverLayoutFollowHome: Flow<Boolean> = profileFlow { prefs ->
+        prefs[discoverLayoutFollowHomeKey] ?: true
+    }
+
+    val discoverLayout: Flow<HomeLayout> = profileFlow { prefs ->
+        parseHomeLayout(prefs[discoverLayoutKey] ?: prefs[layoutKey])
+    }
+
+    val discoverModernHeroFullScreenBackdropEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[discoverModernHeroFullScreenBackdropKey] ?: prefs[modernHeroFullScreenBackdropKey] ?: false
+    }
+
+    val discoverClassicFocusGradientEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[discoverClassicFocusGradientEnabledKey] ?: prefs[classicFocusGradientEnabledKey] ?: false
     }
 
     val continueWatchingEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -563,6 +612,87 @@ class LayoutPreferenceDataStore @Inject constructor(
                     FocusedPosterTrailerPlaybackTarget.HERO_MEDIA.name
             }
             prefs[hasChosenKey] = true
+        }
+    }
+
+    private fun snapshotFollowHomeDefaultsIfUnset(
+        prefs: MutablePreferences,
+        targetLayoutKey: Preferences.Key<String>,
+        targetFullScreenKey: Preferences.Key<Boolean>,
+        targetClassicGradientKey: Preferences.Key<Boolean>
+    ) {
+        if (prefs[targetLayoutKey] == null) {
+            prefs[targetLayoutKey] = parseHomeLayout(prefs[layoutKey]).name
+        }
+        if (prefs[targetFullScreenKey] == null) {
+            prefs[targetFullScreenKey] = prefs[modernHeroFullScreenBackdropKey] ?: false
+        }
+        if (prefs[targetClassicGradientKey] == null) {
+            prefs[targetClassicGradientKey] = prefs[classicFocusGradientEnabledKey] ?: false
+        }
+    }
+
+    suspend fun setSearchLayoutFollowHome(followHome: Boolean) {
+        store().edit { prefs ->
+            prefs[searchLayoutFollowHomeKey] = followHome
+            if (!followHome) {
+                snapshotFollowHomeDefaultsIfUnset(
+                    prefs = prefs,
+                    targetLayoutKey = searchLayoutKey,
+                    targetFullScreenKey = searchModernHeroFullScreenBackdropKey,
+                    targetClassicGradientKey = searchClassicFocusGradientEnabledKey
+                )
+            }
+        }
+    }
+
+    suspend fun setSearchLayout(layout: HomeLayout) {
+        store().edit { prefs ->
+            prefs[searchLayoutKey] = layout.name
+        }
+    }
+
+    suspend fun setSearchModernHeroFullScreenBackdropEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[searchModernHeroFullScreenBackdropKey] = enabled
+        }
+    }
+
+    suspend fun setSearchClassicFocusGradientEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[searchClassicFocusGradientEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setDiscoverLayoutFollowHome(followHome: Boolean) {
+        store().edit { prefs ->
+            prefs[discoverLayoutFollowHomeKey] = followHome
+            if (!followHome) {
+                snapshotFollowHomeDefaultsIfUnset(
+                    prefs = prefs,
+                    targetLayoutKey = discoverLayoutKey,
+                    targetFullScreenKey = discoverModernHeroFullScreenBackdropKey,
+                    targetClassicGradientKey = discoverClassicFocusGradientEnabledKey
+                )
+            }
+        }
+    }
+
+    suspend fun setDiscoverLayout(layout: HomeLayout) {
+        store().edit { prefs ->
+            prefs[discoverLayoutKey] = layout.name
+        }
+    }
+
+    suspend fun setDiscoverModernHeroFullScreenBackdropEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[discoverModernHeroFullScreenBackdropKey] = enabled
+        }
+    }
+
+    suspend fun setDiscoverClassicFocusGradientEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[discoverClassicFocusGradientEnabledKey] = enabled
         }
     }
 

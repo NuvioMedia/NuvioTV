@@ -11,7 +11,9 @@ import com.nuvio.tv.LocalRootContentInset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.ui.screens.home.DISCOVER_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
+import com.nuvio.tv.ui.screens.home.SEARCH_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.components.BackgroundTrailerLayer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
@@ -27,6 +29,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -91,7 +94,12 @@ fun NuvioNavHost(
                 LocalBackgroundTrailerController.current?.let { controller ->
                     BackgroundTrailerLayer(controller = controller)
                 }
-                PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+                PlaybackNavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    hideBuiltInHeaders = hideBuiltInHeaders,
+                    discoverIsRoot = discoverIsRoot
+                )
             }
         }
     }
@@ -124,9 +132,13 @@ private fun PlaybackNavHost(
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     fun isLeavingFramedHeroTrailer(): Boolean {
         val controller = backgroundTrailerController ?: return false
-        return controller.activeRequest?.bounds != null &&
-            controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) &&
-            !controller.isPinned(HOME_HERO_TRAILER_OWNER)
+        val activeOwner = when {
+            controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) -> HOME_HERO_TRAILER_OWNER
+            controller.isRenderingFor(DISCOVER_HERO_TRAILER_OWNER) -> DISCOVER_HERO_TRAILER_OWNER
+            controller.isRenderingFor(SEARCH_HERO_TRAILER_OWNER) -> SEARCH_HERO_TRAILER_OWNER
+            else -> null
+        } ?: return false
+        return controller.activeRequest?.bounds != null && !controller.isPinned(activeOwner)
     }
 
     fun isStreamToPlayer(from: String, to: String): Boolean {
@@ -1296,7 +1308,23 @@ private fun PlaybackNavHost(
         }
 
         rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
+            val discoverActivity =
+                androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
+            val discoverSessionOwner = LocalNavViewModelStoreOwner.current
+            val discoverViewModel: com.nuvio.tv.ui.screens.search.SearchViewModel =
+                if (discoverActivity != null && discoverSessionOwner != null) {
+                    remember(discoverSessionOwner.viewModelStore, discoverActivity) {
+                        androidx.lifecycle.ViewModelProvider(
+                            discoverSessionOwner.viewModelStore,
+                            discoverActivity.defaultViewModelProviderFactory,
+                            discoverActivity.defaultViewModelCreationExtras
+                        )[com.nuvio.tv.ui.screens.search.SearchViewModel::class.java]
+                    }
+                } else {
+                    androidx.hilt.navigation.compose.hiltViewModel()
+                }
             DiscoverScreen(
+                viewModel = discoverViewModel,
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
