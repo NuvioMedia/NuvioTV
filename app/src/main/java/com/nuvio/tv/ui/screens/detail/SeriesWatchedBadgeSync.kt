@@ -67,7 +67,7 @@ internal class SeriesWatchedBadgeSync(
                     if (badge.allWatched) ids + badge.seriesIds else ids - badge.seriesIds
                 }
             } else if (badge.allWatched) {
-                watchedSeriesStateHolder.updateIds(profileId) { ids -> ids + badge.seriesIds }
+                watchedSeriesStateHolder.addIdsWithoutValidation(badge.seriesIds, profileId)
             }
         }
     }

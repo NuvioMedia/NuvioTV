@@ -204,6 +204,50 @@ class SeriesWatchedBadgeSyncTest {
     }
 
     @Test
+    fun `a timeout re-add drops the permanent deadline of a badge Home removed`() = runTest {
+        stores[1] = TestPreferencesStore(savedWatchedPrefs(setOf("tt_x")))
+        val holder = newHolder()
+        runCurrent()
+        holder.updateWithValidation(emptySet(), setOf("tt_x"), mapOf("tt_x" to Long.MAX_VALUE), profileId = 1)
+        assertTrue(holder.isSeriesValidationFresh("tt_x"))
+        remoteProgressLoaded.value = false
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, progress)
+
+        sync.sync { badge("tt_x", allWatched = true, profileId = 1) }
+        advanceTimeBy(SeriesWatchedBadgeSync.COMPLETE_EPISODES_WAIT_MS)
+        runCurrent()
+
+        assertEquals(setOf("tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_x"))
+        assertFalse(storedDeadlines(1).orEmpty().contains("tt_x"))
+        screen.cancel()
+    }
+
+    @Test
+    fun `a timeout add before the holder loads drops only that series' saved deadline`() = runTest {
+        val saved = savedWatchedPrefs(setOf("tt_a"), mapOf("tt_a" to Long.MAX_VALUE, "tt_x" to Long.MAX_VALUE))
+        val store = HookedPreferencesStore(saved, holdFirstRead = true).also { stores[1] = it }
+        val holder = newHolder()
+        remoteProgressLoaded.value = false
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, progress)
+
+        sync.sync { badge("tt_x", allWatched = true, profileId = 1) }
+        advanceTimeBy(SeriesWatchedBadgeSync.COMPLETE_EPISODES_WAIT_MS)
+        runCurrent()
+        assertEquals(setOf("tt_x"), holder.fullyWatchedSeriesIds.value)
+        store.releaseFirstRead()
+        runCurrent()
+
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_x"))
+        assertTrue(holder.isSeriesValidationFresh("tt_a"))
+        assertFalse(storedDeadlines(1).orEmpty().contains("tt_x"))
+        screen.cancel()
+    }
+
+    @Test
     fun `before the provider's first load a sync neither removes a badge nor gives a fresh deadline`() = runTest {
         source(1, WatchProgressSource.SIMKL)
         activeProfileSource.value = WatchProgressSource.SIMKL

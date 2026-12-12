@@ -356,6 +356,19 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     /**
+     * Adds a badge from partial episodes. If the badge changes, Home must re-check the series even
+     * when it previously stored a deadline for the removed badge, possibly still on disk only.
+     */
+    @Synchronized
+    fun addIdsWithoutValidation(contentIds: Set<String>, profileId: Int) {
+        val current = claimMemoryFor(profileId) ?: return
+        val ids = current.ids + contentIds
+        if (ids == current.ids) return
+        val removedDeadlines = if (current.loaded) contentIds.intersect(current.deadlines.keys) else contentIds
+        write(current, ids, current.deadlines - contentIds, removedDeadlines = removedDeadlines)
+    }
+
+    /**
      * Clears [profileId]'s stored badge ids, whether or not it is still active or its ids are in
      * memory (e.g. when its progress source changed). The in-memory ids go too while they are its own.
      */
