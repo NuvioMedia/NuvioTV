@@ -365,7 +365,6 @@ class SearchViewModel @Inject constructor(
         when (event) {
             is SearchEvent.QueryChanged -> onQueryChanged(event.query)
             SearchEvent.ClearQuery -> {
-                lastNonEmptyQuery = ""
                 onQueryChanged("")
             }
             SearchEvent.SubmitSearch -> submitSearch()

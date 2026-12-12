@@ -694,8 +694,37 @@ internal fun ModernSearchResults(
         }
     }
 
-    val stableEnrichedPreviews = remember(enrichedPreviews) {
-        derivedStateOf { enrichedPreviews.value.asStable() }
+    val enrichedCardArtStore = remember {
+        com.nuvio.tv.ui.screens.home.EnrichedCardArtStore(
+            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { enrichedPreviews.value }
+        )
+    }
+    val targetFocusStore = remember { com.nuvio.tv.ui.screens.home.TargetFocusStore() }
+    LaunchedEffect(enrichedPreviews) {
+        snapshotFlow { enrichedPreviews.value }
+            .collect { map -> enrichedCardArtStore.publish(map) }
+    }
+    LaunchedEffect(targetFocusStore) {
+        snapshotFlow {
+            val activeKey = activeRowKey.value
+            val activeSlot = if (activeKey != null) {
+                com.nuvio.tv.ui.screens.home.TargetFocusStore.slotKey(activeKey, activeItemIndex.intValue)
+            } else null
+            val pendingKey = pendingRowFocusKey.value
+            val pendingSlot = if (pendingKey != null) {
+                com.nuvio.tv.ui.screens.home.TargetFocusStore.slotKey(pendingKey, pendingRowFocusIndex.value ?: 0)
+            } else null
+            activeSlot to pendingSlot
+        }.collect { (activeSlot, pendingSlot) ->
+            targetFocusStore.updateTargets(activeSlot, pendingSlot)
+        }
+    }
+    val onRapidHorizontalNavChangeLambda = remember {
+        { rapid: Boolean ->
+            if (isRapidHorizontalNav.value != rapid) {
+                isRapidHorizontalNav.value = rapid
+            }
+        }
     }
     val stableTrailerPreviewUrls = remember(trailerPreviewUrls) { trailerPreviewUrls.asStable() }
     val stableTrailerPreviewAudioUrls = remember(trailerPreviewAudioUrls) { trailerPreviewAudioUrls.asStable() }
@@ -868,7 +897,9 @@ internal fun ModernSearchResults(
             onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChangeLambda,
             isCatalogItemWatched = isCatalogItemWatched,
             onCatalogItemLongPress = onCatalogItemLongPressLambda,
-            enrichedPreviews = stableEnrichedPreviews,
+            enrichedCardArtStore = enrichedCardArtStore,
+            targetFocusStore = targetFocusStore,
+            onRapidHorizontalNavChange = onRapidHorizontalNavChangeLambda,
             trailerPreviewUrls = stableTrailerPreviewUrls,
             trailerPreviewAudioUrls = stableTrailerPreviewAudioUrls,
             useLandscapePosters = metrics.useLandscapePosters,

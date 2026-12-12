@@ -1111,8 +1111,30 @@ private fun DiscoverModernContent(
                     val isActiveRowLambda = remember(rowKey) {
                         { posterRowHasFocus.value }
                     }
-                    val stableEnrichedPreviews = remember(enrichedPreviews) {
-                        derivedStateOf { enrichedPreviews.value.asStable() }
+                    val enrichedCardArtStore = remember {
+                        com.nuvio.tv.ui.screens.home.EnrichedCardArtStore(
+                            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { enrichedPreviews.value }
+                        )
+                    }
+                    val targetFocusStore = remember { com.nuvio.tv.ui.screens.home.TargetFocusStore() }
+                    LaunchedEffect(enrichedPreviews) {
+                        androidx.compose.runtime.snapshotFlow { enrichedPreviews.value }
+                            .collect { map -> enrichedCardArtStore.publish(map) }
+                    }
+                    LaunchedEffect(targetFocusStore) {
+                        androidx.compose.runtime.snapshotFlow {
+                            val activeKey = activeRowKey.value
+                            val activeSlot = if (activeKey != null) {
+                                com.nuvio.tv.ui.screens.home.TargetFocusStore.slotKey(activeKey, activeItemIndex.intValue)
+                            } else null
+                            val pendingKey = pendingRowFocusKey.value
+                            val pendingSlot = if (pendingKey != null) {
+                                com.nuvio.tv.ui.screens.home.TargetFocusStore.slotKey(pendingKey, pendingRowFocusIndex.value ?: 0)
+                            } else null
+                            activeSlot to pendingSlot
+                        }.collect { (activeSlot, pendingSlot) ->
+                            targetFocusStore.updateTargets(activeSlot, pendingSlot)
+                        }
                     }
                     val stableExpandedTrailerUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.first } }
                     val stableExpandedTrailerAudioUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.second } }
@@ -1221,7 +1243,8 @@ private fun DiscoverModernContent(
                             onCatalogItemLongPress = onItemLongPress,
                             onItemFocus = onItemFocus,
                             onPreloadAdjacentItem = onPreloadAdjacentItem,
-                            enrichedPreviews = stableEnrichedPreviews,
+                            enrichedCardArtStore = enrichedCardArtStore,
+                            targetFocusStore = targetFocusStore,
                             onCatalogSelectionFocused = onCatalogSelectionFocusedLambda,
                             onNavigateToDetail = onNavigateToDetail,
                             onNavigateToFolderDetail = onNavigateToFolderDetailLambda,
