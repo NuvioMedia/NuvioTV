@@ -25,8 +25,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +39,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -70,8 +69,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -92,7 +93,6 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
@@ -107,6 +107,7 @@ import com.nuvio.tv.ui.util.ImeTeardownKeyBypass
 import com.nuvio.tv.ui.util.imeTeardownKeyBypass
 import com.nuvio.tv.updater.UpdateUiState
 import com.nuvio.tv.updater.UpdateViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsSearchContent(
@@ -213,6 +214,7 @@ internal fun SettingsSearchContent(
     }
 
     val entries = rememberSettingsSearchEntries(visibility = visibility)
+    val normalizedQuery = remember(query) { normalizeForSearch(query) }
     val results = remember(query, entries) { searchSettings(query = query, entries = entries) }
     val suggestions = remember(entries) { quickSuggestionEntries(entries) }
     val showingQueryResults = query.isNotBlank()
@@ -223,7 +225,8 @@ internal fun SettingsSearchContent(
     val textInputFocusRequester = remember { FocusRequester() }
     val voiceFocusRequester = remember { FocusRequester() }
     val imeTeardownKeyBypass = remember { ImeTeardownKeyBypass() }
-    val listState = rememberLazyListState()
+    val listState = remember(normalizedQuery) { LazyListState() }
+    val coroutineScope = rememberCoroutineScope()
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     var isEditing by remember { mutableStateOf(false) }
@@ -359,7 +362,7 @@ internal fun SettingsSearchContent(
     }
 
     // Restore focus to the exact clicked result row when returning via Back
-    LaunchedEffect(restoreResultRequestId, restoreResultKey, displayedEntries) {
+    LaunchedEffect(restoreResultRequestId, restoreResultKey, displayedEntries, listState) {
         val targetKey = restoreResultKey ?: return@LaunchedEffect
         if (restoreResultRequestId == 0L) return@LaunchedEffect
         isEditing = false
@@ -383,7 +386,7 @@ internal fun SettingsSearchContent(
     }
 
     // Hand focus to first result after voice search fills in a query
-    LaunchedEffect(pendingVoiceResultFocus, displayedEntries) {
+    LaunchedEffect(pendingVoiceResultFocus, displayedEntries, listState) {
         if (!pendingVoiceResultFocus) return@LaunchedEffect
         pendingVoiceResultFocus = false
         val firstKey = displayedEntries.firstOrNull()?.key ?: return@LaunchedEffect
@@ -410,7 +413,23 @@ internal fun SettingsSearchContent(
     val moveToFirstResult: () -> Unit = {
         val firstKey = displayedEntries.firstOrNull()?.key
         if (firstKey != null) {
-            rowFocusRequesters[firstKey]?.let { runCatching { it.requestFocus() } }
+            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                val focused = rowFocusRequesters[firstKey]
+                    ?.let { runCatching { it.requestFocus() }.getOrDefault(false) }
+                    ?: false
+                if (!focused) {
+                    coroutineScope.launch {
+                        withFrameNanos { }
+                        rowFocusRequesters[firstKey]?.let { runCatching { it.requestFocus() } }
+                    }
+                }
+            } else {
+                coroutineScope.launch {
+                    runCatching { listState.scrollToItem(0, 0) }
+                    withFrameNanos { }
+                    rowFocusRequesters[firstKey]?.let { runCatching { it.requestFocus() } }
+                }
+            }
         }
     }
 
@@ -699,7 +718,7 @@ private fun SettingsSearchInputBar(
                         ),
                         cursorBrush = SolidColor(
                             if (isInputFocused) NuvioTheme.colors.FocusRing
-                            else androidx.compose.ui.graphics.Color.Transparent
+                            else Color.Transparent
                         ),
                         decorationBox = { innerTextField ->
                             if (fieldValue.text.isEmpty()) {
@@ -719,31 +738,14 @@ private fun SettingsSearchInputBar(
         }
 
         if (query.isNotEmpty()) {
-            var isClearFocused by remember { mutableStateOf(false) }
-            IconButton(
+            SettingsSearchActionButton(
+                icon = Icons.Default.Close,
+                contentDescription = stringResource(R.string.settings_search_clear),
                 onClick = {
                     runCatching { searchBoxFocusRequester.requestFocus() }
                     onQueryChange("")
-                },
-                modifier = Modifier
-                    .size(54.dp)
-                    .onFocusChanged { isClearFocused = it.isFocused }
-                    .border(
-                        width = if (isClearFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
-                        color = if (isClearFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.Border,
-                        shape = RoundedCornerShape(NuvioTheme.radii.md)
-                    )
-                    .background(
-                        color = NuvioTheme.colors.BackgroundCard,
-                        shape = RoundedCornerShape(NuvioTheme.radii.md)
-                    )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.settings_search_clear),
-                    tint = NuvioTheme.colors.TextPrimary
-                )
-            }
+                }
+            )
         }
     }
 }
@@ -756,7 +758,6 @@ private fun SettingsSearchVoiceButton(
     onClick: () -> Unit
 ) {
     val themeAccent = NuvioTheme.colors.Secondary
-    var isFocused by remember { mutableStateOf(false) }
 
     val pulseTransition = rememberInfiniteTransition(label = "settingsSearchVoicePulse")
     val pulseScale by pulseTransition.animateFloat(
@@ -807,30 +808,61 @@ private fun SettingsSearchVoiceButton(
             }
         }
 
-        IconButton(
+        SettingsSearchActionButton(
+            icon = Icons.Default.Mic,
+            contentDescription = stringResource(R.string.cd_voice_search),
             onClick = onClick,
-            modifier = Modifier
-                .size(54.dp)
-                .focusRequester(focusRequester)
-                .onFocusChanged { isFocused = it.isFocused }
-                .border(
-                    width = if (isFocused || isListening) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
-                    color = when {
-                        isListening -> themeAccent
-                        isFocused -> NuvioTheme.colors.FocusRing
-                        else -> NuvioTheme.colors.Border
-                    },
-                    shape = RoundedCornerShape(NuvioTheme.radii.md)
-                )
-                .background(
-                    color = if (isListening) themeAccent.copy(alpha = 0.15f) else NuvioTheme.colors.BackgroundCard,
-                    shape = RoundedCornerShape(NuvioTheme.radii.md)
-                )
+            modifier = Modifier.focusRequester(focusRequester),
+            containerColor = if (isListening) themeAccent.copy(alpha = 0.15f) else NuvioTheme.colors.BackgroundCard,
+            iconTint = if (isListening) themeAccent else NuvioTheme.colors.TextPrimary,
+            accentBorderColor = if (isListening) themeAccent else null
+        )
+    }
+}
+
+@Composable
+private fun SettingsSearchActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = NuvioTheme.colors.BackgroundCard,
+    iconTint: Color = NuvioTheme.colors.TextPrimary,
+    accentBorderColor: Color? = null
+) {
+    val buttonShape = RoundedCornerShape(NuvioTheme.radii.md)
+    val unfocusedBorder = BorderStroke(
+        width = if (accentBorderColor != null) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
+        color = accentBorderColor ?: NuvioTheme.colors.Border
+    )
+    val focusedBorder = if (accentBorderColor != null) {
+        BorderStroke(NuvioTheme.spacing.xxs, accentBorderColor)
+    } else {
+        NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
+    }
+
+    Card(
+        onClick = onClick,
+        modifier = modifier.size(54.dp),
+        colors = CardDefaults.colors(
+            containerColor = containerColor,
+            focusedContainerColor = containerColor
+        ),
+        border = CardDefaults.border(
+            border = Border(border = unfocusedBorder, shape = buttonShape),
+            focusedBorder = Border(border = focusedBorder, shape = buttonShape)
+        ),
+        shape = CardDefaults.shape(buttonShape),
+        scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = stringResource(R.string.cd_voice_search),
-                tint = if (isListening) themeAccent else NuvioTheme.colors.TextPrimary
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint
             )
         }
     }
