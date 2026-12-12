@@ -512,7 +512,8 @@ internal fun EpisodeOptionsOverlay(
                     Text(
                         text = title,
                         modifier = Modifier.align(title.contentTextDirection().toAbsoluteAlignment()),
-                        style = if (isNoneStyle) MaterialTheme.typography.displayLarge else titleStyle,
+                        style = (if (isNoneStyle) MaterialTheme.typography.displayLarge else titleStyle)
+                            .copy(textDirection = title.contentTextDirection()),
                         color = Color.White,
                         maxLines = if (isNoneStyle) 3 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis
@@ -521,6 +522,7 @@ internal fun EpisodeOptionsOverlay(
                     if (description.isNotBlank()) {
                         Text(
                             text = description,
+                            modifier = Modifier.align(description.contentTextDirection().toAbsoluteAlignment()),
                             style = (if (isNoneStyle) {
                                 MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal)
                             } else {
