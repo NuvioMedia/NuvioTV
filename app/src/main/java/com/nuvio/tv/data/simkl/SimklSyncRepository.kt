@@ -349,7 +349,8 @@ class SimklSyncRepository @Inject constructor(
 
     private suspend fun refreshSnapshot(profileId: Int, generation: Long) = snapshotMutex.withLock {
         val previous = _state.value
-        _state.value = previous.copy(isLoading = true, errorMessage = null)
+        // Keep a failed load visible to remoteProgressLoaded until the retry succeeds.
+        _state.value = previous.copy(isLoading = true)
         // Before the engine, so the sessions are read in this same sync once the plan allows them.
         // A failed read leaves the plan unknown and is tried again on the next sync.
         if (shouldLoadSimklPlanForRewatches(settingsDataStore.simklRewatchMode.first(), authStorage.state.value)) {

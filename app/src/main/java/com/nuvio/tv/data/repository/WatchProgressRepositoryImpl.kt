@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -435,21 +437,38 @@ class WatchProgressRepositoryImpl(
     private val _progressProviderResolved = MutableStateFlow(false)
     override val progressProviderResolved: StateFlow<Boolean> = _progressProviderResolved.asStateFlow()
 
+    /**
+     * The progress provider [requestedSource] resolves to: the provider it names while that provider is
+     * connected, else none. Hold back a disconnect briefly so a profile whose credentials are still
+     * loading after a switch doesn't resolve to local progress.
+     */
     @OptIn(FlowPreview::class)
-    private val activeProgressProviderSource: Flow<TrackingProgressProvider?> = combine(
-        traktSettingsDataStore.watchProgressSource,
-        progressProviderConnections
-    ) { requested, connections ->
-        val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
-            .providerId
-            ?.let(trackingProgressProviders::provider)
-        val shouldDebounceNull = provider == null && requested.providerId != null
-        provider to shouldDebounceNull
-    }.debounce { (_, shouldDebounceNull) ->
-        if (shouldDebounceNull) 100L else 0L
-    }.map { (provider, _) ->
-        provider
-    }.distinctUntilChanged()
+    private fun progressProviderFor(requestedSource: Flow<WatchProgressSource>): Flow<TrackingProgressProvider?> =
+        combine(
+            requestedSource,
+            progressProviderConnections
+        ) { requested, connections ->
+            val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
+                .providerId
+                ?.let(trackingProgressProviders::provider)
+            val shouldDebounceNull = provider == null && requested.providerId != null
+            provider to shouldDebounceNull
+        }.debounce { (_, shouldDebounceNull) ->
+            if (shouldDebounceNull) 100L else 0L
+        }.map { (provider, _) ->
+            provider
+        }.distinctUntilChanged()
+
+    private val activeProgressProviderSource: Flow<TrackingProgressProvider?> =
+        progressProviderFor(traktSettingsDataStore.watchProgressSource)
+
+    // Share the profile's own resolution so each Details wait doesn't restart the disconnect debounce.
+    // Clear it on a switch, even if we switch back before the next profile resolves.
+    private val resolvedProfileProvider = profileManager.activeProfileId.flatMapLatest { profileId ->
+        progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId))
+            .map { profileId to it }
+            .onStart<Pair<Int, TrackingProgressProvider?>?> { emit(null) }
+    }.stateIn(syncScope, SharingStarted.Eagerly, null)
 
     init {
         syncScope.launch {
@@ -504,6 +523,31 @@ class WatchProgressRepositoryImpl(
             provider?.remoteProgressLoaded ?: flowOf(true)
         }.distinctUntilChanged()
     }
+
+    /**
+     * The active provider state is [profileId]'s once it was resolved at least once and equals what
+     * [profileId]'s own stored source resolves to. The state itself is resolved from the active-profile
+     * source, which can still hold the previous profile's value right after a switch (or the default
+     * profile's before the active profile is resolved); comparing it with [profileId]'s own resolution
+     * keeps a wait for [profileId] from ending on that profile's provider.
+     */
+    override fun observeRemoteProgressLoaded(profileId: Int): Flow<Boolean> =
+        combine(
+            profileManager.activeProfileId,
+            progressProviderResolved,
+            activeProgressProviderState,
+            resolvedProfileProvider
+        ) { activeProfileId, resolved, activeProvider, profileProvider ->
+            ProfileProviderMatch(
+                matches = activeProfileId == profileId && resolved && profileProvider == (profileId to activeProvider),
+                provider = activeProvider
+            )
+        }.distinctUntilChanged().flatMapLatest { match ->
+            if (!match.matches) flowOf(false) else match.provider?.remoteProgressLoaded ?: flowOf(true)
+        }.distinctUntilChanged()
+
+    /** Whether the active provider state is the one a profile's settings resolve to, and that provider. */
+    private data class ProfileProviderMatch(val matches: Boolean, val provider: TrackingProgressProvider?)
 
     override val allProgress: Flow<List<WatchProgress>>
         get() = profileManager.activeProfileId.flatMapLatest { profileId ->

@@ -78,6 +78,17 @@ interface WatchProgressRepository {
     fun observeRemoteProgressLoaded(): Flow<Boolean>
 
     /**
+     * Emits true while [profileId] is the active profile, the active progress provider is the one
+     * [profileId]'s own settings resolve to, and that provider has completed its initial load (at once
+     * when they resolve to none: the progress is then [profileId]'s local progress).
+     *
+     * Unlike [progressProviderResolved] and [observeRemoteProgressLoaded], it never ends on another
+     * profile's provider, e.g. the default profile's before the active profile is resolved, or the
+     * previous profile's right after a switch. False while another profile is active.
+     */
+    fun observeRemoteProgressLoaded(profileId: Int): Flow<Boolean>
+
+    /**
      * Emits immediate optimistic updates that should patch Continue Watching
      * without waiting for the regular progress flows to settle.
      */
