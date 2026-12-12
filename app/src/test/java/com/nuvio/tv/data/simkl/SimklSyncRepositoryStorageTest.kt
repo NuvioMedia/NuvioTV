@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
@@ -97,15 +98,62 @@ class SimklSyncRepositoryStorageTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `remote progress without a saved snapshot waits for the first successful sync`() = runTest {
+        val result = CompletableDeferred<SimklSyncSnapshot>()
+        val engine = mockk<SimklSyncEngine>()
+        coEvery { engine.synchronize(any()) } coAnswers { result.await() }
+        withProgressProvider(engine, FakeSimklSyncStorage()) { repository, provider ->
+            assertTrue(repository.state.value.hasLoaded)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            val sync = launch { repository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+            runCurrent()
+            assertTrue(repository.state.value.isLoading)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            result.complete(SimklSyncSnapshot(isInitialized = true, lastCheckedAtEpochMs = 1L))
+            sync.join()
+            assertTrue(provider.remoteProgressLoaded.first())
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `remote progress stays unloaded during a retry after a failed sync`() = runTest {
+        val storage = FakeSimklSyncStorage()
+        storage.snapshots[1] = json.encodeToString(SimklSyncSnapshot(isInitialized = true, lastCheckedAtEpochMs = 1L))
         val releaseRetry = CompletableDeferred<Unit>()
         var attempts = 0
         val engine = mockk<SimklSyncEngine>()
         coEvery { engine.synchronize(any()) } coAnswers {
             if (attempts++ == 0) throw IOException("offline")
             releaseRetry.await()
-            firstArg<SimklSyncSnapshot>()
+            firstArg<SimklSyncSnapshot>().copy(lastCheckedAtEpochMs = 2L)
         }
+        withProgressProvider(engine, storage) { repository, provider ->
+            assertTrue(provider.remoteProgressLoaded.first())
+            repository.refresh(TrackingRefreshIntent.AUTOMATIC)
+            assertEquals("offline", repository.state.value.errorMessage)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            val retry = launch { repository.refresh(TrackingRefreshIntent.AUTOMATIC) }
+            runCurrent()
+            assertEquals(2, attempts)
+            assertTrue(repository.state.value.isLoading)
+            assertFalse(provider.remoteProgressLoaded.first())
+
+            releaseRetry.complete(Unit)
+            retry.join()
+            assertTrue(provider.remoteProgressLoaded.first())
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun TestScope.withProgressProvider(
+        engine: SimklSyncEngine,
+        storage: SimklSyncStorage,
+        block: suspend (SimklSyncRepository, SimklTrackingProgressProvider) -> Unit
+    ) {
         val auth = mockk<SimklAuthStorage> {
             every { state } returns MutableStateFlow(SimklAuthState(isAuthenticated = true))
         }
@@ -121,23 +169,11 @@ class SimklSyncRepositoryStorageTest {
             every { Dispatchers.IO } returns dispatcher
             every { Dispatchers.Default } returns dispatcher
             val repository = SimklSyncRepository(
-                engine, FakeSimklSyncStorage(), mockk(relaxed = true), auth, profileManagerMock(), settings
+                engine, storage, mockk(relaxed = true), auth, profileManagerMock(), settings
             )
             val provider = SimklTrackingProgressProvider(repository, mockk(relaxed = true), auth, layout, settings)
             runCurrent()
-            repository.refresh(TrackingRefreshIntent.AUTOMATIC)
-            assertEquals("offline", repository.state.value.errorMessage)
-            assertFalse(provider.remoteProgressLoaded.first())
-
-            val retry = launch { repository.refresh(TrackingRefreshIntent.AUTOMATIC) }
-            runCurrent()
-            assertEquals(2, attempts)
-            assertTrue(repository.state.value.isLoading)
-            assertFalse(provider.remoteProgressLoaded.first())
-
-            releaseRetry.complete(Unit)
-            retry.join()
-            assertTrue(provider.remoteProgressLoaded.first())
+            block(repository, provider)
         } finally {
             unmockkStatic(Dispatchers::class)
         }

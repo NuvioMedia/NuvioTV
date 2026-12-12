@@ -21,6 +21,7 @@ import com.nuvio.tv.data.simkl.SimklAuthState
 import com.nuvio.tv.data.simkl.SimklAuthStorage
 import com.nuvio.tv.data.simkl.SimklSnapshotProjection
 import com.nuvio.tv.data.simkl.SimklSyncRepository
+import com.nuvio.tv.data.simkl.SimklSyncSnapshot
 import com.nuvio.tv.data.simkl.SimklSyncState
 import com.nuvio.tv.data.simkl.SimklTrackingProgressProvider
 import com.nuvio.tv.domain.repository.WatchProgressRepository
@@ -300,7 +301,7 @@ class SeriesWatchedBadgeSyncTest {
     fun `before the provider's first load a sync neither removes a badge nor gives a fresh deadline`() = runTest {
         source(1, WatchProgressSource.SIMKL)
         activeProfileSource.value = WatchProgressSource.SIMKL
-        simklSync.value = SimklSyncState(isLoading = true)
+        simklSync.value = SimklSyncState(isLoading = true, hasLoaded = true)
         stores[1] = TestPreferencesStore(savedWatchedPrefs(setOf("tt_a", "tt_x")))
         val (repository, holder, screen, sync) = detailsSync()
 
@@ -323,7 +324,10 @@ class SeriesWatchedBadgeSyncTest {
         simklSync.value = SimklSyncState(hasLoaded = true, errorMessage = "offline")
         assertFalse(repository.observeRemoteProgressLoaded(1).first())
 
-        simklSync.value = SimklSyncState(hasLoaded = true)
+        simklSync.value = SimklSyncState(
+            snapshot = SimklSyncSnapshot(isInitialized = true, lastCheckedAtEpochMs = 1L),
+            hasLoaded = true
+        )
         runCurrent()
         assertTrue(screen.coroutineContext.job.children.none { it.isActive })
         assertEquals(setOf("tt_a", "tt_x", "tt_y"), holder.fullyWatchedSeriesIds.value)
