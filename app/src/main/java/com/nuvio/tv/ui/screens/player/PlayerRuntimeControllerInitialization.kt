@@ -69,12 +69,15 @@ import com.nuvio.tv.core.player.DolbyVisionConversionConfig
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DolbyVisionExtractorsFactory
 import com.nuvio.tv.core.player.DoviBridge
+import com.nuvio.tv.core.player.Hdr10PlusToDv81Config
+import com.nuvio.tv.core.player.Hdr10PlusDv81DecoderPreCheck
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.util.findCause
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import com.nuvio.tv.data.local.AudioLanguageOption
 import com.nuvio.tv.data.local.Dv7HandlingMode
+import com.nuvio.tv.data.local.Hdr10PlusToDv81Mode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.SUBTITLE_LANGUAGE_FORCED
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -1016,6 +1019,73 @@ internal fun PlayerRuntimeController.initializePlayer(
             if (zeroDoviLevel5) {
                 Log.i(PlayerRuntimeController.TAG, "DV_L5_ZERO: enabled — will zero non-zero DV Level 5 offsets")
             }
+            val dv7FelFallbackRequested = deviceLocalPlayerPreferences.dv7FelFallbackMode.first()
+            val dv7FelFallbackModeActive = if (
+                dv7FelFallbackRequested != com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF &&
+                DoviBridge.isInspectionAvailable() &&
+                !mapDv7ToHevcEnabled &&
+                !isHdr10BaseLayerModeActive &&
+                !stripDvRpuEnabled &&
+                (playerSettings.dv7HandlingMode == Dv7HandlingMode.AUTO ||
+                    playerSettings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI)
+            ) {
+                dv7FelFallbackRequested
+            } else {
+                com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF
+            }
+            if (dv7FelFallbackRequested != com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "DV7_FEL_FALLBACK: requested=$dv7FelFallbackRequested active=$dv7FelFallbackModeActive " +
+                            "mode=${playerSettings.dv7HandlingMode} effectiveMode=$effectiveDv7Mode " +
+                            "inspectionReady=${DoviBridge.isInspectionAvailable()}"
+                )
+            }
+
+            // HDR10+ to Dolby Vision 8.1 (MKV only): arming is decided per playback, never synced.
+            val hdr10PlusMode = deviceLocalPlayerPreferences.hdr10PlusToDv81Mode.first()
+            val hdr10PlusToDv81Config: Hdr10PlusToDv81Config? = if (hdr10PlusMode == Hdr10PlusToDv81Mode.OFF) {
+                hdr10PlusToDv81ArmedGeneration = null
+                null
+            } else {
+                val caps = dv7AutoResult ?: DolbyVisionBaseLayerPolicy.resolve(
+                    context = context,
+                    bridgeReady = DoviBridge.isLibraryLoaded
+                )
+                val codecSupportsDvheSt = caps.codecSupportsDvheSt ||
+                    Hdr10PlusDv81DecoderSelection.queryDvheStDecoderSupport()
+                val arming = Hdr10PlusDv81Playback.evaluateArming(
+                    mode = hdr10PlusMode,
+                    disarmedForUrl = hdr10PlusToDv81DisarmedStreamUrls.contains(url),
+                    effectiveDv7Mode = effectiveDv7Mode,
+                    hdrCapsKnown = caps.hdrCapsKnown,
+                    displayDv = caps.displayDv,
+                    displayHdr10Plus = caps.displayHdr10Plus,
+                    codecSupportsDvheSt = codecSupportsDvheSt,
+                    apiLevel = Build.VERSION.SDK_INT
+                )
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "HDR10PLUS_DV81: mode=$hdr10PlusMode armed=${arming.armed} reason=${arming.reason} " +
+                        "lastDisarm=${hdr10PlusToDv81LastDisarmReason ?: "none"} host=${url.safeHost()}"
+                )
+                hdr10PlusToDv81ArmedGeneration = if (arming.armed) dvStatsGeneration else null
+                if (arming.armed) {
+                    val appContext = context.applicationContext
+                    Hdr10PlusToDv81Config(
+                        mode = hdr10PlusMode,
+                        statsGeneration = dvStatsGeneration,
+                        decoderPreCheck = Hdr10PlusDv81DecoderPreCheck { probe ->
+                            Hdr10PlusDv81DecoderSelection.preCheck(
+                                probeFormat = probe,
+                                displaySupportsDv = { Hdr10PlusDv81Playback.displaySupportsDolbyVision(appContext) }
+                            )
+                        }
+                    )
+                } else {
+                    null
+                }
+            }
 
             // Always use DolbyVisionExtractorsFactory: when no DV feature is active it
             // still swaps stock Matroska for the vendored extractor (DTS-HD MA / DTS:X
@@ -1040,7 +1110,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         stripHdr10PlusSei = stripHdr10PlusSei,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         inspectDolbyVisionRpu = DoviBridge.isInspectionAvailable(),
-                        statsGeneration = dvStatsGeneration
+                        dv7FelFallbackMode = dv7FelFallbackModeActive,
+                        statsGeneration = dvStatsGeneration,
+                        hdr10PlusToDv81Config = hdr10PlusToDv81Config
                     ).let { autoSyncExtractorsFactory(it, url, headers) } // AutoSync hook
             configureBdavAutoSync() // AutoSync hook for Blu-ray clips
 
@@ -1634,6 +1706,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
+                        // HDR10+ to DV8.1 circuit breaker: a failure attributed to the promoted track of
+                        // this session rebuilds once on the original HEVC stream, keeping position,
+                        // resume progress and the stream fallback session.
+                        if (tryHdr10PlusToDv81CircuitBreaker(error, player = this@apply, currentPositionMs = currentPosition)) {
+                            return
+                        }
+
                         // Error handlers: DV codec failures, audio decoder issues, codec state errors.
                         if (error.isDolbyVisionDecoderFailure() && !isMapDv7ToHevcActiveForCurrentPlayback) {
                             // Manual Convert-to-DV8.1 mode 2 failed to decode: try
@@ -1920,6 +1999,22 @@ internal fun PlayerRuntimeController.initializePlayer(
                             reuseEvaluation = decoderReuseEvaluation
                         )
                         onVideoInputFormatForHdr(format)
+                        if (DolbyVisionConversionStats.wasFelFallbackApplied()) {
+                            format.sampleMimeType?.let { currentVideoTrackMimeType = it }
+                            currentVideoTrackCodecs = format.codecs ?: currentVideoTrackCodecs
+                            format.colorInfo?.colorTransfer
+                                ?.takeIf { it != Format.NO_VALUE }
+                                ?.let { currentVideoTrackColorTransfer = it }
+                            if (currentDiagnostics.result == "Played") {
+                                currentDiagnostics = refreshDiagnosticsAfterLateFelFallback(
+                                    currentDiagnostics = currentDiagnostics,
+                                    format = format
+                                )
+                            } else if (_uiState.value.showStreamInfoOverlay) {
+                                val refreshedInfo = buildStreamInfoData()
+                                _uiState.update { it.copy(streamInfoData = refreshedInfo) }
+                            }
+                        }
                     }
 
                     override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: androidx.media3.common.VideoSize) {
@@ -2666,6 +2761,42 @@ private class SubtitleOffsetRenderer(
     }
 }
 
+/**
+ * Disarms HDR10+ to Dolby Vision 8.1 for the current stream and rebuilds it as plain HEVC when
+ * [error] is attributed to the promoted track of this exact session (same player, same stats
+ * generation). Fires at most once per URL.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.tryHdr10PlusToDv81CircuitBreaker(
+    error: PlaybackException,
+    player: ExoPlayer,
+    currentPositionMs: Long
+): Boolean {
+    val armedGeneration = hdr10PlusToDv81ArmedGeneration ?: return false
+    if (_exoPlayer !== player) return false
+    if (armedGeneration != DolbyVisionConversionStats.currentGeneration()) return false
+    val url = currentStreamUrl
+    if (hdr10PlusToDv81DisarmedStreamUrls.contains(url)) return false
+    val reason = Hdr10PlusDv81Playback.attribute(error, armedGeneration) ?: return false
+    hdr10PlusToDv81DisarmedStreamUrls.add(url)
+    hdr10PlusToDv81ArmedGeneration = null
+    hdr10PlusToDv81LastDisarmReason = reason
+    val positionMs = Hdr10PlusDv81Playback.effectivePositionMs(
+        currentPositionMs = currentPositionMs,
+        pendingSeekPositionMs = _uiState.value.pendingSeekPosition
+    )
+    Log.w(
+        PlayerRuntimeController.TAG,
+        "HDR10PLUS_DV81_DISARM: $reason; rebuilding as HEVC at ${positionMs}ms host=${url.safeHost()}"
+    )
+    scheduleDeferredPlayerReinitialize(
+        fromPositionMs = positionMs,
+        clearResumeProgress = false,
+        flushPlaybackState = false
+    )
+    return true
+}
+
 private fun PlaybackException.isDolbyVisionDecoderFailure(): Boolean {
     if (errorCode != PlaybackException.ERROR_CODE_DECODING_FAILED) return false
     val details = buildString {
@@ -2775,13 +2906,16 @@ private fun friendlyVideoCodecName(mimeType: String?, codecs: String?): String? 
  * actually output, not just the source track mime. When DV7 is stripped to the
  * HDR10 base layer the output is HDR10/SDR even though the track mime is DV.
  */
-private fun friendlyVideoHdrType(
+internal fun friendlyVideoHdrType(
     mimeType: String?,
     colorTransfer: Int?,
     effectiveModeName: String?,
-    dvConversionOccurred: Boolean
+    dvConversionOccurred: Boolean,
+    hdr10PlusToDv81Promoted: Boolean = false
 ): String? {
     val isDolbyVisionMime = mimeType?.lowercase() == MimeTypes.VIDEO_DOLBY_VISION
+    // HDR10+ promoted to Dolby Vision 8.1 is DV output whatever the DV7 handling mode says.
+    if (hdr10PlusToDv81Promoted && isDolbyVisionMime) return Hdr10PlusDv81Playback.HDR_TYPE_LABEL
     fun fromTransfer(): String? = when (colorTransfer) {
         C.COLOR_TRANSFER_ST2084 -> "HDR10"
         C.COLOR_TRANSFER_HLG -> "HLG"
@@ -2954,9 +3088,23 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
             "host=${currentStreamUrl.safeHost()} engine=$currentInternalPlayerEngine"
     )
 
-    val dvConversionOccurred = conversionSucceeded > 0 ||
-        signalingRewrites > 0 ||
-        sourceProfile != null
+    val felFallbackApplied = DolbyVisionConversionStats.wasFelFallbackApplied()
+    val felFallbackHdr10Plus = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
+    val effectiveModeForDiagnostics = when {
+        felFallbackHdr10Plus -> "HDR10_PLUS (FEL)"
+        felFallbackApplied -> "HDR10_BASE_LAYER (FEL)"
+        else -> currentDiagnostics.dv7ModeEffective
+    }
+    val effectiveModeForHdrType = if (felFallbackApplied) {
+        "HDR10_BASE_LAYER"
+    } else {
+        currentDiagnostics.dv7ModeEffective
+    }
+    val dvConversionOccurred = !felFallbackApplied && (
+        conversionSucceeded > 0 ||
+            signalingRewrites > 0 ||
+            sourceProfile != null
+        )
 
     currentBitrateAwareLoadControl?.let { lc ->
         val budgetManaged = playerSettings.bufferBudgetManaged
@@ -2997,6 +3145,7 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
     val finalDiagnostics = currentDiagnostics.copy(
         firstFrameMs = startupMs,
         vodCacheState = mediaSourceFactory.vodCacheStateLabel(context),
+        dv7ModeEffective = effectiveModeForDiagnostics,
         dv7DoviCalls = conversionCalls.toInt(),
         dv7DoviSuccess = conversionSucceeded.toInt(),
         dv7DoviSignalRewrites = signalingRewrites.toInt(),
@@ -3006,12 +3155,18 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
         videoResolution = if (currentVideoTrackWidth > 0 && currentVideoTrackHeight > 0)
             "${currentVideoTrackWidth}x${currentVideoTrackHeight}" else null,
         videoCodec = friendlyVideoCodecName(currentVideoTrackMimeType, currentVideoTrackCodecs),
-        videoHdrType = friendlyVideoHdrType(
-            currentVideoTrackMimeType,
-            currentVideoTrackColorTransfer,
-            currentDiagnostics.dv7ModeEffective,
-            dvConversionOccurred
-        ),
+        videoHdrType = if (felFallbackHdr10Plus) {
+            "HDR10+"
+        } else {
+            friendlyVideoHdrType(
+                currentVideoTrackMimeType,
+                currentVideoTrackColorTransfer,
+                effectiveModeForHdrType,
+                dvConversionOccurred,
+                // Per active format: in a multi-video MKV only the promoted track is DV 8.1.
+                hdr10PlusToDv81Promoted = Hdr10PlusDv81DecoderSelection.isPromoted(player.videoFormat)
+            )
+        },
         videoBitrate = run {
             val durationMsVal = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
             val sizeBytes = currentVideoSize
@@ -3038,6 +3193,51 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
         }
     }
     return finalDiagnostics
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.refreshDiagnosticsAfterLateFelFallback(
+    currentDiagnostics: LastPlaybackDiagnostics,
+    format: Format
+): LastPlaybackDiagnostics {
+    val felFallbackHdr10Plus = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
+    val rpuMetadata = DolbyVisionConversionStats.getLastRpuMetadata()
+    val sourceProfile = DolbyVisionConversionStats.getLastSourceProfile() ?: rpuMetadata?.profile
+    val mime = format.sampleMimeType ?: currentVideoTrackMimeType
+    val codecs = format.codecs ?: currentVideoTrackCodecs
+    val colorTransfer = format.colorInfo?.colorTransfer
+        ?.takeIf { it != Format.NO_VALUE }
+        ?: currentVideoTrackColorTransfer
+    val updated = currentDiagnostics.copy(
+        dv7ModeEffective = if (felFallbackHdr10Plus) "HDR10_PLUS (FEL)" else "HDR10_BASE_LAYER (FEL)",
+        dv7DoviSignalRewrites = DolbyVisionConversionStats.getCodecStringRewriteCount().toInt(),
+        dvSourceProfile = sourceProfile?.toString() ?: currentDiagnostics.dvSourceProfile,
+        dvEnhancementLayer = rpuMetadata?.enhancementLayer?.label ?: currentDiagnostics.dvEnhancementLayer,
+        dvCmVersion = rpuMetadata?.cmVersion?.label ?: currentDiagnostics.dvCmVersion,
+        videoCodec = friendlyVideoCodecName(mime, codecs),
+        videoHdrType = if (felFallbackHdr10Plus) {
+            "HDR10+"
+        } else {
+            friendlyVideoHdrType(
+                mime,
+                colorTransfer,
+                "HDR10_BASE_LAYER",
+                dvConversionOccurred = false
+            )
+        }
+    )
+    if (updated == currentDiagnostics) return currentDiagnostics
+    lastPlaybackDiagnosticsForReport = updated
+    if (_uiState.value.showStreamInfoOverlay) {
+        val refreshedInfo = buildStreamInfoData()
+        _uiState.update { it.copy(streamInfoData = refreshedInfo) }
+    }
+    scope.launch {
+        runCatching {
+            playerSettingsDataStore.setLastPlaybackDiagnostics(updated)
+        }
+    }
+    return updated
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

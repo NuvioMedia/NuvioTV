@@ -39,8 +39,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.DisplayCapabilities
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
+import com.nuvio.tv.data.local.Hdr10PlusToDv81Mode
 import com.nuvio.tv.data.local.MpvHardwareDecodeMode
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
@@ -51,6 +53,8 @@ internal fun PlaybackVideoSection(
     settings: PlayerSettings,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
+    dv7FelFallbackMode: Dv7FelFallbackMode,
+    hdr10PlusToDv81Mode: Hdr10PlusToDv81Mode,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -101,6 +105,8 @@ internal fun PlaybackVideoSection(
 
     if (settings.usesExoPlayerEngine) {
         val dv81Conversion = settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI
+        val felFallbackApplicable = settings.dv7HandlingMode == Dv7HandlingMode.AUTO ||
+            settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI
         SettingsSectionLabel(text = stringResource(R.string.playback_dv_hdr_label))
         SettingsActionRow(
             title = stringResource(R.string.dv7_handling_title),
@@ -108,6 +114,15 @@ internal fun PlaybackVideoSection(
             value = dv7HandlingModeLabel(settings.dv7HandlingMode),
             enabled = enabled,
             onClick = { onOpenDialog(PlaybackDialog.DV7_HANDLING_MODE) }
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.dv7_fel_fallback_title),
+            subtitle = null,
+            value = dv7FelFallbackModeLabel(
+                if (felFallbackApplicable) dv7FelFallbackMode else Dv7FelFallbackMode.OFF
+            ),
+            enabled = enabled && felFallbackApplicable,
+            onClick = { onOpenDialog(PlaybackDialog.DV7_FEL_FALLBACK_MODE) }
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_dv7_preserve_mapping_title),
@@ -129,6 +144,17 @@ internal fun PlaybackVideoSection(
             checked = zeroDoviLevel5,
             onToggle = { onUpdate { setZeroDoviLevel5(!zeroDoviLevel5) } },
             enabled = enabled
+        )
+        // HDR10+ to DV8.1 never runs while Dolby Vision is stripped from every stream.
+        val hdr10PlusConversionApplicable = settings.dv7HandlingMode != Dv7HandlingMode.STRIP_DV
+        SettingsActionRow(
+            title = stringResource(R.string.hdr10_plus_to_dv81_title),
+            subtitle = null,
+            value = hdr10PlusToDv81ModeLabel(
+                if (hdr10PlusConversionApplicable) hdr10PlusToDv81Mode else Hdr10PlusToDv81Mode.OFF
+            ),
+            enabled = enabled && hdr10PlusConversionApplicable,
+            onClick = { onOpenDialog(PlaybackDialog.HDR10_PLUS_TO_DV81_MODE) }
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_strip_hdr10plus_title),
@@ -203,6 +229,20 @@ private fun dv7HandlingModeLabel(mode: Dv7HandlingMode): String = when (mode) {
     Dv7HandlingMode.DV81_LIBDOVI -> stringResource(R.string.dv7_mode_dv81_libdovi)
     Dv7HandlingMode.STRIP_DV -> stringResource(R.string.dv7_mode_strip_dv)
     Dv7HandlingMode.OFF -> stringResource(R.string.dv7_mode_off)
+}
+
+@Composable
+private fun dv7FelFallbackModeLabel(mode: Dv7FelFallbackMode): String = when (mode) {
+    Dv7FelFallbackMode.OFF -> stringResource(R.string.dv7_fel_mode_off)
+    Dv7FelFallbackMode.HDR10_PLUS_ONLY -> stringResource(R.string.dv7_fel_mode_hdr10_plus_only)
+    Dv7FelFallbackMode.ALL_FEL -> stringResource(R.string.dv7_fel_mode_all_fel)
+}
+
+@Composable
+private fun hdr10PlusToDv81ModeLabel(mode: Hdr10PlusToDv81Mode): String = when (mode) {
+    Hdr10PlusToDv81Mode.OFF -> stringResource(R.string.hdr10_plus_to_dv81_mode_off)
+    Hdr10PlusToDv81Mode.AUTO -> stringResource(R.string.hdr10_plus_to_dv81_mode_auto)
+    Hdr10PlusToDv81Mode.ON -> stringResource(R.string.hdr10_plus_to_dv81_mode_on)
 }
 
 @Composable
@@ -297,6 +337,8 @@ private fun AfrCapabilityWarningCard(
 internal fun VideoSettingsDialogs(
     dialog: PlaybackDialog?,
     settings: PlayerSettings,
+    dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
+    hdr10PlusToDv81Mode: Hdr10PlusToDv81Mode = Hdr10PlusToDv81Mode.OFF,
     onUpdate: PlaybackSettingsUpdate,
     onDismiss: () -> Unit
 ) {
@@ -313,6 +355,22 @@ internal fun VideoSettingsDialogs(
             selectedMode = settings.dv7HandlingMode,
             onModeSelected = { mode ->
                 onUpdate { setDv7HandlingMode(mode) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.DV7_FEL_FALLBACK_MODE -> Dv7FelFallbackModeDialog(
+            selectedMode = dv7FelFallbackMode,
+            onModeSelected = { mode ->
+                onUpdate { setDv7FelFallbackMode(mode) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.HDR10_PLUS_TO_DV81_MODE -> Hdr10PlusToDv81ModeDialog(
+            selectedMode = hdr10PlusToDv81Mode,
+            onModeSelected = { mode ->
+                onUpdate { setHdr10PlusToDv81Mode(mode) }
                 onDismiss()
             },
             onDismiss = onDismiss
@@ -407,6 +465,78 @@ private fun Dv7HandlingModeDialog(
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 360.dp
+    )
+}
+
+@Composable
+private fun Dv7FelFallbackModeDialog(
+    selectedMode: Dv7FelFallbackMode,
+    onModeSelected: (Dv7FelFallbackMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            Dv7FelFallbackMode.OFF,
+            stringResource(R.string.dv7_fel_mode_off),
+            stringResource(R.string.dv7_fel_mode_off_desc)
+        ),
+        SettingsPickerOption(
+            Dv7FelFallbackMode.HDR10_PLUS_ONLY,
+            stringResource(R.string.dv7_fel_mode_hdr10_plus_only),
+            stringResource(R.string.dv7_fel_mode_hdr10_plus_only_desc)
+        ),
+        SettingsPickerOption(
+            Dv7FelFallbackMode.ALL_FEL,
+            stringResource(R.string.dv7_fel_mode_all_fel),
+            stringResource(R.string.dv7_fel_mode_all_fel_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.dv7_fel_fallback_title),
+        subtitle = stringResource(R.string.dv7_fel_fallback_dialog_subtitle),
+        options = options,
+        selectedValue = selectedMode,
+        onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 340.dp
+    )
+}
+
+@Composable
+private fun Hdr10PlusToDv81ModeDialog(
+    selectedMode: Hdr10PlusToDv81Mode,
+    onModeSelected: (Hdr10PlusToDv81Mode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            Hdr10PlusToDv81Mode.OFF,
+            stringResource(R.string.hdr10_plus_to_dv81_mode_off),
+            stringResource(R.string.hdr10_plus_to_dv81_mode_off_desc)
+        ),
+        SettingsPickerOption(
+            Hdr10PlusToDv81Mode.AUTO,
+            stringResource(R.string.hdr10_plus_to_dv81_mode_auto),
+            stringResource(R.string.hdr10_plus_to_dv81_mode_auto_desc)
+        ),
+        SettingsPickerOption(
+            Hdr10PlusToDv81Mode.ON,
+            stringResource(R.string.hdr10_plus_to_dv81_mode_on),
+            stringResource(R.string.hdr10_plus_to_dv81_mode_on_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.hdr10_plus_to_dv81_title),
+        subtitle = stringResource(R.string.hdr10_plus_to_dv81_dialog_subtitle),
+        options = options,
+        selectedValue = selectedMode,
+        onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 340.dp
     )
 }
 

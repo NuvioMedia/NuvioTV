@@ -2484,7 +2484,11 @@ internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
         val effectiveCodecs = activeVideoFormat?.codecs ?: currentVideoTrackCodecs
         val effectiveColorTransfer =
             activeVideoFormat?.colorInfo?.colorTransfer ?: currentVideoTrackColorTransfer
-        DolbyVisionMetadataFormatter.formatStreamInfoLabel(
+        Hdr10PlusDv81Playback.streamInfoLabel(
+            // Per active format: in a multi-video MKV only the promoted track is DV 8.1.
+            promoted = Hdr10PlusDv81DecoderSelection.isPromoted(activeVideoFormat),
+            activeVideoMimeType = effectiveMime
+        ) ?: DolbyVisionMetadataFormatter.formatStreamInfoLabel(
             rpuMetadata = DolbyVisionConversionStats.getLastRpuMetadata(),
             sourceProfile = DolbyVisionConversionStats.getLastSourceProfile(),
             blSignalCompatibilityId = DolbyVisionConversionStats.getLastBlSignalCompatibilityId(),
@@ -2493,9 +2497,11 @@ internal fun PlayerRuntimeController.buildStreamInfoData(): StreamInfoData {
             colorTransfer = effectiveColorTransfer,
             convertedToDv81 = DoviBridge.getConversionSuccessCount() > 0L ||
                 DolbyVisionConversionStats.getCodecStringRewriteCount() > 0L,
-            playingBaseLayerFallback = isMapDv7ToHevcActiveForCurrentPlayback,
+            playingBaseLayerFallback = isMapDv7ToHevcActiveForCurrentPlayback ||
+                DolbyVisionConversionStats.wasFelFallbackApplied(),
             conversionMode = DolbyVisionConversionStats.getLastSelectedConversionMode(),
-            activeVideoDecoderName = currentVideoDecoderName
+            activeVideoDecoderName = currentVideoDecoderName,
+            playingHdr10PlusFallback = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
         )
     } else {
         null

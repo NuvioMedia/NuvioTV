@@ -59,6 +59,16 @@ import androidx.media3.extractor.TrueHdSampleRechunker;
 import androidx.media3.extractor.text.SubtitleParser;
 import androidx.media3.extractor.text.SubtitleTranscodingExtractorOutput;
 import com.google.common.collect.ImmutableList;
+import com.nuvio.tv.core.player.DolbyVisionConversionStats;
+import com.nuvio.tv.core.player.Hdr10PlusConversionException;
+import com.nuvio.tv.core.player.Hdr10PlusDv81Candidate;
+import com.nuvio.tv.core.player.Hdr10PlusDv81Promoter;
+import com.nuvio.tv.core.player.Hdr10PlusDv81TrackDecision;
+import com.nuvio.tv.core.player.Hdr10PlusDv81TrackSession;
+import com.nuvio.tv.core.player.Hdr10PlusSeiParser;
+import com.nuvio.tv.core.player.Hdr10PlusToDv81Config;
+import com.nuvio.tv.core.player.Hdr10StaticMetadataInput;
+import com.nuvio.tv.core.player.HevcHdr10PlusStripper;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -126,6 +136,9 @@ public class MatroskaExtractor implements Extractor {
    */
   public interface DolbyVisionSampleTransformer {
 
+    /** Fallback track identifier used by legacy single-track overloads. */
+    int DEFAULT_TRACK_NUMBER = -1;
+
     /**
      * Returns whether this transformer actually wants to process samples for the given track.
      */
@@ -146,6 +159,17 @@ public class MatroskaExtractor implements Extractor {
     default byte[] onDolbyVisionBlockAdditionalData(
         byte[] blockAdditionalData, int blockAddIdType, @Nullable byte[] dolbyVisionConfigBytes) {
       return null;
+    }
+
+    /** Track-scoped overload of {@link #onDolbyVisionBlockAdditionalData}. */
+    @Nullable
+    default byte[] onDolbyVisionBlockAdditionalData(
+        int trackNumber,
+        byte[] blockAdditionalData,
+        int blockAddIdType,
+        @Nullable byte[] dolbyVisionConfigBytes) {
+      return onDolbyVisionBlockAdditionalData(
+          blockAdditionalData, blockAddIdType, dolbyVisionConfigBytes);
     }
 
     /**
@@ -183,6 +207,24 @@ public class MatroskaExtractor implements Extractor {
       return null;
     }
 
+    /** Track-scoped overload of {@link #transformHevcSample}. */
+    @Nullable
+    default byte[] transformHevcSample(
+        int trackNumber,
+        byte[] sampleLengthDelimitedData,
+        int sampleLength,
+        int nalUnitLengthFieldLength,
+        @Nullable byte[] blockAdditionalData,
+        @Nullable byte[] dolbyVisionConfigBytes,
+        boolean allowLateFelDowngrade) {
+      return transformHevcSample(
+          sampleLengthDelimitedData,
+          sampleLength,
+          nalUnitLengthFieldLength,
+          blockAdditionalData,
+          dolbyVisionConfigBytes);
+    }
+
     /** Valid byte count of the buffer returned by the last {@link #transformHevcSample} call. */
     default int lastTransformedSampleLength() {
       return 0;
@@ -217,6 +259,13 @@ public class MatroskaExtractor implements Extractor {
       return null;
     }
 
+    /** Track-scoped overload of {@link #onDolbyVisionCodecString}. */
+    @Nullable
+    default String onDolbyVisionCodecString(
+        int trackNumber, @Nullable String codecs, @Nullable byte[] dolbyVisionConfigBytes) {
+      return onDolbyVisionCodecString(codecs, dolbyVisionConfigBytes);
+    }
+
     /**
      * Returns whether this transformer still wants a one-shot peek at an HEVC Dolby Vision RPU
      * NAL (type 62) to inspect stream metadata (e.g. MEL/FEL, CM version) without rewriting
@@ -224,6 +273,11 @@ public class MatroskaExtractor implements Extractor {
      */
     default boolean needsDolbyVisionRpuInspection() {
       return false;
+    }
+
+    /** Track-scoped overload of {@link #needsDolbyVisionRpuInspection}. */
+    default boolean needsDolbyVisionRpuInspection(int trackNumber) {
+      return needsDolbyVisionRpuInspection();
     }
 
     /**
@@ -234,6 +288,109 @@ public class MatroskaExtractor implements Extractor {
     default boolean onDolbyVisionRpuNal(
         byte[] rpuNalData, @Nullable byte[] dolbyVisionConfigBytes) {
       return false;
+    }
+
+    /** Track-scoped overload of {@link #onDolbyVisionRpuNal}. */
+    default boolean onDolbyVisionRpuNal(
+        int trackNumber, byte[] rpuNalData, @Nullable byte[] dolbyVisionConfigBytes) {
+      return onDolbyVisionRpuNal(rpuNalData, dolbyVisionConfigBytes);
+    }
+
+    /** Return value for {@link #evaluateProfile7FelFallback}: keep Dolby Vision (finalized). */
+    int FEL_FALLBACK_KEEP_DV = -1;
+    /** Return value for {@link #evaluateProfile7FelFallback}: undecided, keep scanning blocks. */
+    int FEL_FALLBACK_CONTINUE = 0;
+    /** Return value for {@link #evaluateProfile7FelFallback}: Profile 7 FEL detected, fall back to HDR10. */
+    int FEL_FALLBACK_APPLY = 1;
+
+    /** HDR10+ SEI inspection could not be performed on this block (e.g. truncated or oversized). */
+    int HDR10_PLUS_STATE_UNKNOWN = -1;
+    /** Complete block was inspected and carried no HDR10+ SEI. */
+    int HDR10_PLUS_STATE_ABSENT = 0;
+    /** Block carried an HDR10+ (ST 2094-40) SEI message. */
+    int HDR10_PLUS_STATE_PRESENT = 1;
+
+    /**
+     * Returns whether the extractor should inspect leading RPU samples of {@code trackNumber} to
+     * decide whether a Dolby Vision Profile 7 FEL stream should fall back to its HDR10 base layer.
+     */
+    default boolean wantsProfile7FelFallback(
+        int trackNumber, @Nullable String codecs, @Nullable byte[] dolbyVisionConfigBytes) {
+      return false;
+    }
+
+    /**
+     * Returns whether Profile 7 FEL fallback has already been confirmed for {@code trackNumber},
+     * so re-parsing {@code Tracks} preserves the downgraded {@code video/hevc} format.
+     */
+    default boolean isProfile7FelFallbackApplied(int trackNumber) {
+      return false;
+    }
+
+    /**
+     * Inspects a length-delimited HEVC sample slice for HDR10+ (ST 2094-40) SEI metadata, returning
+     * {@link #HDR10_PLUS_STATE_PRESENT}, {@link #HDR10_PLUS_STATE_ABSENT}, or
+     * {@link #HDR10_PLUS_STATE_UNKNOWN} when a NAL or SEI message is malformed or truncated.
+     */
+    default int inspectHdr10PlusSei(
+        byte[] sampleData, int sampleOffset, int sampleLength, int nalUnitLengthFieldLength) {
+      return HDR10_PLUS_STATE_ABSENT;
+    }
+
+    /**
+     * Evaluates an inspected RPU NAL during the pre-{@code endTracks()} early scan.
+     *
+     * @param trackNumber Matroska track number.
+     * @param rpuNalData Raw UNSPEC 62 RPU NAL bytes (may be empty if only HDR10+ SEI was found).
+     * @param dolbyVisionConfigBytes Track-level Dolby Vision config bytes, if available.
+     * @param hdr10PlusSeiState One of {@link #HDR10_PLUS_STATE_UNKNOWN},
+     *     {@link #HDR10_PLUS_STATE_ABSENT}, or {@link #HDR10_PLUS_STATE_PRESENT}.
+     * @return {@link #FEL_FALLBACK_APPLY}, {@link #FEL_FALLBACK_CONTINUE}, or
+     *     {@link #FEL_FALLBACK_KEEP_DV}.
+     */
+    default int evaluateProfile7FelFallback(
+        int trackNumber,
+        byte[] rpuNalData,
+        @Nullable byte[] dolbyVisionConfigBytes,
+        int hdr10PlusSeiState) {
+      return FEL_FALLBACK_KEEP_DV;
+    }
+
+    /**
+     * Returns whether late (post-{@code endTracks()}) sample-time inspection still needs more
+     * leading samples to finalize or apply a Profile 7 FEL fallback decision.
+     */
+    default boolean wantsMoreProfile7FelSamples(int trackNumber) {
+      return false;
+    }
+
+    /**
+     * Disarms Profile 7 FEL fallback once the extractor stops waiting on {@code trackNumber}
+     * without applying fallback, so later samples cannot strip RPU/EL without a format downgrade.
+     */
+    default void disarmProfile7FelFallback(int trackNumber) {}
+
+    /**
+     * Resets partial early-scan inspection counters when the early peek stops without a final
+     * decision, so late sample-time inspection does not double-count leading frames.
+     */
+    default void resetEarlyProfile7FelInspection(int trackNumber) {}
+
+    /**
+     * Returns and clears whether a late (post-{@code endTracks()}) sample triggered a Profile 7
+     * FEL fallback to HDR10 requiring an immediate {@link TrackOutput#format} downgrade.
+     */
+    default boolean consumePendingFelFallbackFormatDowngrade(int trackNumber) {
+      return false;
+    }
+
+    /**
+     * Immutable HDR10+ to Dolby Vision Profile 8.1 configuration for this playback, or null when
+     * the conversion is off. Carried by the transformer so it survives extractor swaps.
+     */
+    @Nullable
+    default Hdr10PlusToDv81Config getHdr10PlusToDv81Config() {
+      return null;
     }
   }
 
@@ -283,7 +440,20 @@ public class MatroskaExtractor implements Extractor {
   private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
   private static final int MAX_EBML_HEADER_SIZE = 12; // 4-byte id + 8-byte data size.
+  // Bounds for the opt-in early DV Profile 7 FEL scan (allocated lazily, freed after scan).
+  private static final int MAX_EARLY_DOVI_SCAN_BYTES = 8 * 1024 * 1024;
+  private static final int MAX_EARLY_DOVI_BLOCK_BYTES = 6 * 1024 * 1024;
+  private static final int MAX_EARLY_DOVI_BLOCKS_TO_SCAN = 5;
+  private static final int EARLY_DOVI_SCAN_BUFFER_INITIAL_BYTES = 64 * 1024;
   private static final int MAX_SEEK_HEAD_FOLLOWS = 4;
+  // HEVC NAL unit types used by the HDR10+ to Dolby Vision 8.1 zero-copy path.
+  private static final int HEVC_NAL_SPS = 33;
+  private static final int HEVC_NAL_EOS = 36;
+  private static final int HEVC_NAL_EOB = 37;
+  private static final int HEVC_NAL_PREFIX_SEI = 39;
+  private static final int HEVC_NAL_SUFFIX_SEI = 40;
+  private static final int HEVC_NAL_UNSPEC62 = 62;
+  private static final int HEVC_NAL_UNSPEC63 = 63;
   // Cues up to this size are read in one go and walked in memory (see readWholeCues), which holds
   // them twice for a moment (the peek buffer and the copy). Remuxes carry 1-2 MB of them; larger
   // ones are read element by element as before.
@@ -421,6 +591,7 @@ public class MatroskaExtractor implements Extractor {
   private static final int ID_COLOUR_BITS_PER_CHANNEL = 0x55B2;
   private static final int ID_COLOUR_TRANSFER = 0x55BA;
   private static final int ID_COLOUR_PRIMARIES = 0x55BB;
+  private static final int ID_COLOUR_MATRIX_COEFFICIENTS = 0x55B1;
   private static final int ID_MAX_CLL = 0x55BC;
   private static final int ID_MAX_FALL = 0x55BD;
   private static final int ID_MASTERING_METADATA = 0x55D0;
@@ -452,6 +623,9 @@ public class MatroskaExtractor implements Extractor {
    * https://www.matroska.org/technical/codec_specs.html.
    */
   private static final int BLOCK_ADD_ID_TYPE_DVVC = 0x64767643;
+
+  /** BlockAddIdType value for Dolby Vision enhancement-layer configuration ({@code dvwC}). */
+  private static final long BLOCK_ADD_ID_TYPE_DVWC = 0x64767743L;
 
   private static final int LACING_NONE = 0;
   private static final int LACING_XIPH = 1;
@@ -593,6 +767,31 @@ public class MatroskaExtractor implements Extractor {
   private final SubtitleParser.Factory subtitleParserFactory;
   @Nullable private final DolbyVisionSampleTransformer dolbyVisionSampleTransformer;
 
+  /**
+   * HDR10+ to Dolby Vision 8.1 configuration (null when off: the extractor then behaves exactly
+   * as without the feature, with no extra peeks, copies or format changes).
+   */
+  @Nullable private final Hdr10PlusToDv81Config hdr10PlusToDv81Config;
+
+  /**
+   * Per-track HDR10+ promotion decisions. Kept on the extractor (not on {@link Track}) because
+   * re-reading a TrackEntry creates a new Track; the decision is immutable once taken.
+   */
+  private final SparseArray<Hdr10PlusDv81TrackDecision> hdr10PlusDecisions = new SparseArray<>();
+
+  /** Candidates still being inspected by the early peek. */
+  @Nullable private SparseArray<Hdr10PlusDv81Candidate> hdr10PlusCandidates;
+
+  private final byte[] hdr10PlusNalPeek = new byte[6];
+  private final ParsableByteArray hdr10PlusScratch = new ParsableByteArray();
+
+  // Per access unit state of the promoted zero-copy path (reset with the sample state).
+  @Nullable private Hdr10PlusDv81TrackSession hdr10PlusActiveSession;
+  private boolean sampleSawVclLayer0;
+  private boolean sampleRpuEmitted;
+  private boolean sampleSeenEos;
+  private boolean sampleSeenEob;
+
   /** Returns the Dolby Vision sample transformer, if one was provided at construction time. */
   @Nullable
   public DolbyVisionSampleTransformer getDolbyVisionSampleTransformer() {
@@ -642,6 +841,10 @@ public class MatroskaExtractor implements Extractor {
 
   // Reused scratch for the early DTS peek scan; grows on demand up to the scan budget.
   private byte[] earlyDtsScanBuffer = new byte[64 * 1024];
+
+  // Lazily allocated scratch for the opt-in early DV7 FEL peek scan; cleared in finally.
+  @Nullable private byte[] earlyDoviScanBuffer;
+  private int earlyDoviScanBufferFilled;
 
   // The track corresponding to the current TrackEntry element, or null.
   @Nullable private Track currentTrack;
@@ -707,6 +910,7 @@ public class MatroskaExtractor implements Extractor {
   private int samplePartitionCount;
   private byte sampleSignalByte;
   private boolean sampleInitializationVectorRead;
+  private boolean deferSupplementalMainSampleSizePrefix;
 
   // Extractor outputs.
   private @MonotonicNonNull ExtractorOutput extractorOutput;
@@ -797,6 +1001,10 @@ public class MatroskaExtractor implements Extractor {
     this.reader.init(new InnerEbmlProcessor());
     this.subtitleParserFactory = subtitleParserFactory;
     this.dolbyVisionSampleTransformer = dolbyVisionSampleTransformer;
+    this.hdr10PlusToDv81Config =
+        dolbyVisionSampleTransformer != null
+            ? dolbyVisionSampleTransformer.getHdr10PlusToDv81Config()
+            : null;
     this.perTrackCues = new SparseArray<>();
     seekForCuesEnabled = (flags & FLAG_DISABLE_SEEK_FOR_CUES) == 0;
     parseSubtitlesDuringExtraction = (flags & FLAG_EMIT_RAW_SUBTITLE_DATA) == 0;
@@ -852,6 +1060,12 @@ public class MatroskaExtractor implements Extractor {
     for (int i = 0; i < tracks.size(); i++) {
       tracks.valueAt(i).reset();
     }
+    for (int i = 0; i < hdr10PlusDecisions.size(); i++) {
+      Hdr10PlusDv81TrackSession session = hdr10PlusDecisions.valueAt(i).getSession();
+      if (session != null) {
+        session.onSeek();
+      }
+    }
   }
 
   @Override
@@ -863,6 +1077,9 @@ public class MatroskaExtractor implements Extractor {
   public final int read(ExtractorInput input, PositionHolder seekPosition) throws IOException {
     try {
       return readFromInput(input, seekPosition);
+    } catch (Hdr10PlusConversionException e) {
+      // Fatal for the promoted track: escape before the truncated-tail heuristics below.
+      throw e;
     } catch (EOFException e) {
       if (sentSeekMap) {
         Log.w(TAG, "MKV stream ended mid-element after seek map; treating as end of input");
@@ -892,8 +1109,11 @@ public class MatroskaExtractor implements Extractor {
       if (pendingFinishTracks) {
         pendingFinishTracks = false;
         // Input is positioned right after the Tracks element (typically the first cluster),
-        // so the early scan can peek the first DTS block before formats are published.
+        // so the early scans can refine DTS mime types and opt-in DV7 FEL fallback before
+        // formats are published.
         analyzePendingDtsTracksEarly(input);
+        analyzePendingDolbyVisionTracksEarly(input);
+        analyzePendingHdr10PlusTracksEarly(input);
         finishTracksElement();
       }
       if (continueReading && maybeSeekForCues(seekPosition, input.getPosition())) {
@@ -949,6 +1169,13 @@ public class MatroskaExtractor implements Extractor {
    */
   @CallSuper
   protected @EbmlProcessor.ElementType int getElementType(int id) {
+    if (id == ID_COLOUR_MATRIX_COEFFICIENTS) {
+      // Only read when HDR10+ to DV8.1 is armed (otherwise skipped exactly as before), and as
+      // binary so a malformed value can never fail the parse.
+      return hdr10PlusToDv81Config != null
+          ? EbmlProcessor.ELEMENT_TYPE_BINARY
+          : EbmlProcessor.ELEMENT_TYPE_UNKNOWN;
+    }
     switch (id) {
       case ID_EBML:
       case ID_SEGMENT:
@@ -1234,6 +1461,10 @@ public class MatroskaExtractor implements Extractor {
             Track track = tracks.valueAt(i);
             track.maybeAddThumbnailMetadata(
                 perTrackCues, durationUs, segmentContentPosition, segmentContentSize);
+            if (track.hdr10PlusSession != null) {
+              // Keep ThumbnailMetadata on later TrackEntry re-reads (Cues are not re-read).
+              track.hdr10PlusSession.setLastPublishedFormat(track.format);
+            }
             track.assertOutputInitialized();
             track.output.format(checkNotNull(track.format));
           }
@@ -1266,6 +1497,14 @@ public class MatroskaExtractor implements Extractor {
         }
         Track track = tracks.get(blockTrackNumber);
         track.assertOutputInitialized();
+        if (track.waitingForDolbyVisionElAnalysis
+            && dolbyVisionSampleTransformer != null
+            && !dolbyVisionSampleTransformer.wantsMoreProfile7FelSamples(track.number)) {
+          disarmDolbyVisionFelAnalysis(
+              track,
+              /* clearRpuInspect= */ !dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection(
+                  track.number));
+        }
         if (blockGroupDiscardPaddingNs > 0L && CODEC_ID_OPUS.equals(track.codecId)) {
           // For Opus, attach DiscardPadding to the block group samples as supplemental data.
           supplementalData.reset(
@@ -1322,6 +1561,11 @@ public class MatroskaExtractor implements Extractor {
         } else {
           if (isCodecSupported(currentTrack.codecId)) {
             currentTrack.initializeFormat(currentTrack.number, dolbyVisionSampleTransformer);
+            if (dolbyVisionSampleTransformer != null
+                && dolbyVisionSampleTransformer.isProfile7FelFallbackApplied(currentTrack.number)) {
+              applyDolbyVisionFelFallback(currentTrack);
+            }
+            applyPersistedHdr10PlusDecision(currentTrack);
             currentTrack.output = extractorOutput.track(currentTrack.number, currentTrack.type);
             // Publish a provisional format even when DTS analysis is pending. Withholding it
             // blocks endTracks() until the first DTS sample is read, but the loader can stop
@@ -1489,11 +1733,20 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_DEFAULT_DURATION:
         getCurrentTrack(id).defaultSampleDurationNs = (int) value;
+        getCurrentTrack(id).defaultSampleDurationNsLong = value;
         break;
       case ID_MAX_BLOCK_ADDITION_ID:
         getCurrentTrack(id).maxBlockAdditionId = (int) value;
+        getCurrentTrack(id).maxBlockAdditionIdRaw = value;
         break;
       case ID_BLOCK_ADD_ID_TYPE:
+        if (value == BLOCK_ADD_ID_TYPE_DVCC
+            || value == BLOCK_ADD_ID_TYPE_DVVC
+            || value == BLOCK_ADD_ID_TYPE_DVWC) {
+          // Latched on the original value: never cleared by invalid ExtraData, a later mapping or
+          // the stale-dvcC cleanup in initializeFormat().
+          getCurrentTrack(id).hasOriginalDolbyVisionSignaling = true;
+        }
         getCurrentTrack(id).blockAddIdType = (int) value;
         break;
       case ID_CODEC_DELAY:
@@ -1608,6 +1861,7 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_COLOUR_PRIMARIES:
         assertInTrackEntry(id);
+        currentTrack.ebmlColorPrimaries = rawIsoValue(value);
         currentTrack.hasColorInfo = true;
         int colorSpace = ColorInfo.isoColorPrimariesToColorSpace((int) value);
         if (colorSpace != Format.NO_VALUE) {
@@ -1616,6 +1870,7 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_COLOUR_TRANSFER:
         assertInTrackEntry(id);
+        currentTrack.ebmlColorTransfer = rawIsoValue(value);
         int colorTransfer = ColorInfo.isoTransferCharacteristicsToColorTransfer((int) value);
         if (colorTransfer != Format.NO_VALUE) {
           currentTrack.colorTransfer = colorTransfer;
@@ -1628,6 +1883,7 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_COLOUR_RANGE:
         assertInTrackEntry(id);
+        currentTrack.ebmlColorRange = rawIsoValue(value);
         switch ((int) value) {
           case 1: // Broadcast range.
             currentTrack.colorRange = C.COLOR_RANGE_LIMITED;
@@ -1641,9 +1897,11 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_MAX_CLL:
         getCurrentTrack(id).maxContentLuminance = (int) value;
+        getCurrentTrack(id).ebmlMaxCll = value;
         break;
       case ID_MAX_FALL:
         getCurrentTrack(id).maxFrameAverageLuminance = (int) value;
+        getCurrentTrack(id).ebmlMaxFall = value;
         break;
       case ID_PROJECTION_TYPE:
         assertInTrackEntry(id);
@@ -1712,9 +1970,11 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_LUMNINANCE_MAX:
         getCurrentTrack(id).maxMasteringLuminance = (float) value;
+        getCurrentTrack(id).hasEbmlMaxMasteringLuminance = true;
         break;
       case ID_LUMNINANCE_MIN:
         getCurrentTrack(id).minMasteringLuminance = (float) value;
+        getCurrentTrack(id).hasEbmlMinMasteringLuminance = true;
         break;
       case ID_PROJECTION_POSE_YAW:
         getCurrentTrack(id).projectionPoseYaw = (float) value;
@@ -1777,6 +2037,33 @@ public class MatroskaExtractor implements Extractor {
       case ID_BLOCK_ADD_ID_EXTRA_DATA:
         handleBlockAddIDExtraData(getCurrentTrack(id), input, contentSize);
         break;
+      case ID_COLOUR_MATRIX_COEFFICIENTS:
+        {
+          // Raw value only: never turns on hasColorInfo, so the published Format is unchanged.
+          Track matrixTrack = currentTrack;
+          if (matrixTrack == null) {
+            // Outside a TrackEntry: ignore it instead of failing the parse.
+            input.skipFully(contentSize);
+            break;
+          }
+          if (contentSize >= 0 && contentSize <= 8) {
+            // An empty unsigned integer is 0 (RFC 8794, section 7.2).
+            long matrix = 0;
+            if (contentSize > 0) {
+              byte[] valueBytes = new byte[contentSize];
+              input.readFully(valueBytes, 0, contentSize);
+              for (byte valueByte : valueBytes) {
+                matrix = (matrix << 8) | (valueByte & 0xFF);
+              }
+            }
+            matrixTrack.ebmlMatrixCoefficients = rawIsoValue(matrix);
+          } else {
+            input.skipFully(contentSize);
+            // Unreadable value: treated as an incompatible matrix by the HDR10+ eligibility.
+            matrixTrack.ebmlMatrixCoefficients = 0xFFFF;
+          }
+          break;
+        }
       case ID_CODEC_PRIVATE:
         assertInTrackEntry(id);
         currentTrack.codecPrivate = new byte[contentSize];
@@ -1830,6 +2117,10 @@ public class MatroskaExtractor implements Extractor {
           // Read the relative timecode (2 bytes) and flags (1 byte).
           readScratch(input, 3);
           int lacing = (scratch.getData()[2] & 0x06) >> 1;
+          if (lacing != LACING_NONE && track.hdr10PlusSession != null) {
+            // Lacing after promotion is a late contradiction: fail before reading any size.
+            throw track.hdr10PlusSession.failure("laced block", /* cause= */ null);
+          }
           if (lacing == LACING_NONE) {
             blockSampleCount = 1;
             blockSampleSizes = ensureArrayCapacity(blockSampleSizes, 1);
@@ -1947,6 +2238,7 @@ public class MatroskaExtractor implements Extractor {
         break;
       case ID_BLOCK_ADDITIONAL:
         if (blockState != BLOCK_STATE_DATA) {
+          input.skipFully(contentSize);
           return;
         }
         handleBlockAdditionalData(
@@ -2023,7 +2315,10 @@ public class MatroskaExtractor implements Extractor {
         try {
           byte[] transformed =
               dolbyVisionSampleTransformer.onDolbyVisionBlockAdditionalData(
-                  blockAdditionalData, track.blockAddIdType, track.dolbyVisionConfigBytes);
+                  track.number,
+                  blockAdditionalData,
+                  track.blockAddIdType,
+                  track.dolbyVisionConfigBytes);
           if (transformed != null) {
             track.pendingDolbyVisionBlockAdditionalData = transformed;
           }
@@ -2156,7 +2451,6 @@ public class MatroskaExtractor implements Extractor {
       }
     }
 
-    boolean deferSupplementalMainSampleSizePrefix = false;
     if (CODEC_ID_SUBRIP.equals(track.codecId)) {
       writeSubtitleSampleData(input, SUBRIP_PREFIX, size);
       return finishWriteSampleData();
@@ -2190,6 +2484,7 @@ public class MatroskaExtractor implements Extractor {
     if (track.isHevc
         && track.hevcAlternativeTransferSamplesToCheck > 0
         && !track.requiresDolbyVisionTransform
+        && !track.waitingForDolbyVisionElAnalysis
         && !sampleEncodingHandled
         && sampleBytesRead == 0
         && zlibSampleSource == null
@@ -2198,6 +2493,11 @@ public class MatroskaExtractor implements Extractor {
       track.hevcAlternativeTransferSamplesToCheck--;
       maybeApplyHevcAlternativeTransfer(input, track, size);
     }
+
+    boolean bufferHevcForDolbyVision =
+        track.isHevc
+            && dolbyVisionSampleTransformer != null
+            && (track.requiresDolbyVisionTransform || track.waitingForDolbyVisionElAnalysis);
 
     TrackOutput output = track.output;
     if (!sampleEncodingHandled) {
@@ -2300,9 +2600,11 @@ public class MatroskaExtractor implements Extractor {
         // If there is supplemental data, the structure of the sample data is:
         // encryption data (if any) || sample size (4 bytes) || sample data || supplemental data
         deferSupplementalMainSampleSizePrefix =
-            (track.isHevc || CODEC_ID_AV1.equals(track.codecId))
-                && track.requiresDolbyVisionTransform
-                && dolbyVisionSampleTransformer != null;
+            (bufferHevcForDolbyVision
+                || (CODEC_ID_AV1.equals(track.codecId)
+                    && track.requiresDolbyVisionTransform
+                    && dolbyVisionSampleTransformer != null
+                    && sampleStrippedBytes.limit() == 0));
         if (!deferSupplementalMainSampleSizePrefix) {
           int sampleSize = size + sampleStrippedBytes.limit() - sampleBytesRead;
           writeSupplementalMainSampleSizePrefix(output, sampleSize);
@@ -2324,7 +2626,14 @@ public class MatroskaExtractor implements Extractor {
       }
     }
 
-    if (track.isHevc && track.requiresDolbyVisionTransform && dolbyVisionSampleTransformer != null) {
+    if (track.hdr10PlusSession != null) {
+      if (zlibSampleSource != null
+          || sampleStrippedBytes.limit() != 0
+          || track.samplesHaveSupplementalData(isBlockGroup)) {
+        throw track.hdr10PlusSession.failure("unsupported sample encoding", /* cause= */ null);
+      }
+      writeHdr10PlusPromotedSampleData(input, track, size);
+    } else if (bufferHevcForDolbyVision) {
       int remainingSampleBytes = size - sampleBytesRead;
       if (dolbyVisionSampleBuffer.length < remainingSampleBytes) {
         int newSize = Math.max(remainingSampleBytes, dolbyVisionSampleBuffer.length * 2);
@@ -2335,19 +2644,36 @@ public class MatroskaExtractor implements Extractor {
       writeToTarget(input, sampleLengthDelimitedData, /* offset= */ 0, remainingSampleBytes);
       sampleBytesRead += remainingSampleBytes;
 
+      boolean allowLateFelDowngrade = !isBlockGroup || blockSampleCount <= 1;
       byte[] payloadToWrite = sampleLengthDelimitedData;
       int payloadLength = remainingSampleBytes;
       try {
         byte[] transformedPayload =
             dolbyVisionSampleTransformer.transformHevcSample(
+                track.number,
                 sampleLengthDelimitedData,
                 remainingSampleBytes,
                 track.nalUnitLengthFieldLength,
                 track.pendingDolbyVisionBlockAdditionalData,
-                track.dolbyVisionConfigBytes);
+                track.dolbyVisionConfigBytes,
+                allowLateFelDowngrade);
         if (transformedPayload != null) {
           payloadToWrite = transformedPayload;
           payloadLength = dolbyVisionSampleTransformer.lastTransformedSampleLength();
+        }
+        if (track.waitingForDolbyVisionElAnalysis) {
+          if (allowLateFelDowngrade
+              && dolbyVisionSampleTransformer.consumePendingFelFallbackFormatDowngrade(
+                  track.number)) {
+            applyDolbyVisionFelFallback(track);
+            output.format(checkNotNull(track.format));
+          } else if (!isBlockGroup
+              && !dolbyVisionSampleTransformer.wantsMoreProfile7FelSamples(track.number)) {
+            disarmDolbyVisionFelAnalysis(
+                track,
+                /* clearRpuInspect= */ !dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection(
+                    track.number));
+          }
         }
       } catch (RuntimeException e) {
         Log.w(TAG, "DolbyVisionSampleTransformer.transformHevcSample failed: " + e.getMessage());
@@ -2382,7 +2708,7 @@ public class MatroskaExtractor implements Extractor {
           track.isHevc
               && track.dolbyVisionRpuSamplesToInspect > 0
               && dolbyVisionSampleTransformer != null
-              && dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection()
+              && dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection(track.number)
               && !track.hasContentEncryption
               && zlibSampleSource == null
               && sampleStrippedBytes.limit() == 0;
@@ -2419,7 +2745,7 @@ public class MatroskaExtractor implements Extractor {
               sampleBytesRead += rpuNal.length;
               try {
                 if (dolbyVisionSampleTransformer.onDolbyVisionRpuNal(
-                    rpuNal, track.dolbyVisionConfigBytes)) {
+                    track.number, rpuNal, track.dolbyVisionConfigBytes)) {
                   inspectedRpuInSample = true;
                   track.dolbyVisionRpuSamplesToInspect = 0;
                 }
@@ -2660,7 +2986,16 @@ public class MatroskaExtractor implements Extractor {
     samplePartitionCount = 0;
     sampleSignalByte = (byte) 0;
     sampleInitializationVectorRead = false;
+    deferSupplementalMainSampleSizePrefix = false;
     sampleStrippedBytes.reset(/* limit= */ 0);
+    sampleSawVclLayer0 = false;
+    sampleRpuEmitted = false;
+    sampleSeenEos = false;
+    sampleSeenEob = false;
+    if (hdr10PlusActiveSession != null) {
+      hdr10PlusActiveSession.resetAccessUnit();
+      hdr10PlusActiveSession = null;
+    }
   }
 
   private void writeSubtitleSampleData(ExtractorInput input, byte[] samplePrefix, int size)
@@ -3165,6 +3500,812 @@ public class MatroskaExtractor implements Extractor {
     track.waitingForDtsAnalysis = false;
   }
 
+  /**
+   * Opt-in best-effort inspection of leading Dolby Vision Profile 7 blocks before track formats
+   * are published. Isolated from {@link #analyzePendingDtsTracksEarly} so DTS-only and
+   * DV7-FEL-OFF streams incur zero extra peek overhead or behavior changes. Never consumes input;
+   * always resets the peek position and releases {@link #earlyDoviScanBuffer} on exit.
+   */
+  private void analyzePendingDolbyVisionTracksEarly(ExtractorInput input) {
+    if (!hasEarlyScannableDolbyVisionElTrack()) {
+      return;
+    }
+    int scanBudget = MAX_EARLY_DOVI_SCAN_BYTES;
+    long inputLength = input.getLength();
+    if (inputLength != C.LENGTH_UNSET) {
+      long remaining = inputLength - input.getPosition();
+      if (remaining <= 0) {
+        return;
+      }
+      scanBudget = (int) Math.min(scanBudget, remaining);
+    }
+    earlyDoviScanBuffer = new byte[EARLY_DOVI_SCAN_BUFFER_INITIAL_BYTES];
+    earlyDoviScanBufferFilled = 0;
+    try {
+      input.resetPeekPosition();
+      scanDolbyVisionElementSequence(input, 0, scanBudget, /* depth= */ 0);
+    } catch (IOException | RuntimeException e) {
+      Log.w(TAG, "Early DV7 FEL analysis aborted, keeping provisional format: " + e.getMessage());
+    } finally {
+      earlyDoviScanBuffer = null;
+      earlyDoviScanBufferFilled = 0;
+      if (dolbyVisionSampleTransformer != null) {
+        for (int i = 0; i < tracks.size(); i++) {
+          Track track = tracks.valueAt(i);
+          if (track.waitingForDolbyVisionElAnalysis) {
+            try {
+              dolbyVisionSampleTransformer.resetEarlyProfile7FelInspection(track.number);
+            } catch (RuntimeException ignored) {
+              // Late sample-time fallback will still inspect samples.
+            }
+          }
+        }
+      }
+      try {
+        input.resetPeekPosition();
+      } catch (RuntimeException ignored) {
+        // Nothing to reset.
+      }
+    }
+  }
+
+  private boolean hasEarlyScannableDolbyVisionElTrack() {
+    for (int i = 0; i < tracks.size(); i++) {
+      Track track = tracks.valueAt(i);
+      if (track.canEarlyScanDolbyVisionEl()
+          && track.earlyDolbyVisionElBlocksScanned < MAX_EARLY_DOVI_BLOCKS_TO_SCAN) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean ensureDoviScanBytes(ExtractorInput input, int neededLength) throws IOException {
+    if (earlyDoviScanBuffer == null) {
+      return false;
+    }
+    if (neededLength <= earlyDoviScanBufferFilled) {
+      return true;
+    }
+    if (neededLength > MAX_EARLY_DOVI_SCAN_BYTES) {
+      return false;
+    }
+    if (earlyDoviScanBuffer.length < neededLength) {
+      int newSize = earlyDoviScanBuffer.length;
+      while (newSize < neededLength) {
+        newSize = Math.min(newSize * 2, MAX_EARLY_DOVI_SCAN_BYTES);
+      }
+      earlyDoviScanBuffer = Arrays.copyOf(earlyDoviScanBuffer, newSize);
+    }
+    int delta = neededLength - earlyDoviScanBufferFilled;
+    if (!input.peekFully(earlyDoviScanBuffer, earlyDoviScanBufferFilled, delta, true)) {
+      return false;
+    }
+    earlyDoviScanBufferFilled = neededLength;
+    return true;
+  }
+
+  private static boolean isTopLevelSegmentElementId(long id) {
+    return id == ID_EBML
+        || id == ID_SEGMENT
+        || id == ID_SEEK_HEAD
+        || id == ID_SEGMENT_INFO
+        || id == ID_TRACKS
+        || id == ID_CLUSTER
+        || id == ID_CUES
+        || id == 0x1941A469L // Attachments
+        || id == 0x1043A770L // Chapters
+        || id == 0x1254C367L; // Tags
+  }
+
+  /**
+   * Walks a sequence of EBML elements starting at {@code cursor} (a peek offset), descending into
+   * clusters (depth 1) and block groups (depth 2) to analyze in-band Dolby Vision Profile 7
+   * blocks. Returns the updated cursor so unknown-size clusters never recurse on sibling clusters.
+   */
+  private int scanDolbyVisionElementSequence(
+      ExtractorInput input, int cursor, int sequenceEnd, int depth) throws IOException {
+    while (cursor < sequenceEnd && hasEarlyScannableDolbyVisionElTrack()) {
+      int prevCursor = cursor;
+      if (!ensureDoviScanBytes(input, cursor + 1)) {
+        return sequenceEnd;
+      }
+      byte[] buf = checkNotNull(earlyDoviScanBuffer);
+      int idLength = ebmlVintLength(buf[cursor] & 0xFF);
+      if (idLength == 0 || idLength > 4 || cursor + idLength >= sequenceEnd) {
+        return sequenceEnd;
+      }
+      if (!ensureDoviScanBytes(input, cursor + idLength + 1)) {
+        return sequenceEnd;
+      }
+      buf = checkNotNull(earlyDoviScanBuffer);
+      long id = readEbmlElementIdFrom(buf, cursor, idLength);
+      if (depth > 0 && isTopLevelSegmentElementId(id)) {
+        return cursor;
+      }
+      int sizeOffset = cursor + idLength;
+      int sizeLength = ebmlVintLength(buf[sizeOffset] & 0xFF);
+      if (sizeLength == 0 || sizeOffset + sizeLength > sequenceEnd) {
+        return sequenceEnd;
+      }
+      if (!ensureDoviScanBytes(input, sizeOffset + sizeLength)) {
+        return sequenceEnd;
+      }
+      buf = checkNotNull(earlyDoviScanBuffer);
+      long dataSize = readEbmlVintValueFrom(buf, sizeOffset, sizeLength);
+      boolean unknownSize = dataSize == (1L << (7 * sizeLength)) - 1;
+      int dataStart = sizeOffset + sizeLength;
+      long dataEndLong = unknownSize ? Long.MAX_VALUE : (long) dataStart + dataSize;
+      boolean elementTruncated = !unknownSize && dataEndLong > sequenceEnd;
+      int dataEnd = dataEndLong > sequenceEnd ? sequenceEnd : (int) dataEndLong;
+
+      if (id == ID_CLUSTER && depth == 0) {
+        int nextCursor = scanDolbyVisionElementSequence(input, dataStart, dataEnd, /* depth= */ 1);
+        cursor = unknownSize ? nextCursor : dataEnd;
+      } else if (id == ID_BLOCK_GROUP && depth <= 1) {
+        scanDolbyVisionElementSequence(input, dataStart, dataEnd, /* depth= */ 2);
+        cursor = unknownSize ? sequenceEnd : dataEnd;
+      } else if (id == ID_SIMPLE_BLOCK || id == ID_BLOCK) {
+        analyzeEarlyDolbyVisionBlock(input, dataStart, dataEnd, elementTruncated);
+        if (unknownSize) {
+          return sequenceEnd;
+        }
+        cursor = dataEnd;
+      } else {
+        if (unknownSize) {
+          return sequenceEnd;
+        }
+        cursor = dataEnd;
+      }
+      if (cursor <= prevCursor) {
+        return sequenceEnd;
+      }
+    }
+    return cursor;
+  }
+
+  private void analyzeEarlyDolbyVisionBlock(
+      ExtractorInput input, int dataStart, int dataEnd, boolean truncated) throws IOException {
+    if (truncated || dataEnd <= dataStart || !ensureDoviScanBytes(input, dataStart + 1)) {
+      return;
+    }
+    byte[] buf = checkNotNull(earlyDoviScanBuffer);
+    int trackNumberLength = ebmlVintLength(buf[dataStart] & 0xFF);
+    if (trackNumberLength == 0
+        || dataStart + trackNumberLength > dataEnd
+        || !ensureDoviScanBytes(input, dataStart + trackNumberLength)) {
+      return;
+    }
+    buf = checkNotNull(earlyDoviScanBuffer);
+    int trackNumber = (int) readEbmlVintValueFrom(buf, dataStart, trackNumberLength);
+    Track track = tracks.get(trackNumber);
+    if (track != null && track.canEarlyScanDolbyVisionEl()) {
+      analyzeDolbyVisionBlockForTrack(input, track, dataStart, dataEnd);
+    }
+  }
+
+  /**
+   * Parses the header of an unlaced SimpleBlock/Block inside {@link #earlyDoviScanBuffer} and
+   * ensures its payload bytes are buffered. Returns {@code ((long) payloadStart << 32) |
+   * (payloadSize & 0xFFFFFFFFL)}, or {@code -1L} if laced, oversized, or unreadable.
+   */
+  private long findUnlacedDoviBlockPayloadRange(
+      ExtractorInput input, Track track, int dataStart, int dataEnd) throws IOException {
+    if (dataEnd <= dataStart || !ensureDoviScanBytes(input, dataStart + 1)) {
+      return -1L;
+    }
+    byte[] buf = checkNotNull(earlyDoviScanBuffer);
+    int trackNumberLength = ebmlVintLength(buf[dataStart] & 0xFF);
+    if (trackNumberLength == 0) {
+      return -1L;
+    }
+    int headerEnd = dataStart + trackNumberLength + 3;
+    if (headerEnd > dataEnd || !ensureDoviScanBytes(input, headerEnd)) {
+      return -1L;
+    }
+    buf = checkNotNull(earlyDoviScanBuffer);
+    int flags = buf[dataStart + trackNumberLength + 2] & 0xFF;
+    if (((flags & 0x06) >> 1) != LACING_NONE) {
+      return -1L;
+    }
+    int payloadStart = headerEnd;
+    int payloadSize = dataEnd - payloadStart;
+    if (payloadSize <= track.nalUnitLengthFieldLength || payloadSize > MAX_EARLY_DOVI_BLOCK_BYTES) {
+      return -1L;
+    }
+    if (!ensureDoviScanBytes(input, dataEnd)) {
+      return -1L;
+    }
+    return (((long) payloadStart) << 32) | (payloadSize & 0xFFFFFFFFL);
+  }
+
+  private void analyzeDolbyVisionBlockForTrack(
+      ExtractorInput input, Track track, int dataStart, int dataEnd) throws IOException {
+    if (!track.canEarlyScanDolbyVisionEl()
+        || track.earlyDolbyVisionElBlocksScanned >= MAX_EARLY_DOVI_BLOCKS_TO_SCAN) {
+      return;
+    }
+    long payloadRange = findUnlacedDoviBlockPayloadRange(input, track, dataStart, dataEnd);
+    if (payloadRange < 0) {
+      return;
+    }
+    int payloadStart = (int) (payloadRange >>> 32);
+    int payloadSize = (int) payloadRange;
+    byte[] buf = checkNotNull(earlyDoviScanBuffer);
+    int nalPos = payloadStart;
+    int nalLenSize = track.nalUnitLengthFieldLength;
+    int rpuNalStart = -1;
+    int rpuNalSize = 0;
+    while (nalPos + nalLenSize <= dataEnd) {
+      int nalSize = 0;
+      for (int i = 0; i < nalLenSize; i++) {
+        nalSize = (nalSize << 8) | (buf[nalPos + i] & 0xFF);
+      }
+      nalPos += nalLenSize;
+      if (nalSize <= 0 || nalSize > dataEnd - nalPos) {
+        break;
+      }
+      int nalType = (buf[nalPos] >> 1) & 0x3F;
+      if (rpuNalStart < 0 && nalType == 62 && nalSize >= 2 && nalSize <= MAX_DOVI_RPU_NAL_SIZE) {
+        rpuNalStart = nalPos;
+        rpuNalSize = nalSize;
+      }
+      nalPos += nalSize;
+    }
+    int hdr10PlusState =
+        dolbyVisionSampleTransformer != null
+            ? dolbyVisionSampleTransformer.inspectHdr10PlusSei(
+                buf, payloadStart, payloadSize, nalLenSize)
+            : DolbyVisionSampleTransformer.HDR10_PLUS_STATE_UNKNOWN;
+    if (rpuNalStart >= 0) {
+      byte[] rpuNal = Arrays.copyOfRange(buf, rpuNalStart, rpuNalStart + rpuNalSize);
+      handleEarlyDolbyVisionRpuBytes(track, rpuNal, hdr10PlusState);
+      return;
+    }
+    if (hdr10PlusState == DolbyVisionSampleTransformer.HDR10_PLUS_STATE_PRESENT) {
+      handleEarlyDolbyVisionRpuBytes(track, new byte[0], hdr10PlusState);
+      return;
+    }
+    track.earlyDolbyVisionElBlocksScanned++;
+  }
+
+  private void handleEarlyDolbyVisionRpuBytes(
+      Track track, byte[] rpuNalData, int hdr10PlusSeiState) {
+    if (dolbyVisionSampleTransformer == null || !track.waitingForDolbyVisionElAnalysis) {
+      return;
+    }
+    track.earlyDolbyVisionElBlocksScanned++;
+    int decision;
+    try {
+      decision =
+          dolbyVisionSampleTransformer.evaluateProfile7FelFallback(
+              track.number, rpuNalData, track.dolbyVisionConfigBytes, hdr10PlusSeiState);
+    } catch (RuntimeException e) {
+      Log.w(
+          TAG,
+          "DolbyVisionSampleTransformer.evaluateProfile7FelFallback failed: " + e.getMessage());
+      return;
+    }
+    if (decision == DolbyVisionSampleTransformer.FEL_FALLBACK_APPLY) {
+      applyDolbyVisionFelFallback(track);
+    } else if (decision == DolbyVisionSampleTransformer.FEL_FALLBACK_KEEP_DV) {
+      boolean clearRpuInspect =
+          !dolbyVisionSampleTransformer.needsDolbyVisionRpuInspection(track.number);
+      disarmDolbyVisionFelAnalysis(track, clearRpuInspect);
+    }
+  }
+
+  private void disarmDolbyVisionFelAnalysis(Track track, boolean clearRpuInspect) {
+    track.waitingForDolbyVisionElAnalysis = false;
+    if (clearRpuInspect) {
+      track.dolbyVisionRpuSamplesToInspect = 0;
+    }
+    if (dolbyVisionSampleTransformer != null) {
+      try {
+        dolbyVisionSampleTransformer.disarmProfile7FelFallback(track.number);
+      } catch (RuntimeException ignored) {
+        // Ignore transformer disarm failure.
+      }
+    }
+  }
+
+  private static void applyDolbyVisionFelFallback(Track track) {
+    if (track.format != null) {
+      track.format =
+          track.format
+              .buildUpon()
+              .setSampleMimeType(MimeTypes.VIDEO_H265)
+              .setCodecs(track.hevcBaseLayerCodecsString)
+              .build();
+    }
+    track.requiresDolbyVisionTransform = true;
+    track.waitingForDolbyVisionElAnalysis = false;
+    track.dolbyVisionRpuSamplesToInspect = 0;
+  }
+
+  // ── HDR10+ to Dolby Vision Profile 8.1 (opt-in, unlaced MKV without block additions) ──
+
+  private static int rawIsoValue(long value) {
+    return value < 0 || value > 0xFFFF ? 0xFFFF : (int) value;
+  }
+
+  /**
+   * Re-applies an existing promotion decision to a re-read TrackEntry before its format is
+   * published, so a promoted track never goes back to (or provisionally shows) HEVC.
+   */
+  private void applyPersistedHdr10PlusDecision(Track track) {
+    if (hdr10PlusToDv81Config == null) {
+      return;
+    }
+    Hdr10PlusDv81TrackDecision decision = hdr10PlusDecisions.get(track.number);
+    if (decision == null) {
+      return;
+    }
+    track.hdr10PlusDecided = true;
+    Hdr10PlusDv81TrackSession session = decision.getSession();
+    if (session == null || !track.isHevc) {
+      return;
+    }
+    Format published = session.getLastPublishedFormat();
+    if (published != null) {
+      track.format = published;
+    }
+    markHdr10PlusPromoted(track, session);
+  }
+
+  private static void markHdr10PlusPromoted(Track track, Hdr10PlusDv81TrackSession session) {
+    track.hdr10PlusSession = session;
+    track.hdr10PlusDecided = true;
+    // The promoted path never goes through shouldTransform()/transformHevcSample().
+    track.requiresDolbyVisionTransform = false;
+    track.waitingForDolbyVisionElAnalysis = false;
+    track.dolbyVisionRpuSamplesToInspect = 0;
+    // Alternative transfer SEIs were validated as PQ by the early peek.
+    track.hevcAlternativeTransferSamplesToCheck = 0;
+  }
+
+  /**
+   * Opt-in, best-effort HDR10+ inspection of the hvcC CSD and the first one or two unlaced
+   * blocks of each candidate track, deciding PROMOTED or REJECTED_HEVC before formats are
+   * published. Never propagates an exception (Tracks would otherwise never finish) and always
+   * resets the peek position.
+   */
+  private void analyzePendingHdr10PlusTracksEarly(ExtractorInput input) {
+    if (hdr10PlusToDv81Config == null) {
+      return;
+    }
+    SparseArray<Hdr10PlusDv81Candidate> candidates = new SparseArray<>();
+    for (int i = 0; i < tracks.size(); i++) {
+      Track track = tracks.valueAt(i);
+      if (track.type != C.TRACK_TYPE_VIDEO
+          || !track.isHevc
+          || track.hdr10PlusDecided
+          || track.format == null
+          || hdr10PlusDecisions.get(track.number) != null) {
+        continue;
+      }
+      Hdr10PlusDv81Candidate candidate;
+      try {
+        candidate = buildHdr10PlusCandidate(track);
+        if (!candidate.isRejected()) {
+          Hdr10PlusDv81Promoter.INSTANCE.inspectCodecSpecificData(candidate);
+        }
+      } catch (RuntimeException e) {
+        decideHdr10PlusRejected(track, "candidate inspection failed: " + e);
+        continue;
+      }
+      String rejectReason = candidate.getRejectReason();
+      if (rejectReason != null) {
+        candidate.setDecided(true);
+        decideHdr10PlusRejected(track, rejectReason);
+      } else {
+        candidates.put(track.number, candidate);
+      }
+    }
+    if (candidates.size() == 0) {
+      return;
+    }
+    hdr10PlusCandidates = candidates;
+    int scanBudget = MAX_EARLY_DOVI_SCAN_BYTES;
+    long inputLength = input.getLength();
+    if (inputLength != C.LENGTH_UNSET) {
+      scanBudget = (int) Math.max(0L, Math.min(scanBudget, inputLength - input.getPosition()));
+    }
+    earlyDoviScanBuffer = new byte[EARLY_DOVI_SCAN_BUFFER_INITIAL_BYTES];
+    earlyDoviScanBufferFilled = 0;
+    try {
+      input.resetPeekPosition();
+      if (scanBudget > 0) {
+        scanHdr10PlusElementSequence(input, 0, scanBudget, /* depth= */ 0);
+      }
+    } catch (Exception e) {
+      // IOException (incl. InterruptedIOException on cancellation), RuntimeException or a decoder
+      // query failure: stop now; undecided tracks stay HEVC.
+      android.util.Log.w(TAG, "Early HDR10+ analysis aborted, keeping HEVC: " + e);
+    } finally {
+      earlyDoviScanBuffer = null;
+      earlyDoviScanBufferFilled = 0;
+      hdr10PlusCandidates = null;
+      for (int i = 0; i < candidates.size(); i++) {
+        Hdr10PlusDv81Candidate candidate = candidates.valueAt(i);
+        if (candidate.getDecided()) {
+          continue;
+        }
+        candidate.setDecided(true);
+        Track track = tracks.get(candidate.getTrackNumber());
+        if (track != null) {
+          String reason = candidate.getRejectReason();
+          decideHdr10PlusRejected(
+              track, reason != null ? reason : "no inspectable block within the early scan budget");
+        }
+      }
+      try {
+        input.resetPeekPosition();
+      } catch (RuntimeException ignored) {
+        // Nothing to reset.
+      }
+    }
+  }
+
+  private static Hdr10PlusDv81Candidate buildHdr10PlusCandidate(Track track) {
+    Format format = checkNotNull(track.format);
+    Hdr10StaticMetadataInput staticInput =
+        new Hdr10StaticMetadataInput(
+            track.hasEbmlMaxMasteringLuminance ? Float.valueOf(track.maxMasteringLuminance) : null,
+            track.hasEbmlMinMasteringLuminance ? Float.valueOf(track.minMasteringLuminance) : null,
+            track.ebmlMaxCll >= 0 ? Long.valueOf(track.ebmlMaxCll) : null,
+            track.ebmlMaxFall >= 0 ? Long.valueOf(track.ebmlMaxFall) : null,
+            /* seiMasteringDisplay= */ null,
+            /* seiContentLightLevel= */ null);
+    return new Hdr10PlusDv81Candidate(
+        track.number,
+        track.nalUnitLengthFieldLength,
+        format,
+        format.initializationData,
+        track.width,
+        track.height,
+        track.defaultSampleDurationNsLong,
+        track.hevcBitdepthLuma,
+        track.hevcBitdepthChroma,
+        track.ebmlColorPrimaries,
+        track.ebmlColorTransfer,
+        track.ebmlColorRange,
+        track.ebmlMatrixCoefficients,
+        staticInput,
+        track.isHevc,
+        track.hasContentEncryption,
+        track.contentCompressionAlgorithm != CONTENT_COMPRESSION_NONE,
+        track.sampleStrippedBytes != null,
+        track.maxBlockAdditionIdRaw,
+        track.hasOriginalDolbyVisionSignaling);
+  }
+
+  private void decideHdr10PlusRejected(Track track, String reason) {
+    hdr10PlusDecisions.put(
+        track.number, Hdr10PlusDv81TrackDecision.Companion.rejected(track.number, reason));
+    track.hdr10PlusDecided = true;
+    Hdr10PlusDv81Promoter.INSTANCE.logRejected(track.number, reason);
+    DolbyVisionConversionStats.INSTANCE.recordHdr10PlusToDv81Rejected(
+        checkNotNull(hdr10PlusToDv81Config).getStatsGeneration(), track.number, reason);
+  }
+
+  @RequiresNonNull("#1.output")
+  private void decideHdr10PlusCandidate(Track track, Hdr10PlusDv81Candidate candidate) {
+    candidate.setDecided(true);
+    Hdr10PlusDv81TrackDecision decision;
+    try {
+      decision = Hdr10PlusDv81Promoter.INSTANCE.promote(candidate, checkNotNull(hdr10PlusToDv81Config));
+    } catch (RuntimeException e) {
+      decideHdr10PlusRejected(track, "promotion failed: " + e);
+      return;
+    }
+    Hdr10PlusDv81TrackSession session = decision.getSession();
+    if (session == null) {
+      String reason = decision.getReason();
+      decideHdr10PlusRejected(track, reason != null ? reason : "rejected");
+      return;
+    }
+    hdr10PlusDecisions.put(track.number, decision);
+    track.format = checkNotNull(session.getLastPublishedFormat());
+    markHdr10PlusPromoted(track, session);
+    // Publish now: with a nested SeekHead and no Cues the formats are not published later.
+    track.output.format(track.format);
+    DolbyVisionConversionStats.INSTANCE.recordHdr10PlusToDv81Promoted(
+        session.getStatsGeneration(),
+        track.number,
+        track.format.codecs,
+        session.getPreCheck().getDecoderName(),
+        session.getPreCheck().getDecoderCodecMimeType(),
+        session.getStaticMetadata().getSourceMinPq()
+            + "/"
+            + session.getStaticMetadata().getSourceMaxPq()
+            + " (min "
+            + session.getStaticMetadata().getMinMasteringSource()
+            + ", max "
+            + session.getStaticMetadata().getMaxMasteringSource()
+            + ")");
+  }
+
+  private boolean hasPendingHdr10PlusCandidate() {
+    SparseArray<Hdr10PlusDv81Candidate> candidates = hdr10PlusCandidates;
+    if (candidates == null) {
+      return false;
+    }
+    for (int i = 0; i < candidates.size(); i++) {
+      if (!candidates.valueAt(i).getDecided()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Same bounded walk as {@link #scanDolbyVisionElementSequence}, for HDR10+ candidates. */
+  private int scanHdr10PlusElementSequence(
+      ExtractorInput input, int cursor, int sequenceEnd, int depth) throws IOException {
+    while (cursor < sequenceEnd && hasPendingHdr10PlusCandidate()) {
+      int prevCursor = cursor;
+      if (!ensureDoviScanBytes(input, cursor + 1)) {
+        return sequenceEnd;
+      }
+      byte[] buf = checkNotNull(earlyDoviScanBuffer);
+      int idLength = ebmlVintLength(buf[cursor] & 0xFF);
+      if (idLength == 0 || idLength > 4 || cursor + idLength >= sequenceEnd) {
+        return sequenceEnd;
+      }
+      if (!ensureDoviScanBytes(input, cursor + idLength + 1)) {
+        return sequenceEnd;
+      }
+      buf = checkNotNull(earlyDoviScanBuffer);
+      long id = readEbmlElementIdFrom(buf, cursor, idLength);
+      if (depth > 0 && isTopLevelSegmentElementId(id)) {
+        return cursor;
+      }
+      int sizeOffset = cursor + idLength;
+      int sizeLength = ebmlVintLength(buf[sizeOffset] & 0xFF);
+      if (sizeLength == 0 || sizeOffset + sizeLength > sequenceEnd) {
+        return sequenceEnd;
+      }
+      if (!ensureDoviScanBytes(input, sizeOffset + sizeLength)) {
+        return sequenceEnd;
+      }
+      buf = checkNotNull(earlyDoviScanBuffer);
+      long dataSize = readEbmlVintValueFrom(buf, sizeOffset, sizeLength);
+      boolean unknownSize = dataSize == (1L << (7 * sizeLength)) - 1;
+      int dataStart = sizeOffset + sizeLength;
+      long dataEndLong = unknownSize ? Long.MAX_VALUE : (long) dataStart + dataSize;
+      boolean elementTruncated = !unknownSize && dataEndLong > sequenceEnd;
+      int dataEnd = dataEndLong > sequenceEnd ? sequenceEnd : (int) dataEndLong;
+
+      if (id == ID_CLUSTER && depth == 0) {
+        int nextCursor = scanHdr10PlusElementSequence(input, dataStart, dataEnd, /* depth= */ 1);
+        cursor = unknownSize ? nextCursor : dataEnd;
+      } else if (id == ID_BLOCK_GROUP && depth <= 1) {
+        scanHdr10PlusElementSequence(input, dataStart, dataEnd, /* depth= */ 2);
+        cursor = unknownSize ? sequenceEnd : dataEnd;
+      } else if (id == ID_SIMPLE_BLOCK || id == ID_BLOCK) {
+        analyzeEarlyHdr10PlusBlock(input, dataStart, dataEnd, elementTruncated);
+        if (unknownSize) {
+          return sequenceEnd;
+        }
+        cursor = dataEnd;
+      } else {
+        if (unknownSize) {
+          return sequenceEnd;
+        }
+        cursor = dataEnd;
+      }
+      if (cursor <= prevCursor) {
+        return sequenceEnd;
+      }
+    }
+    return cursor;
+  }
+
+  private void analyzeEarlyHdr10PlusBlock(
+      ExtractorInput input, int dataStart, int dataEnd, boolean truncated) throws IOException {
+    if (dataEnd <= dataStart || !ensureDoviScanBytes(input, dataStart + 1)) {
+      return;
+    }
+    byte[] buf = checkNotNull(earlyDoviScanBuffer);
+    int trackNumberLength = ebmlVintLength(buf[dataStart] & 0xFF);
+    int headerEnd = dataStart + trackNumberLength + 3;
+    if (trackNumberLength == 0 || headerEnd > dataEnd || !ensureDoviScanBytes(input, headerEnd)) {
+      return;
+    }
+    buf = checkNotNull(earlyDoviScanBuffer);
+    int trackNumber = (int) readEbmlVintValueFrom(buf, dataStart, trackNumberLength);
+    SparseArray<Hdr10PlusDv81Candidate> candidates = hdr10PlusCandidates;
+    Hdr10PlusDv81Candidate candidate = candidates == null ? null : candidates.get(trackNumber);
+    Track track = tracks.get(trackNumber);
+    if (candidate == null || candidate.getDecided() || track == null || truncated) {
+      // A block cut by the scan budget cannot be inspected; the track stays undecided.
+      return;
+    }
+    track.assertOutputInitialized();
+    int flags = buf[dataStart + trackNumberLength + 2] & 0xFF;
+    if (((flags & 0x06) >> 1) != LACING_NONE) {
+      candidate.setDecided(true);
+      decideHdr10PlusRejected(track, "laced block");
+      return;
+    }
+    int payloadSize = dataEnd - headerEnd;
+    if (payloadSize <= 0 || payloadSize > MAX_EARLY_DOVI_BLOCK_BYTES) {
+      candidate.setDecided(true);
+      decideHdr10PlusRejected(track, "first block size " + payloadSize + " not inspectable");
+      return;
+    }
+    if (!ensureDoviScanBytes(input, dataEnd)) {
+      return;
+    }
+    buf = checkNotNull(earlyDoviScanBuffer);
+    boolean valid =
+        Hdr10PlusDv81Promoter.INSTANCE.inspectAccessUnit(candidate, buf, headerEnd, payloadSize);
+    candidate.setBlocksScanned(candidate.getBlocksScanned() + 1);
+    if (!valid) {
+      candidate.setDecided(true);
+      String reason = candidate.getRejectReason();
+      decideHdr10PlusRejected(track, reason != null ? reason : "invalid first block");
+    } else if (candidate.getHasEvidence()) {
+      decideHdr10PlusCandidate(track, candidate);
+    } else if (candidate.getBlocksScanned() >= Hdr10PlusDv81Promoter.MAX_EARLY_BLOCKS_TO_SCAN) {
+      candidate.setDecided(true);
+      decideHdr10PlusRejected(track, "no HDR10+ metadata in the first blocks");
+    }
+  }
+
+  /**
+   * Zero-copy, resumable write of one access unit of a promoted track. Each NAL length is peeked
+   * (never consumed before its NAL is handled); SPS and SEI NALs are read atomically into the
+   * session buffer, VCL and other NALs stream straight to the output. ST 2094-40 is removed from
+   * SEIs and a Profile 8.1 RPU (scene_refresh_flag = 1) closes every AU with a base-layer VCL,
+   * before EOS/EOB. All state lives in fields reset per sample, so a retry after an IOException
+   * neither duplicates nor skips bytes, and the RPU is written exactly once.
+   */
+  @RequiresNonNull("#2.output")
+  private void writeHdr10PlusPromotedSampleData(ExtractorInput input, Track track, int size)
+      throws IOException {
+    Hdr10PlusDv81TrackSession session = checkNotNull(track.hdr10PlusSession);
+    hdr10PlusActiveSession = session;
+    TrackOutput output = track.output;
+    int lengthSize = track.nalUnitLengthFieldLength;
+    while (sampleBytesRead < size) {
+      if (sampleCurrentNalBytesRemaining > 0) {
+        int bytesWritten = writeToOutput(input, output, sampleCurrentNalBytesRemaining);
+        sampleBytesRead += bytesWritten;
+        sampleBytesWritten += bytesWritten;
+        sampleCurrentNalBytesRemaining -= bytesWritten;
+        continue;
+      }
+      int remaining = size - sampleBytesRead;
+      if (remaining < lengthSize) {
+        throw session.failure("truncated NAL length field", /* cause= */ null);
+      }
+      try {
+        input.peekFully(hdr10PlusNalPeek, 0, lengthSize);
+      } finally {
+        input.resetPeekPosition();
+      }
+      long nalSize = 0;
+      for (int i = 0; i < lengthSize; i++) {
+        nalSize = (nalSize << 8) | (hdr10PlusNalPeek[i] & 0xFF);
+      }
+      if (nalSize == 0) {
+        // Served from the peek buffer: no I/O between the skip and the counter update.
+        input.skipFully(lengthSize);
+        sampleBytesRead += lengthSize;
+        continue;
+      }
+      if (nalSize == 1 || nalSize > remaining - lengthSize) {
+        throw session.failure("invalid NAL length " + nalSize, /* cause= */ null);
+      }
+      try {
+        input.peekFully(hdr10PlusNalPeek, 0, lengthSize + 2);
+      } finally {
+        input.resetPeekPosition();
+      }
+      int nalType = (hdr10PlusNalPeek[lengthSize] >> 1) & 0x3F;
+      int layerId =
+          ((hdr10PlusNalPeek[lengthSize] & 0x01) << 5)
+              | ((hdr10PlusNalPeek[lengthSize + 1] >> 3) & 0x1F);
+      int nalLength = (int) nalSize;
+      if (sampleSeenEob) {
+        throw session.failure("NAL after end of bitstream", /* cause= */ null);
+      }
+      if (sampleSeenEos && nalType != HEVC_NAL_EOB) {
+        throw session.failure("NAL after end of sequence", /* cause= */ null);
+      }
+      if (layerId > 0) {
+        throw session.failure(
+            "NAL " + nalType + " with nuh_layer_id " + layerId, /* cause= */ null);
+      }
+      if (nalType == HEVC_NAL_UNSPEC62 || nalType == HEVC_NAL_UNSPEC63) {
+        throw session.failure("NAL " + nalType + " in a promoted track", /* cause= */ null);
+      }
+      if (nalType == HEVC_NAL_EOS || nalType == HEVC_NAL_EOB) {
+        input.skipFully(lengthSize);
+        sampleBytesRead += lengthSize;
+        emitHdr10PlusRpuIfPending(session, output);
+        if (nalType == HEVC_NAL_EOS) {
+          sampleSeenEos = true;
+        } else {
+          sampleSeenEob = true;
+        }
+        writeNalStartCode(output);
+        sampleCurrentNalBytesRemaining = nalLength;
+        continue;
+      }
+      if (nalType == HEVC_NAL_SPS
+          || nalType == HEVC_NAL_PREFIX_SEI
+          || nalType == HEVC_NAL_SUFFIX_SEI) {
+        if (nalLength > Hdr10PlusSeiParser.MAX_SEI_NAL_BYTES) {
+          throw session.failure("NAL " + nalType + " larger than 64 KiB", /* cause= */ null);
+        }
+        byte[] nalBuffer = session.ensureNalBufferCapacity(lengthSize + nalLength);
+        input.readFully(nalBuffer, 0, lengthSize + nalLength);
+        sampleBytesRead += lengthSize + nalLength;
+        if (nalType == HEVC_NAL_SPS) {
+          try {
+            session.checkInBandSps(nalBuffer, lengthSize, nalLength);
+          } catch (RuntimeException e) {
+            throw session.failure("SPS validation failed", e);
+          }
+          writeHdr10PlusNal(output, nalBuffer, lengthSize, nalLength);
+        } else {
+          int filterResult;
+          try {
+            filterResult = session.processSeiNal(nalBuffer, lengthSize, nalLength);
+          } catch (RuntimeException e) {
+            throw session.failure("SEI processing failed", e);
+          }
+          if (filterResult == HevcHdr10PlusStripper.STRICT_FILTER_KEEP) {
+            writeHdr10PlusNal(output, nalBuffer, lengthSize, nalLength);
+          } else if (filterResult > 0) {
+            writeHdr10PlusNal(output, session.getFilteredBuffer(), 0, filterResult);
+          }
+          // STRICT_FILTER_DROP: the NAL only carried ST 2094-40 and is omitted.
+        }
+        continue;
+      }
+      input.skipFully(lengthSize);
+      sampleBytesRead += lengthSize;
+      if (nalType < 32) {
+        sampleSawVclLayer0 = true;
+      }
+      writeNalStartCode(output);
+      sampleCurrentNalBytesRemaining = nalLength;
+    }
+    emitHdr10PlusRpuIfPending(session, output);
+  }
+
+  private void emitHdr10PlusRpuIfPending(Hdr10PlusDv81TrackSession session, TrackOutput output)
+      throws IOException {
+    if (!sampleSawVclLayer0 || sampleRpuEmitted) {
+      return;
+    }
+    int rpuLength;
+    try {
+      rpuLength = session.buildAccessUnitRpu();
+    } catch (RuntimeException e) {
+      throw session.failure("RPU serialization failed", e);
+    }
+    writeHdr10PlusNal(output, session.rpuBuffer(), 0, rpuLength);
+    sampleRpuEmitted = true;
+  }
+
+  private void writeNalStartCode(TrackOutput output) {
+    nalStartCode.setPosition(0);
+    output.sampleData(nalStartCode, 4);
+    sampleBytesWritten += 4;
+  }
+
+  private void writeHdr10PlusNal(TrackOutput output, byte[] data, int offset, int length) {
+    writeNalStartCode(output);
+    hdr10PlusScratch.reset(data, offset + length);
+    hdr10PlusScratch.setPosition(offset);
+    output.sampleData(hdr10PlusScratch, length);
+    sampleBytesWritten += length;
+  }
+
   private static int ebmlVintLength(int firstByte) {
     int mask = 0x80;
     for (int length = 1; length <= 8; length++) {
@@ -3177,18 +4318,26 @@ public class MatroskaExtractor implements Extractor {
   }
 
   private long readEbmlElementId(int offset, int length) {
-    long value = 0;
-    for (int i = 0; i < length; i++) {
-      value = (value << 8) | (earlyDtsScanBuffer[offset + i] & 0xFF);
-    }
-    return value;
+    return readEbmlElementIdFrom(earlyDtsScanBuffer, offset, length);
   }
 
   /** Reads an EBML variable-size integer value with the marker bit stripped. */
   private long readEbmlVintValue(int offset, int length) {
-    long value = earlyDtsScanBuffer[offset] & (0xFF >>> length);
+    return readEbmlVintValueFrom(earlyDtsScanBuffer, offset, length);
+  }
+
+  private static long readEbmlElementIdFrom(byte[] buffer, int offset, int length) {
+    long value = 0;
+    for (int i = 0; i < length; i++) {
+      value = (value << 8) | (buffer[offset + i] & 0xFF);
+    }
+    return value;
+  }
+
+  private static long readEbmlVintValueFrom(byte[] buffer, int offset, int length) {
+    long value = buffer[offset] & (0xFF >>> length);
     for (int i = 1; i < length; i++) {
-      value = (value << 8) | (earlyDtsScanBuffer[offset + i] & 0xFF);
+      value = (value << 8) | (buffer[offset + i] & 0xFF);
     }
     return value;
   }
@@ -3489,10 +4638,43 @@ public class MatroskaExtractor implements Extractor {
     public int nalUnitLengthFieldLength;
     public boolean requiresDolbyVisionTransform;
     public boolean isHevc;
+    @Nullable public String hevcBaseLayerCodecsString;
+    public boolean waitingForDolbyVisionElAnalysis;
+    public int earlyDolbyVisionElBlocksScanned;
     // Leading HEVC samples still to scan for an alternative transfer SEI.
     public int hevcAlternativeTransferSamplesToCheck = MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES;
     // Leading HEVC Dolby Vision samples still eligible for one-shot RPU metadata inspection.
     public int dolbyVisionRpuSamplesToInspect;
+
+    // HDR10+ to Dolby Vision 8.1: raw container values (never turn on hasColorInfo).
+    public long defaultSampleDurationNsLong;
+    /** Original MaxBlockAdditionID (the int field above truncates values of 2^31 and more). */
+    public long maxBlockAdditionIdRaw;
+    public int ebmlColorPrimaries = Format.NO_VALUE;
+    public int ebmlColorTransfer = Format.NO_VALUE;
+    public int ebmlColorRange = Format.NO_VALUE;
+    public int ebmlMatrixCoefficients = Format.NO_VALUE;
+    public boolean hasEbmlMaxMasteringLuminance;
+    public boolean hasEbmlMinMasteringLuminance;
+    public long ebmlMaxCll = Format.NO_VALUE;
+    public long ebmlMaxFall = Format.NO_VALUE;
+    public boolean hasOriginalDolbyVisionSignaling;
+    public int hevcBitdepthLuma = Format.NO_VALUE;
+    public int hevcBitdepthChroma = Format.NO_VALUE;
+    /** Promoted HDR10+ to Dolby Vision 8.1 session, or null. */
+    @Nullable public Hdr10PlusDv81TrackSession hdr10PlusSession;
+    /** Whether an HDR10+ promotion decision exists for this track number. */
+    public boolean hdr10PlusDecided;
+
+    public boolean canEarlyScanDolbyVisionEl() {
+      return waitingForDolbyVisionElAnalysis
+          && isHevc
+          && !hasContentEncryption
+          && contentCompressionAlgorithm == CONTENT_COMPRESSION_NONE
+          && sampleStrippedBytes == null
+          && nalUnitLengthFieldLength >= 1
+          && nalUnitLengthFieldLength <= 4;
+    }
 
     /** Builds the {@link Format} for the track. */
     @RequiresNonNull("codecId")
@@ -3539,6 +4721,8 @@ public class MatroskaExtractor implements Extractor {
           initializationData = hevcConfig.initializationData;
           nalUnitLengthFieldLength = hevcConfig.nalUnitLengthFieldLength;
           codecs = hevcConfig.codecs;
+          hevcBitdepthLuma = hevcConfig.bitdepthLuma;
+          hevcBitdepthChroma = hevcConfig.bitdepthChroma;
           break;
         case CODEC_ID_FOURCC:
           Pair<String, @NullableType List<byte[]>> pair =
@@ -3705,6 +4889,7 @@ public class MatroskaExtractor implements Extractor {
               "Unrecognized codec identifier.", /* cause= */ null);
       }
       @Nullable String hevcCodecsString = codecs;
+      @Nullable String sourceDolbyVisionCodecs = null;
       boolean isDolbyVisionTrack = false;
       if (dolbyVisionConfigBytes != null) {
         @Nullable
@@ -3719,26 +4904,32 @@ public class MatroskaExtractor implements Extractor {
             dolbyVisionConfigBytes = null;
           } else {
           isDolbyVisionTrack = true;
+          sourceDolbyVisionCodecs = dolbyVisionConfig.codecs;
           codecs = dolbyVisionConfig.codecs;
           mimeType = MimeTypes.VIDEO_DOLBY_VISION;
           if (dolbyVisionSampleTransformer != null) {
-            @Nullable
-            String transformedCodecs =
-                    dolbyVisionSampleTransformer.onDolbyVisionCodecString(
-                            codecs, this.dolbyVisionConfigBytes);
-            if (transformedCodecs != null && !transformedCodecs.isEmpty()) {
-              codecs = transformedCodecs;
-            }
-            if (codecs != null) {
-              String lower = codecs.toLowerCase(Locale.ROOT);
-              if (lower.startsWith("hvc1.") || lower.startsWith("hev1.")) {
-                mimeType = MimeTypes.VIDEO_H265;
+            if (dolbyVisionSampleTransformer.isProfile7FelFallbackApplied(trackId)) {
+              mimeType = MimeTypes.VIDEO_H265;
+              codecs = hevcCodecsString;
+            } else {
+              @Nullable
+              String transformedCodecs =
+                  dolbyVisionSampleTransformer.onDolbyVisionCodecString(
+                      trackId, codecs, this.dolbyVisionConfigBytes);
+              if (transformedCodecs != null && !transformedCodecs.isEmpty()) {
+                codecs = transformedCodecs;
               }
-            }
-            if (MimeTypes.VIDEO_DOLBY_VISION.equals(mimeType) && hevcCodecsString != null) {
-              if (DolbyVisionCompatibility.isHdr10BaseLayerModeActive()) {
-                mimeType = MimeTypes.VIDEO_H265;
-                codecs = hevcCodecsString;
+              if (codecs != null) {
+                String lower = codecs.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("hvc1.") || lower.startsWith("hev1.")) {
+                  mimeType = MimeTypes.VIDEO_H265;
+                }
+              }
+              if (MimeTypes.VIDEO_DOLBY_VISION.equals(mimeType) && hevcCodecsString != null) {
+                if (DolbyVisionCompatibility.isHdr10BaseLayerModeActive()) {
+                  mimeType = MimeTypes.VIDEO_H265;
+                  codecs = hevcCodecsString;
+                }
               }
             }
           }
@@ -3751,17 +4942,23 @@ public class MatroskaExtractor implements Extractor {
             || lower.startsWith("dvav.")
             || lower.startsWith("dva1.")) {
           isDolbyVisionTrack = true;
-          @Nullable
-          String transformedCodecs =
-              dolbyVisionSampleTransformer.onDolbyVisionCodecString(codecs, null);
-          if (transformedCodecs != null && !transformedCodecs.isEmpty()) {
-            codecs = transformedCodecs;
-            //Check whether transformer downgraded to HEVC before assuming DV.
-            String tLower = codecs.toLowerCase(Locale.ROOT);
-            if (tLower.startsWith("hvc1.") || tLower.startsWith("hev1.")) {
-              mimeType = MimeTypes.VIDEO_H265;
-            } else {
-              mimeType = MimeTypes.VIDEO_DOLBY_VISION;
+          sourceDolbyVisionCodecs = codecs;
+          if (dolbyVisionSampleTransformer.isProfile7FelFallbackApplied(trackId)) {
+            mimeType = MimeTypes.VIDEO_H265;
+            codecs = hevcCodecsString;
+          } else {
+            @Nullable
+            String transformedCodecs =
+                dolbyVisionSampleTransformer.onDolbyVisionCodecString(trackId, codecs, null);
+            if (transformedCodecs != null && !transformedCodecs.isEmpty()) {
+              codecs = transformedCodecs;
+              // Check whether transformer downgraded to HEVC before assuming DV.
+              String tLower = codecs.toLowerCase(Locale.ROOT);
+              if (tLower.startsWith("hvc1.") || tLower.startsWith("hev1.")) {
+                mimeType = MimeTypes.VIDEO_H265;
+              } else {
+                mimeType = MimeTypes.VIDEO_DOLBY_VISION;
+              }
             }
           }
         }
@@ -3876,6 +5073,18 @@ public class MatroskaExtractor implements Extractor {
           dolbyVisionSampleTransformer != null
               && dolbyVisionSampleTransformer.shouldTransform(codecs, dolbyVisionConfigBytes);
       isHevc = CODEC_ID_H265.equals(codecId);
+      hevcBaseLayerCodecsString = isHevc ? hevcCodecsString : null;
+      waitingForDolbyVisionElAnalysis =
+          isHevc
+              && isDolbyVisionTrack
+              && !hasContentEncryption
+              && MimeTypes.VIDEO_DOLBY_VISION.equals(mimeType)
+              && dolbyVisionSampleTransformer != null
+              && dolbyVisionSampleTransformer.wantsProfile7FelFallback(
+                  trackId,
+                  sourceDolbyVisionCodecs != null ? sourceDolbyVisionCodecs : codecs,
+                  dolbyVisionConfigBytes);
+      earlyDolbyVisionElBlocksScanned = 0;
       dolbyVisionRpuSamplesToInspect =
           (isHevc && isDolbyVisionTrack && dolbyVisionSampleTransformer != null)
               ? MAX_DOVI_RPU_INSPECT_SAMPLES
