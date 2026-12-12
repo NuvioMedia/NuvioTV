@@ -70,6 +70,7 @@ class TrackingSettingsViewModelTest {
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
         val ratings = mockk<TrackingRatings> {
             every { source } returns MutableStateFlow(null)
+            every { rateAfterWatching } returns MutableStateFlow(false)
             every { availableSources(any()) } returns emptyList()
         }
         val viewModel = TrackingSettingsViewModel(controller, settings, mockk(), ratings, trakt, simkl, harness.store, profiles)

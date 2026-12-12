@@ -89,6 +89,7 @@ class TraktSettingsDataStore @Inject constructor(
     private val simklRewatchModeKey = stringPreferencesKey("simkl_rewatch_mode")
     private val simklWatchedThresholdPercentKey = intPreferencesKey("simkl_watched_threshold_percent")
     private val ratingSourceKey = stringPreferencesKey("rating_source")
+    private val rateAfterWatchingKey = booleanPreferencesKey("rate_after_watching")
 
     val continueWatchingDaysCap: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -314,5 +315,17 @@ class TraktSettingsDataStore @Inject constructor(
                 prefs[ratingSourceKey] = source.storageId
             }
         }
+    }
+
+    /**
+     * Whether the details page offers a rating once a movie or an episode has been watched to the end.
+     * Off by default, so finishing something never opens a dialog the user did not ask for.
+     */
+    val rateAfterWatching: StateFlow<Boolean> = profileManager.activeProfileId.flatMapLatest { pid ->
+        factory.get(pid, FEATURE).data.map { prefs -> prefs[rateAfterWatchingKey] ?: false }
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun setRateAfterWatching(enabled: Boolean) {
+        store().edit { prefs -> prefs[rateAfterWatchingKey] = enabled }
     }
 }
