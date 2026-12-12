@@ -204,6 +204,31 @@ class WatchProgressRepositoryProfileIsolationTest {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
+    fun `a local profile with the default source does not wait through the disconnect debounce again`() = runTest {
+        val source = MutableStateFlow(WatchProgressSource.fromStorage(null))
+        val settings = mockk<TraktSettingsDataStore>(relaxed = true) {
+            every { watchProgressSource } returns source
+            every { observeWatchProgressSource(1) } returns source
+        }
+        val trakt = traktProgressProviderMock(MutableStateFlow(false))
+        every { trakt.isAuthenticated } returns MutableStateFlow(false)
+        val repository = testWatchProgressRepository(
+            settings, profileManagerMock(), setOf(trakt), kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        testScheduler.runCurrent()
+        assertEquals(false, repository.progressProviderResolved.value)
+        testScheduler.advanceTimeBy(100L)
+        testScheduler.runCurrent()
+        assertEquals(true, repository.progressProviderResolved.value)
+
+        var loaded: Boolean? = null
+        backgroundScope.launch { loaded = repository.observeRemoteProgressLoaded(1).first() }
+        testScheduler.runCurrent()
+        assertEquals(true, loaded)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
     fun `remote progress for a profile counts as loaded only on that profile's own provider`() = runTest {
         val activeProfile = MutableStateFlow(1)
         val traktLoaded = MutableStateFlow(false)

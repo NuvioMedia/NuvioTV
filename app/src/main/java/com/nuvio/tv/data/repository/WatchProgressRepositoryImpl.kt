@@ -437,11 +437,14 @@ class WatchProgressRepositoryImpl(
 
     /**
      * The progress provider [requestedSource] resolves to: the provider it names while that provider is
-     * connected, else none. None while a provider is named is held back briefly, so a connection that
-     * reads as lost for a moment does not switch to local progress.
+     * connected, else none. Only the active source holds back a disconnect briefly to avoid switching
+     * to local progress. A profile lookup just compares against that state and needn't wait again.
      */
     @OptIn(FlowPreview::class)
-    private fun progressProviderFor(requestedSource: Flow<WatchProgressSource>): Flow<TrackingProgressProvider?> =
+    private fun progressProviderFor(
+        requestedSource: Flow<WatchProgressSource>,
+        debounceDisconnect: Boolean
+    ): Flow<TrackingProgressProvider?> =
         combine(
             requestedSource,
             progressProviderConnections
@@ -449,7 +452,7 @@ class WatchProgressRepositoryImpl(
             val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
                 .providerId
                 ?.let(trackingProgressProviders::provider)
-            val shouldDebounceNull = provider == null && requested.providerId != null
+            val shouldDebounceNull = debounceDisconnect && provider == null && requested.providerId != null
             provider to shouldDebounceNull
         }.debounce { (_, shouldDebounceNull) ->
             if (shouldDebounceNull) 100L else 0L
@@ -458,7 +461,7 @@ class WatchProgressRepositoryImpl(
         }.distinctUntilChanged()
 
     private val activeProgressProviderSource: Flow<TrackingProgressProvider?> =
-        progressProviderFor(traktSettingsDataStore.watchProgressSource)
+        progressProviderFor(traktSettingsDataStore.watchProgressSource, debounceDisconnect = true)
 
     init {
         syncScope.launch {
@@ -526,7 +529,7 @@ class WatchProgressRepositoryImpl(
             profileManager.activeProfileId,
             progressProviderResolved,
             activeProgressProviderState,
-            progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId))
+            progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId), debounceDisconnect = false)
         ) { activeProfileId, resolved, activeProvider, profileProvider ->
             ProfileProviderMatch(
                 matches = activeProfileId == profileId && resolved && activeProvider == profileProvider,
