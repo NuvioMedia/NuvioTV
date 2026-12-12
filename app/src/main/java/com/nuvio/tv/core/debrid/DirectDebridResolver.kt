@@ -9,11 +9,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -80,20 +82,37 @@ class DirectDebridResolver @Inject constructor(
             val result = deferred.await()
             if (ownsResolve && result is DirectDebridResolveResult.Success) {
                 mutex.withLock {
-                    resolvedCache[cacheKey] = CachedDirectDebridResolve(
-                        result = result,
-                        cachedAtMs = System.currentTimeMillis()
-                    )
+                    if (inFlightResolves[cacheKey] === deferred) {
+                        resolvedCache[cacheKey] = CachedDirectDebridResolve(
+                            result = result,
+                            cachedAtMs = System.currentTimeMillis()
+                        )
+                    }
                 }
             }
             result
         } finally {
             if (ownsResolve) {
-                mutex.withLock {
-                    if (inFlightResolves[cacheKey] === deferred) {
-                        inFlightResolves.remove(cacheKey)
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        if (inFlightResolves[cacheKey] === deferred) {
+                            inFlightResolves.remove(cacheKey)
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    /** Drops cached resolved links and cancels in-flight resolves, so the next resolve asks the provider again. */
+    suspend fun clear() {
+        mutex.withLock {
+            resolvedCache.clear()
+            val iterator = inFlightResolves.entries.iterator()
+            while (iterator.hasNext()) {
+                val deferred = iterator.next().value
+                iterator.remove()
+                deferred.cancel()
             }
         }
     }

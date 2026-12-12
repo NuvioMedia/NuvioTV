@@ -43,6 +43,9 @@ interface StreamRepository {
         episode: Int? = null
     ): List<AddonStreams>?
 
+    /** Drops the stream searches held in memory, so the next search asks the sources again. */
+    suspend fun clearCachedStreams() = Unit
+
     /**
      * Fetches streams from a specific addon.
      *
