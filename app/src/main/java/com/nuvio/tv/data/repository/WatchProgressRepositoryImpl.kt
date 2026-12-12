@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -437,14 +439,11 @@ class WatchProgressRepositoryImpl(
 
     /**
      * The progress provider [requestedSource] resolves to: the provider it names while that provider is
-     * connected, else none. Only the active source holds back a disconnect briefly to avoid switching
-     * to local progress. A profile lookup just compares against that state and needn't wait again.
+     * connected, else none. Hold back a disconnect briefly so a profile whose credentials are still
+     * loading after a switch doesn't resolve to local progress.
      */
     @OptIn(FlowPreview::class)
-    private fun progressProviderFor(
-        requestedSource: Flow<WatchProgressSource>,
-        debounceDisconnect: Boolean
-    ): Flow<TrackingProgressProvider?> =
+    private fun progressProviderFor(requestedSource: Flow<WatchProgressSource>): Flow<TrackingProgressProvider?> =
         combine(
             requestedSource,
             progressProviderConnections
@@ -452,7 +451,7 @@ class WatchProgressRepositoryImpl(
             val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
                 .providerId
                 ?.let(trackingProgressProviders::provider)
-            val shouldDebounceNull = debounceDisconnect && provider == null && requested.providerId != null
+            val shouldDebounceNull = provider == null && requested.providerId != null
             provider to shouldDebounceNull
         }.debounce { (_, shouldDebounceNull) ->
             if (shouldDebounceNull) 100L else 0L
@@ -461,7 +460,15 @@ class WatchProgressRepositoryImpl(
         }.distinctUntilChanged()
 
     private val activeProgressProviderSource: Flow<TrackingProgressProvider?> =
-        progressProviderFor(traktSettingsDataStore.watchProgressSource, debounceDisconnect = true)
+        progressProviderFor(traktSettingsDataStore.watchProgressSource)
+
+    // Share the profile's own resolution so each Details wait doesn't restart the disconnect debounce.
+    // Clear it on a switch, even if we switch back before the next profile resolves.
+    private val resolvedProfileProvider = profileManager.activeProfileId.flatMapLatest { profileId ->
+        progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId))
+            .map { profileId to it }
+            .onStart<Pair<Int, TrackingProgressProvider?>?> { emit(null) }
+    }.stateIn(syncScope, SharingStarted.Eagerly, null)
 
     init {
         syncScope.launch {
@@ -529,10 +536,10 @@ class WatchProgressRepositoryImpl(
             profileManager.activeProfileId,
             progressProviderResolved,
             activeProgressProviderState,
-            progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId), debounceDisconnect = false)
+            resolvedProfileProvider
         ) { activeProfileId, resolved, activeProvider, profileProvider ->
             ProfileProviderMatch(
-                matches = activeProfileId == profileId && resolved && activeProvider == profileProvider,
+                matches = activeProfileId == profileId && resolved && profileProvider == (profileId to activeProvider),
                 provider = activeProvider
             )
         }.distinctUntilChanged().flatMapLatest { match ->
