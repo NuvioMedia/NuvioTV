@@ -331,6 +331,42 @@ class WatchedSeriesStateHolderLivenessTest {
     }
 
     @Test
+    fun `a disk-only clear invalidates the profile's in-flight read even across a conflated switch`() = runTest {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_old")), holdFirstRead = true).also { stores[1] = it }
+        val holder = newHolder()
+        runCurrent()
+        assertEquals(1, store.reads)
+
+        // Memory is unclaimed. The clear sees profile 2, but the follower never sees the switch.
+        activeProfileIds.value = 2
+        holder.clearStoredIds(1)
+        activeProfileIds.value = 1
+        runCurrent()
+        assertEquals(emptySet<String>(), store.value[WATCHED_SERIES_IDS_KEY])
+        store.releaseFirstRead()
+        assertAwaitLoadedCompletes(holder, 1)
+
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+        assertEquals(2, store.reads)
+        assertEquals(emptySet<String>(), store.value[WATCHED_SERIES_IDS_KEY])
+    }
+
+    @Test
+    fun `a disk-only clear for another profile leaves the active read alone`() = runTest {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_a")), holdFirstRead = true).also { stores[1] = it }
+        val holder = newHolder()
+        runCurrent()
+        assertEquals(1, store.reads)
+
+        holder.clearStoredIds(2)
+        store.releaseFirstRead()
+        assertAwaitLoadedCompletes(holder, 1)
+
+        assertEquals(1, store.reads)
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
+    }
+
+    @Test
     fun `clearing a profile's stored ids reaches its store when it is no longer active`() = runTest {
         persist(1, setOf("tt_a"))
         persist(2, setOf("tt_p2"))

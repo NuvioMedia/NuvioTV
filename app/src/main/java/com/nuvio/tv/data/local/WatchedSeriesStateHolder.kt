@@ -101,7 +101,8 @@ class WatchedSeriesStateHolder internal constructor(
     private val loadMutex = Mutex()
     private val gson = Gson()
     private val memory = MutableStateFlow(Memory())
-    @Volatile
+    // loadMutex serializes reads. The holder lock guards the profile and generation of that read.
+    private var loadingProfileId: Int? = null
     private var stateGeneration: Long = 0L
     /** DataStore writes, applied one at a time in the order they were made. */
     private val writes = Channel<QueuedWrite>(Channel.UNLIMITED)
@@ -248,51 +249,58 @@ class WatchedSeriesStateHolder internal constructor(
         if (isLoaded(profileId) || !isActive(profileId)) return
         loadMutex.withLock {
             if (isLoaded(profileId) || !isActive(profileId)) return
-            val capturedGeneration = stateGeneration
-            // Read only after every write already made has been stored.
-            awaitQueuedWrites()
-            val persisted: Set<String>
-            val loadedRevalidateMap: Map<String, Long>
-            if (factory.isProfileDeleted(profileId)) {
-                // Its store is gone, and opening it would create it again: the profile loads as empty.
-                persisted = emptySet()
-                loadedRevalidateMap = emptyMap()
-            } else {
-                val prefs = store(profileId).data.first()
-                persisted = prefs[KEY] ?: emptySet()
-                if ((prefs[VALIDATION_RESET_KEY] ?: 0) < VALIDATION_RESET_VERSION) {
-                    // Deadlines stored before the reset version are dropped. The queue stores the reset: the
-                    // first write to reach the store applies it before its own change (see [enqueueWrite]),
-                    // so a deadline written since the read is kept.
-                    loadedRevalidateMap = emptyMap()
-                    enqueueWrite(profileId) { }
-                } else {
-                    loadedRevalidateMap = parseTimestamps(prefs[REVALIDATE_KEY])
-                }
+            val capturedGeneration = synchronized(this) {
+                loadingProfileId = profileId
+                stateGeneration
             }
-            synchronized(this) {
-                if (stateGeneration != capturedGeneration || isLoaded(profileId)) {
-                    return@synchronized
-                }
-                // Another profile became active while the disk read ran; its own load publishes it.
-                if (profileManager.activeProfileId.value != profileId) return@synchronized
-                val current = memory.value
-                memory.value = if (current.profileId != profileId) {
-                    // Memory is empty or holds another profile's ids: start from this profile's disk state.
-                    Memory(profileId, persisted, loadedRevalidateMap, loaded = true)
+            try {
+                // Read only after every write already made has been stored.
+                awaitQueuedWrites()
+                val persisted: Set<String>
+                val loadedRevalidateMap: Map<String, Long>
+                if (factory.isProfileDeleted(profileId)) {
+                    // Its store is gone, and opening it would create it again: the profile loads as empty.
+                    persisted = emptySet()
+                    loadedRevalidateMap = emptyMap()
                 } else {
-                    // Writes for this profile landed before its load: apply them on top of the persisted
-                    // state instead of replacing it. Their stored deltas may already be in [persisted];
-                    // applying them again changes nothing.
-                    val pending = current.pending
-                    val baseIds = if (pending.idsCleared) emptySet() else persisted - pending.removedIds
-                    val baseDeadlines = if (pending.deadlinesCleared) {
-                        emptyMap()
+                    val prefs = store(profileId).data.first()
+                    persisted = prefs[KEY] ?: emptySet()
+                    if ((prefs[VALIDATION_RESET_KEY] ?: 0) < VALIDATION_RESET_VERSION) {
+                        // Deadlines stored before the reset version are dropped. The queue stores the reset: the
+                        // first write to reach the store applies it before its own change (see [enqueueWrite]),
+                        // so a deadline written since the read is kept.
+                        loadedRevalidateMap = emptyMap()
+                        enqueueWrite(profileId) { }
                     } else {
-                        loadedRevalidateMap - pending.removedDeadlines
+                        loadedRevalidateMap = parseTimestamps(prefs[REVALIDATE_KEY])
                     }
-                    Memory(profileId, baseIds + pending.addedIds, baseDeadlines + current.deadlines, loaded = true)
                 }
+                synchronized(this) {
+                    if (stateGeneration != capturedGeneration || isLoaded(profileId)) {
+                        return@synchronized
+                    }
+                    // Another profile became active while the disk read ran; its own load publishes it.
+                    if (profileManager.activeProfileId.value != profileId) return@synchronized
+                    val current = memory.value
+                    memory.value = if (current.profileId != profileId) {
+                        // Memory is empty or holds another profile's ids: start from this profile's disk state.
+                        Memory(profileId, persisted, loadedRevalidateMap, loaded = true)
+                    } else {
+                        // Writes for this profile landed before its load: apply them on top of the persisted
+                        // state instead of replacing it. Their stored deltas may already be in [persisted];
+                        // applying them again changes nothing.
+                        val pending = current.pending
+                        val baseIds = if (pending.idsCleared) emptySet() else persisted - pending.removedIds
+                        val baseDeadlines = if (pending.deadlinesCleared) {
+                            emptyMap()
+                        } else {
+                            loadedRevalidateMap - pending.removedDeadlines
+                        }
+                        Memory(profileId, baseIds + pending.addedIds, baseDeadlines + current.deadlines, loaded = true)
+                    }
+                }
+            } finally {
+                synchronized(this) { loadingProfileId = null }
             }
         }
     }
@@ -365,6 +373,9 @@ class WatchedSeriesStateHolder internal constructor(
             } else {
                 Memory(profileId, pending = PendingWrites(idsCleared = true))
             }
+        } else if (loadingProfileId == profileId) {
+            // No pending clear can be recorded in this memory. Retry the read behind the queued clear.
+            stateGeneration += 1L
         }
         enqueueWrite(profileId) { prefs -> prefs[KEY] = emptySet() }
     }
