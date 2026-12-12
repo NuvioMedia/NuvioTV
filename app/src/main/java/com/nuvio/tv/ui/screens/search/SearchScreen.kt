@@ -90,6 +90,7 @@ import com.nuvio.tv.ui.util.RtlKeyUtils
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
@@ -136,6 +137,17 @@ private val NAVIGATION_KEYS = setOf(
     KeyEvent.KEYCODE_ENTER,
     KeyEvent.KEYCODE_NUMPAD_ENTER
 )
+
+private fun resolveTextDirection(text: String): TextDirection {
+    for (ch in text) {
+        when (Character.getDirectionality(ch)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return TextDirection.Rtl
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return TextDirection.Ltr
+        }
+    }
+    return TextDirection.Content
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -287,6 +299,8 @@ fun SearchScreen(
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
+                    .replace("\u200E", "")
+                    .replace("\u200F", "")
                     .trim()
                 onVoiceQueryResultState.value(recognized)
             }
@@ -1427,7 +1441,9 @@ private fun SearchInputField(
                 )
             },
             textStyle = TextStyle(
-                textDirection = TextDirection.Content
+                // Explicit direction so text set by the app's mic button is re-aligned too
+                textDirection = resolveTextDirection(fieldValue.text),
+                textAlign = TextAlign.Start
             ),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = NuvioTheme.colors.BackgroundCard,
