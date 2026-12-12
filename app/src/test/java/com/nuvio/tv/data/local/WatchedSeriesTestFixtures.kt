@@ -16,9 +16,11 @@ import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.data.repository.WatchProgressRepositoryImpl
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -74,6 +76,7 @@ internal class HookedPreferencesStore(
     private val firstUpdate = CompletableDeferred<Unit>()
     var reads = 0; private set
     var updates = 0; private set
+    var updateDispatcher: ContinuationInterceptor? = null; private set
     val value: Preferences get() = state.value
 
     fun releaseFirstRead() { firstRead.complete(Unit) }
@@ -89,6 +92,7 @@ internal class HookedPreferencesStore(
     }
 
     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+        updateDispatcher = currentCoroutineContext()[ContinuationInterceptor]
         if (updates++ == 0 && holdFirstUpdate) firstUpdate.await()
         return transform(state.value).also { state.value = it }
     }
