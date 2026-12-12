@@ -306,8 +306,8 @@ class WatchedSeriesStateHolder internal constructor(
     }
 
     /**
-     * Returns once [profileId]'s persisted ids are in memory, or once [profileId] is no longer the active
-     * profile; a caller that goes on to write checks which of the two happened.
+     * Waits for [profileId]'s persisted ids or a switch away. Returns true only if the profile is
+     * active and loaded, so a switch away and back cannot pass for a successful load.
      *
      * It never loads by itself; it joins the holder's own load of the active profile, which is retried
      * until it lands. So a [profileId] captured before the active profile was resolved (the default 1)
@@ -315,10 +315,11 @@ class WatchedSeriesStateHolder internal constructor(
      * profile's store keeps failing, this keeps waiting with the retries; callers wait in a scope that
      * ends with their screen.
      */
-    suspend fun awaitLoaded(profileId: Int = profileManager.activeProfileId.value) {
+    suspend fun awaitLoaded(profileId: Int = profileManager.activeProfileId.value): Boolean {
         combine(memory, profileManager.activeProfileId) { current, active ->
             (current.loaded && current.profileId == profileId) || active != profileId
         }.first { it }
+        return isActive(profileId) && isLoaded(profileId)
     }
 
     private fun isLoaded(profileId: Int): Boolean {

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -248,6 +249,54 @@ class SeriesWatchedBadgeSyncTest {
     }
 
     @Test
+    fun `a switch away and back ending the wait for saved ids does not count as a load`() = runTest {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_x")), holdFirstRead = true).also { stores[1] = it }
+        val active = ReadHookStateFlow(activeProfileIds)
+        // Drive the load explicitly so the follower cannot consume the read hook or cancel the read.
+        val holder = newHolder(profileManagerMock(active, ready = MutableStateFlow(false)))
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManagerMock(active), holder, progress)
+        var evaluations = 0
+        launch { holder.loadFromDisk(1) }
+        sync.sync { evaluations++; badge("tt_x", allWatched = false, profileId = 1) }
+        runCurrent()
+        assertEquals(1, store.reads)
+
+        // awaitLoaded sees 2 in the flow, then the very next synchronous profile check sees 1 again.
+        active.onNextRead = { activeProfileIds.value = 1 }
+        activeProfileIds.value = 2
+        runCurrent()
+        assertEquals(1, activeProfileIds.value)
+        assertEquals(0, evaluations)
+
+        store.releaseFirstRead()
+        runCurrent()
+        assertEquals(1, evaluations)
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+        assertEquals(emptySet<String>(), storedIds(1))
+        assertTrue(holder.isSeriesValidationFresh("tt_x"))
+    }
+
+    @Test
+    fun `a late holder load re-evaluates the screen after the interim add`() = runTest {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_a")), holdFirstRead = true).also { stores[1] = it }
+        val holder = newHolder()
+        val sync = SeriesWatchedBadgeSync(screenScope(), profileManager, holder, progress)
+        var allWatched = true
+        sync.sync { badge("tt_x", allWatched, profileId = 1) }
+        advanceTimeBy(SeriesWatchedBadgeSync.COMPLETE_EPISODES_WAIT_MS)
+        runCurrent()
+        assertEquals(setOf("tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_x"))
+
+        allWatched = false
+        store.releaseFirstRead()
+        runCurrent()
+        assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
+        assertEquals(setOf("tt_a"), storedIds(1))
+        assertTrue(holder.isSeriesValidationFresh("tt_x"))
+    }
+
+    @Test
     fun `before the provider's first load a sync neither removes a badge nor gives a fresh deadline`() = runTest {
         source(1, WatchProgressSource.SIMKL)
         activeProfileSource.value = WatchProgressSource.SIMKL
@@ -269,12 +318,15 @@ class SeriesWatchedBadgeSyncTest {
         assertEquals(setOf("tt_a", "tt_x", "tt_y"), storedIds(1))
         assertFalse(holder.hasBeenValidated("tt_y"))
         assertEquals(null, storedDeadlines(1))
-        assertTrue("the sync is still waiting", screen.coroutineContext.job.children.none { it.isActive })
+        assertTrue("the sync must keep waiting", screen.coroutineContext.job.children.any { it.isActive })
 
         simklSync.value = SimklSyncState(hasLoaded = true, errorMessage = "offline")
         assertFalse(repository.observeRemoteProgressLoaded(1).first())
 
         simklSync.value = SimklSyncState(hasLoaded = true)
+        runCurrent()
+        assertTrue(screen.coroutineContext.job.children.none { it.isActive })
+        assertEquals(setOf("tt_a", "tt_x", "tt_y"), holder.fullyWatchedSeriesIds.value)
         sync.sync { badge("tt_x", allWatched = false, profileId = 1) }
         advanceUntilIdle()
         assertEquals(setOf("tt_a", "tt_y"), holder.fullyWatchedSeriesIds.value)
@@ -284,7 +336,7 @@ class SeriesWatchedBadgeSyncTest {
     }
 
     @Test
-    fun `a profile whose own provider is not resolved yet gets no removal though profile 1's resolved to none`() = runTest {
+    fun `a profile waits past the timeout for its own provider and removes the badge without another sync`() = runTest {
         activeProfileIds.value = 3
         source(1, WatchProgressSource.NUVIO_SYNC)
         source(3, WatchProgressSource.TRAKT)
@@ -301,11 +353,13 @@ class SeriesWatchedBadgeSyncTest {
         assertFalse(holder.hasBeenValidated("tt_x"))
 
         activeProfileSource.value = WatchProgressSource.TRAKT
+        runCurrent()
+        assertEquals(setOf("tt_a", "tt_x"), holder.fullyWatchedSeriesIds.value)
         traktLoaded.value = true
-        sync.sync { badge("tt_x", allWatched = false, profileId = 3) }
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(setOf("tt_a"), holder.fullyWatchedSeriesIds.value)
         assertEquals(setOf("tt_a"), storedIds(3))
+        assertTrue(holder.isSeriesValidationFresh("tt_x"))
         screen.cancel()
     }
 

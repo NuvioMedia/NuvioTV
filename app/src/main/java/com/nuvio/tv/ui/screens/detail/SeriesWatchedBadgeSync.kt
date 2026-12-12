@@ -36,8 +36,8 @@ internal data class SeriesWatchedBadge(val seriesIds: Set<String>, val allWatche
  *   pipeline still re-checks the series. Every episode watched is safe to show even from partial data;
  *   a removal or a fresh deadline from it could drop a badge the full data would keep.
  *
- * The wait for completeness is bounded, so a mark made while a provider keeps failing still badges the
- * series. The wait for the resolved profile is not: it ends once the profile store is read.
+ * After the interim add, keep waiting for a complete result. A late load can leave the episodes
+ * unchanged, in which case the screen won't request another sync.
  */
 internal class SeriesWatchedBadgeSync(
     private val scope: CoroutineScope,
@@ -47,28 +47,39 @@ internal class SeriesWatchedBadgeSync(
 ) {
     private var job: Job? = null
 
-    /** Syncs the badge [evaluate] returns once the wait is over; nothing when it returns null. */
+    /** Evaluates the screen again after each wait, while its episodes belong to this profile. */
     fun sync(evaluate: () -> SeriesWatchedBadge?) {
         job?.cancel()
         job = scope.launch {
             profileManager.activeProfileReady.first { it }
             val profileId = profileManager.activeProfileId.value
-            val complete = withTimeoutOrNull(COMPLETE_EPISODES_WAIT_MS) {
-                watchProgressRepository.observeRemoteProgressLoaded(profileId).first { it }
-                watchedSeriesStateHolder.awaitLoaded(profileId)
-            } != null
-            // Another profile can have become active during the wait; that one is not this sync's.
-            if (profileManager.activeProfileId.value != profileId) return@launch
-            val badge = evaluate() ?: return@launch
-            if (badge.episodesProfileId != profileId) return@launch
-            if (complete) {
-                // Changed under the holder's lock, so a write for another series (e.g. Home's) is kept.
-                watchedSeriesStateHolder.updateIdsWithValidation(badge.seriesIds, profileId) { ids ->
-                    if (badge.allWatched) ids + badge.seriesIds else ids - badge.seriesIds
-                }
-            } else if (badge.allWatched) {
-                watchedSeriesStateHolder.addIdsWithoutValidation(badge.seriesIds, profileId)
+            fun currentBadge(): SeriesWatchedBadge? {
+                if (profileManager.activeProfileId.value != profileId) return null
+                return evaluate()?.takeIf { it.episodesProfileId == profileId }
             }
+
+            val complete = withTimeoutOrNull(COMPLETE_EPISODES_WAIT_MS) { awaitComplete(profileId) } ?: run {
+                val interim = currentBadge() ?: return@launch
+                if (interim.allWatched) {
+                    watchedSeriesStateHolder.addIdsWithoutValidation(interim.seriesIds, profileId)
+                }
+                awaitComplete(profileId)
+            }
+            if (!complete) return@launch
+            val badge = currentBadge() ?: return@launch
+            // Changed under the holder's lock, so a write for another series (e.g. Home's) is kept.
+            watchedSeriesStateHolder.updateIdsWithValidation(badge.seriesIds, profileId) { ids ->
+                if (badge.allWatched) ids + badge.seriesIds else ids - badge.seriesIds
+            }
+        }
+    }
+
+    private suspend fun awaitComplete(profileId: Int): Boolean {
+        while (true) {
+            watchProgressRepository.observeRemoteProgressLoaded(profileId).first { it }
+            if (watchedSeriesStateHolder.awaitLoaded(profileId)) return true
+            // A switch ended the wait. If already back, wait for this profile's provider and ids again.
+            if (profileManager.activeProfileId.value != profileId) return false
         }
     }
 
