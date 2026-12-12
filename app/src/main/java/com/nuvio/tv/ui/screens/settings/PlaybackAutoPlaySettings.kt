@@ -95,14 +95,16 @@ internal fun PlaybackStreamSelectionSection(
             StreamAutoPlayMode.FIRST_STREAM -> stringResource(R.string.autoplay_mode_first)
             StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.autoplay_mode_regex)
         },
-        onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_MODE) }
+        onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_MODE) },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_STREAM_AUTO_PLAY)
     )
 
     if (settings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
         SettingsActionRow(
             title = stringResource(R.string.autoplay_regex_title),
             subtitle = settings.streamAutoPlayRegex.ifBlank { stringResource(R.string.autoplay_regex_placeholder) },
-            onClick = { onOpenDialog(PlaybackDialog.STREAM_REGEX) }
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_REGEX) },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_STREAM_REGEX)
         )
     }
 
@@ -121,7 +123,11 @@ internal fun PlaybackStreamSelectionSection(
             ),
             checked = settings.streamAutoPlayFallbackOnFailure,
             onToggle = { onUpdate { setStreamAutoPlayFallbackOnFailure(!settings.streamAutoPlayFallbackOnFailure) } },
-            enabled = settings.playerPreference != PlayerPreference.EXTERNAL && !blockedByEngineSwitch
+            enabled = settings.playerPreference != PlayerPreference.EXTERNAL && !blockedByEngineSwitch,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_FALLBACK_NEXT_SOURCE,
+                canFocus = settings.playerPreference != PlayerPreference.EXTERNAL && !blockedByEngineSwitch
+            )
         )
 
         if (settings.streamAutoPlayFallbackOnFailure && !blockedByEngineSwitch) {
@@ -134,7 +140,12 @@ internal fun PlaybackStreamSelectionSection(
                 maxValue = PlayerSettings.MAX_SOURCE_FALLBACK_MAX_SOURCES,
                 step = 1,
                 enabled = settings.playerPreference != PlayerPreference.EXTERNAL,
-                onValueChange = { count -> onUpdate { setStreamAutoPlayFallbackMaxSources(count) } }
+                onValueChange = { count -> onUpdate { setStreamAutoPlayFallbackMaxSources(count) } },
+                modifier = Modifier.settingsSearchAnchor(
+                    SettingsSearchKeys.PLAYBACK_FALLBACK_MAX_SOURCES,
+                    canFocus = settings.playerPreference != PlayerPreference.EXTERNAL,
+                    shape = settingsTallRowShape()
+                )
             )
 
             SliderSettingsItem(
@@ -149,7 +160,12 @@ internal fun PlaybackStreamSelectionSection(
                 maxValue = PlayerSettings.MAX_SOURCE_STARTUP_TIMEOUT_SECONDS,
                 step = PlayerSettings.SOURCE_STARTUP_TIMEOUT_SECONDS_STEP,
                 enabled = settings.playerPreference != PlayerPreference.EXTERNAL,
-                onValueChange = { seconds -> onUpdate { setStreamAutoPlayFallbackStartupTimeoutSeconds(seconds) } }
+                onValueChange = { seconds -> onUpdate { setStreamAutoPlayFallbackStartupTimeoutSeconds(seconds) } },
+                modifier = Modifier.settingsSearchAnchor(
+                    SettingsSearchKeys.PLAYBACK_FALLBACK_STARTUP_TIMEOUT,
+                    canFocus = settings.playerPreference != PlayerPreference.EXTERNAL,
+                    shape = settingsTallRowShape()
+                )
             )
         }
 
@@ -161,7 +177,8 @@ internal fun PlaybackStreamSelectionSection(
                 StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> stringResource(R.string.autoplay_scope_addons)
                 StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> stringResource(R.string.autoplay_scope_plugins)
             },
-            onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_SOURCE) }
+            onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_SOURCE) },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_AUTOPLAY_SCOPE)
         )
 
         if (effectiveAutoPlaySource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
@@ -172,7 +189,8 @@ internal fun PlaybackStreamSelectionSection(
                     selectedCount = settings.streamAutoPlaySelectedAddons.size,
                     allLabel = stringResource(R.string.autoplay_all_addons)
                 ),
-                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_ADDONS) }
+                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_ADDONS) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_ALLOWED_ADDONS)
             )
         }
 
@@ -187,7 +205,8 @@ internal fun PlaybackStreamSelectionSection(
                     selectedCount = settings.streamAutoPlaySelectedPlugins.size,
                     allLabel = stringResource(R.string.autoplay_all_plugins)
                 ),
-                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_PLUGINS) }
+                onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_PLUGINS) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_ALLOWED_PLUGINS)
             )
         }
     }
@@ -203,21 +222,27 @@ internal fun PlaybackStreamSelectionSection(
             PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED -> stringResource(R.string.autoplay_timeout_unlimited)
             else -> "${timeoutSeconds}s"
         },
-        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } }
+        onValueChange = { seconds -> onUpdate { setStreamAutoPlayTimeoutSeconds(seconds) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_STREAM_TIMEOUT,
+            shape = settingsTallRowShape()
+        )
     )
 
     SettingsToggleRow(
         title = stringResource(R.string.autoplay_preload_next_episode),
         subtitle = stringResource(R.string.autoplay_preload_next_episode_sub),
         checked = settings.preloadNextEpisodeSources,
-        onToggle = { onUpdate { setPreloadNextEpisodeSources(!settings.preloadNextEpisodeSources) } }
+        onToggle = { onUpdate { setPreloadNextEpisodeSources(!settings.preloadNextEpisodeSources) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_PRELOAD_NEXT_EPISODE)
     )
 
     SettingsToggleRow(
         title = stringResource(R.string.autoplay_reuse_last_link),
         subtitle = stringResource(R.string.autoplay_reuse_last_link_sub),
         checked = settings.streamReuseLastLinkEnabled,
-        onToggle = { onUpdate { setStreamReuseLastLinkEnabled(!settings.streamReuseLastLinkEnabled) } }
+        onToggle = { onUpdate { setStreamReuseLastLinkEnabled(!settings.streamReuseLastLinkEnabled) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_REUSE_LAST_LINK)
     )
 
     if (settings.streamReuseLastLinkEnabled) {
@@ -225,7 +250,8 @@ internal fun PlaybackStreamSelectionSection(
             title = stringResource(R.string.autoplay_last_link_cache),
             subtitle = null,
             value = formatReuseCacheDuration(settings.streamReuseLastLinkCacheHours),
-            onClick = { onOpenDialog(PlaybackDialog.REUSE_LAST_LINK_CACHE) }
+            onClick = { onOpenDialog(PlaybackDialog.REUSE_LAST_LINK_CACHE) },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_LAST_LINK_CACHE)
         )
     }
 }
@@ -240,7 +266,8 @@ internal fun PlaybackUpNextSection(
         title = stringResource(R.string.autoplay_next_episode),
         subtitle = stringResource(R.string.autoplay_next_episode_sub),
         checked = settings.streamAutoPlayNextEpisodeEnabled,
-        onToggle = { onUpdate { setStreamAutoPlayNextEpisodeEnabled(!settings.streamAutoPlayNextEpisodeEnabled) } }
+        onToggle = { onUpdate { setStreamAutoPlayNextEpisodeEnabled(!settings.streamAutoPlayNextEpisodeEnabled) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_AUTO_PLAY_NEXT)
     )
 
     if (settings.streamAutoPlayNextEpisodeEnabled && settings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
@@ -250,7 +277,8 @@ internal fun PlaybackUpNextSection(
             checked = settings.streamAutoPlayNextEpisodeFallbackEnabled,
             onToggle = {
                 onUpdate { setStreamAutoPlayNextEpisodeFallbackEnabled(!settings.streamAutoPlayNextEpisodeFallbackEnabled) }
-            }
+            },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_NEXT_EPISODE_FALLBACK)
         )
     }
 
@@ -261,7 +289,8 @@ internal fun PlaybackUpNextSection(
             NextEpisodeThresholdMode.PERCENTAGE -> stringResource(R.string.autoplay_threshold_pct)
             NextEpisodeThresholdMode.MINUTES_BEFORE_END -> stringResource(R.string.autoplay_threshold_min)
         },
-        onClick = { onOpenDialog(PlaybackDialog.NEXT_EPISODE_THRESHOLD_MODE) }
+        onClick = { onOpenDialog(PlaybackDialog.NEXT_EPISODE_THRESHOLD_MODE) },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_THRESHOLD_MODE)
     )
 
     when (settings.nextEpisodeThresholdMode) {
@@ -273,7 +302,11 @@ internal fun PlaybackUpNextSection(
             minValue = 194,
             maxValue = 200,
             step = 1,
-            onValueChange = { value -> onUpdate { setNextEpisodeThresholdPercent(value / 2f) } }
+            onValueChange = { value -> onUpdate { setNextEpisodeThresholdPercent(value / 2f) } },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_THRESHOLD_PERCENT,
+                shape = settingsTallRowShape()
+            )
         )
         NextEpisodeThresholdMode.MINUTES_BEFORE_END -> SliderSettingsItem(
             title = stringResource(R.string.autoplay_threshold_min_title),
@@ -283,7 +316,11 @@ internal fun PlaybackUpNextSection(
             minValue = 0,
             maxValue = 7,
             step = 1,
-            onValueChange = { value -> onUpdate { setNextEpisodeThresholdMinutesBeforeEnd(value / 2f) } }
+            onValueChange = { value -> onUpdate { setNextEpisodeThresholdMinutesBeforeEnd(value / 2f) } },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_THRESHOLD_MINUTES,
+                shape = settingsTallRowShape()
+            )
         )
     }
 
@@ -292,7 +329,8 @@ internal fun PlaybackUpNextSection(
             title = stringResource(R.string.still_watching_setting_title),
             subtitle = stringResource(R.string.still_watching_setting_sub),
             checked = settings.stillWatchingEnabled,
-            onToggle = { onUpdate { setStillWatchingEnabled(!settings.stillWatchingEnabled) } }
+            onToggle = { onUpdate { setStillWatchingEnabled(!settings.stillWatchingEnabled) } },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_STILL_WATCHING)
         )
 
         if (settings.stillWatchingEnabled) {
@@ -304,7 +342,11 @@ internal fun PlaybackUpNextSection(
                 minValue = 2,
                 maxValue = 6,
                 step = 1,
-                onValueChange = { threshold -> onUpdate { setStillWatchingEpisodeThreshold(threshold) } }
+                onValueChange = { threshold -> onUpdate { setStillWatchingEpisodeThreshold(threshold) } },
+                modifier = Modifier.settingsSearchAnchor(
+                    SettingsSearchKeys.PLAYBACK_STILL_WATCHING_THRESHOLD,
+                    shape = settingsTallRowShape()
+                )
             )
         }
     }
@@ -317,7 +359,8 @@ internal fun PlaybackUpNextSection(
             onUpdate {
                 setStreamAutoPlayPreferBingeGroupForNextEpisode(!settings.streamAutoPlayPreferBingeGroupForNextEpisode)
             }
-        }
+        },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_PREFER_BINGE_GROUP)
     )
 
     if (settings.streamAutoPlayPreferBingeGroupForNextEpisode) {
@@ -325,7 +368,8 @@ internal fun PlaybackUpNextSection(
             title = stringResource(R.string.autoplay_reuse_binge_group),
             subtitle = stringResource(R.string.autoplay_reuse_binge_group_sub),
             checked = settings.streamAutoPlayReuseBingeGroup,
-            onToggle = { onUpdate { setStreamAutoPlayReuseBingeGroup(!settings.streamAutoPlayReuseBingeGroup) } }
+            onToggle = { onUpdate { setStreamAutoPlayReuseBingeGroup(!settings.streamAutoPlayReuseBingeGroup) } },
+            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_REUSE_BINGE_GROUP)
         )
     }
 
@@ -333,7 +377,8 @@ internal fun PlaybackUpNextSection(
         title = stringResource(R.string.autoplay_post_play_recommendations),
         subtitle = stringResource(R.string.autoplay_post_play_recommendations_sub),
         checked = settings.postPlayRecommendationsEnabled,
-        onToggle = { onUpdate { setPostPlayRecommendationsEnabled(!settings.postPlayRecommendationsEnabled) } }
+        onToggle = { onUpdate { setPostPlayRecommendationsEnabled(!settings.postPlayRecommendationsEnabled) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_POST_PLAY_RECOMMENDATIONS)
     )
 
     if (settings.postPlayRecommendationsEnabled) {
@@ -345,7 +390,11 @@ internal fun PlaybackUpNextSection(
             minValue = PlayerSettings.MIN_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
             maxValue = PlayerSettings.MAX_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
             step = 1,
-            onValueChange = { percent -> onUpdate { setPostPlayMovieThresholdPercent(percent) } }
+            onValueChange = { percent -> onUpdate { setPostPlayMovieThresholdPercent(percent) } },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_POST_PLAY_MOVIE_THRESHOLD,
+                shape = settingsTallRowShape()
+            )
         )
     }
 }

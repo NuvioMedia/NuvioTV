@@ -88,10 +88,12 @@ fun AnimeSkipSettingsContent(
                             .padding(top = NuvioTheme.spacing.xxs)
                             .then(
                                 if (initialFocusRequester != null) {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        })
+                                    Modifier.focusRequester(initialFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .settingsSearchAnchor(SettingsSearchKeys.ANIMESKIP_ENABLED)
                     )
                 }
                 item(key = "animeskip_client_id") {
@@ -101,7 +103,10 @@ fun AnimeSkipSettingsContent(
                         value = maskClientId(clientId, stringResource(R.string.mdblist_not_set)),
                         onClick = { showDialog = true },
                         enabled = enabled,
-                        modifier = Modifier
+                        modifier = Modifier.settingsSearchAnchor(
+                            SettingsSearchKeys.ANIMESKIP_CLIENT_ID,
+                            canFocus = enabled
+                        )
                     )
                 }
             }

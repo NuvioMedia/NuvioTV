@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,10 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
         onToggle = { AudioSyncSettings.setFallbackEnabled(!fallbackOn) },
         enabled = enabled && autoSyncOn,
         expandSubtitleOnFocus = true,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC,
+            canFocus = enabled && autoSyncOn
+        ),
     )
     if (autoSyncOn && fallbackOn) {
         val model by SubtitleSyncStatus.speechModel.collectAsStateWithLifecycle()
@@ -48,6 +53,10 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
                 if (model.downloaded) SubtitleSyncStatus.modelActions?.delete()
                 else SubtitleSyncStatus.modelActions?.download()
             },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_MODEL,
+                canFocus = enabled && model.supported && !model.downloading
+            ),
         )
         var showSamplingDialog by remember { mutableStateOf(false) }
         SettingsActionRow(
@@ -56,6 +65,10 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
             value = samplingLabel(sampling),
             enabled = enabled,
             onClick = { showSamplingDialog = true },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_SAMPLING,
+                canFocus = enabled
+            ),
         )
         if (showSamplingDialog) {
             SettingsSingleChoiceDialog(

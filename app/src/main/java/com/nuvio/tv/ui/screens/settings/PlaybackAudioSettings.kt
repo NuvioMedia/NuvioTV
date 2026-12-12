@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.R
@@ -29,14 +30,22 @@ internal fun PlaybackAudioSection(
         subtitle = null,
         value = audioLanguageLabel(settings.preferredAudioLanguage),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.AUDIO_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.AUDIO_LANGUAGE) },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_PREFERRED,
+            canFocus = enabled
+        )
     )
     SettingsActionRow(
         title = stringResource(R.string.sub_secondary_lang),
         subtitle = null,
         value = secondaryAudioLanguageLabel(settings.secondaryPreferredAudioLanguage),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_SECONDARY,
+            canFocus = enabled
+        )
     )
 
     if (isExoEngine) {
@@ -45,14 +54,22 @@ internal fun PlaybackAudioSection(
             subtitle = stringResource(R.string.audio_skip_silence_sub),
             checked = settings.skipSilence,
             onToggle = { onUpdate { setSkipSilence(!settings.skipSilence) } },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_AUDIO_SKIP_SILENCE,
+                canFocus = enabled
+            )
         )
         SettingsActionRow(
             title = stringResource(R.string.audio_night_mode),
             subtitle = stringResource(R.string.audio_night_mode_sub),
             value = nightModeLabel(settings.nightMode),
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) }
+            onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_AUDIO_NIGHT_MODE,
+                canFocus = enabled
+            )
         )
     }
 
@@ -61,7 +78,11 @@ internal fun PlaybackAudioSection(
         subtitle = stringResource(R.string.audio_remember_delay_per_device_sub),
         checked = settings.rememberAudioDelayPerDevice,
         onToggle = { onUpdate { setRememberAudioDelayPerDevice(!settings.rememberAudioDelayPerDevice) } },
-        enabled = enabled
+        enabled = enabled,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_REMEMBER_DELAY,
+            canFocus = enabled
+        )
     )
 
     if (!isExoEngine) return
@@ -74,14 +95,22 @@ internal fun PlaybackAudioSection(
         subtitle = null,
         value = decoderPriorityLabel(settings.decoderPriority),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) }
+        onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_DECODER_PRIORITY,
+            canFocus = enabled
+        )
     )
     SettingsToggleRow(
         title = stringResource(R.string.audio_enable_downmix_title),
         subtitle = stringResource(R.string.audio_enable_downmix_subtitle),
         checked = settings.effectiveDownmixEnabled,
         onToggle = { onUpdate { setDownmixEnabled(!settings.effectiveDownmixEnabled) } },
-        enabled = enabled && settings.isPreferAppDecoder
+        enabled = enabled && settings.isPreferAppDecoder,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_DOWNMIX,
+            canFocus = enabled && settings.isPreferAppDecoder
+        )
     )
     if (settings.effectiveDownmixEnabled) {
         SettingsActionRow(
@@ -89,21 +118,33 @@ internal fun PlaybackAudioSection(
             subtitle = null,
             value = settings.audioOutputChannels.displayLabel,
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) }
+            onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_AUDIO_CHANNELS,
+                canFocus = enabled
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_maintain_original_audio_on_downmix_title),
             subtitle = stringResource(R.string.audio_maintain_original_audio_on_downmix_subtitle),
             checked = settings.maintainOriginalAudioOnDownmix,
             onToggle = { onUpdate { setMaintainOriginalAudioOnDownmix(!settings.maintainOriginalAudioOnDownmix) } },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_AUDIO_MAINTAIN_ORIGINAL,
+                canFocus = enabled
+            )
         )
         SettingsActionRow(
             title = stringResource(R.string.audio_downmix_lfe_level),
             subtitle = stringResource(R.string.audio_downmix_lfe_level_sub),
             value = downmixLfeLevelLabel(settings.downmixLfeLevel),
             enabled = enabled && !settings.audioOutputChannels.hasLfe,
-            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) }
+            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_AUDIO_LFE_LEVEL,
+                canFocus = enabled && !settings.audioOutputChannels.hasLfe
+            )
         )
     }
     SettingsToggleRow(
@@ -111,14 +152,22 @@ internal fun PlaybackAudioSection(
         subtitle = stringResource(R.string.audio_tunneled_sub),
         checked = settings.effectiveTunnelingEnabled,
         onToggle = { onUpdate { setTunnelingEnabled(!settings.effectiveTunnelingEnabled) } },
-        enabled = enabled && settings.isTunnelingCompatible
+        enabled = enabled && settings.isTunnelingCompatible,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_TUNNELED,
+            canFocus = enabled && settings.isTunnelingCompatible
+        )
     )
     SettingsToggleRow(
         title = stringResource(R.string.audio_force_optical_passthrough),
         subtitle = stringResource(R.string.audio_force_optical_passthrough_sub),
         checked = settings.forceOpticalPassthrough && settings.decoderPriority != 0,
         onToggle = { onUpdate { setForceOpticalPassthrough(!settings.forceOpticalPassthrough) } },
-        enabled = enabled && settings.decoderPriority != 0
+        enabled = enabled && settings.decoderPriority != 0,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_AUDIO_OPTICAL_AC3,
+            canFocus = enabled && settings.decoderPriority != 0
+        )
     )
 }
 

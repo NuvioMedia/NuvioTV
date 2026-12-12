@@ -40,7 +40,8 @@ internal fun ContentDiscoverySettingsContent(
     showPlugins: Boolean,
     showCatalogOrder: Boolean,
     showCollections: Boolean,
-    initialFocusRequester: FocusRequester?
+    initialFocusRequester: FocusRequester?,
+    onInterceptBackToSearch: (() -> Unit)? = null
 ) {
     var serverPage by rememberSaveable { mutableStateOf<String?>(null) }
     var returnFocusRow by rememberSaveable { mutableStateOf(ADDONS_ROW) }
@@ -48,13 +49,25 @@ internal fun ContentDiscoverySettingsContent(
     val serversRequester = remember { FocusRequester() }
     val serverRequester = remember { FocusRequester() }
     var returningToHub by remember { mutableStateOf(false) }
+    val deepLinkController = LocalSettingsDeepLinkController.current
+    val deepLinkRequest = deepLinkController?.pendingRequest
 
-    BackHandler(enabled = serverPage != null) {
-        serverPage = if (serverPage == SERVERS_PAGE) null else SERVERS_PAGE
-        if (serverPage == null) returningToHub = true
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        if (deepLinkRequest?.openMediaServers == true) {
+            serverPage = SERVERS_PAGE
+        }
     }
 
-    LaunchedEffect(serverPage) {
+    BackHandler(enabled = serverPage != null) {
+        if (serverPage == SERVERS_PAGE && onInterceptBackToSearch != null) {
+            onInterceptBackToSearch()
+        } else {
+            serverPage = if (serverPage == SERVERS_PAGE) null else SERVERS_PAGE
+            if (serverPage == null) returningToHub = true
+        }
+    }
+
+    LaunchedEffect(serverPage, deepLinkRequest?.requestId) {
         val requester = when (serverPage) {
             null -> hubServersRequester.takeIf { returningToHub }
             SERVERS_PAGE -> serversRequester
@@ -62,6 +75,9 @@ internal fun ContentDiscoverySettingsContent(
         } ?: return@LaunchedEffect
         returningToHub = false
         runCatching { requester.requestFocus() }
+        if (serverPage == SERVERS_PAGE && deepLinkRequest?.openMediaServers == true) {
+            deepLinkController.clearPending(deepLinkRequest.requestId)
+        }
     }
 
     when (val page = serverPage) {

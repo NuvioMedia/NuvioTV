@@ -572,6 +572,19 @@ internal fun TrackingSettingsOverview(
     val mdbListPresentation = mdbListConnectionPresentation(mdbListState)
     val traktConnected = traktState.mode == TraktConnectionMode.CONNECTED
     val traktProgressActive = trackingState.watchProgressSource == WatchProgressSource.TRAKT
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        val targetLazyKey = deepLinkRequest?.lazyItemKey ?: return@LaunchedEffect
+        val orderedKeys = buildList {
+            add("tracking_accounts")
+            add("tracking_sources")
+            if (traktConnected) add("tracking_trakt_features")
+            if (simklState.mode == SimklConnectionMode.CONNECTED) add("tracking_simkl_features")
+            if (mdbListState.isConnected) add("tracking_mdblist_features")
+        }
+        listState.scrollToSearchLazyKey(orderedKeys, targetLazyKey)
+    }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -606,6 +619,7 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(traktFocusRequester)
                                 .testTag(TrackingSettingsTestTags.TRAKT_PROVIDER)
+                                .settingsSearchAnchor(SettingsSearchKeys.TRACKING_TRAKT)
                         )
                         SettingsActionRow(
                             title = stringResource(R.string.simkl_name),
@@ -618,6 +632,7 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(simklFocusRequester)
                                 .testTag(TrackingSettingsTestTags.SIMKL_PROVIDER)
+                                .settingsSearchAnchor(SettingsSearchKeys.TRACKING_SIMKL)
                         )
                         SettingsActionRow(
                             title = stringResource(R.string.mdblist_name),
@@ -630,6 +645,7 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(mdbListFocusRequester)
                                 .testTag(TrackingSettingsTestTags.MDBLIST_PROVIDER)
+                                .settingsSearchAnchor(SettingsSearchKeys.TRACKING_MDBLIST)
                         )
                     }
                 }
@@ -647,6 +663,10 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(libraryFocusRequester)
                                 .testTag(TrackingSettingsTestTags.LIBRARY_SOURCE)
+                                .settingsSearchAnchor(
+                                    SettingsSearchKeys.TRACKING_LIBRARY_SOURCE,
+                                    canFocus = trackingState.isReady
+                                )
                         )
                         SettingsActionRow(
                             title = stringResource(R.string.trakt_watch_progress_title),
@@ -657,6 +677,10 @@ internal fun TrackingSettingsOverview(
                             modifier = Modifier
                                 .focusRequester(watchProgressFocusRequester)
                                 .testTag(TrackingSettingsTestTags.WATCH_PROGRESS_SOURCE)
+                                .settingsSearchAnchor(
+                                    SettingsSearchKeys.TRACKING_WATCH_PROGRESS,
+                                    canFocus = trackingState.isReady
+                                )
                         )
                         if (traktConnected || simklState.mode == SimklConnectionMode.CONNECTED) {
                             SettingsActionRow(
@@ -668,6 +692,7 @@ internal fun TrackingSettingsOverview(
                                 modifier = Modifier
                                     .focusRequester(moreLikeThisFocusRequester)
                                     .testTag(TrackingSettingsTestTags.MORE_LIKE_THIS)
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_MORE_LIKE_THIS)
                             )
                         }
                         if (trackingState.availableRatingSources.isNotEmpty()) {
@@ -679,6 +704,7 @@ internal fun TrackingSettingsOverview(
                                 modifier = Modifier
                                     .then(ratingsFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                                     .testTag(TrackingSettingsTestTags.RATINGS)
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_RATINGS)
                             )
                         }
                     }
@@ -702,6 +728,10 @@ internal fun TrackingSettingsOverview(
                                 modifier = Modifier
                                     .focusRequester(continueWatchingFocusRequester)
                                     .testTag(TrackingSettingsTestTags.CONTINUE_WATCHING)
+                                    .settingsSearchAnchor(
+                                        SettingsSearchKeys.TRACKING_CW_WINDOW,
+                                        canFocus = traktProgressActive
+                                    )
                             )
                             SettingsToggleRow(
                                 title = stringResource(R.string.trakt_comments_title),
@@ -711,7 +741,9 @@ internal fun TrackingSettingsOverview(
                                 onToggle = {
                                     onCommentsChanged(!traktState.showMetaComments)
                                 },
-                                modifier = Modifier.testTag(TrackingSettingsTestTags.COMMENTS)
+                                modifier = Modifier
+                                    .testTag(TrackingSettingsTestTags.COMMENTS)
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_COMMENTS)
                             )
                         }
                     }
@@ -727,7 +759,9 @@ internal fun TrackingSettingsOverview(
                                 subtitle = stringResource(R.string.tracking_simkl_anime_id_subtitle),
                                 value = animeIdPreferenceLabel(trackingState.simklAnimeIdPreference),
                                 onClick = onAnimeIdClick,
-                                modifier = Modifier.testTag("tracking_simkl_anime_id")
+                                modifier = Modifier
+                                    .testTag("tracking_simkl_anime_id")
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_SIMKL_ANIME_ID)
                             )
                             /*
                              * The threshold is a `SliderSettingsItem`, the same row the stream
@@ -749,14 +783,21 @@ internal fun TrackingSettingsOverview(
                                 step = 1,
                                 showStepper = false,
                                 onValueChange = onWatchedThresholdChange,
-                                modifier = Modifier.testTag(TrackingSettingsTestTags.WATCHED_THRESHOLD)
+                                modifier = Modifier
+                                    .testTag(TrackingSettingsTestTags.WATCHED_THRESHOLD)
+                                    .settingsSearchAnchor(
+                                        SettingsSearchKeys.TRACKING_WATCHED_THRESHOLD,
+                                        shape = settingsTallRowShape()
+                                    )
                             )
                             SettingsActionRow(
                                 title = stringResource(R.string.settings_tracking_rewatch_title),
                                 subtitle = stringResource(R.string.settings_tracking_rewatch_subtitle),
                                 value = simklRewatchModeLabel(trackingState.simklRewatchMode),
                                 onClick = onRewatchModeClick,
-                                modifier = Modifier.testTag(TrackingSettingsTestTags.REWATCH_MODE)
+                                modifier = Modifier
+                                    .testTag(TrackingSettingsTestTags.REWATCH_MODE)
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_REWATCH_MODE)
                             )
                         }
                     }
@@ -774,7 +815,9 @@ internal fun TrackingSettingsOverview(
                                     stringResource(R.string.mdblist_library_lists_summary, lists.count { it.visible }, lists.size)
                                 },
                                 onClick = onMdbListLibraryListsClick,
-                                modifier = Modifier.testTag(TrackingSettingsTestTags.MDBLIST_LIBRARY_LISTS)
+                                modifier = Modifier
+                                    .testTag(TrackingSettingsTestTags.MDBLIST_LIBRARY_LISTS)
+                                    .settingsSearchAnchor(SettingsSearchKeys.TRACKING_MDBLIST_LIBRARY_LISTS)
                             )
                         }
                     }

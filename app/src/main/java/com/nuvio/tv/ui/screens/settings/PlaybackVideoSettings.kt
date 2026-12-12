@@ -70,7 +70,12 @@ internal fun PlaybackVideoSection(
         titleTrailingIcon = if (showAfrWarning) Icons.Default.Warning else null,
         titleTrailingIconTint = NuvioTheme.colors.Warning,
         enabled = enabled,
-        modifier = Modifier.focusRequester(frameRateFocusRequester),
+        modifier = Modifier
+            .focusRequester(frameRateFocusRequester)
+            .settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_AFR,
+                canFocus = enabled
+            ),
         onClick = { onOpenDialog(PlaybackDialog.FRAME_RATE_MATCHING) }
     )
     SettingsToggleRow(
@@ -87,7 +92,11 @@ internal fun PlaybackVideoSection(
             null
         },
         titleTrailingIconTint = NuvioTheme.colors.Warning,
-        enabled = enabled
+        enabled = enabled,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_VIDEO_RES_MATCH,
+            canFocus = enabled
+        )
     )
     AfrCapabilityWarningCard(
         snapshot = displayCapabilities,
@@ -107,42 +116,66 @@ internal fun PlaybackVideoSection(
             subtitle = null,
             value = dv7HandlingModeLabel(settings.dv7HandlingMode),
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.DV7_HANDLING_MODE) }
+            onClick = { onOpenDialog(PlaybackDialog.DV7_HANDLING_MODE) },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_DV7,
+                canFocus = enabled
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_dv7_preserve_mapping_title),
             subtitle = stringResource(R.string.audio_dv7_preserve_mapping_sub),
             checked = settings.dv7ToDv81PreserveMappingEnabled && dv81Conversion,
             onToggle = { onUpdate { setDv7ToDv81PreserveMappingEnabled(!settings.dv7ToDv81PreserveMappingEnabled) } },
-            enabled = enabled && dv81Conversion
+            enabled = enabled && dv81Conversion,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_DV7_PRESERVE,
+                canFocus = enabled && dv81Conversion
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_dv5_to_dv81_title),
             subtitle = stringResource(R.string.audio_dv5_to_dv81_sub),
             checked = settings.dv5ToDv81Enabled && dv81Conversion,
             onToggle = { onUpdate { setDv5ToDv81Enabled(!settings.dv5ToDv81Enabled) } },
-            enabled = enabled && dv81Conversion
+            enabled = enabled && dv81Conversion,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_DV5,
+                canFocus = enabled && dv81Conversion
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_zero_dovi_l5_title),
             subtitle = stringResource(R.string.audio_zero_dovi_l5_sub),
             checked = zeroDoviLevel5,
             onToggle = { onUpdate { setZeroDoviLevel5(!zeroDoviLevel5) } },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_L5,
+                canFocus = enabled
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_strip_hdr10plus_title),
             subtitle = stringResource(R.string.audio_strip_hdr10plus_sub),
             checked = settings.stripHdr10PlusSei,
             onToggle = { onUpdate { setStripHdr10PlusSei(!settings.stripHdr10PlusSei) } },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_STRIP_HDR10PLUS,
+                canFocus = enabled
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.playback_true_black_letterbox),
             subtitle = stringResource(R.string.playback_true_black_letterbox_sub),
             checked = transparentLetterbox,
             onToggle = { onUpdate { setTransparentLetterbox(!transparentLetterbox) } },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_TRUE_BLACK,
+                canFocus = enabled
+            )
         )
     }
 
@@ -153,7 +186,11 @@ internal fun PlaybackVideoSection(
             subtitle = null,
             value = mpvHardwareDecodeModeLabel(settings.mpvHardwareDecodeMode),
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.MPV_HARDWARE_DECODE_MODE) }
+            onClick = { onOpenDialog(PlaybackDialog.MPV_HARDWARE_DECODE_MODE) },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_MPV_HWDEC,
+                canFocus = enabled
+            )
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_mpv_hi10p_gnext_sw_title),
@@ -162,7 +199,11 @@ internal fun PlaybackVideoSection(
             onToggle = {
                 onUpdate { setMpvHi10pGnextSoftwareFallbackEnabled(!settings.mpvHi10pGnextSoftwareFallbackEnabled) }
             },
-            enabled = enabled
+            enabled = enabled,
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_VIDEO_MPV_HI10P,
+                canFocus = enabled
+            )
         )
     }
 }

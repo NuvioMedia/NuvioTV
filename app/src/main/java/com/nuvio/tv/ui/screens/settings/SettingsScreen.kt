@@ -52,10 +52,12 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -105,7 +107,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
-private enum class IntegrationSettingsSection {
+internal enum class IntegrationSettingsSection {
     Hub,
     Debrid,
     Usenet,
@@ -113,6 +115,14 @@ private enum class IntegrationSettingsSection {
     MdbList,
     AnimeSkip
 }
+
+private sealed interface SettingsPaneSelection {
+    data object Search : SettingsPaneSelection
+    data class Category(val category: SettingsCategory) : SettingsPaneSelection
+}
+
+private const val SETTINGS_DEEP_LINK_TIMEOUT_MS = 750L
+private const val SETTINGS_HIGHLIGHT_DURATION_MS = 1_600L
 
 internal enum class SettingsSectionDestination {
     Inline,
@@ -222,11 +232,21 @@ fun SettingsScreen(
 
     val isRtl = isRtlLayout()
     val isHorizonStyle = NuvioTheme.settingsUiStyle == SettingsUiStyle.HORIZON
+    val deepLinkController = remember { SettingsSearchDeepLinkController() }
+    var isSearchSelected by rememberSaveable { mutableStateOf(false) }
+    var railFocusOnSearch by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var returnToSearchEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSearchResultFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSearchResultFocusRequestId by remember { mutableLongStateOf(0L) }
+    var pendingSearchInputFocusRequestId by remember { mutableLongStateOf(0L) }
     var selectedCategory by rememberSaveable {
         mutableStateOf(
             visibleSections.firstOrNull()?.category ?: SettingsCategory.APPEARANCE
         )
     }
+    val searchRailFocusRequester = remember { FocusRequester() }
+    val searchContentFocusRequester = remember { FocusRequester() }
     val railFocusRequesters = remember(visibleSections) {
         visibleSections.associate { it.category to FocusRequester() }
     }
@@ -288,59 +308,44 @@ fun SettingsScreen(
     // unavailable item again instead of ending the attempt. Numbered rather than a flag so a
     // newer attempt cannot inherit an older one's mark.
     var railFallbackAttempt by remember { mutableLongStateOf(NO_RAIL_FALLBACK) }
-    // The category an attempt is currently working towards, so that item can end the attempt when
+    // The pane an attempt is currently working towards, so that item can end the attempt when
     // it takes focus by any route. Only that item: cancelling on any other is how an earlier
     // version let the rail's own choice of child kill a restoration and drift away from the user.
-    var railRestoringCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+    var railRestoringTarget by remember { mutableStateOf<SettingsPaneSelection?>(null) }
     // Identifies an attempt. Cancellation is cooperative, so a stopped attempt can still run as
     // far as its next suspension point, and without this its cleanup would clear state belonging
     // to the attempt that replaced it.
     var railFocusAttempt by remember { mutableLongStateOf(0L) }
-    val focusRailCategory: (SettingsCategory) -> Unit = { category ->
+    val focusRailItem: (SettingsPaneSelection, FocusRequester?, Int) -> Unit = { target, requester, listIndex ->
         railFocusJob?.cancel()
         railFocusJob = null
         // Cleared here, not only by the attempt that set it. A cancelled attempt is forbidden from
         // clearing it once the number has moved on, and an attempt that lands straight away never
         // sets one, so without this a target could outlive every attempt behind it.
-        railRestoringCategory = null
+        railRestoringTarget = null
         railFocusAttempt += 1L
         val attempt = railFocusAttempt
         // Try straight away first, without a coroutine: a suspension point before the request
         // leaves a gap for the rail to settle on a child of its own, and that child then records
         // itself as the item to come back to.
-        //
-        // The rail's own focusRestorer covers the ordinary case, where the item being returned to
-        // is still composed and is the one the rail last had focus on. This is for what it cannot
-        // do: a target that is off screen and so has no node to restore to, and a target that is
-        // not the child the rail last held, such as the category a Back press names. Only those
-        // reach the scroll and retry below.
-        val landed = railFocusRequesters[category]
+        val landed = requester
             ?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
         if (!landed) {
             // Set before launching, so the attempt advertises its target from the start.
-            railRestoringCategory = category
+            railRestoringTarget = target
             railFocusJob = railScope.launch {
                 try {
-                    val index = visibleSections.indexOfFirst { it.category == category }
-                    // Only when it is not on screen at all. An item that is even partly on screen
-                    // can usually take focus as it is, and scrollToItem would drag it to the start
-                    // of the viewport and move the whole rail under the user for nothing.
-                    // Visibility is not the same as having an attached requester, which is what
-                    // the retry below is for.
-                    if (index >= 0 && !railListState.isItemVisible(index)) {
-                        runCatching { railListState.scrollToItem(index) }
+                    if (listIndex >= 0 && !railListState.isItemVisible(listIndex)) {
+                        runCatching { railListState.scrollToItem(listIndex) }
                     }
                     val deadline =
                         System.nanoTime() + SETTINGS_RAIL_FOCUS_RETRY_WINDOW_MS * 1_000_000L
                     var focused = false
                     while (!focused && attempt == railFocusAttempt && System.nanoTime() < deadline) {
-                        focused = railFocusRequesters[category]
+                        focused = requester
                             ?.let { runCatching { it.requestFocus() }.getOrDefault(false) } ?: false
                         if (!focused) withFrameNanos { }
                     }
-                    // Only when the rail does not already hold focus. If it does, focus is
-                    // somewhere sensible in it already, and asking the container again would
-                    // neither move anything nor produce the transition that clears the mark.
                     if (!focused && !railHadFocus && attempt == railFocusAttempt) {
                         val handedOver = runCatching {
                             railContainerFocusRequester.requestFocus()
@@ -348,27 +353,47 @@ fun SettingsScreen(
                         if (handedOver) railFallbackAttempt = attempt
                     }
                 } finally {
-                    // Also on cancellation, so a stopped attempt does not leave its target or its
-                    // job behind, and only if this is still the current attempt.
                     if (attempt == railFocusAttempt) {
-                        railRestoringCategory = null
+                        railRestoringTarget = null
                         railFocusJob = null
                     }
                 }
             }
         }
     }
+    val focusRailSearch: () -> Unit = {
+        focusRailItem(SettingsPaneSelection.Search, searchRailFocusRequester, 0)
+    }
+    val focusRailCategory: (SettingsCategory) -> Unit = { category ->
+        val categoryIndex = visibleSections.indexOfFirst { it.category == category }
+        val listIndex = if (categoryIndex >= 0) categoryIndex + 1 else -1
+        focusRailItem(SettingsPaneSelection.Category(category), railFocusRequesters[category], listIndex)
+    }
+    val returnToSearch: () -> Unit = {
+        val savedKey = returnToSearchEntryKey
+        returnToSearchEntryKey = null
+        deepLinkController.clearAll()
+        isSearchSelected = true
+        railFocusOnSearch = true
+        allowDetailAutofocus = true
+        pendingSearchResultFocusKey = savedKey
+        pendingSearchResultFocusRequestId += 1L
+    }
 
     // Back inside the options pane returns to the category rail before it leaves settings, the
     // way back inside a row returns to the start of that row. Anything the pane declares itself,
     // such as the integrations sub sections, composes later and so is asked first.
     BackHandler(enabled = detailHasFocus) {
-        // Cleared up front rather than after the request. The rail reports its own focus a frame
-        // later, and until it does a second quick press would be consumed here again instead of
-        // leaving settings. The result of the request is deliberately not read: either way this
-        // press was the step back, and with the flag already cleared the next one carries on out.
-        detailHasFocus = false
-        focusRailCategory(railFocusCategory)
+        if (!isSearchSelected && returnToSearchEntryKey != null) {
+            returnToSearch()
+        } else {
+            // Cleared up front rather than after the request. The rail reports its own focus a frame
+            // later, and until it does a second quick press would be consumed here again instead of
+            // leaving settings. The result of the request is deliberately not read: either way this
+            // press was the step back, and with the flag already cleared the next one carries on out.
+            detailHasFocus = false
+            if (isSearchSelected) focusRailSearch() else focusRailCategory(railFocusCategory)
+        }
     }
 
     val focusManager = LocalFocusManager.current
@@ -386,11 +411,37 @@ fun SettingsScreen(
         // did not take through the rail. The saved flag says the pane was where they were, so aim
         // for it and leave the rail to the case where it really was the last thing focused.
         if (allowDetailAutofocus) {
-            pendingContentFocusCategory = selectedCategory
-            pendingContentFocusRequestId += 1L
+            if (isSearchSelected) {
+                if (pendingSearchResultFocusKey != null) {
+                    pendingSearchResultFocusRequestId += 1L
+                } else {
+                    pendingSearchInputFocusRequestId += 1L
+                }
+            } else {
+                pendingContentFocusCategory = selectedCategory
+                pendingContentFocusRequestId += 1L
+            }
         } else {
             runCatching { railContainerFocusRequester.requestFocus() }
         }
+    }
+
+    LaunchedEffect(deepLinkController.pendingRequest?.requestId) {
+        val req = deepLinkController.pendingRequest ?: return@LaunchedEffect
+        delay(SETTINGS_DEEP_LINK_TIMEOUT_MS)
+        if (deepLinkController.pendingRequest?.requestId == req.requestId) {
+            deepLinkController.clearPending(req.requestId)
+            contentFocusRequesters[selectedCategory]?.let { requester ->
+                runCatching { requester.requestFocus() }
+            }
+        }
+    }
+
+    LaunchedEffect(deepLinkController.highlightToken) {
+        val token = deepLinkController.highlightToken
+        if (deepLinkController.highlightedKey == null || token == 0L) return@LaunchedEffect
+        delay(SETTINGS_HIGHLIGHT_DURATION_MS)
+        deepLinkController.clearHighlight(token)
     }
 
     LaunchedEffect(pendingContentFocusRequestId) {
@@ -420,10 +471,148 @@ fun SettingsScreen(
         pendingContentFocusCategory = null
     }
 
+    val openSearchResult: (SettingsSearchEntry) -> Unit = { entry ->
+        when (val target = entry.target) {
+            SettingsSearchTarget.Addons -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToAddons()
+            }
+            SettingsSearchTarget.Plugins -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToPlugins()
+            }
+            SettingsSearchTarget.CatalogOrder -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToCatalogOrder()
+            }
+            SettingsSearchTarget.Collections -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToCollections()
+            }
+            SettingsSearchTarget.ManageProfiles -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToManageProfiles()
+            }
+            SettingsSearchTarget.AuthQrSignIn -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToAuthQrSignIn()
+            }
+            SettingsSearchTarget.SupportersContributors -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToSupportersContributors()
+            }
+            SettingsSearchTarget.LicensesAttributions -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToLicensesAttributions()
+            }
+            SettingsSearchTarget.WatchParty -> {
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchResultFocusKey = entry.key
+                pendingSearchResultFocusRequestId += 1L
+                onNavigateToWatchParty()
+            }
+            is SettingsSearchTarget.CategoryItem -> {
+                returnToSearchEntryKey = entry.key
+                isSearchSelected = false
+                selectedCategory = target.category
+                railFocusCategoryName = target.category.name
+                railFocusOnSearch = false
+                allowDetailAutofocus = true
+
+                if (target.integrationSection != null) {
+                    integrationSection = target.integrationSection
+                    integrationHubReturnSection = target.integrationSection
+                } else if (target.category == SettingsCategory.INTEGRATION) {
+                    integrationSection = IntegrationSettingsSection.Hub
+                    integrationHubReturnSection = IntegrationSettingsSection.Hub
+                }
+
+                val needsDeepLink = target.targetKey != null ||
+                    target.layoutSection != null ||
+                    target.playbackSection != null ||
+                    target.usenetSection != null ||
+                    target.openMediaServers ||
+                    target.lazyItemKey != null
+                if (needsDeepLink) {
+                    deepLinkController.dispatch(
+                        SettingsDeepLinkRequest(
+                            targetKey = target.targetKey,
+                            fallbackTargetKey = target.fallbackTargetKey,
+                            layoutSection = target.layoutSection,
+                            playbackSection = target.playbackSection,
+                            integrationSection = target.integrationSection,
+                            usenetSection = target.usenetSection,
+                            openMediaServers = target.openMediaServers,
+                            lazyItemKey = target.lazyItemKey
+                        )
+                    )
+                } else {
+                    deepLinkController.clearAll()
+                    pendingContentFocusCategory = target.category
+                    pendingContentFocusRequestId += 1L
+                }
+            }
+        }
+    }
+
+    val openSearchViaShortcut: () -> Unit = {
+        returnToSearchEntryKey = null
+        deepLinkController.clearAll()
+        isSearchSelected = true
+        railFocusOnSearch = true
+        allowDetailAutofocus = true
+        pendingSearchInputFocusRequestId += 1L
+    }
+
+    CompositionLocalProvider(LocalSettingsDeepLinkController provides deepLinkController) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NuvioTheme.colors.Background)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_SEARCH
+                ) {
+                    openSearchViaShortcut()
+                    true
+                } else {
+                    false
+                }
+            }
             .padding(
                 start = NuvioTheme.spacing.xxl,
                 end = NuvioTheme.spacing.xxl,
@@ -435,8 +624,20 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
         ) {
+            val onSearchRailClick: () -> Unit = {
+                returnToSearchEntryKey = null
+                deepLinkController.clearAll()
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = true
+                pendingSearchInputFocusRequestId += 1L
+            }
 
             val onSectionClick: (SettingsSectionSpec) -> Unit = { section ->
+                returnToSearchEntryKey = null
+                deepLinkController.clearAll()
+                isSearchSelected = false
+                railFocusOnSearch = false
                 if (section.destination == SettingsSectionDestination.External) {
                     // These have no options of their own to come back to: the rail row is the
                     // whole category, and it is the rail the user is leaving from. Without this
@@ -459,31 +660,52 @@ fun SettingsScreen(
                 }
             }
 
-            var focusedTabCategory by remember { mutableStateOf<SettingsCategory?>(null) }
+            var focusedRailPane by remember { mutableStateOf<SettingsPaneSelection?>(null) }
             var lastRailFocusChangeMs by remember { mutableLongStateOf(0L) }
-            val selectFocusedTab: (SettingsCategory) -> Unit = { category ->
-                if (selectedCategory != category) {
-                    if (category == SettingsCategory.INTEGRATION) {
-                        integrationSection = IntegrationSettingsSection.Hub
-                        integrationHubReturnSection = IntegrationSettingsSection.Hub
+            val selectFocusedPane: (SettingsPaneSelection) -> Unit = { pane ->
+                when (pane) {
+                    SettingsPaneSelection.Search -> {
+                        if (!isSearchSelected) {
+                            returnToSearchEntryKey = null
+                            deepLinkController.clearAll()
+                            allowDetailAutofocus = false
+                            isSearchSelected = true
+                        }
                     }
-                    allowDetailAutofocus = false
-                    selectedCategory = category
+                    is SettingsPaneSelection.Category -> {
+                        val category = pane.category
+                        if (isSearchSelected || selectedCategory != category) {
+                            if (category == SettingsCategory.INTEGRATION) {
+                                integrationSection = IntegrationSettingsSection.Hub
+                                integrationHubReturnSection = IntegrationSettingsSection.Hub
+                            }
+                            returnToSearchEntryKey = null
+                            deepLinkController.clearAll()
+                            allowDetailAutofocus = false
+                            isSearchSelected = false
+                            selectedCategory = category
+                        }
+                    }
                 }
             }
 
-            LaunchedEffect(focusedTabCategory) {
-                val category = focusedTabCategory ?: return@LaunchedEffect
+            LaunchedEffect(focusedRailPane) {
+                val pane = focusedRailPane ?: return@LaunchedEffect
                 val now = android.os.SystemClock.uptimeMillis()
                 val msSinceLast = now - lastRailFocusChangeMs
                 lastRailFocusChangeMs = now
                 if (msSinceLast > SETTINGS_TAB_FOCUS_SELECT_DELAY_MS) {
-                    selectFocusedTab(category)
+                    selectFocusedPane(pane)
                 } else {
                     delay(SETTINGS_TAB_FOCUS_SELECT_DELAY_MS)
-                    selectFocusedTab(category)
+                    selectFocusedPane(pane)
                 }
             }
+
+            val currentPaneSelection: SettingsPaneSelection =
+                if (isSearchSelected) SettingsPaneSelection.Search
+                else SettingsPaneSelection.Category(selectedCategory)
+            val searchTitle = stringResource(R.string.settings_search_title)
 
             if (isHorizonStyle) {
                 var topBarCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -527,12 +749,6 @@ fun SettingsScreen(
                             state = railListState,
                             modifier = Modifier
                                 .focusRequester(railContainerFocusRequester)
-                                // Lets the rail resolve its own focus enter to the item that was on it when
-                                // it last lost focus. Without this the enter is resolved by stepping on from
-                                // whatever holds focus, which lands an item further along and drags the rail
-                                // with it. It agrees with focusRailCategory rather than competing with it:
-                                // both name the item the rail was left on. It cannot restore an item that is
-                                // no longer composed, which is what the retry there is for.
                                 .focusRestorer()
                                 .fillMaxWidth()
                                 .onFocusChanged { state ->
@@ -541,34 +757,65 @@ fun SettingsScreen(
                                     if (justGainedFocus) {
                                         if (railFallbackAttempt == railFocusAttempt) {
                                             railFallbackAttempt = NO_RAIL_FALLBACK
+                                        } else if (railFocusOnSearch) {
+                                            focusRailSearch()
                                         } else {
                                             focusRailCategory(railFocusCategory)
                                         }
                                     }
                                 }
                                 .onPreviewKeyEvent { event ->
-                                    // The user moving is the one signal that is unambiguously
-                                    // theirs, unlike a focus change, which the rail also produces
-                                    // on its own. Stop a restoration still retrying.
                                     if (event.type == KeyEventType.KeyDown && event.key.isDirection()) {
-                                        // Retired by number as well as cancelled. The loops check the
-                                        // attempt number rather than isActive, so bumping it is what
-                                        // actually stops them; the cancel is just the quicker of the
-                                        // two.
                                         railFocusAttempt += 1L
                                         railFocusJob?.cancel()
                                         railFocusJob = null
-                                        railRestoringCategory = null
+                                        railRestoringTarget = null
                                     }
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                        focusedTabCategory?.let(selectFocusedTab)
+                                        val pane = focusedRailPane
+                                        pane?.let(selectFocusedPane)
                                         allowDetailAutofocus = true
+                                        if (pane is SettingsPaneSelection.Search || isSearchSelected) {
+                                            pendingSearchInputFocusRequestId += 1L
+                                        }
                                     }
                                     false
                                 },
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm, Alignment.CenterHorizontally),
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
                         ) {
+                            item(key = "settings_search_rail_item") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SettingsTopBarTab(
+                                        title = searchTitle,
+                                        icon = Icons.Default.Search,
+                                        isSelected = isSearchSelected,
+                                        focusRequester = searchRailFocusRequester,
+                                        onClick = onSearchRailClick,
+                                        onFocused = {
+                                            val restoringTo = railRestoringTarget
+                                            if (restoringTo is SettingsPaneSelection.Search) {
+                                                railRestoringTarget = null
+                                                railFocusOnSearch = true
+                                            } else if (restoringTo == null) {
+                                                railFocusOnSearch = true
+                                            }
+                                            focusedRailPane = SettingsPaneSelection.Search
+                                        },
+                                        onFocusedTabPositioned = { tabCoordinates ->
+                                            topBarCoordinates?.let { container ->
+                                                focusedTabBounds = container.localBoundingBoxOf(tabCoordinates, clipBounds = false)
+                                            }
+                                        },
+                                        suppressSelectedVisual = railHadFocus
+                                            && focusedRailPane != null
+                                            && focusedRailPane !is SettingsPaneSelection.Search
+                                    )
+                                    if (visibleSections.isNotEmpty()) {
+                                        SettingsTopBarDivider()
+                                    }
+                                }
+                            }
                             itemsIndexed(
                                 items = visibleSections,
                                 key = { _, section -> section.category }
@@ -581,23 +828,21 @@ fun SettingsScreen(
                                         title = section.title,
                                         icon = section.icon,
                                         rawIconRes = section.rawIconRes,
-                                        isSelected = selectedCategory == section.category,
+                                        isSelected = !isSearchSelected && selectedCategory == section.category,
                                         focusRequester = railFocusRequesters[section.category],
                                         onClick = { onSectionClick(section) },
                                         onFocused = {
-                                            val restoringTo = railRestoringCategory
-                                            if (section.category == restoringTo) {
-                                                // Cleared here rather than waiting for the attempt to
-                                                // reach its next suspension point. The attempt is left
-                                                // running: it ends on its own once the request lands, and
-                                                // a directional press stops it early.
-                                                railRestoringCategory = null
+                                            val restoringTo = railRestoringTarget
+                                            if (restoringTo == SettingsPaneSelection.Category(section.category)) {
+                                                railRestoringTarget = null
+                                                railFocusOnSearch = false
                                                 railFocusCategoryName = section.category.name
                                             } else if (restoringTo == null) {
+                                                railFocusOnSearch = false
                                                 railFocusCategoryName = section.category.name
                                             }
                                             if (section.destination == SettingsSectionDestination.Inline) {
-                                                focusedTabCategory = section.category
+                                                focusedRailPane = SettingsPaneSelection.Category(section.category)
                                             }
                                         },
                                         onFocusedTabPositioned = { tabCoordinates ->
@@ -606,8 +851,8 @@ fun SettingsScreen(
                                             }
                                         },
                                         suppressSelectedVisual = railHadFocus
-                                            && focusedTabCategory != null
-                                            && focusedTabCategory != section.category
+                                            && focusedRailPane != null
+                                            && focusedRailPane != SettingsPaneSelection.Category(section.category)
                                     )
                                 }
                             }
@@ -622,20 +867,26 @@ fun SettingsScreen(
                             .onFocusChanged { state ->
                                 detailHasFocus = state.hasFocus
                                 if (state.hasFocus && !allowDetailAutofocus) {
-                                    focusRailCategory(railFocusCategory)
+                                    if (railFocusOnSearch) focusRailSearch() else focusRailCategory(railFocusCategory)
                                 }
                             }
                     ) {
                         AnimatedContent(
-                            targetState = selectedCategory,
+                            targetState = currentPaneSelection,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxHeight()
                                 .widthIn(max = 880.dp)
                                 .fillMaxWidth(),
                             transitionSpec = {
-                                val order = visibleSections.map { it.category }
-                                val forward = order.indexOf(targetState) >= order.indexOf(initialState)
+                                fun paneIndex(pane: SettingsPaneSelection): Int = when (pane) {
+                                    SettingsPaneSelection.Search -> 0
+                                    is SettingsPaneSelection.Category -> {
+                                        val idx = visibleSections.indexOfFirst { it.category == pane.category }
+                                        if (idx >= 0) idx + 1 else 1
+                                    }
+                                }
+                                val forward = paneIndex(targetState) >= paneIndex(initialState)
                                 val toStart = forward != isRtl
                                 (slideInHorizontally(
                                     animationSpec = tween(SETTINGS_DETAIL_ANIM_IN_DURATION_MS, easing = FastOutSlowInEasing)
@@ -649,11 +900,22 @@ fun SettingsScreen(
                                     )
                             },
                             label = "settingsDetailTransition"
-                        ) { animatedCategory ->
-                            SettingsDetailPane(
-                                selectedCategory = animatedCategory,
+                        ) { animatedPane ->
+                            SettingsMainPane(
+                                pane = animatedPane,
+                                searchQuery = searchQuery,
+                                onSearchQueryChange = { searchQuery = it },
+                                onOpenSearchResult = openSearchResult,
+                                isPrimaryProfile = isPrimaryProfileActive,
                                 isEssentialMode = isEssentialMode,
+                                isDebugBuild = BuildConfig.IS_DEBUG_BUILD,
+                                isWatchPartyAvailable = isWatchPartyAvailable,
                                 isAddonManagementReadOnly = isAddonManagementReadOnly,
+                                searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
+                                searchInputFocusRequestId = pendingSearchInputFocusRequestId,
+                                restoreSearchResultKey = pendingSearchResultFocusKey,
+                                restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
+                                onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
                                 allowDetailAutofocus = allowDetailAutofocus,
                                 contentFocusRequesters = contentFocusRequesters,
                                 experienceModeViewModel = experienceModeViewModel,
@@ -671,6 +933,7 @@ fun SettingsScreen(
                                 integrationTmdbFocusRequester = integrationTmdbFocusRequester,
                                 integrationMdbListFocusRequester = integrationMdbListFocusRequester,
                                 integrationAnimeSkipFocusRequester = integrationAnimeSkipFocusRequester,
+                                onInterceptBackToSearch = if (returnToSearchEntryKey != null) returnToSearch else null,
                                 onNavigateToManageProfiles = onNavigateToManageProfiles,
                                 onNavigateToAddons = onNavigateToAddons,
                                 onNavigateToPlugins = onNavigateToPlugins,
@@ -698,12 +961,6 @@ fun SettingsScreen(
                         state = railListState,
                         modifier = Modifier
                             .focusRequester(railContainerFocusRequester)
-                            // Lets the rail resolve its own focus enter to the item that was on it when
-                            // it last lost focus. Without this the enter is resolved by stepping on from
-                            // whatever holds focus, which lands an item further along and drags the rail
-                            // with it. It agrees with focusRailCategory rather than competing with it:
-                            // both name the item the rail was left on. It cannot restore an item that is
-                            // no longer composed, which is what the retry there is for.
                             .focusRestorer()
                             .fillMaxSize()
                             .onFocusChanged { state ->
@@ -712,36 +969,43 @@ fun SettingsScreen(
                                 if (justGainedFocus) {
                                     if (railFallbackAttempt == railFocusAttempt) {
                                         railFallbackAttempt = NO_RAIL_FALLBACK
+                                    } else if (railFocusOnSearch) {
+                                        focusRailSearch()
                                     } else {
                                         focusRailCategory(railFocusCategory)
                                     }
                                 }
                             }
                             .onPreviewKeyEvent { event ->
-                                // The user moving is the one signal that is unambiguously theirs,
-                                // unlike a focus change, which the rail also produces on its own.
-                                // Stop a restoration still retrying.
                                 if (event.type == KeyEventType.KeyDown && event.key.isDirection()) {
-                                    // Retired by number as well as cancelled. The loops check the
-                                    // attempt number rather than isActive, so bumping it is what
-                                    // actually stops them; the cancel is just the quicker of the
-                                    // two.
                                     railFocusAttempt += 1L
                                     railFocusJob?.cancel()
                                     railFocusJob = null
-                                    railRestoringCategory = null
+                                    railRestoringTarget = null
                                 }
                                 val toDetailKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                                 if (event.type == KeyEventType.KeyDown && event.key == toDetailKey) {
-                                    val pendingSection = focusedTabCategory
-                                        ?.takeIf { it != selectedCategory || !allowDetailAutofocus }
-                                        ?.let { category -> visibleSections.firstOrNull { it.category == category } }
-                                    if (pendingSection != null) {
-                                        onSectionClick(pendingSection)
-                                        true
+                                    val pendingPane = focusedRailPane
+                                    if (pendingPane is SettingsPaneSelection.Search) {
+                                        if (!isSearchSelected || !allowDetailAutofocus) {
+                                            onSearchRailClick()
+                                            true
+                                        } else {
+                                            allowDetailAutofocus = true
+                                            false
+                                        }
                                     } else {
-                                        allowDetailAutofocus = true
-                                        false
+                                        val pendingCategory = (pendingPane as? SettingsPaneSelection.Category)?.category
+                                        val pendingSection = pendingCategory
+                                            ?.takeIf { isSearchSelected || it != selectedCategory || !allowDetailAutofocus }
+                                            ?.let { category -> visibleSections.firstOrNull { it.category == category } }
+                                        if (pendingSection != null) {
+                                            onSectionClick(pendingSection)
+                                            true
+                                        } else {
+                                            allowDetailAutofocus = true
+                                            false
+                                        }
                                     }
                                 } else {
                                     false
@@ -749,6 +1013,33 @@ fun SettingsScreen(
                             },
                         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                     ) {
+                        item(key = "settings_search_rail_item") {
+                            Column {
+                                SettingsRailButton(
+                                    onFocused = {
+                                        val restoringTo = railRestoringTarget
+                                        if (restoringTo is SettingsPaneSelection.Search) {
+                                            railRestoringTarget = null
+                                            railFocusOnSearch = true
+                                        } else if (restoringTo == null) {
+                                            railFocusOnSearch = true
+                                        }
+                                        focusedRailPane = SettingsPaneSelection.Search
+                                    },
+                                    title = searchTitle,
+                                    icon = Icons.Default.Search,
+                                    isSelected = isSearchSelected,
+                                    focusRequester = searchRailFocusRequester,
+                                    onClick = onSearchRailClick,
+                                    suppressSelectedVisual = railHadFocus
+                                        && focusedRailPane != null
+                                        && focusedRailPane !is SettingsPaneSelection.Search
+                                )
+                                if (visibleSections.isNotEmpty()) {
+                                    SettingsRailDivider()
+                                }
+                            }
+                        }
                         itemsIndexed(
                             items = visibleSections,
                             key = { _, section -> section.category }
@@ -759,30 +1050,28 @@ fun SettingsScreen(
                                 }
                                 SettingsRailButton(
                                     onFocused = {
-                                        val restoringTo = railRestoringCategory
-                                        if (section.category == restoringTo) {
-                                            // Cleared here rather than waiting for the attempt to
-                                            // reach its next suspension point. The attempt is left
-                                            // running: it ends on its own once the request lands, and
-                                            // a directional press stops it early.
-                                            railRestoringCategory = null
+                                        val restoringTo = railRestoringTarget
+                                        if (restoringTo == SettingsPaneSelection.Category(section.category)) {
+                                            railRestoringTarget = null
+                                            railFocusOnSearch = false
                                             railFocusCategoryName = section.category.name
                                         } else if (restoringTo == null) {
+                                            railFocusOnSearch = false
                                             railFocusCategoryName = section.category.name
                                         }
                                         if (section.destination == SettingsSectionDestination.Inline) {
-                                            focusedTabCategory = section.category
+                                            focusedRailPane = SettingsPaneSelection.Category(section.category)
                                         }
                                     },
                                     title = section.title,
                                     icon = section.icon,
                                     rawIconRes = section.rawIconRes,
-                                    isSelected = selectedCategory == section.category,
+                                    isSelected = !isSearchSelected && selectedCategory == section.category,
                                     focusRequester = railFocusRequesters[section.category],
                                     onClick = { onSectionClick(section) },
                                     suppressSelectedVisual = railHadFocus
-                                        && focusedTabCategory != null
-                                        && focusedTabCategory != section.category
+                                        && focusedRailPane != null
+                                        && focusedRailPane != SettingsPaneSelection.Category(section.category)
                                 )
                             }
                         }
@@ -799,8 +1088,12 @@ fun SettingsScreen(
                             if (event.type == KeyEventType.KeyDown && event.key == toRailKey) {
                                 val movedLeft = focusManager.moveFocus(if (isRtl) FocusDirection.Right else FocusDirection.Left)
                                 if (!movedLeft) {
-                                    allowDetailAutofocus = false
-                                    focusRailCategory(railFocusCategory)
+                                    if (!isSearchSelected && returnToSearchEntryKey != null) {
+                                        returnToSearch()
+                                    } else {
+                                        allowDetailAutofocus = false
+                                        if (isSearchSelected) focusRailSearch() else focusRailCategory(railFocusCategory)
+                                    }
                                 }
                                 true
                             } else {
@@ -810,14 +1103,25 @@ fun SettingsScreen(
                         .onFocusChanged { state ->
                             detailHasFocus = state.hasFocus
                             if (state.hasFocus && !allowDetailAutofocus) {
-                                focusRailCategory(railFocusCategory)
+                                if (railFocusOnSearch) focusRailSearch() else focusRailCategory(railFocusCategory)
                             }
                         }
                 ) {
-                    SettingsDetailPane(
-                        selectedCategory = selectedCategory,
+                    SettingsMainPane(
+                        pane = currentPaneSelection,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
+                        onOpenSearchResult = openSearchResult,
+                        isPrimaryProfile = isPrimaryProfileActive,
                         isEssentialMode = isEssentialMode,
+                        isDebugBuild = BuildConfig.IS_DEBUG_BUILD,
+                        isWatchPartyAvailable = isWatchPartyAvailable,
                         isAddonManagementReadOnly = isAddonManagementReadOnly,
+                        searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
+                        searchInputFocusRequestId = pendingSearchInputFocusRequestId,
+                        restoreSearchResultKey = pendingSearchResultFocusKey,
+                        restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
+                        onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
                         allowDetailAutofocus = allowDetailAutofocus,
                         contentFocusRequesters = contentFocusRequesters,
                         experienceModeViewModel = experienceModeViewModel,
@@ -835,6 +1139,7 @@ fun SettingsScreen(
                         integrationTmdbFocusRequester = integrationTmdbFocusRequester,
                         integrationMdbListFocusRequester = integrationMdbListFocusRequester,
                         integrationAnimeSkipFocusRequester = integrationAnimeSkipFocusRequester,
+                        onInterceptBackToSearch = if (returnToSearchEntryKey != null) returnToSearch else null,
                         onNavigateToManageProfiles = onNavigateToManageProfiles,
                         onNavigateToAddons = onNavigateToAddons,
                         onNavigateToPlugins = onNavigateToPlugins,
@@ -849,6 +1154,92 @@ fun SettingsScreen(
             }
             }
         }
+    }
+    }
+}
+
+@Composable
+private fun SettingsMainPane(
+    pane: SettingsPaneSelection,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onOpenSearchResult: (SettingsSearchEntry) -> Unit,
+    isPrimaryProfile: Boolean,
+    isEssentialMode: Boolean,
+    isDebugBuild: Boolean,
+    isWatchPartyAvailable: Boolean,
+    isAddonManagementReadOnly: Boolean,
+    searchInitialFocusRequester: FocusRequester?,
+    searchInputFocusRequestId: Long,
+    restoreSearchResultKey: String?,
+    restoreSearchResultRequestId: Long,
+    onRestoreSearchResultFocusConsumed: () -> Unit,
+    allowDetailAutofocus: Boolean,
+    contentFocusRequesters: Map<SettingsCategory, FocusRequester>,
+    experienceModeViewModel: ExperienceModeSettingsViewModel,
+    integrationSection: IntegrationSettingsSection,
+    onSelectIntegrationSection: (IntegrationSettingsSection) -> Unit,
+    integrationHubReturnSection: IntegrationSettingsSection,
+    integrationHubFocusRequester: FocusRequester,
+    integrationDebridFocusRequester: FocusRequester,
+    integrationUsenetFocusRequester: FocusRequester,
+    integrationTmdbFocusRequester: FocusRequester,
+    integrationMdbListFocusRequester: FocusRequester,
+    integrationAnimeSkipFocusRequester: FocusRequester,
+    onInterceptBackToSearch: (() -> Unit)?,
+    onNavigateToManageProfiles: () -> Unit,
+    onNavigateToAddons: () -> Unit,
+    onNavigateToPlugins: () -> Unit,
+    onNavigateToCatalogOrder: () -> Unit,
+    onNavigateToCollections: () -> Unit,
+    onNavigateToAuthQrSignIn: () -> Unit,
+    onNavigateToSupportersContributors: () -> Unit,
+    onNavigateToLicensesAttributions: () -> Unit,
+    onNavigateToWatchParty: () -> Unit
+) {
+    when (pane) {
+        SettingsPaneSelection.Search -> SettingsSearchContent(
+            query = searchQuery,
+            onQueryChange = onSearchQueryChange,
+            onOpenResult = onOpenSearchResult,
+            isPrimaryProfile = isPrimaryProfile,
+            isEssentialMode = isEssentialMode,
+            isDebugBuild = isDebugBuild,
+            isWatchPartyAvailable = isWatchPartyAvailable,
+            isAddonManagementReadOnly = isAddonManagementReadOnly,
+            initialFocusRequester = searchInitialFocusRequester,
+            focusInputRequestId = searchInputFocusRequestId,
+            restoreResultKey = restoreSearchResultKey,
+            restoreResultRequestId = restoreSearchResultRequestId,
+            onRestoreResultFocusConsumed = onRestoreSearchResultFocusConsumed
+        )
+        is SettingsPaneSelection.Category -> SettingsDetailPane(
+            selectedCategory = pane.category,
+            isEssentialMode = isEssentialMode,
+            isAddonManagementReadOnly = isAddonManagementReadOnly,
+            allowDetailAutofocus = allowDetailAutofocus,
+            contentFocusRequesters = contentFocusRequesters,
+            experienceModeViewModel = experienceModeViewModel,
+            integrationSection = integrationSection,
+            onSelectIntegrationSection = onSelectIntegrationSection,
+            integrationHubReturnSection = integrationHubReturnSection,
+            integrationHubFocusRequester = integrationHubFocusRequester,
+            integrationDebridFocusRequester = integrationDebridFocusRequester,
+            integrationUsenetFocusRequester = integrationUsenetFocusRequester,
+            integrationTmdbFocusRequester = integrationTmdbFocusRequester,
+            integrationMdbListFocusRequester = integrationMdbListFocusRequester,
+            integrationAnimeSkipFocusRequester = integrationAnimeSkipFocusRequester,
+            onInterceptBackToSearch = onInterceptBackToSearch,
+            onNavigateToManageProfiles = onNavigateToManageProfiles,
+            onNavigateToAddons = onNavigateToAddons,
+            onNavigateToPlugins = onNavigateToPlugins,
+            onNavigateToCatalogOrder = onNavigateToCatalogOrder,
+            onNavigateToCollections = onNavigateToCollections,
+            onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
+            onNavigateToSupportersContributors = onNavigateToSupportersContributors,
+            onNavigateToLicensesAttributions = onNavigateToLicensesAttributions,
+            onNavigateToWatchParty = onNavigateToWatchParty
+        )
     }
 }
 
@@ -869,6 +1260,7 @@ private fun SettingsDetailPane(
     integrationTmdbFocusRequester: FocusRequester,
     integrationMdbListFocusRequester: FocusRequester,
     integrationAnimeSkipFocusRequester: FocusRequester,
+    onInterceptBackToSearch: (() -> Unit)?,
     onNavigateToManageProfiles: () -> Unit,
     onNavigateToAddons: () -> Unit,
     onNavigateToPlugins: () -> Unit,
@@ -970,7 +1362,8 @@ private fun SettingsDetailPane(
             tmdbFocusRequester = integrationTmdbFocusRequester,
             mdbListFocusRequester = integrationMdbListFocusRequester,
             animeSkipFocusRequester = integrationAnimeSkipFocusRequester,
-            autoFocusEnabled = allowDetailAutofocus
+            autoFocusEnabled = allowDetailAutofocus,
+            onInterceptBackToSearch = onInterceptBackToSearch
         )
         SettingsCategory.ABOUT -> AboutSettingsContent(
             onNavigateToSupportersContributors = onNavigateToSupportersContributors,
@@ -993,7 +1386,8 @@ private fun SettingsDetailPane(
                 contentFocusRequesters[SettingsCategory.CONTENT_DISCOVERY]
             } else {
                 null
-            }
+            },
+            onInterceptBackToSearch = onInterceptBackToSearch
         )
         SettingsCategory.ACCOUNT -> AccountSettingsInline(
             onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
@@ -1035,11 +1429,15 @@ private fun EssentialAdvancedSettingsContent(
                 subtitle = stringResource(R.string.experience_mode_switch_to_advanced_subtitle),
                 value = stringResource(R.string.experience_mode_essential),
                 onClick = { showConfirmation = true },
-                modifier = if (initialFocusRequester != null) {
-                    Modifier.focusRequester(initialFocusRequester)
-                } else {
-                    Modifier
-                }
+                modifier = Modifier
+                    .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED)
+                    .then(
+                        if (initialFocusRequester != null) {
+                            Modifier.focusRequester(initialFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
             )
         }
     }
@@ -1096,11 +1494,17 @@ private fun IntegrationSettingsContent(
     tmdbFocusRequester: FocusRequester,
     mdbListFocusRequester: FocusRequester,
     animeSkipFocusRequester: FocusRequester,
-    autoFocusEnabled: Boolean
+    autoFocusEnabled: Boolean,
+    onInterceptBackToSearch: (() -> Unit)? = null
 ) {
     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
-        onSelectSection(IntegrationSettingsSection.Hub)
+        if (onInterceptBackToSearch != null) {
+            onInterceptBackToSearch()
+        } else {
+            onSelectSection(IntegrationSettingsSection.Hub)
+        }
     }
+    val deepLinkController = LocalSettingsDeepLinkController.current
     val hubEntryFocusRequester = when (hubReturnSection) {
         IntegrationSettingsSection.Hub ->
             initialFocusRequester ?: hubFocusRequester
@@ -1116,6 +1520,7 @@ private fun IntegrationSettingsContent(
 
     LaunchedEffect(selectedSection, autoFocusEnabled) {
         if (!autoFocusEnabled) return@LaunchedEffect
+        if (deepLinkController?.pendingRequest != null) return@LaunchedEffect
         val requester = when (selectedSection) {
             IntegrationSettingsSection.Hub -> hubEntryFocusRequester
             IntegrationSettingsSection.Debrid -> debridFocusRequester

@@ -53,7 +53,8 @@ internal fun PlaybackBufferNetworkSection(
             } else {
                 showPerformanceModeWarning = true
             }
-        }
+        },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_BUF_NATIVE_MEMORY)
     )
     if (!isSupported && showPerformanceModeWarning) {
         SettingsNote(
@@ -81,7 +82,8 @@ internal fun PlaybackBufferNetworkSection(
             } else {
                 onUpdate { setBufferEngineEnabled(false) }
             }
-        }
+        },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_BUF_CUSTOM)
     )
 
     if (settings.bufferEngineEnabled) {
@@ -96,7 +98,8 @@ internal fun PlaybackBufferNetworkSection(
         title = stringResource(R.string.playback_net_custom),
         subtitle = stringResource(R.string.playback_net_custom_sub),
         checked = settings.parallelNetworkEnabled,
-        onToggle = { onUpdate { setParallelNetworkEnabled(!settings.parallelNetworkEnabled) } }
+        onToggle = { onUpdate { setParallelNetworkEnabled(!settings.parallelNetworkEnabled) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_NET_CUSTOM)
     )
     if (settings.parallelNetworkEnabled) {
         ParallelNetworkControls(settings = settings, updateMemory = updateMemory)
@@ -127,7 +130,11 @@ private fun CustomBufferControls(
         minValue = 5,
         maxValue = maxDuration,
         step = durationStep,
-        onValueChange = { seconds -> onUpdate { setBufferMinBufferMs(seconds * 1000) } }
+        onValueChange = { seconds -> onUpdate { setBufferMinBufferMs(seconds * 1000) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_MIN,
+            shape = settingsTallRowShape()
+        )
     )
 
     val minBufferSeconds = buffer.minBufferMs / 1000
@@ -144,7 +151,11 @@ private fun CustomBufferControls(
         minValue = 5,
         maxValue = maxDuration,
         step = durationStep,
-        onValueChange = { seconds -> onUpdate { setBufferMaxBufferMs(maxOf(seconds, minBufferSeconds) * 1000) } }
+        onValueChange = { seconds -> onUpdate { setBufferMaxBufferMs(maxOf(seconds, minBufferSeconds) * 1000) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_MAX,
+            shape = settingsTallRowShape()
+        )
     )
 
     SliderSettingsItem(
@@ -155,7 +166,11 @@ private fun CustomBufferControls(
         minValue = 1,
         maxValue = 60,
         step = 1,
-        onValueChange = { seconds -> onUpdate { setBufferForPlaybackMs(seconds * 1000) } }
+        onValueChange = { seconds -> onUpdate { setBufferForPlaybackMs(seconds * 1000) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_INITIAL,
+            shape = settingsTallRowShape()
+        )
     )
 
     SliderSettingsItem(
@@ -166,7 +181,11 @@ private fun CustomBufferControls(
         minValue = 1,
         maxValue = 120,
         step = 1,
-        onValueChange = { seconds -> onUpdate { setBufferForPlaybackAfterRebufferMs(seconds * 1000) } }
+        onValueChange = { seconds -> onUpdate { setBufferForPlaybackAfterRebufferMs(seconds * 1000) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_REBUFFER,
+            shape = settingsTallRowShape()
+        )
     )
 
     SliderSettingsItem(
@@ -177,7 +196,11 @@ private fun CustomBufferControls(
         minValue = 0,
         maxValue = 120,
         step = 5,
-        onValueChange = { seconds -> onUpdate { setBufferBackBufferDurationMs(seconds * 1000) } }
+        onValueChange = { seconds -> onUpdate { setBufferBackBufferDurationMs(seconds * 1000) } },
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_BACK,
+            shape = settingsTallRowShape()
+        )
     )
     if (buffer.backBufferDurationMs > 0 && buffer.maxBufferMs > 0) {
         val targetMb = MemoryBudget.effectiveBufferMb(buffer.targetBufferSizeMb)
@@ -191,7 +214,8 @@ private fun CustomBufferControls(
         title = stringResource(R.string.playback_buffer_managed),
         subtitle = stringResource(R.string.playback_buffer_managed_sub),
         checked = settings.bufferBudgetManaged,
-        onToggle = { updateMemory { setBufferBudgetManaged(!settings.bufferBudgetManaged) } }
+        onToggle = { updateMemory { setBufferBudgetManaged(!settings.bufferBudgetManaged) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_BUF_MANAGED)
     )
 
     val budgetManaged = settings.bufferBudgetManaged
@@ -240,7 +264,12 @@ private fun CustomBufferControls(
         maxValue = maxBufferSizeMb,
         step = MemoryBudget.BUFFER_STEP_MB,
         onValueChange = { mb -> updateMemory { setBufferTargetSizeMb(mb) } },
-        enabled = !budgetManaged
+        enabled = !budgetManaged,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_TARGET,
+            canFocus = !budgetManaged,
+            shape = settingsTallRowShape()
+        )
     )
     if (budgetManaged) {
         SettingsNote(
@@ -264,7 +293,11 @@ private fun CustomBufferControls(
         subtitle = stringResource(R.string.playback_buffer_allow_large_sub),
         checked = settings.allowLargeTargetBuffer,
         onToggle = { updateMemory { setAllowLargeTargetBuffer(!settings.allowLargeTargetBuffer) } },
-        enabled = !settings.bufferBudgetManaged
+        enabled = !settings.bufferBudgetManaged,
+        modifier = Modifier.settingsSearchAnchor(
+            SettingsSearchKeys.PLAYBACK_BUF_ALLOW_LARGE,
+            canFocus = !settings.bufferBudgetManaged
+        )
     )
 
     SettingsResetButton(
@@ -285,7 +318,8 @@ private fun DiskCacheControls(
         subtitle = stringResource(R.string.playback_cache_vod_sub),
         checked = settings.vodCacheEnabled,
         onToggle = { onUpdate { setVodCacheEnabled(!settings.vodCacheEnabled) } },
-        expandSubtitleOnFocus = true
+        expandSubtitleOnFocus = true,
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_CACHE_VOD)
     )
 
     if (!settings.vodCacheEnabled) return
@@ -298,7 +332,9 @@ private fun DiskCacheControls(
         onToggle = {
             onUpdate { setVodCacheSizeMode(if (autoMode) VodCacheSizeMode.MANUAL else VodCacheSizeMode.AUTO) }
         },
-        modifier = Modifier.padding(start = NuvioTheme.spacing.xxl)
+        modifier = Modifier
+            .padding(start = NuvioTheme.spacing.xxl)
+            .settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_CACHE_AUTO_SIZE)
     )
 
     val freeDiskBytes = context.cacheDir.usableSpace.coerceAtLeast(0L)
@@ -313,7 +349,11 @@ private fun DiskCacheControls(
             minValue = PlayerSettings.MIN_VOD_CACHE_SIZE_MB,
             maxValue = maxManualCacheMb,
             step = 50,
-            onValueChange = { mb -> onUpdate { setVodCacheSizeMb(mb) } }
+            onValueChange = { mb -> onUpdate { setVodCacheSizeMb(mb) } },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_CACHE_VOD_SIZE,
+                shape = settingsTallRowShape()
+            )
         )
     }
 
@@ -349,7 +389,8 @@ private fun ParallelNetworkControls(
         title = stringResource(R.string.playback_net_parallel),
         subtitle = stringResource(R.string.playback_net_parallel_sub),
         checked = settings.useParallelConnections,
-        onToggle = { updateMemory { setUseParallelConnections(!settings.useParallelConnections) } }
+        onToggle = { updateMemory { setUseParallelConnections(!settings.useParallelConnections) } },
+        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_NET_PARALLEL)
     )
 
     if (settings.useParallelConnections) {
@@ -361,7 +402,11 @@ private fun ParallelNetworkControls(
             minValue = MemoryBudget.MIN_CONNECTIONS,
             maxValue = if (settings.nuvioPerformanceModeEnabled) 16 else MemoryBudget.MAX_CONNECTIONS,
             step = 1,
-            onValueChange = { count -> updateMemory { setParallelConnectionCount(count) } }
+            onValueChange = { count -> updateMemory { setParallelConnectionCount(count) } },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_NET_CONNECTIONS,
+                shape = settingsTallRowShape()
+            )
         )
 
         val maxChunkSizeMb = if (settings.nuvioPerformanceModeEnabled) {
@@ -385,7 +430,11 @@ private fun ParallelNetworkControls(
             step = 1,
             onValueChange = { index ->
                 chunkSizes.getOrNull(index)?.let { (kb, _) -> updateMemory { setParallelChunkSizeKb(kb) } }
-            }
+            },
+            modifier = Modifier.settingsSearchAnchor(
+                SettingsSearchKeys.PLAYBACK_NET_CHUNK_SIZE,
+                shape = settingsTallRowShape()
+            )
         )
     }
 

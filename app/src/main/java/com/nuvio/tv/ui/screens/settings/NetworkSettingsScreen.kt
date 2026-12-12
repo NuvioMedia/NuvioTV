@@ -408,6 +408,27 @@ fun AdvancedSettingsContent(
     val networkListState = rememberLazyListState()
     var showExperienceModeConfirmation by remember { mutableStateOf(false) }
     var showSentryDialog by remember { mutableStateOf(false) }
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        val targetLazyKey = deepLinkRequest?.lazyItemKey ?: return@LaunchedEffect
+        val orderedKeys = buildList {
+            add("header")
+            add("experience_mode_settings")
+            add("performance_settings")
+            add("startup_settings")
+            add("playback_issue_reports")
+            add("network_tests")
+            if (testState != NetworkTestState.Idle) add("speed_results")
+            if (streamTestState != "Idle") add("stream_speed_results")
+            add("clear_cw_cache")
+            if (dvPlayerSettings.internalPlayerEngine == InternalPlayerEngine.EXOPLAYER ||
+                dvPlayerSettings.internalPlayerEngine == InternalPlayerEngine.AUTO
+            ) {
+                add("dv_conversion_mode")
+            }
+        }
+        networkListState.scrollToSearchLazyKey(orderedKeys, targetLazyKey)
+    }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = networkListState,
@@ -445,11 +466,15 @@ fun AdvancedSettingsContent(
                     subtitle = stringResource(R.string.experience_mode_switch_to_essential_subtitle),
                     value = stringResource(R.string.experience_mode_advanced),
                     onClick = { showExperienceModeConfirmation = true },
-                    modifier = if (initialFocusRequester != null) {
-                        Modifier.focusRequester(initialFocusRequester)
-                    } else {
-                        Modifier
-                    }
+                    modifier = Modifier
+                        .then(
+                            if (initialFocusRequester != null) {
+                                Modifier.focusRequester(initialFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ESSENTIAL)
                 )
             }
         }
@@ -469,7 +494,8 @@ fun AdvancedSettingsContent(
                                 !uiState.fastHorizontalNavigationEnabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_FAST_HORIZONTAL)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_nuvio_focus_scroll),
@@ -481,7 +507,8 @@ fun AdvancedSettingsContent(
                                 !uiState.smoothBringIntoViewEnabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_FOCUS_SCROLL)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_rgb565),
@@ -493,7 +520,8 @@ fun AdvancedSettingsContent(
                                 !uiState.rgb565Enabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_RGB565)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_hardware_bitmaps),
@@ -505,7 +533,8 @@ fun AdvancedSettingsContent(
                                 !uiState.hardwareBitmapsEnabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_HARDWARE_BITMAPS)
                 )
             }
         }
@@ -530,7 +559,8 @@ fun AdvancedSettingsContent(
                         scope.launch {
                             profileManager.setStartupSplashEnabled(!startupSplashEnabled)
                         }
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_STARTUP_SPLASH)
                 )
                 val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
                 SettingsToggleRow(
@@ -541,7 +571,8 @@ fun AdvancedSettingsContent(
                         scope.launch {
                             profileManager.setRememberLastProfileEnabled(!rememberLastProfileEnabled)
                         }
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_REMEMBER_LAST_PROFILE)
                 )
 
                 val confirmExitEnabled by profileManager.confirmExitEnabled.collectAsState()
@@ -553,7 +584,8 @@ fun AdvancedSettingsContent(
                         scope.launch {
                             profileManager.setConfirmExitEnabled(!confirmExitEnabled)
                         }
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_CONFIRM_EXIT)
                 )
             }
         }
@@ -567,7 +599,8 @@ fun AdvancedSettingsContent(
                     title = stringResource(R.string.advanced_sentry_reports),
                     subtitle = stringResource(R.string.advanced_sentry_reports_subtitle),
                     checked = uiState.sentryEnabled,
-                    onToggle = { showSentryDialog = true }
+                    onToggle = { showSentryDialog = true },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SENTRY_REPORTS)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_playback_issue_reports),
@@ -579,7 +612,8 @@ fun AdvancedSettingsContent(
                                 !uiState.playbackIssueReportsEnabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_PLAYBACK_ISSUE_REPORTS)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_player_stats_hud),
@@ -591,7 +625,8 @@ fun AdvancedSettingsContent(
                                 !uiState.playerStatsHudEnabled
                             )
                         )
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_PLAYER_STATS_HUD)
                 )
             }
         }
@@ -615,7 +650,8 @@ fun AdvancedSettingsContent(
                             else -> R.string.network_testing_download
                         }
                     ) else null,
-                    onClick = { if (!isRunning) runSpeedTest() }
+                    onClick = { if (!isRunning) runSpeedTest() },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SPEED_TEST)
                 )
                 val isStreamRunning = streamTestState != "Idle" && streamTestState != "Done" && streamTestState != "Error"
                 val hasStream = !lastStreamUrl.isNullOrBlank()
@@ -646,7 +682,11 @@ fun AdvancedSettingsContent(
                         }
                     } else null,
                     enabled = hasStream && !localStream && !isStreamRunning,
-                    onClick = { if (hasStream && !localStream && !isStreamRunning) runStreamDiagnostics() }
+                    onClick = { if (hasStream && !localStream && !isStreamRunning) runStreamDiagnostics() },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.ADVANCED_STREAM_SPEED_TEST,
+                        canFocus = hasStream && !localStream && !isStreamRunning
+                    )
                 )
             }
         }
@@ -800,7 +840,8 @@ fun AdvancedSettingsContent(
                                 cleared = true
                             }
                         }
-                    }
+                    },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_CLEAR_CW_CACHE)
                 )
             }
         }
@@ -834,7 +875,11 @@ fun AdvancedSettingsContent(
                         subtitle = stringResource(R.string.dv7_libdovi_mode_caption),
                         value = currentLabel,
                         onClick = { showModeDialog = true },
-                        enabled = overrideEnabled
+                        enabled = overrideEnabled,
+                        modifier = Modifier.settingsSearchAnchor(
+                            SettingsSearchKeys.ADVANCED_DV7_CONVERSION_MODE,
+                            canFocus = overrideEnabled
+                        )
                     )
                 }
                 if (showModeDialog) {

@@ -136,13 +136,17 @@ internal fun UsenetSourcesCard(
                     if (!configuration.enabled && !configuration.firstUseAccepted) notice = true
                     else update(configuration.copy(enabled = !configuration.enabled))
                 },
-                modifier = Modifier.focusRequester(initialFocusRequester))
+                modifier = Modifier
+                    .focusRequester(initialFocusRequester)
+                    .settingsSearchAnchor(SettingsSearchKeys.USENET_BUILTIN_ENABLED))
             if (configuration.enabled && !configuration.ready) {
                 SettingsNote(stringResource(R.string.usenet_sources_needed), tone = SettingsNoteTone.Warning)
             }
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_phone_setup),
                 subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = { phoneEntry = phoneRow; setUpFromPhone(null) },
-                modifier = Modifier.focusRequester(phoneRow))
+                modifier = Modifier
+                    .focusRequester(phoneRow)
+                    .settingsSearchAnchor(SettingsSearchKeys.USENET_PHONE_SETUP))
             UsenetSettingsSection(UsenetSettingsSection.PROVIDERS, expanded, onToggleSection,
                 description = sourcesSummary(configuration.providers.size, configuration.providers.count { it.enabled },
                     R.plurals.usenet_providers_count)) {
@@ -154,7 +158,9 @@ internal fun UsenetSourcesCard(
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_add_provider),
                     subtitle = stringResource(R.string.usenet_provider_priority_hint), onClick = { provider = UsenetProvider() },
-                    modifier = Modifier.focusRequester(addProviderRow))
+                    modifier = Modifier
+                        .focusRequester(addProviderRow)
+                        .settingsSearchAnchor(SettingsSearchKeys.USENET_ADD_PROVIDER))
             }
             UsenetSettingsSection(UsenetSettingsSection.INDEXERS, expanded, onToggleSection,
                 description = sourcesSummary(configuration.indexers.size, configuration.indexers.count { it.enabled },
@@ -168,13 +174,17 @@ internal fun UsenetSourcesCard(
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_add_indexer),
                     subtitle = stringResource(R.string.usenet_indexer_hint), onClick = { indexer = UsenetIndexer(apiPath = DEFAULT_API_PATH) },
-                    modifier = Modifier.focusRequester(addIndexerRow))
+                    modifier = Modifier
+                        .focusRequester(addIndexerRow)
+                        .settingsSearchAnchor(SettingsSearchKeys.USENET_ADD_INDEXER))
                 SettingsToggleRow(title = stringResource(R.string.usenet_indexer_fallback),
                     subtitle = stringResource(R.string.usenet_indexer_fallback_description), checked = configuration.indexerFallback,
-                    onToggle = { update(configuration.copy(indexerFallback = !configuration.indexerFallback)) })
+                    onToggle = { update(configuration.copy(indexerFallback = !configuration.indexerFallback)) },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_INDEXER_FALLBACK))
                 SettingsToggleRow(title = stringResource(R.string.usenet_hide_duplicates),
                     subtitle = stringResource(R.string.usenet_hide_duplicates_description), checked = configuration.hideDuplicates,
-                    onToggle = { update(configuration.copy(hideDuplicates = !configuration.hideDuplicates)) })
+                    onToggle = { update(configuration.copy(hideDuplicates = !configuration.hideDuplicates)) },
+                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_HIDE_DUPLICATES))
             }
         }
         UsenetSettingsSection(UsenetSettingsSection.SEARCH, expanded, onToggleSection) {
@@ -182,42 +192,55 @@ internal fun UsenetSourcesCard(
                 title = stringResource(R.string.usenet_custom_addon_name),
                 subtitle = stringResource(R.string.usenet_custom_addon_name_hint),
                 value = configuration.customAddonName.takeIf { it.isNotBlank() },
-                onClick = { picker = "customAddonName" }
+                onClick = { picker = "customAddonName" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_CUSTOM_ADDON_NAME)
             )
             SettingsActionRow(
                 title = stringResource(R.string.usenet_addon_name_format),
                 subtitle = configuration.addonNameFormat,
-                onClick = { picker = "addonNameFormat" }
+                onClick = { picker = "addonNameFormat" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_ADDON_NAME_FORMAT)
             )
             SettingsActionRow(title = stringResource(R.string.usenet_filters),
-                subtitle = stringResource(R.string.usenet_filters_hint), onClick = { picker = "filters" })
+                subtitle = stringResource(R.string.usenet_filters_hint), onClick = { picker = "filters" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FILTERS))
             SettingsActionRow(title = stringResource(R.string.usenet_sort_priority),
-                subtitle = stringResource(R.string.usenet_sort_priority_hint), onClick = { picker = "priority" })
+                subtitle = stringResource(R.string.usenet_sort_priority_hint), onClick = { picker = "priority" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SORT_PRIORITY))
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_ranking_phone),
                 subtitle = stringResource(R.string.usenet_ranking_phone_desc),
-                onClick = { phoneEntry = rankingPhoneRow; setUpFromPhone(UsenetSourcesConfigServer.OPEN_RANKING) }, modifier = Modifier.focusRequester(rankingPhoneRow))
+                onClick = { phoneEntry = rankingPhoneRow; setUpFromPhone(UsenetSourcesConfigServer.OPEN_RANKING) },
+                modifier = Modifier
+                    .focusRequester(rankingPhoneRow)
+                    .settingsSearchAnchor(SettingsSearchKeys.USENET_RANKING_PHONE))
             SettingsActionRow(title = stringResource(R.string.usenet_result_limit),
                 subtitle = stringResource(R.string.usenet_result_limit_description),
                 value = if (configuration.maxResults == UsenetSourceConfiguration.UNLIMITED_RESULTS) unlimited
-                    else configuration.maxResults.toString(), onClick = { picker = "limit" })
+                    else configuration.maxResults.toString(), onClick = { picker = "limit" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_RESULT_LIMIT))
             SettingsActionRow(title = stringResource(R.string.usenet_indexer_results),
                 subtitle = stringResource(R.string.usenet_indexer_results_description),
                 value = if (configuration.indexerResultsLimit == UsenetSourceConfiguration.AUTO_INDEXER_RESULTS)
                     stringResource(R.string.usenet_indexer_results_auto, configuration.indexerResults)
-                    else configuration.indexerResultsLimit.toString(), onClick = { picker = "indexerResults" })
+                    else configuration.indexerResultsLimit.toString(), onClick = { picker = "indexerResults" },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_INDEXER_LIMIT))
             SettingsToggleRow(title = stringResource(R.string.usenet_progressive_results),
                 subtitle = stringResource(R.string.usenet_progressive_results_description), checked = configuration.progressiveResults,
-                onToggle = { update(configuration.copy(progressiveResults = !configuration.progressiveResults)) })
+                onToggle = { update(configuration.copy(progressiveResults = !configuration.progressiveResults)) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_PROGRESSIVE_RESULTS))
             SettingsToggleRow(title = stringResource(R.string.usenet_available_first),
                 subtitle = stringResource(R.string.usenet_available_first_description), checked = configuration.availableFirst,
-                onToggle = { update(configuration.copy(availableFirst = !configuration.availableFirst)) })
+                onToggle = { update(configuration.copy(availableFirst = !configuration.availableFirst)) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_AVAILABLE_FIRST))
             SettingsToggleRow(title = stringResource(R.string.usenet_stream_formatter),
                 subtitle = stringResource(R.string.usenet_stream_formatter_description), checked = configuration.useStreamFormatter,
-                onToggle = { update(configuration.copy(useStreamFormatter = !configuration.useStreamFormatter)) })
+                onToggle = { update(configuration.copy(useStreamFormatter = !configuration.useStreamFormatter)) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_STREAM_FORMATTER))
             // The formatter's templates decide whether a result shows its release name.
             if (!configuration.useStreamFormatter) SettingsToggleRow(title = stringResource(R.string.usenet_show_release_names),
                 subtitle = stringResource(R.string.usenet_show_release_names_description), checked = configuration.showReleaseNames,
-                onToggle = { update(configuration.copy(showReleaseNames = !configuration.showReleaseNames)) })
+                onToggle = { update(configuration.copy(showReleaseNames = !configuration.showReleaseNames)) },
+                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SHOW_RELEASE_NAMES))
         }
     }
     when (picker) {

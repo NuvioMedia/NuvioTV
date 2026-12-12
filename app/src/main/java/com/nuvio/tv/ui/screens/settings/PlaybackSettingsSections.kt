@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +42,17 @@ internal fun PlaybackSettingsSections(
     val sections = visiblePlaybackSections(playerSettings)
     var expandedSections by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val listState = rememberLazyListState()
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        val targetSection = deepLinkRequest?.playbackSection ?: return@LaunchedEffect
+        if (targetSection.name !in expandedSections) {
+            expandedSections = expandedSections + targetSection.name
+        }
+        val targetIndex = sections.indexOf(targetSection)
+        if (targetIndex >= 0) {
+            runCatching { listState.scrollToItem(targetIndex) }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
