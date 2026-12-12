@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.tv.R
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
@@ -133,6 +134,7 @@ class PlaybackSettingsOrganizationTest {
                         p2p = P2pSettingsUi(),
                         transparentLetterbox = false,
                         zeroDoviLevel5 = false,
+                        dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
                         releaseDecoderOnBackground = false,
                         onUpdate = {},
                         onOpenDialog = {},

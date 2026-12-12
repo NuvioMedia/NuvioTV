@@ -17,6 +17,7 @@ import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor as DvMatroskaExtractor
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import java.io.EOFException
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
@@ -51,6 +52,7 @@ internal class DolbyVisionExtractorsFactory(
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
     private val inspectDolbyVisionRpu: Boolean = false,
+    private val dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
     private val statsGeneration: Long? = null,
     private val inspectSampleRpu: (sample: ByteArray, sampleLen: Int, nalFormat: Int, nalLengthFieldLength: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpuInVideoSample,
     private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = { metadata ->
@@ -88,6 +90,10 @@ internal class DolbyVisionExtractorsFactory(
                         DolbyVisionConversionStats.recordBlSignalCompatibilityId(id, statsGeneration)
                     },
                     statsGeneration = statsGeneration,
+                    dv7FelFallbackMode = dv7FelFallbackMode,
+                    onFelFallbackApplied = { preservedHdr10Plus ->
+                        DolbyVisionConversionStats.recordFelFallbackApplied(preservedHdr10Plus, statsGeneration)
+                    },
                 )
             )
         }
@@ -143,6 +149,8 @@ internal object DolbyVisionConversionStats {
     @Volatile private var lastConversionMode: Int? = null
     @Volatile private var lastRpuMetadata: DolbyVisionRpuMetadata? = null
     @Volatile private var lastBlSignalCompatibilityId: Int? = null
+    @Volatile private var felFallbackApplied: Boolean = false
+    @Volatile private var felFallbackPreservedHdr10Plus: Boolean = false
 
     /**
      * Resets per-playback stats and advances the generation token so any background
@@ -156,6 +164,8 @@ internal object DolbyVisionConversionStats {
         lastConversionMode = null
         lastRpuMetadata = null
         lastBlSignalCompatibilityId = null
+        felFallbackApplied = false
+        felFallbackPreservedHdr10Plus = false
         return nextGeneration
     }
 
@@ -200,11 +210,36 @@ internal object DolbyVisionConversionStats {
         }
     }
 
+    /**
+     * Records that a Dolby Vision Profile 7 FEL stream fell back to its HEVC base layer
+     * (HDR10 or native HDR10+), clearing any provisional DV8.1 codec-string rewrite or
+     * conversion mode recorded during initial Matroska track header parsing.
+     */
+    @Synchronized
+    fun recordFelFallbackApplied(
+        preservedHdr10Plus: Boolean = false,
+        expectedGeneration: Long? = null
+    ) {
+        if (isCurrent(expectedGeneration)) {
+            felFallbackApplied = true
+            if (preservedHdr10Plus) {
+                felFallbackPreservedHdr10Plus = true
+            }
+            if (lastSourceProfile == null) {
+                lastSourceProfile = 7
+            }
+            codecStringRewriteCount.set(0)
+            lastConversionMode = null
+        }
+    }
+
     fun getCodecStringRewriteCount(): Long = codecStringRewriteCount.get()
     fun getLastSourceProfile(): Int? = lastSourceProfile
     fun getLastSelectedConversionMode(): Int? = lastConversionMode
     fun getLastRpuMetadata(): DolbyVisionRpuMetadata? = lastRpuMetadata
     fun getLastBlSignalCompatibilityId(): Int? = lastBlSignalCompatibilityId
+    fun wasFelFallbackApplied(): Boolean = felFallbackApplied
+    fun wasFelFallbackHdr10Plus(): Boolean = felFallbackApplied && felFallbackPreservedHdr10Plus
 }
 
 /**

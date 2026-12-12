@@ -1016,6 +1016,28 @@ internal fun PlayerRuntimeController.initializePlayer(
             if (zeroDoviLevel5) {
                 Log.i(PlayerRuntimeController.TAG, "DV_L5_ZERO: enabled — will zero non-zero DV Level 5 offsets")
             }
+            val dv7FelFallbackRequested = deviceLocalPlayerPreferences.dv7FelFallbackMode.first()
+            val dv7FelFallbackModeActive = if (
+                dv7FelFallbackRequested != com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF &&
+                DoviBridge.isInspectionAvailable() &&
+                !mapDv7ToHevcEnabled &&
+                !isHdr10BaseLayerModeActive &&
+                !stripDvRpuEnabled &&
+                (playerSettings.dv7HandlingMode == Dv7HandlingMode.AUTO ||
+                    playerSettings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI)
+            ) {
+                dv7FelFallbackRequested
+            } else {
+                com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF
+            }
+            if (dv7FelFallbackRequested != com.nuvio.tv.data.local.Dv7FelFallbackMode.OFF) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "DV7_FEL_FALLBACK: requested=$dv7FelFallbackRequested active=$dv7FelFallbackModeActive " +
+                            "mode=${playerSettings.dv7HandlingMode} effectiveMode=$effectiveDv7Mode " +
+                            "inspectionReady=${DoviBridge.isInspectionAvailable()}"
+                )
+            }
 
             // Always use DolbyVisionExtractorsFactory: when no DV feature is active it
             // still swaps stock Matroska for the vendored extractor (DTS-HD MA / DTS:X
@@ -1040,6 +1062,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         stripHdr10PlusSei = stripHdr10PlusSei,
                         zeroDoviLevel5 = zeroDoviLevel5,
                         inspectDolbyVisionRpu = DoviBridge.isInspectionAvailable(),
+                        dv7FelFallbackMode = dv7FelFallbackModeActive,
                         statsGeneration = dvStatsGeneration
                     ).let { autoSyncExtractorsFactory(it, url, headers) } // AutoSync hook
             configureBdavAutoSync() // AutoSync hook for Blu-ray clips
@@ -1920,6 +1943,22 @@ internal fun PlayerRuntimeController.initializePlayer(
                             reuseEvaluation = decoderReuseEvaluation
                         )
                         onVideoInputFormatForHdr(format)
+                        if (DolbyVisionConversionStats.wasFelFallbackApplied()) {
+                            format.sampleMimeType?.let { currentVideoTrackMimeType = it }
+                            currentVideoTrackCodecs = format.codecs ?: currentVideoTrackCodecs
+                            format.colorInfo?.colorTransfer
+                                ?.takeIf { it != Format.NO_VALUE }
+                                ?.let { currentVideoTrackColorTransfer = it }
+                            if (currentDiagnostics.result == "Played") {
+                                currentDiagnostics = refreshDiagnosticsAfterLateFelFallback(
+                                    currentDiagnostics = currentDiagnostics,
+                                    format = format
+                                )
+                            } else if (_uiState.value.showStreamInfoOverlay) {
+                                val refreshedInfo = buildStreamInfoData()
+                                _uiState.update { it.copy(streamInfoData = refreshedInfo) }
+                            }
+                        }
                     }
 
                     override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: androidx.media3.common.VideoSize) {
@@ -2954,9 +2993,23 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
             "host=${currentStreamUrl.safeHost()} engine=$currentInternalPlayerEngine"
     )
 
-    val dvConversionOccurred = conversionSucceeded > 0 ||
-        signalingRewrites > 0 ||
-        sourceProfile != null
+    val felFallbackApplied = DolbyVisionConversionStats.wasFelFallbackApplied()
+    val felFallbackHdr10Plus = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
+    val effectiveModeForDiagnostics = when {
+        felFallbackHdr10Plus -> "HDR10_PLUS (FEL)"
+        felFallbackApplied -> "HDR10_BASE_LAYER (FEL)"
+        else -> currentDiagnostics.dv7ModeEffective
+    }
+    val effectiveModeForHdrType = if (felFallbackApplied) {
+        "HDR10_BASE_LAYER"
+    } else {
+        currentDiagnostics.dv7ModeEffective
+    }
+    val dvConversionOccurred = !felFallbackApplied && (
+        conversionSucceeded > 0 ||
+            signalingRewrites > 0 ||
+            sourceProfile != null
+        )
 
     currentBitrateAwareLoadControl?.let { lc ->
         val budgetManaged = playerSettings.bufferBudgetManaged
@@ -2997,6 +3050,7 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
     val finalDiagnostics = currentDiagnostics.copy(
         firstFrameMs = startupMs,
         vodCacheState = mediaSourceFactory.vodCacheStateLabel(context),
+        dv7ModeEffective = effectiveModeForDiagnostics,
         dv7DoviCalls = conversionCalls.toInt(),
         dv7DoviSuccess = conversionSucceeded.toInt(),
         dv7DoviSignalRewrites = signalingRewrites.toInt(),
@@ -3006,12 +3060,16 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
         videoResolution = if (currentVideoTrackWidth > 0 && currentVideoTrackHeight > 0)
             "${currentVideoTrackWidth}x${currentVideoTrackHeight}" else null,
         videoCodec = friendlyVideoCodecName(currentVideoTrackMimeType, currentVideoTrackCodecs),
-        videoHdrType = friendlyVideoHdrType(
-            currentVideoTrackMimeType,
-            currentVideoTrackColorTransfer,
-            currentDiagnostics.dv7ModeEffective,
-            dvConversionOccurred
-        ),
+        videoHdrType = if (felFallbackHdr10Plus) {
+            "HDR10+"
+        } else {
+            friendlyVideoHdrType(
+                currentVideoTrackMimeType,
+                currentVideoTrackColorTransfer,
+                effectiveModeForHdrType,
+                dvConversionOccurred
+            )
+        },
         videoBitrate = run {
             val durationMsVal = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
             val sizeBytes = currentVideoSize
@@ -3038,6 +3096,51 @@ private fun PlayerRuntimeController.recordFirstFrameDiagnostics(
         }
     }
     return finalDiagnostics
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun PlayerRuntimeController.refreshDiagnosticsAfterLateFelFallback(
+    currentDiagnostics: LastPlaybackDiagnostics,
+    format: Format
+): LastPlaybackDiagnostics {
+    val felFallbackHdr10Plus = DolbyVisionConversionStats.wasFelFallbackHdr10Plus()
+    val rpuMetadata = DolbyVisionConversionStats.getLastRpuMetadata()
+    val sourceProfile = DolbyVisionConversionStats.getLastSourceProfile() ?: rpuMetadata?.profile
+    val mime = format.sampleMimeType ?: currentVideoTrackMimeType
+    val codecs = format.codecs ?: currentVideoTrackCodecs
+    val colorTransfer = format.colorInfo?.colorTransfer
+        ?.takeIf { it != Format.NO_VALUE }
+        ?: currentVideoTrackColorTransfer
+    val updated = currentDiagnostics.copy(
+        dv7ModeEffective = if (felFallbackHdr10Plus) "HDR10_PLUS (FEL)" else "HDR10_BASE_LAYER (FEL)",
+        dv7DoviSignalRewrites = DolbyVisionConversionStats.getCodecStringRewriteCount().toInt(),
+        dvSourceProfile = sourceProfile?.toString() ?: currentDiagnostics.dvSourceProfile,
+        dvEnhancementLayer = rpuMetadata?.enhancementLayer?.label ?: currentDiagnostics.dvEnhancementLayer,
+        dvCmVersion = rpuMetadata?.cmVersion?.label ?: currentDiagnostics.dvCmVersion,
+        videoCodec = friendlyVideoCodecName(mime, codecs),
+        videoHdrType = if (felFallbackHdr10Plus) {
+            "HDR10+"
+        } else {
+            friendlyVideoHdrType(
+                mime,
+                colorTransfer,
+                "HDR10_BASE_LAYER",
+                dvConversionOccurred = false
+            )
+        }
+    )
+    if (updated == currentDiagnostics) return currentDiagnostics
+    lastPlaybackDiagnosticsForReport = updated
+    if (_uiState.value.showStreamInfoOverlay) {
+        val refreshedInfo = buildStreamInfoData()
+        _uiState.update { it.copy(streamInfoData = refreshedInfo) }
+    }
+    scope.launch {
+        runCatching {
+            playerSettingsDataStore.setLastPlaybackDiagnostics(updated)
+        }
+    }
+    return updated
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

@@ -41,6 +41,7 @@ class DeviceLocalPlayerPreferencesTest {
         assertFalse(preferences.playerStatsHudActive.first())
         assertFalse(preferences.transparentLetterbox.first())
         assertFalse(preferences.zeroDoviLevel5.first())
+        assertEquals(Dv7FelFallbackMode.OFF, preferences.dv7FelFallbackMode.first())
     }
 
     @Test
@@ -59,6 +60,32 @@ class DeviceLocalPlayerPreferencesTest {
 
         preferences.setZeroDoviLevel5(false)
         assertFalse(preferences.zeroDoviLevel5.first())
+    }
+
+    @Test
+    fun dv7FelFallbackModePersistsOnDevice() = runTest {
+        preferences.setDv7FelFallbackMode(Dv7FelFallbackMode.HDR10_PLUS_ONLY)
+        assertEquals(Dv7FelFallbackMode.HDR10_PLUS_ONLY, preferences.dv7FelFallbackMode.first())
+
+        preferences.setDv7FelFallbackMode(Dv7FelFallbackMode.ALL_FEL)
+        assertEquals(Dv7FelFallbackMode.ALL_FEL, preferences.dv7FelFallbackMode.first())
+
+        preferences.setDv7FelFallbackMode(Dv7FelFallbackMode.OFF)
+        assertEquals(Dv7FelFallbackMode.OFF, preferences.dv7FelFallbackMode.first())
+    }
+
+    @Test
+    fun unknownPersistedDv7FelFallbackModeFallsBackToOff() = runTest {
+        val storeField = DeviceLocalPlayerPreferences::class.java.getDeclaredField("store")
+        storeField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val store = storeField.get(preferences) as androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+        store.updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.stringPreferencesKey("dv7_fel_fallback_mode")] = "FUTURE_UNKNOWN_MODE"
+            }
+        }
+        assertEquals(Dv7FelFallbackMode.OFF, preferences.dv7FelFallbackMode.first())
     }
 
     @Test
