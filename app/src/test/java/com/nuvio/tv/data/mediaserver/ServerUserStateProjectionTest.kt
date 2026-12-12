@@ -12,14 +12,26 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ServerUserStateProjectionTest {
     private val server = fakeServerRepository()
@@ -34,6 +46,7 @@ class ServerUserStateProjectionTest {
         watchProgressPreferences = progressPreferences,
         watchedItemsPreferences = watchedPreferences,
         profileManager = mockk {
+            every { isProfileDeleted(any()) } returns false
             every { activeProfileId } returns MutableStateFlow(1)
             every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
             coEvery { currentPersistedActiveProfileId() } returns 1
@@ -64,7 +77,7 @@ class ServerUserStateProjectionTest {
         projection.apply(details)
 
         coVerify(exactly = 0) { watchedPreferences.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { progressRepository.saveProgressBatch(any(), any()) }
+        coVerify(exactly = 0) { progressRepository.saveProgressBatch(any(), any(), any()) }
     }
 
     @Test
@@ -96,10 +109,75 @@ class ServerUserStateProjectionTest {
         coVerify { watchedPreferences.unmarkAsWatchedBatch(seriesId, listOf(1 to 3), 1) }
 
         val saved = slot<List<WatchProgress>>()
-        coVerify { progressRepository.saveProgressBatch(capture(saved), false) }
+        coVerify { progressRepository.saveProgressBatch(capture(saved), false, 1) }
         assertEquals(listOf(4), saved.captured.map { it.episode })
         assertEquals(30_000L, saved.captured.single().position)
         assertEquals(ServerCatalog.baseUrl(connection.id), saved.captured.single().addonBaseUrl)
+    }
+
+    @Test
+    fun detailsForAProfileDeletedWhileItsLastProgressIsReadWriteNothingToIt() = runBlocking {
+        val deleted = AtomicBoolean(false)
+        val watchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true) { every { getWatchedEpisodesForContent(seriesId, 2) } returns flowOf(setOf(1 to 3)) }
+        val progressPrefs = mockk<WatchProgressPreferences>(relaxed = true) {
+            every { getEpisodeProgress(seriesId, 1, 2, 2) } returns flow { deleted.set(true); emit(null) }
+        }
+        val progressRepo = mockk<WatchProgressRepository>(relaxed = true)
+        val localProjection = projection(repositoryOnProfile(2), progressRepo, progressPrefs, watchedPrefs, profileId = 2, deleted = { it == 2 && deleted.get() })
+
+        localProjection.apply(ServerDetailsLoadedEvent(2, seriesDetails(state(1, true), state(2, false, 30_000L), state(3, false))))
+
+        verifyNoWrites(progressRepo, watchedPrefs)
+    }
+
+    @Test
+    fun detailsForAProfileDeletedWhileTheyApplyReadAndWriteNothingMoreOfIt() = runBlocking {
+        val deleted = AtomicBoolean(false)
+        val watchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true) { every { getWatchedEpisodesForContent(seriesId, 2) } returns flowOf(setOf(1 to 3)) }
+        val progressPrefs = mockk<WatchProgressPreferences>(relaxed = true) {
+            every { getEpisodeProgress(seriesId, 1, 2, 2) } returns flow { deleted.set(true); emit(null) }
+            every { getEpisodeProgress(seriesId, 1, 4, 2) } returns flowOf(null)
+        }
+        val progressRepo = mockk<WatchProgressRepository>(relaxed = true)
+        val localProjection = projection(repositoryOnProfile(2), progressRepo, progressPrefs, watchedPrefs, profileId = 2, deleted = { it == 2 && deleted.get() })
+        val details = seriesDetails(state(1, true), state(2, false, 30_000L), state(3, false), state(4, false, 20_000L))
+
+        localProjection.apply(ServerDetailsLoadedEvent(2, details))
+
+        verify(exactly = 1) { progressPrefs.getEpisodeProgress(any(), any(), any(), any()) }
+        verify(exactly = 0) { watchedPrefs.getWatchedEpisodesForContent(any(), any()) }
+        verify(exactly = 0) { watchedPrefs.observeAllItems(any()) }
+        verifyNoWrites(progressRepo, watchedPrefs)
+
+        // Already deleted before the details arrive: nothing is read.
+        localProjection.apply(ServerDetailsLoadedEvent(2, details))
+        verify(exactly = 1) { progressPrefs.getEpisodeProgress(any(), any(), any(), any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aStoreCancelledUnderAnApplyDropsThatEventAndKeepsApplyingLaterOnes() = runTest {
+        server.first.setImportWatchState(connection.id, true)
+        every { watchedPreferences.getWatchedEpisodesForContent(seriesId, 1) } returnsMany listOf(
+            flow { throw CancellationException("store scope cancelled") },
+            flowOf(emptySet())
+        )
+        val events = Channel<ServerDetailsLoadedEvent>(Channel.UNLIMITED)
+        val collecting = projection(
+            server.first, progressRepository, progressPreferences, watchedPreferences,
+            catalog = mockk(relaxed = true) { every { detailsLoaded } returns events.receiveAsFlow() },
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
+        val event = ServerDetailsLoadedEvent(1, seriesDetails(state(1, true)))
+
+        collecting.start()
+        events.trySend(event)
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 0) { watchedPreferences.markAsWatchedBatch(any(), any()) }
+
+        events.trySend(event)
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { watchedPreferences.markAsWatchedBatch(match { it.single().episode == 1 }, 1) }
     }
 
     @Test
@@ -113,7 +191,7 @@ class ServerUserStateProjectionTest {
         projection.apply(details)
 
         coVerify(exactly = 0) { watchedPreferences.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { progressRepository.saveProgressBatch(any(), any()) }
+        coVerify(exactly = 0) { progressRepository.saveProgressBatch(any(), any(), any()) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -135,6 +213,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = progressPreferences,
             watchedItemsPreferences = watchedPreferences,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns MutableStateFlow(1)
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
@@ -158,7 +237,7 @@ class ServerUserStateProjectionTest {
         testScheduler.runCurrent()
 
         coVerify(exactly = 1) { watchedPreferences.markAsWatchedBatch(match { it.single().episode == 1 }, 1) }
-        coVerify(exactly = 1) { progressRepository.saveProgressBatch(match { it.single().episode == 2 }, false) }
+        coVerify(exactly = 1) { progressRepository.saveProgressBatch(match { it.single().episode == 2 }, false, 1) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -196,6 +275,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -211,7 +291,7 @@ class ServerUserStateProjectionTest {
         testScheduler.runCurrent()
 
         coVerify(exactly = 1) { localWatchedPrefs.markAsWatchedBatch(match { it.single().episode == 1 }, 1) }
-        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(match { it.single().episode == 2 }, false) }
+        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(match { it.single().episode == 2 }, false, 1) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -241,7 +321,7 @@ class ServerUserStateProjectionTest {
             coJustRun { localWatchedPrefs.markAsWatchedBatch(any(), pid) }
             coJustRun { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), pid) }
         }
-        coJustRun { localProgressRepo.saveProgressBatch(any(), any()) }
+        coJustRun { localProgressRepo.saveProgressBatch(any(), any(), any()) }
 
         val realCatalog = ServerCatalog(
             context = mockk(relaxed = true),
@@ -256,6 +336,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -273,7 +354,7 @@ class ServerUserStateProjectionTest {
         testScheduler.runCurrent()
 
         coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any()) }
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), any()) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -282,7 +363,7 @@ class ServerUserStateProjectionTest {
         server.first.setImportWatchState(connection.id, true)
 
         // Profile 2 is already persisted, the in-memory active profile still lags at 1, and the event was
-        // loaded under profile 1. The re-checks before each write would pass, so only the entry check drops it.
+        // loaded under profile 1. Only the persisted profile decides: the event's profile is stale, so it is dropped.
         val localWatchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true)
         val localProgressPrefs = mockk<WatchProgressPreferences>()
         val localProgressRepo = mockk<WatchProgressRepository>(relaxed = true)
@@ -296,6 +377,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns MutableStateFlow(1)
                 every { activeProfileReady } returns MutableStateFlow(true)
                 every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
@@ -310,7 +392,7 @@ class ServerUserStateProjectionTest {
 
         localProjection.apply(ServerDetailsLoadedEvent(profileId = 1, details = details))
 
-        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any()) }
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), any()) }
         coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
         coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
     }
@@ -366,7 +448,7 @@ class ServerUserStateProjectionTest {
         val localProgressRepo = mockk<WatchProgressRepository>()
         every { localWatchedPrefs.getWatchedEpisodesForContent(showId, 2) } returns flowOf(emptySet())
         every { localProgressPrefs.getEpisodeProgress(showId, 1, 2, 2) } returns flowOf(null)
-        coJustRun { localProgressRepo.saveProgressBatch(any(), any()) }
+        coJustRun { localProgressRepo.saveProgressBatch(any(), any(), any()) }
         coJustRun { localWatchedPrefs.markAsWatchedBatch(any(), 2) }
         coJustRun { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), 2) }
 
@@ -383,6 +465,7 @@ class ServerUserStateProjectionTest {
             watchProgressPreferences = localProgressPrefs,
             watchedItemsPreferences = localWatchedPrefs,
             profileManager = mockk {
+                every { isProfileDeleted(any()) } returns false
                 every { activeProfileId } returns activeProfile
                 every { this@mockk.activeProfileReady } returns activeProfileReady
                 every { resolvedActiveProfileId } returns resolvedProfile
@@ -398,7 +481,7 @@ class ServerUserStateProjectionTest {
         testScheduler.runCurrent()
 
         // Must NOT drop or apply under default profile 1 before resolvedActiveProfileId emits 2.
-        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any()) }
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), any()) }
         coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
 
         // Authoritative resolved profile id arrives -> buffered event applies to profile 2.
@@ -406,166 +489,120 @@ class ServerUserStateProjectionTest {
         resolvedProfile.value = 2
         testScheduler.runCurrent()
 
-        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(match { it.single().episode == 2 }, false) }
+        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(match { it.single().episode == 2 }, false, 2) }
         coVerify(exactly = 1) { localWatchedPrefs.markAsWatchedBatch(match { it.single().episode == 1 }, 2) }
+        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any(), 1) }
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun eventImmediatelyAfterProfileSwitchIsDroppedWhenActiveProfileStateFlowLags() = kotlinx.coroutines.test.runTest {
-        server.first.setImportWatchState(connection.id, true)
+    fun eventImmediatelyAfterProfileSwitchWritesToEventProfileWhenActiveProfileStateFlowLags() = runTest {
+        val (progressRepo, progressPrefs, watchedPrefs) = strictStoreMocks()
+        val localProjection = projection(repositoryOnProfile(2), progressRepo, progressPrefs, watchedPrefs, profileId = 1, persisted = { 2 })
 
-        // StateFlows STILL lag at profile 1 right after setActiveProfile(2), while DataStore already persists 2.
-        // Without explicit-profile write APIs, apply(event) must fail closed and drop the event rather than
-        // letting apply(details) read the lagging activeProfileId=1 and write profile 2's history into profile 1.
-        val laggingActiveProfile = MutableStateFlow(1)
-        val laggingResolvedProfile = MutableStateFlow<Int?>(1)
+        localProjection.apply(ServerDetailsLoadedEvent(2, seriesDetails(state(1, true), state(2, false, 30_000L))))
 
-        val localWatchedPrefs = mockk<WatchedItemsPreferences>()
-        val localProgressPrefs = mockk<WatchProgressPreferences>()
-        val localProgressRepo = mockk<WatchProgressRepository>()
-        for (pid in listOf(1, 2)) {
-            every { localWatchedPrefs.getWatchedEpisodesForContent(seriesId, pid) } returns flowOf(emptySet())
-            every { localProgressPrefs.getEpisodeProgress(seriesId, 1, 2, pid) } returns flowOf(null)
-            coJustRun { localWatchedPrefs.markAsWatchedBatch(any(), pid) }
-            coJustRun { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), pid) }
-        }
-        coJustRun { localProgressRepo.saveProgressBatch(any(), any()) }
-
-        val localProjection = ServerUserStateProjection(
-            catalog = mockk(relaxed = true),
-            repository = server.first,
-            watchProgressRepository = localProgressRepo,
-            watchProgressPreferences = localProgressPrefs,
-            watchedItemsPreferences = localWatchedPrefs,
-            profileManager = mockk {
-                every { activeProfileId } returns laggingActiveProfile
-                every { activeProfileReady } returns MutableStateFlow(true)
-                every { resolvedActiveProfileId } returns laggingResolvedProfile
-                coEvery { currentPersistedActiveProfileId() } returns 2
-            }
-        )
-
-        val details = ServerItemDetails(
-            meta = meta(seriesId, ServerMediaKind.SERIES, "Show"),
-            externalIds = TrackingExternalIds(),
-            userStates = listOf(state(1, played = true), state(2, played = false, positionMs = 30_000L))
-        )
-
-        localProjection.apply(ServerDetailsLoadedEvent(profileId = 2, details = details))
-
-        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
+        coVerify(exactly = 1) { progressRepo.saveProgressBatch(match { it.single().episode == 2 }, false, 2) }
+        coVerify(exactly = 1) { watchedPrefs.markAsWatchedBatch(match { it.single().episode == 1 }, 2) }
+        verifyNoWrites(progressRepo, watchedPrefs, profileId = 1)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
-    fun midIsNewerProfileSwitchDropsRemainingWrites() = kotlinx.coroutines.test.runTest {
-        server.first.setImportWatchState(connection.id, true)
-        val activeProfile = MutableStateFlow(1)
-        val isNewerGate = CompletableDeferred<WatchProgress?>()
+    fun eventIsDroppedWhileTheRepositoryHasAnotherProfilesConnectionsLoaded() = runBlocking {
+        val watchedPrefs = mockk<WatchedItemsPreferences>(relaxed = true) { every { getWatchedEpisodesForContent(seriesId, 1) } returns flowOf(emptySet()) }
+        val progressPrefs = mockk<WatchProgressPreferences> { every { getEpisodeProgress(seriesId, 1, 2, 1) } returns flowOf(null) }
+        val progressRepo = mockk<WatchProgressRepository>(relaxed = true)
 
-        val localWatchedPrefs = mockk<WatchedItemsPreferences>()
-        val localProgressPrefs = mockk<WatchProgressPreferences>()
-        val localProgressRepo = mockk<WatchProgressRepository>()
-        every { localProgressPrefs.getEpisodeProgress(seriesId, 1, 2, 1) } returns flow { emit(isNewerGate.await()) }
-        every { localProgressPrefs.getEpisodeProgress(seriesId, 1, 2, 2) } returns flowOf(null)
-        for (pid in listOf(1, 2)) {
-            every { localWatchedPrefs.getWatchedEpisodesForContent(seriesId, pid) } returns flowOf(emptySet())
-            coJustRun { localWatchedPrefs.markAsWatchedBatch(any(), pid) }
-            coJustRun { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), pid) }
-        }
-        coJustRun { localProgressRepo.saveProgressBatch(any(), any()) }
+        projection(repositoryOnProfile(2), progressRepo, progressPrefs, watchedPrefs)
+            .apply(ServerDetailsLoadedEvent(1, seriesDetails(state(1, true), state(2, false, 30_000L))))
 
-        val localProjection = ServerUserStateProjection(
-            catalog = mockk(relaxed = true),
-            repository = server.first,
-            watchProgressRepository = localProgressRepo,
-            watchProgressPreferences = localProgressPrefs,
-            watchedItemsPreferences = localWatchedPrefs,
-            profileManager = mockk {
-                every { activeProfileId } returns activeProfile
-                every { activeProfileReady } returns MutableStateFlow(true)
-                every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
-                coEvery { currentPersistedActiveProfileId() } answers { activeProfile.value }
-            }
-        )
-
-        val details = ServerItemDetails(
-            meta = meta(seriesId, ServerMediaKind.SERIES, "Show"),
-            externalIds = TrackingExternalIds(),
-            userStates = listOf(state(1, played = true), state(2, played = false, positionMs = 30_000L))
-        )
-        val applyDeferred = async {
-            localProjection.apply(ServerDetailsLoadedEvent(profileId = 1, details = details))
-        }
-        testScheduler.runCurrent()
-
-        // Switch to profile 2 while apply() is suspended inside isNewer() for profile 1.
-        activeProfile.value = 2
-        isNewerGate.complete(null)
-        applyDeferred.await()
-
-        // saveProgressBatch would now target profile 2, so every remaining write is dropped.
-        coVerify(exactly = 0) { localProgressRepo.saveProgressBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
+        verifyNoWrites(progressRepo, watchedPrefs)
     }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test
-    fun profileSwitchDuringWatchedStateReadDropsWatchedWrites() = kotlinx.coroutines.test.runTest {
-        server.first.setImportWatchState(connection.id, true)
-        val activeProfile = MutableStateFlow(1)
-        val watchedReadGate = CompletableDeferred<Set<Pair<Int, Int>>>()
+    private fun seriesDetails(vararg states: ServerUserState) =
+        ServerItemDetails(meta(seriesId, ServerMediaKind.SERIES, "Show"), TrackingExternalIds(), states.toList())
 
-        val localWatchedPrefs = mockk<WatchedItemsPreferences>()
-        val localProgressPrefs = mockk<WatchProgressPreferences>()
-        val localProgressRepo = mockk<WatchProgressRepository>()
-        every { localWatchedPrefs.getWatchedEpisodesForContent(seriesId, 1) } returns flow { emit(watchedReadGate.await()) }
-        every { localWatchedPrefs.getWatchedEpisodesForContent(seriesId, 2) } returns flowOf(emptySet())
+    private fun strictStoreMocks(): Triple<WatchProgressRepository, WatchProgressPreferences, WatchedItemsPreferences> {
+        val watchedPrefs = mockk<WatchedItemsPreferences>()
+        val progressPrefs = mockk<WatchProgressPreferences>()
+        val progressRepo = mockk<WatchProgressRepository>()
         for (pid in listOf(1, 2)) {
-            every { localProgressPrefs.getEpisodeProgress(seriesId, 1, 2, pid) } returns flowOf(null)
-            coJustRun { localWatchedPrefs.markAsWatchedBatch(any(), pid) }
-            coJustRun { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), pid) }
+            every { progressPrefs.getEpisodeProgress(seriesId, 1, 2, pid) } returns flowOf(null)
+            every { watchedPrefs.getWatchedEpisodesForContent(seriesId, pid) } returns flowOf(emptySet())
+            coJustRun { watchedPrefs.markAsWatchedBatch(any(), pid) }
+            coJustRun { watchedPrefs.unmarkAsWatchedBatch(any(), any(), pid) }
         }
-        coJustRun { localProgressRepo.saveProgressBatch(any(), any()) }
+        coJustRun { progressRepo.saveProgressBatch(any(), any(), any()) }
+        return Triple(progressRepo, progressPrefs, watchedPrefs)
+    }
 
-        val localProjection = ServerUserStateProjection(
-            catalog = mockk(relaxed = true),
-            repository = server.first,
-            watchProgressRepository = localProgressRepo,
-            watchProgressPreferences = localProgressPrefs,
-            watchedItemsPreferences = localWatchedPrefs,
-            profileManager = mockk {
-                every { activeProfileId } returns activeProfile
-                every { activeProfileReady } returns MutableStateFlow(true)
-                every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(1)
-                coEvery { currentPersistedActiveProfileId() } answers { activeProfile.value }
+    private fun verifyNoWrites(progressRepo: WatchProgressRepository, watchedPrefs: WatchedItemsPreferences, profileId: Int? = null) {
+        if (profileId == null) {
+            coVerify(exactly = 0) { progressRepo.saveProgressBatch(any(), any(), any()) }
+            coVerify(exactly = 0) { watchedPrefs.markAsWatchedBatch(any(), any()) }
+            coVerify(exactly = 0) { watchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
+        } else {
+            coVerify(exactly = 0) { progressRepo.saveProgressBatch(any(), any(), profileId) }
+            coVerify(exactly = 0) { watchedPrefs.markAsWatchedBatch(any(), profileId) }
+            coVerify(exactly = 0) { watchedPrefs.unmarkAsWatchedBatch(any(), any(), profileId) }
+        }
+    }
+
+    private fun projection(
+        repository: ServerRepository,
+        progressRepository: WatchProgressRepository,
+        progressPreferences: WatchProgressPreferences,
+        watchedPreferences: WatchedItemsPreferences,
+        profileId: Int = 1,
+        active: StateFlow<Int> = MutableStateFlow(profileId),
+        persisted: () -> Int = { active.value },
+        deleted: (Int) -> Boolean = { false },
+        catalog: ServerCatalog = mockk(relaxed = true),
+        dispatcher: CoroutineDispatcher = Dispatchers.IO
+    ) = ServerUserStateProjection(
+        catalog, repository, progressRepository, progressPreferences, watchedPreferences,
+        mockk {
+            every { isProfileDeleted(any()) } answers { deleted(firstArg()) }
+            every { activeProfileId } returns active
+            every { activeProfileReady } returns MutableStateFlow(true)
+            every { resolvedActiveProfileId } returns MutableStateFlow<Int?>(profileId)
+            coEvery { currentPersistedActiveProfileId() } answers { persisted() }
+        },
+        dispatcher
+    )
+
+    private fun repositoryOnProfile(profileId: Int) =
+        ServerRepository(MemoryServerPersistence(), listOf(FakeServerProvider()), CoroutineScope(Dispatchers.Unconfined), initialProfileId = profileId)
+            .apply { store(connection, token = "token"); setImportWatchState(connection.id, true) }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aProfileSwitchMidApplyStillWritesEverythingToTheEventProfileAndNothingToTheNewOne() = runTest {
+        server.first.setImportWatchState(connection.id, true)
+        for (switchDuringWatchedRead in listOf(false, true)) {
+            val activeProfile = MutableStateFlow(1)
+            val readGate = CompletableDeferred<Unit>()
+            val (progressRepo, progressPrefs, watchedPrefs) = strictStoreMocks()
+            if (switchDuringWatchedRead) {
+                every { watchedPrefs.getWatchedEpisodesForContent(seriesId, 1) } returns flow { readGate.await(); emit(emptySet()) }
+            } else {
+                every { progressPrefs.getEpisodeProgress(seriesId, 1, 2, 1) } returns flow { readGate.await(); emit(null) }
             }
-        )
+            val localProjection = projection(server.first, progressRepo, progressPrefs, watchedPrefs, active = activeProfile)
 
-        val details = ServerItemDetails(
-            meta = meta(seriesId, ServerMediaKind.SERIES, "Show"),
-            externalIds = TrackingExternalIds(),
-            userStates = listOf(state(1, played = true), state(2, played = false, positionMs = 30_000L))
-        )
-        val applyDeferred = async {
-            localProjection.apply(ServerDetailsLoadedEvent(profileId = 1, details = details))
+            val applying = async { localProjection.apply(ServerDetailsLoadedEvent(1, seriesDetails(state(1, true), state(2, false, 30_000L)))) }
+            testScheduler.runCurrent()
+            if (switchDuringWatchedRead) {
+                coVerify(exactly = 1) { progressRepo.saveProgressBatch(match { it.single().episode == 2 }, false, 1) }
+            }
+            activeProfile.value = 2
+            readGate.complete(Unit)
+            applying.await()
+
+            coVerify(exactly = 1) { progressRepo.saveProgressBatch(match { it.single().episode == 2 }, false, 1) }
+            coVerify(exactly = 1) { watchedPrefs.markAsWatchedBatch(match { it.single().episode == 1 }, 1) }
+            coVerify(exactly = 1) { watchedPrefs.unmarkAsWatchedBatch(seriesId, emptyList(), 1) }
+            verifyNoWrites(progressRepo, watchedPrefs, profileId = 2)
         }
-        testScheduler.runCurrent()
-
-        // Progress was written while profile 1 was still active.
-        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(match { it.single().episode == 2 }, false) }
-
-        // Switch to profile 2 while apply() is suspended reading profile 1's watched episodes.
-        activeProfile.value = 2
-        watchedReadGate.complete(emptySet())
-        applyDeferred.await()
-
-        coVerify(exactly = 1) { localProgressRepo.saveProgressBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.markAsWatchedBatch(any(), any()) }
-        coVerify(exactly = 0) { localWatchedPrefs.unmarkAsWatchedBatch(any(), any(), any()) }
     }
 }

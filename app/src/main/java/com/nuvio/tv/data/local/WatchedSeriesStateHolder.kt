@@ -54,6 +54,11 @@ class WatchedSeriesStateHolder @Inject constructor(
     private var revalidateAfterMap: Map<String, Long> = emptyMap()
     @Volatile
     private var loadedForProfileId: Int? = null
+    @Volatile
+    private var stateGeneration: Long = 0L
+    /** Profile the in-memory ids and deadlines belong to; null after [clearInMemory] until a load or write claims them. */
+    @Volatile
+    private var memoryProfileId: Int? = null
 
     private fun store(profileId: Int = profileManager.activeProfileId.value) = factory.get(profileId, FEATURE)
 
@@ -61,8 +66,7 @@ class WatchedSeriesStateHolder @Inject constructor(
         if (loadedForProfileId == profileId) return
         loadMutex.withLock {
             if (loadedForProfileId == profileId) return
-            // Ids still in memory belong to the previously loaded profile.
-            val switchingProfile = loadedForProfileId != null
+            val capturedGeneration = stateGeneration
             val prefs = store(profileId).data.first()
             val persisted = prefs[KEY] ?: emptySet()
             val resetVersion = prefs[VALIDATION_RESET_KEY] ?: 0
@@ -76,13 +80,17 @@ class WatchedSeriesStateHolder @Inject constructor(
                 parseTimestamps(prefs[REVALIDATE_KEY])
             }
             synchronized(this) {
-                if (loadedForProfileId == profileId) {
+                if (stateGeneration != capturedGeneration || loadedForProfileId == profileId) {
                     return@synchronized
                 }
-                if (switchingProfile) {
+                // Another profile became active while the disk read ran; its own load publishes it.
+                if (profileManager.activeProfileId.value != profileId) return@synchronized
+                if (memoryProfileId != profileId) {
+                    // Memory is empty or holds another profile's ids: start from this profile's disk state.
                     revalidateAfterMap = loadedRevalidateMap
                     _fullyWatchedSeriesIds.value = persisted
                 } else {
+                    // Writes for this profile landed while the disk read ran; they win over the persisted values.
                     if (loadedRevalidateMap.isNotEmpty()) {
                         revalidateAfterMap = if (revalidateAfterMap.isEmpty()) {
                             loadedRevalidateMap
@@ -94,25 +102,47 @@ class WatchedSeriesStateHolder @Inject constructor(
                         _fullyWatchedSeriesIds.value = persisted
                     }
                 }
+                memoryProfileId = profileId
                 loadedForProfileId = profileId
             }
         }
     }
 
+    /**
+     * Sets [profileId]'s badge ids. Returns [profileId], or null when the write was dropped because
+     * [profileId] is no longer active or the in-memory state belongs to another profile.
+     */
     @Synchronized
-    fun update(ids: Set<String>) {
+    fun update(ids: Set<String>, profileId: Int = profileManager.activeProfileId.value): Int? {
+        if (!claimMemoryFor(profileId)) return null
         _fullyWatchedSeriesIds.value = ids
-        val profileId = profileManager.activeProfileId.value
         scope.launch {
             store(profileId).edit { prefs -> prefs[KEY] = ids }
         }
+        return profileId
+    }
+
+    /**
+     * True when a write for [profileId] may change the in-memory state and [profileId]'s store: the
+     * profile is still active and the memory is empty or already its own. Claims the memory for it.
+     * A write computed for another profile (e.g. by a pipeline that outlived a switch) is dropped,
+     * so it reaches neither the new profile's memory nor its store.
+     */
+    private fun claimMemoryFor(profileId: Int): Boolean {
+        if (profileManager.activeProfileId.value != profileId) return false
+        val owner = memoryProfileId
+        if (owner != null && owner != profileId) return false
+        memoryProfileId = profileId
+        return true
     }
 
     /** Clear in-memory state only — does NOT touch DataStore on disk. */
     @Synchronized
     fun clearInMemory() {
+        stateGeneration += 1L
         _fullyWatchedSeriesIds.value = emptySet()
         revalidateAfterMap = emptyMap()
+        memoryProfileId = null
         loadedForProfileId = null
     }
 
@@ -128,6 +158,7 @@ class WatchedSeriesStateHolder @Inject constructor(
         revalidateAt: Map<String, Long> = emptyMap(),
         profileId: Int = profileManager.activeProfileId.value
     ) {
+        if (!claimMemoryFor(profileId)) return
         val idsChanged = _fullyWatchedSeriesIds.value != ids
         _fullyWatchedSeriesIds.value = ids
         val now = System.currentTimeMillis()
@@ -183,6 +214,7 @@ class WatchedSeriesStateHolder @Inject constructor(
      */
     @Synchronized
     fun clearValidationState(profileId: Int = profileManager.activeProfileId.value) {
+        if (!claimMemoryFor(profileId)) return
         revalidateAfterMap = emptyMap()
         scope.launch {
             store(profileId).edit { prefs -> prefs.remove(REVALIDATE_KEY) }
@@ -201,7 +233,7 @@ class WatchedSeriesStateHolder @Inject constructor(
         contentIds: Set<String>,
         profileId: Int = profileManager.activeProfileId.value
     ) {
-        if (contentIds.isEmpty()) return
+        if (contentIds.isEmpty() || !claimMemoryFor(profileId)) return
         val updated = revalidateAfterMap - contentIds
         if (updated.size == revalidateAfterMap.size) return
         revalidateAfterMap = updated

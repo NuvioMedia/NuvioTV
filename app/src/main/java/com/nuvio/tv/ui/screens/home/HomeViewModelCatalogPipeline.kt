@@ -1188,6 +1188,8 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(
         lastSeriesWatchedItemKeys = desiredSeriesKeys
         seriesWatchedObserverJob?.cancel()
         if (desiredSeriesKeys.isNotEmpty()) {
+            // A profile switch cancels this job and starts the new profile's, so its badge writes name this profile.
+            val observerProfileId = profileManager.activeProfileId.value
             seriesWatchedObserverJob = viewModelScope.launch {
                 combine(
                     fullyWatchedSeriesIds.fullyWatchedSeriesIds,
@@ -1204,7 +1206,8 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(
                             reconcileFullyWatchedFromLocalItems(
                                 fullyWatched = fullyWatched,
                                 watchedItems = watchedItems,
-                                seriesContentIds = allSeriesItemsByKey.values
+                                seriesContentIds = allSeriesItemsByKey.values,
+                                profileId = observerProfileId
                             )
                         }
                         buildMap(allSeriesItemsByKey.size) {
@@ -1241,7 +1244,8 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(
 private fun HomeViewModel.reconcileFullyWatchedFromLocalItems(
     fullyWatched: Set<String>,
     watchedItems: List<WatchedItem>,
-    seriesContentIds: Iterable<String>
+    seriesContentIds: Iterable<String>,
+    profileId: Int
 ): Set<String> {
     val watchedEpisodesByContentId = watchedItems
         .filter { it.season != null && it.episode != null }
@@ -1263,7 +1267,7 @@ private fun HomeViewModel.reconcileFullyWatchedFromLocalItems(
     if (cacheResolvedIds.isEmpty()) return fullyWatched
     val mergedHolderIds = (fullyWatched - cacheResolvedIds) + cacheResolvedFullyWatched
     if (mergedHolderIds != fullyWatchedSeriesIds.fullyWatchedSeriesIds.value) {
-        fullyWatchedSeriesIds.updateWithValidation(mergedHolderIds, cacheResolvedIds)
+        fullyWatchedSeriesIds.updateWithValidation(mergedHolderIds, cacheResolvedIds, profileId = profileId)
     }
     return mergedHolderIds
 }

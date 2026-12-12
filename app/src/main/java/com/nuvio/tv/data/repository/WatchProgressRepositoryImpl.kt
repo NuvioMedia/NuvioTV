@@ -930,38 +930,42 @@ class WatchProgressRepositoryImpl(
         }
     }
 
-    override suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean) {
+    override suspend fun saveProgressBatch(
+        progressList: List<WatchProgress>,
+        syncRemote: Boolean,
+        profileId: Int?
+    ) {
         if (progressList.isEmpty()) return
-        val profileId = profileManager.activeProfileId.value
+        val targetProfileId = profileId ?: profileManager.activeProfileId.value
         if (syncRemote) {
             mutationStore.queueProgressUpserts(
                 progressList.associateBy(::progressKey),
-                profileId
+                targetProfileId
             )
         }
         if (syncRemote) {
-            if (profileManager.activeProfileId.value == profileId) {
+            if (profileManager.activeProfileId.value == targetProfileId) {
                 activeProgressProvider()?.let { provider ->
                     progressList.forEach { progress -> provider.applyOptimisticProgress(progress, quiet = false) }
                 }
             }
         }
-        watchProgressPreferences.saveProgressBatch(progressList, profileId = profileId)
+        watchProgressPreferences.saveProgressBatch(progressList, profileId = targetProfileId)
 
         if (syncRemote && authManager.isAuthenticated) {
-            triggerRemoteSync(profileId = profileId)
+            triggerRemoteSync(profileId = targetProfileId)
         }
 
         val completedWatchedItems = progressList
             .filter { it.isCompleted() }
             .map { progress -> progress.toWatchedItem() }
         if (completedWatchedItems.isNotEmpty()) {
-            watchedItemsPreferences.markAsWatchedBatch(completedWatchedItems, profileId = profileId)
+            watchedItemsPreferences.markAsWatchedBatch(completedWatchedItems, profileId = targetProfileId)
             if (syncRemote) {
-                mutationStore.queueWatchedUpserts(completedWatchedItems, profileId)
+                mutationStore.queueWatchedUpserts(completedWatchedItems, targetProfileId)
             }
             if (syncRemote && authManager.isAuthenticated) {
-                triggerWatchedItemsSync(completedWatchedItems, profileId = profileId)
+                triggerWatchedItemsSync(completedWatchedItems, profileId = targetProfileId)
             }
         }
     }

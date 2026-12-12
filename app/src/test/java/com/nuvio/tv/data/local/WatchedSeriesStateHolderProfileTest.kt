@@ -1,14 +1,28 @@
 package com.nuvio.tv.data.local
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
@@ -68,4 +82,68 @@ class WatchedSeriesStateHolderProfileTest {
         assertEquals(setOf("tt0000002"), holder.fullyWatchedSeriesIds.value)
         org.junit.Assert.assertTrue(holder.hasBeenValidated("tt0000002"))
     }
+
+    @Test
+    fun `a late validated write after a switch changes neither profile's stored ids`() = runTest {
+        val key = stringSetPreferencesKey("fully_watched_ids")
+        val first = factory.get(1, "watched_series_cache")
+        val second = factory.get(2, "watched_series_cache")
+        first.edit { it[key] = setOf("tt_p1") }
+        second.edit { it[key] = setOf("tt_p2") }
+        holder.loadFromDisk(1)
+
+        activeProfileFlow.value = 2
+        holder.clearInMemory()
+        holder.updateWithValidation(setOf("tt_p1", "tt_p1_new"), setOf("tt_p1_new"), profileId = 1)
+        assertEquals(emptySet<String>(), holder.fullyWatchedSeriesIds.value)
+
+        holder.loadFromDisk(2)
+        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_p1_new"))
+        assertEquals(setOf("tt_p2"), second.data.first()[key])
+        assertEquals(setOf("tt_p1"), first.data.first()[key])
+    }
+
+    @Test
+    fun `a write for the new profile is dropped while memory still holds the previous profile's ids`() = runTest {
+        val idsKey = stringSetPreferencesKey("fully_watched_ids")
+        factory.get(1, "watched_series_cache").edit { it[idsKey] = setOf("tt_p1") }
+        factory.get(2, "watched_series_cache").edit { it[idsKey] = setOf("tt_p2") }
+        holder.loadFromDisk(profileId = 1)
+
+        activeProfileFlow.value = 2
+        assertNull(holder.update(holder.fullyWatchedSeriesIds.value + "tt_new"))
+        holder.updateWithValidation(holder.fullyWatchedSeriesIds.value + "tt_new", setOf("tt_new"))
+        assertEquals(setOf("tt_p1"), holder.fullyWatchedSeriesIds.value)
+
+        holder.loadFromDisk(profileId = 2)
+        assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
+        assertFalse(holder.hasBeenValidated("tt_new"))
+        assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `clearInMemory during suspended loadFromDisk prevents stale profile ids from publishing`() = runTest {
+        val gate = CompletableDeferred<Preferences>()
+        val gatedFactory = mockk<ProfileDataStoreFactory> {
+            every { get(1, "watched_series_cache") } returns storeReading(flow { emit(gate.await()) })
+        }
+        val gatedHolder = WatchedSeriesStateHolder(gatedFactory, mockk { every { activeProfileId } returns activeProfileFlow })
+
+        val loadJob = launch(UnconfinedTestDispatcher(testScheduler)) { gatedHolder.loadFromDisk(profileId = 1) }
+        gatedHolder.clearInMemory()
+        gate.complete(saved("tt_stale_1"))
+        loadJob.join()
+
+        assertEquals(emptySet<String>(), gatedHolder.fullyWatchedSeriesIds.value)
+        every { gatedFactory.get(1, "watched_series_cache") } returns storeReading(flowOf(saved("tt_fresh_1")))
+        gatedHolder.loadFromDisk(profileId = 1)
+        assertEquals(setOf("tt_fresh_1"), gatedHolder.fullyWatchedSeriesIds.value)
+    }
+
+    private fun saved(vararg ids: String) =
+        preferencesOf(stringSetPreferencesKey("fully_watched_ids") to ids.toSet(), intPreferencesKey("validation_reset_version") to 1)
+
+    private fun storeReading(data: Flow<Preferences>): DataStore<Preferences> = mockk(relaxed = true) { every { this@mockk.data } returns data }
 }
