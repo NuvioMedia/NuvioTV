@@ -370,6 +370,8 @@ fun HomeViewModel.togglePosterSeriesWatched(item: MetaPreview) {
     if (statusKey in _uiState.value.movieWatchedPending) return
 
     val currentlyWatched = _uiState.value.movieWatchedStatus[statusKey] == true
+    // The badge write comes after network and storage calls; it names the profile the toggle was made in.
+    val profileId = profileManager.activeProfileId.value
 
     // Optimistically update the UI immediately
     _uiState.update { state ->
@@ -382,9 +384,9 @@ fun HomeViewModel.togglePosterSeriesWatched(item: MetaPreview) {
     viewModelScope.launch {
         runCatching {
             if (currentlyWatched) {
-                unmarkSeriesWatched(item)
+                unmarkSeriesWatched(item, profileId)
             } else {
-                markSeriesWatched(item)
+                markSeriesWatched(item, profileId)
             }
         }.onFailure { error ->
             Log.w(HomeViewModel.TAG, "Failed to toggle series watched for ${item.id}: ${error.message}")
@@ -401,7 +403,7 @@ fun HomeViewModel.togglePosterSeriesWatched(item: MetaPreview) {
     }
 }
 
-private suspend fun HomeViewModel.markSeriesWatched(item: MetaPreview) {
+private suspend fun HomeViewModel.markSeriesWatched(item: MetaPreview, profileId: Int) {
     val episodes = fetchSeriesEpisodes(item)
     // Without episodes the only mark left is a show-level one, which trackers answer by marking
     // every episode watched. Fail instead so the optimistic badge is reverted.
@@ -428,11 +430,12 @@ private suspend fun HomeViewModel.markSeriesWatched(item: MetaPreview) {
     watchProgressRepository.markAsCompletedBatch(progressList)
     fullyWatchedSeriesIds.updateWithValidation(
         fullyWatchedSeriesIds.fullyWatchedSeriesIds.value + item.id,
-        setOf(item.id)
+        setOf(item.id),
+        profileId = profileId
     )
 }
 
-private suspend fun HomeViewModel.unmarkSeriesWatched(item: MetaPreview) {
+private suspend fun HomeViewModel.unmarkSeriesWatched(item: MetaPreview, profileId: Int) {
     val episodes = fetchSeriesEpisodes(item)
     if (episodes.isEmpty()) {
         watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId)
@@ -446,7 +449,8 @@ private suspend fun HomeViewModel.unmarkSeriesWatched(item: MetaPreview) {
     )
     fullyWatchedSeriesIds.updateWithValidation(
         fullyWatchedSeriesIds.fullyWatchedSeriesIds.value - item.id,
-        setOf(item.id)
+        setOf(item.id),
+        profileId = profileId
     )
 }
 

@@ -3,6 +3,8 @@ package com.nuvio.tv.domain.repository
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -62,6 +64,13 @@ interface WatchProgressRepository {
      * Get completed series episode seeds suitable for building a lightweight "Next Up".
      */
     fun observeNextUpSeeds(): Flow<List<WatchProgress>>
+
+    /**
+     * Emits true once the active tracking progress provider has resolved (either authenticated
+     * remote provider or confirmed local fallback).
+     */
+    val progressProviderResolved: StateFlow<Boolean>
+        get() = MutableStateFlow(true)
 
     /**
      * Emits true when the remote progress source has completed its initial load.
@@ -126,7 +135,11 @@ interface WatchProgressRepository {
     /**
      * Save or update multiple watch progress entries in a single batch.
      */
-    suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean = true)
+    suspend fun saveProgressBatch(
+        progressList: List<WatchProgress>,
+        syncRemote: Boolean = true,
+        profileId: Int? = null
+    )
     
     suspend fun removeProgress(contentId: String, season: Int? = null, episode: Int? = null)
 

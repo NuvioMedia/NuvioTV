@@ -215,6 +215,7 @@
     <string name="episodes_season_actions">Évadműveletek</string>
 
     <string name="detail_added_to_library">Hozzáadva a könyvtárhoz</string>
+    <string name="cd_in_library">A könyvtárban</string>
     <string name="detail_removed_from_library">Eltávolítva a könyvtárból</string>
     <string name="detail_episode_marked_watched">Epizód megjelölve megtekintettként</string>
     <string name="detail_episode_marked_unwatched">Epizód megjelölve nem megtekintettként</string>
@@ -487,7 +488,9 @@
     <string name="settings_layout">Elrendezés</string>
     <string name="settings_content_discovery">Tartalom és felfedezés</string>
     <string name="settings_content_discovery_subtitle">Kiegészítők, bővítmények, katalógusok és felfedezési források</string>
-    <string name="settings_content_discovery_addons_subtitle">Kiegészítők, katalógussorrend és gyűjtemények kezelése</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Kiegészítők telepítése, eltávolítása és sorrendjük beállítása</string>
+    <string name="settings_content_discovery_section_sources">Források</string>
+    <string name="settings_content_discovery_section_home">Kezdőlap</string>
     <string name="settings_content_discovery_plugins_subtitle">Tárolók és streamszolgáltatók kezelése</string>
     <string name="settings_plugins">Bővítmények</string>
     <string name="settings_plugins_subtitle">Tárolók és szolgáltatók</string>
@@ -672,7 +675,7 @@
     <string name="advanced_clear_cw_cache_subtitle">Törli a miniatűröket, címeket és bővített adatokat a Nézés folytatása sorból</string>
     <string name="advanced_clear_cw_cache_done">Gyorsítótár törölve</string>
     <string name="advanced_remember_last_profile">Utolsó profil megjegyzése</string>
-    <string name="advanced_remember_last_profile_subtitle">Indításkor az utoljára használt profil automatikus kiválasztása</string>
+    <string name="advanced_remember_last_profile_subtitle">Indításkor a legutóbb kiválasztott profil nyílik meg</string>
     <string name="advanced_confirm_exit">Teljes kilépés bezáráskor</string>
     <string name="advanced_confirm_exit_subtitle">Kilépéskor az alkalmazás teljes leállítása és a memória felszabadítása. A megerősítéshez kétszer kell megnyomni a Vissza gombot.</string>
     <string name="confirm_exit_toast">A kilépéshez nyomd meg újra a Vissza gombot</string>
@@ -867,6 +870,7 @@
     <string name="audio_trailer_section">Előzetes</string>
     <string name="audio_autoplay_trailers">Előzetesek automatikus lejátszása</string>
     <string name="audio_autoplay_trailers_sub">Előzetesek automatikus lejátszása az adatlapon és a lejátszás utáni képernyőn</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Előzetesek automatikus lejátszása az adatlapon és a lejátszás utáni képernyőn. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="audio_trailer_delay">Előzetes késleltetése</string>
     <string name="audio_section">Hang</string>
     <string name="audio_lang_default">Alapértelmezett (médiafájl)</string>
@@ -1118,6 +1122,8 @@
     <string name="layout_section_custom_poster_desc">Külső szolgáltatástól származó poszterek használata.</string>
     <string name="layout_collapse_sidebar">Oldalsáv összecsukása</string>
     <string name="layout_collapse_sidebar_sub">Oldalsáv elrejtése alapértelmezés szerint, fókusz esetén jelenik meg.</string>
+    <string name="layout_hide_calendar">Naptár elrejtése</string>
+    <string name="layout_hide_calendar_sub">A Naptár eltávolítása az oldalsávból.</string>
     <string name="layout_hide_floating_pill">Lebegő navigációs jelző elrejtése</string>
     <string name="layout_hide_floating_pill_sub">A kezdőképernyő lebegő navigációs jelzőjének elrejtése.</string>
     <string name="layout_modern_sidebar">Modern oldalsáv</string>
@@ -1189,6 +1195,8 @@
     <string name="layout_next_up_furthest_episode_sub">A következő epizódot az alapján ajánlja, ameddig a legtovább jutottál a sorozatban. Újranézéshez kapcsold ki, hogy a legutóbb megnézett epizód alapján folytassa.</string>
     <string name="layout_show_unaired_next_up">Még le nem adott következő epizódok megjelenítése</string>
     <string name="layout_show_unaired_next_up_sub">A még adásba nem került, közelgő epizódok megjelenítése a Nézés folytatása sorban.</string>
+    <string name="layout_show_premieres_in_cw">Premierek megjelenítése a Nézés folytatásában</string>
+    <string name="layout_show_premieres_in_cw_sub">A könyvtáradban lévő új sorozatok első epizódjának megjelenítése a Nézés folytatása sorban.</string>
     <string name="layout_cw_card_style_card">Kártya</string>
     <string name="layout_cw_card_style_wide">Széles</string>
     <string name="layout_cw_card_style_poster">Poszter</string>
@@ -1235,7 +1243,9 @@
     <string name="layout_autoplay_trailer">Előzetes automatikus lejátszása</string>
     <string name="layout_autoplay_trailer_expanded">Előzetes automatikus lejátszása kiterjesztett kártyán</string>
     <string name="layout_autoplay_trailer_sub">Előnézeti videó lejátszása a kijelölt tartalomhoz, ha elérhető.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Előnézeti videó lejátszása a kijelölt tartalomhoz, ha elérhető. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Előzetes lejátszása a kiterjesztett háttérben, ha elérhető.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Előzetes lejátszása a kiterjesztett háttérben, ha elérhető. Olyan metaadat-kiegészítő kell hozzá, amely közvetlen előzetes-streameket ad vissza, a YouTube-előzeteseket ez a verzió nem támogatja.</string>
     <string name="layout_trailer_muted">Előzetes lejátszása némítva</string>
     <string name="layout_trailer_muted_sub_preview">Előzetes hangjának némítása automatikus lejátszáskor.</string>
     <string name="layout_trailer_muted_sub_expanded">Előzetes hangjának némítása a kiterjesztett kártyákon.</string>
@@ -1309,6 +1319,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">TV-ajánlások</string>
     <string name="layout_always_show_landscape_clearlogo">Fekvő posztereknél mindig háttérkép logóval</string>
     <string name="layout_always_show_landscape_clearlogo_sub">A kiegészítő fekvő posztere helyett a háttérkép jelenik meg a tartalom logójával.</string>
+    <string name="layout_show_library_badge">„A könyvtárban” jelvény megjelenítése</string>
+    <string name="layout_show_library_badge_sub">A könyvtáradban lévő címek posztereinek megjelölése könyvjelző-jelvénnyel.</string>
     <string name="layout_hero_description_auto_scroll">Leírások automatikus görgetése</string>
     <string name="layout_hero_description_auto_scroll_sub">A kezdőlapon a hosszú leírásokat levágás helyett lassan görgeti.</string>
     <string name="web_custom_poster_title">Egyéni poszterforrás</string>
@@ -2008,6 +2020,8 @@
     <string name="player_error_title">Lejátszási hiba</string>
     <string name="player_go_back">Visszalépés</string>
     <string name="player_switch_to_mpv">Váltás az MPV-lejátszóra</string>
+    <string name="player_play_without_audio">Lejátszás hang nélkül</string>
+    <string name="player_audio_unavailable_hint">Ennek a streamnek a hangsávja nem fejthető vissza, mert hiányzik a DRM-kulcsa. A videót hang nélkül így is megnézheted.</string>
     <string name="player_report_issue">Probléma jelentése</string>
     <string name="player_report_issue_sending">Lejátszási jelentés küldése...</string>
     <string name="player_report_issue_sending_button">Küldés...</string>
@@ -2035,6 +2049,7 @@
     <string name="stream_info_filename">Fájlnév</string>
     <string name="stream_info_size">Méret</string>
     <string name="stream_info_codec">Kódek</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Felbontás</string>
     <string name="stream_info_frame_rate">Képkockasebesség (FPS)</string>
     <string name="stream_info_bitrate">Bitráta</string>
@@ -2167,14 +2182,14 @@
     <string name="player_post_play_trailer">Előzetes</string>
     <string name="next_episode_unaired">Még nem került adásba</string>
     <string name="next_episode_not_aired_yet">A következő epizód még nem került adásba</string>
-    <string name="still_watching_title">Nézed még?</string>
+    <string name="still_watching_title">Még nézed?</string>
     <string name="still_watching_continue">Lejátszás</string>
     <string name="still_watching_exit">Kilépés</string>
     <string name="still_watching_countdown">Leállítás %1$d mp múlva</string>
-    <string name="still_watching_setting_title">Nézed még?</string>
-    <string name="still_watching_setting_sub">Kérdés egymás után automatikusan lejátszott epizódok után.</string>
-    <string name="still_watching_threshold_title">Epizód küszöb</string>
-    <string name="still_watching_threshold_sub">Az automatikusan lejátszott epizódok száma a kérdés előtt.</string>
+    <string name="still_watching_setting_title">Még nézed?</string>
+    <string name="still_watching_setting_sub">Rákérdez, ha egymás után több epizód indult el automatikusan.</string>
+    <string name="still_watching_threshold_title">Epizódok száma a rákérdezésig</string>
+    <string name="still_watching_threshold_sub">Ennyi automatikusan lejátszott epizód után kérdez rá.</string>
     <string name="skip_intro">Intró átugrása</string>
     <string name="skip_ending">Stáblista átugrása</string>
     <string name="skip_recap">Összefoglaló átugrása</string>
@@ -3589,6 +3604,27 @@
     <string name="autosync_status_no_fit">Lehet, hogy nem egyezik</string>
     <string name="autosync_status_no_reference">Nincsenek beágyazott feliratok</string>
     <string name="autosync_status_failed">Sikertelen</string>
+    <string name="autosync_status_disabled">Kikapcsolva</string>
+    <string name="subtitle_sync_panel_title">Feliratszinkronizálás</string>
+    <string name="subtitle_sync_force_audio">Szinkronizálás a hanghoz</string>
+    <string name="subtitle_sync_force_audio_desc">A beágyazott feliratok figyelmen kívül hagyása, és ennek a feliratnak az illesztése a párbeszédekhez</string>
+    <string name="subtitle_sync_use_embedded">Szinkronizálás a beágyazott feliratokhoz</string>
+    <string name="subtitle_sync_use_embedded_desc">Visszatérés a videóban lévő feliratokhoz illesztett időzítéshez</string>
+    <string name="subtitle_sync_disable">Automatikus szinkronizálás kikapcsolása</string>
+    <string name="subtitle_sync_disable_desc">A felirat megjelenítése az eredeti időzítésével</string>
+    <string name="subtitle_sync_enable">Automatikus szinkronizálás bekapcsolása</string>
+    <string name="subtitle_sync_enable_desc">A felirat újraszinkronizálása</string>
+    <string name="subtitle_sync_stat_source">Szinkronizálva ehhez</string>
+    <string name="subtitle_sync_source_embedded">Beágyazott feliratok</string>
+    <string name="subtitle_sync_source_audio">Hang</string>
+    <string name="subtitle_sync_stat_offset">Jelenlegi eltolás</string>
+    <string name="subtitle_sync_stat_offset_kept">Mért eltolás (nincs alkalmazva)</string>
+    <string name="subtitle_sync_stat_speed">Sebességkorrekció</string>
+    <string name="subtitle_sync_stat_segments">Eltérő eltolású részek</string>
+    <string name="subtitle_sync_stat_coverage">Illesztett sorok</string>
+    <string name="subtitle_sync_stat_user_delay">Saját késleltetés</string>
+    <string name="player_subtitles_turned_on">Feliratok bekapcsolva</string>
+    <string name="player_subtitles_turned_off">Feliratok kikapcsolva</string>
     <string name="stream_resume_from_time">Folytatás innen: %1$s</string>
     <string name="stream_resume_from_percent">Folytatás innen: %1$d%%</string>
     <string name="player_disc_titles">Lemez címei</string>

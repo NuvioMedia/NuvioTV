@@ -36,6 +36,25 @@ class BackgroundTrailerRequest(
     val onProgressChanged: (positionMs: Long, durationMs: Long) -> Unit = { _, _ -> },
     val onRemoteKey: (keyCode: Int, action: Int, repeatCount: Int) -> Boolean = { _, _, _ -> false }
 ) {
+    fun paused(): BackgroundTrailerRequest = BackgroundTrailerRequest(
+        videoUrl = videoUrl,
+        audioUrl = audioUrl,
+        isPlaying = isPlaying,
+        isPaused = true,
+        muted = muted,
+        cropToFill = cropToFill,
+        autoCropLetterbox = autoCropLetterbox,
+        seekRequestToken = seekRequestToken,
+        seekDeltaMs = seekDeltaMs,
+        bounds = bounds,
+        overscanZoom = overscanZoom,
+        alpha = alpha,
+        onEnded = onEnded,
+        onFirstFrameRendered = onFirstFrameRendered,
+        onProgressChanged = onProgressChanged,
+        onRemoteKey = onRemoteKey
+    )
+
     fun hasSamePlayback(other: BackgroundTrailerRequest): Boolean =
         videoUrl == other.videoUrl &&
             audioUrl == other.audioUrl &&

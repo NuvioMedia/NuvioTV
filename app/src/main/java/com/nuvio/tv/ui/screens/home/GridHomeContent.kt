@@ -424,6 +424,8 @@ fun GridHomeContent(
                         }
                         result.addAll(trimmed)
                         result.add(seeAllItem)
+                    } else if (item is GridItem.CollectionHeader) {
+                        result.addAll(sectionContent)
                     } else {
                         result.addAll(sectionContent.take(maxItems))
                     }

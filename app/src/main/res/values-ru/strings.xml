@@ -295,7 +295,6 @@
     <string name="settings_layout">Интерфейс</string>
     <string name="settings_content_discovery">Контент и поиск</string>
     <string name="settings_content_discovery_subtitle">Аддоны, плагины, каталоги и источники поиска контента</string>
-    <string name="settings_content_discovery_addons_subtitle">Управление аддонами, порядком каталогов и коллекциями</string>
     <string name="settings_content_discovery_plugins_subtitle">Управление репозиториями и провайдерами потоков</string>
     <string name="settings_plugins">Плагины</string>
     <string name="settings_plugins_subtitle">Репозитории и провайдеры</string>

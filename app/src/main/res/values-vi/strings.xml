@@ -216,6 +216,7 @@
     <string name="episodes_season_actions">Thao tác với mùa phim</string>
 
     <string name="detail_added_to_library">Đã thêm vào thư viện</string>
+    <string name="cd_in_library">Trong thư viện</string>
     <string name="detail_removed_from_library">Đã xóa khỏi thư viện</string>
     <string name="detail_episode_marked_watched">Đã đánh dấu đã xem tập này</string>
     <string name="detail_episode_marked_unwatched">Đã đánh dấu chưa xem tập này</string>
@@ -488,7 +489,9 @@
     <string name="settings_layout">Bố cục</string>
     <string name="settings_content_discovery">Nội dung &amp; Khám phá</string>
     <string name="settings_content_discovery_subtitle">Tiện ích, trình mở rộng, danh mục và nguồn khám phá</string>
-    <string name="settings_content_discovery_addons_subtitle">Quản lý tiện ích, thứ tự danh mục và bộ sưu tập</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Cài đặt, xóa và sắp xếp các tiện ích</string>
+    <string name="settings_content_discovery_section_sources">Nguồn</string>
+    <string name="settings_content_discovery_section_home">Trang chủ</string>
     <string name="settings_content_discovery_plugins_subtitle">Quản lý kho lưu trữ và nhà cung cấp luồng phát</string>
     <string name="settings_plugins">Trình mở rộng</string>
     <string name="settings_plugins_subtitle">Kho lưu trữ và nhà cung cấp</string>
@@ -670,7 +673,7 @@
     <string name="advanced_compose_highlighter">Bộ tô sáng Compose</string>
     <string name="advanced_compose_highlighter_subtitle">Nhấp nháy viền quanh các thành phần giao diện đang được tái cấu trúc để gỡ lỗi hiệu năng.</string>
     <string name="advanced_clear_cw_cache">Xóa bộ nhớ đệm Tiếp tục xem</string>
-    <string name="advanced_clear_cw_cache_subtitle">Xóa ảnh thu nhỏ, tiêu đề và dữ liệu bổ sung đã lưu trong bộ nhớ đệm của mục Tiếp tục xem.</string>
+    <string name="advanced_clear_cw_cache_subtitle">Xóa ảnh thu nhỏ, tiêu đề và dữ liệu bổ sung đã lưu trong bộ nhớ đệm của mục Tiếp tục xem và kiểm tra lại lịch phát sóng.</string>
     <string name="advanced_clear_cw_cache_done">Đã xóa bộ nhớ đệm</string>
     <string name="advanced_remember_last_profile">Nhớ hồ sơ gần nhất</string>
     <string name="advanced_remember_last_profile_subtitle">Nhớ hồ sơ được chọn lần cuối khi khởi động</string>
@@ -867,7 +870,8 @@
     <string name="playback_chapter_title_sub">Hiển thị tên chương hiện tại phía trên thanh tiến trình.</string>
     <string name="audio_trailer_section">Trailer</string>
     <string name="audio_autoplay_trailers">Tự động phát trailer</string>
-    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trên màn hình chi tiết sau một khoảng thời gian không hoạt động</string>
+    <string name="audio_autoplay_trailers_sub">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Tự động phát trailer trong màn hình chi tiết và sau khi phát xong. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="audio_trailer_delay">Độ trễ trailer</string>
     <string name="audio_section">Âm thanh</string>
     <string name="audio_lang_default">Mặc định (tệp phương tiện)</string>
@@ -1120,6 +1124,8 @@
     <string name="layout_section_custom_poster_desc">Sử dụng ảnh hiển thị từ dịch vụ poster bên ngoài.</string>
     <string name="layout_collapse_sidebar">Thu gọn thanh bên</string>
     <string name="layout_collapse_sidebar_sub">Ẩn thanh bên theo mặc định; hiển thị khi đang chọn.</string>
+    <string name="layout_hide_calendar">Ẩn Lịch</string>
+    <string name="layout_hide_calendar_sub">Xóa Lịch khỏi thanh bên.</string>
     <string name="layout_hide_floating_pill">Ẩn thanh điều hướng nổi</string>
     <string name="layout_hide_floating_pill_sub">Ẩn chỉ báo điều hướng nổi trên màn hình chính.</string>
     <string name="layout_modern_sidebar">Thanh bên hiện đại</string>
@@ -1191,6 +1197,8 @@
     <string name="layout_next_up_furthest_episode_sub">Hiển thị tập tiếp theo dựa trên tập xa nhất đã xem. Tắt khi xem lại để dùng tập vừa xem gần nhất.</string>
     <string name="layout_show_unaired_next_up">Hiển thị tập tiếp theo chưa phát sóng</string>
     <string name="layout_show_unaired_next_up_sub">Bao gồm các tập sắp phát sóng trong Tiếp tục xem trước khi phát sóng.</string>
+    <string name="layout_show_premieres_in_cw">Hiển thị mục Ra mắt trong Tiếp tục xem</string>
+    <string name="layout_show_premieres_in_cw_sub">Hiển thị tập đầu tiên của các loạt phim mới từ thư viện của bạn trong Tiếp tục xem.</string>
     <string name="layout_cw_card_style_card">Thẻ</string>
     <string name="layout_cw_card_style_wide">Ngang</string>
     <string name="layout_cw_card_style_poster">Poster</string>
@@ -1237,7 +1245,9 @@
     <string name="layout_autoplay_trailer">Tự động phát trailer</string>
     <string name="layout_autoplay_trailer_expanded">Tự động phát trailer trong Thẻ mở rộng</string>
     <string name="layout_autoplay_trailer_sub">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Phát bản xem trước trailer cho nội dung đang chọn khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Phát trailer bên trong phông nền mở rộng khi có sẵn.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Phát trailer trong phông nền mở rộng khi có sẵn. Yêu cầu tiện ích siêu dữ liệu trả về luồng trailer trực tiếp; phiên bản này chưa hỗ trợ trailer từ YouTube.</string>
     <string name="layout_trailer_muted">Phát trailer đã tắt tiếng</string>
     <string name="layout_trailer_muted_sub_preview">Tắt âm thanh trailer khi tự động phát bản xem trước.</string>
     <string name="layout_trailer_muted_sub_expanded">Tắt âm thanh trailer trong thẻ mở rộng.</string>
@@ -1317,6 +1327,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Luôn dùng phông nền kèm logo cho poster ngang</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Bỏ qua poster ngang từ tiện ích và thay thế bằng phông nền có chèn lớp phủ logo trong suốt.</string>
+    <string name="layout_show_library_badge">Hiển thị nhãn \"Trong thư viện\"</string>
+    <string name="layout_show_library_badge_sub">Đánh dấu poster các nội dung trong thư viện của bạn bằng biểu tượng dấu trang.</string>
     <string name="layout_hero_description_auto_scroll">Tự động cuộn phần mô tả</string>
     <string name="layout_hero_description_auto_scroll_sub">Cuộn chậm các phần mô tả dài trên Trang chủ thay vì cắt ngắn.</string>
     <string name="web_custom_poster_title">Nguồn poster tùy chỉnh</string>
@@ -2016,6 +2028,8 @@
     <string name="player_error_title">Lỗi phát lại</string>
     <string name="player_go_back">Quay lại</string>
     <string name="player_switch_to_mpv">Chuyển sang trình phát MPV</string>
+    <string name="player_play_without_audio">Phát không có âm thanh</string>
+    <string name="player_audio_unavailable_hint">Âm thanh của luồng này không thể giải mã vì thiếu khóa DRM. Bạn vẫn có thể xem video không có âm thanh.</string>
     <string name="player_report_issue">Báo cáo lỗi</string>
     <string name="player_report_issue_sending">Đang gửi báo cáo phát lại...</string>
     <string name="player_report_issue_sending_button">Đang gửi...</string>
@@ -2043,6 +2057,7 @@
     <string name="stream_info_filename">Tên tệp</string>
     <string name="stream_info_size">Dung lượng</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Độ phân giải</string>
     <string name="stream_info_frame_rate">Tốc độ khung hình</string>
     <string name="stream_info_bitrate">Bitrate</string>
@@ -3619,6 +3634,27 @@
     <string name="autosync_status_no_fit">Có thể không khớp</string>
     <string name="autosync_status_no_reference">Không có phụ đề nhúng</string>
     <string name="autosync_status_failed">Không thành công</string>
+    <string name="autosync_status_disabled">Đã tắt</string>
+    <string name="subtitle_sync_panel_title">Đồng bộ phụ đề</string>
+    <string name="subtitle_sync_force_audio">Đồng bộ theo âm thanh</string>
+    <string name="subtitle_sync_force_audio_desc">Bỏ qua phụ đề nhúng và khớp phụ đề này với lời thoại</string>
+    <string name="subtitle_sync_use_embedded">Đồng bộ theo phụ đề nhúng</string>
+    <string name="subtitle_sync_use_embedded_desc">Quay lại mốc thời gian đã khớp với phụ đề trong video</string>
+    <string name="subtitle_sync_disable">Tắt tự động đồng bộ</string>
+    <string name="subtitle_sync_disable_desc">Hiển thị phụ đề theo thời gian gốc</string>
+    <string name="subtitle_sync_enable">Bật tự động đồng bộ</string>
+    <string name="subtitle_sync_enable_desc">Đồng bộ lại phụ đề này</string>
+    <string name="subtitle_sync_stat_source">Đã đồng bộ theo</string>
+    <string name="subtitle_sync_source_embedded">Phụ đề nhúng</string>
+    <string name="subtitle_sync_source_audio">Âm thanh</string>
+    <string name="subtitle_sync_stat_offset">Độ lệch hiện tại</string>
+    <string name="subtitle_sync_stat_offset_kept">Độ lệch đo được (chưa áp dụng)</string>
+    <string name="subtitle_sync_stat_speed">Hiệu chỉnh tốc độ</string>
+    <string name="subtitle_sync_stat_segments">Các phần có độ lệch khác nhau</string>
+    <string name="subtitle_sync_stat_coverage">Số dòng đã khớp</string>
+    <string name="subtitle_sync_stat_user_delay">Độ trễ của bạn</string>
+    <string name="player_subtitles_turned_on">Đã bật phụ đề</string>
+    <string name="player_subtitles_turned_off">Đã tắt phụ đề</string>
     <string name="stream_resume_from_time">Xem tiếp từ %1$s</string>
     <string name="stream_resume_from_percent">Xem tiếp từ %1$d%%</string>
     <string name="player_disc_titles">Nội dung đĩa</string>

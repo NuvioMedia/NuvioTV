@@ -19,11 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
@@ -59,7 +58,6 @@ import com.nuvio.tv.ui.util.StableMap
 import com.nuvio.tv.ui.util.StableRef
 import com.nuvio.tv.ui.util.dpadVerticalFastScroll
 import com.nuvio.tv.ui.util.recompositionHighlighter
-import com.nuvio.tv.ui.components.rememberPlaceholderShimmerOffsetState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -102,7 +100,9 @@ internal fun ModernHomeRowsList(
     onCatalogItemLongPress: (MetaPreview, String) -> Unit,
     onItemFocus: (MetaPreview) -> Unit,
     onPreloadAdjacentItem: (MetaPreview) -> Unit,
-    enrichedPreviews: State<StableMap<String, MetaPreview>>,
+    enrichedCardArtStore: EnrichedCardArtStore,
+    targetFocusStore: TargetFocusStore,
+    onRapidHorizontalNavChange: (Boolean) -> Unit,
     trailerPreviewUrls: StableMap<String, String>,
     trailerPreviewAudioUrls: StableMap<String, String>,
     useLandscapePosters: Boolean,
@@ -207,6 +207,7 @@ internal fun ModernHomeRowsList(
                                     .data(url)
                                     .memoryCacheKey(cacheKey)
                                     .size(width = wPx, height = hPx)
+                                    .scale(coil3.size.Scale.FILL)
                                     .build()
                             )
                         }
@@ -252,26 +253,27 @@ internal fun ModernHomeRowsList(
 
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
 
-    // Only run the shared shimmer while a row on screen actually draws it: rememberInfiniteTransition
-    // keeps waking the Compose frame clock on every frame for as long as it is composed, even when
-    // nothing reads its value. Rows below the fold stay placeholders until they are scrolled to, so
-    // the check has to be on the visible rows, not on the whole list. Keyed on the list state for
-    // the same reason isVerticalRowsScrollingState is in ModernHomeContent: rememberLazyListState
-    // is saveable-backed and can hand back a new instance, and a derived state still holding the
-    // old one would read a layout that has stopped updating.
-    val needsPlaceholderShimmer by remember(verticalRowListState) {
-        derivedStateOf {
+    // Only run the shared shimmer while a row on screen actually draws it.
+    // Observing layoutInfo inside snapshotFlow (instead of derivedStateOf in composition)
+    // avoids invalidating ModernHomeRowsList on every vertical scroll frame, and keeping a
+    // permanent MutableFloatState sink avoids recomposing rows/cards when shimmer toggles.
+    val needsPlaceholderShimmer = remember { mutableStateOf(false) }
+    val sharedPlaceholderShimmerOffsetState = remember { mutableFloatStateOf(-1f) }
+    LaunchedEffect(verticalRowListState) {
+        snapshotFlow {
             val rows = latestCarouselRowsForLazy.value.list
             verticalRowListState.layoutInfo.visibleItemsInfo.any { visibleRow ->
                 rows.getOrNull(visibleRow.index)?.showsPlaceholderShimmer() == true
             }
         }
+            .distinctUntilChanged()
+            .collect { needsPlaceholderShimmer.value = it }
     }
-    val sharedPlaceholderShimmerOffsetState = if (needsPlaceholderShimmer) {
-        rememberPlaceholderShimmerOffsetState(label = "sharedRowShimmer")
-    } else {
-        null
-    }
+    SharedPlaceholderShimmerDriver(
+        enabledState = needsPlaceholderShimmer,
+        targetOffset = sharedPlaceholderShimmerOffsetState
+    )
+    val lastRapidNavRowKeyRef = remember { arrayOfNulls<String>(1) }
 
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalRowBringIntoViewSpec,
@@ -366,7 +368,13 @@ internal fun ModernHomeRowsList(
             itemsIndexed(
                 items = carouselRows.list,
                 key = { index, row -> "${row.key}_$index" },
-                contentType = { _, row -> row.apiType ?: "modern_home_row" }
+                contentType = { _, row ->
+                    when {
+                        row.key == MODERN_CONTINUE_WATCHING_ROW_KEY || row.key == MODERN_UPCOMING_ROW_KEY -> "modern_cw_row"
+                        row.items.list.firstOrNull()?.payload is ModernPayload.CollectionFolder -> "modern_collection_row"
+                        else -> "modern_catalog_row"
+                    }
+                }
             ) { _, row ->
                 val stableOnContinueWatchingOptions = remember(onContinueWatchingOptions) {
                     { item: ContinueWatchingItem -> onContinueWatchingOptions(item) }
@@ -378,14 +386,20 @@ internal fun ModernHomeRowsList(
                         
                         if (rowBecameActive || itemChanged) {
                             val now = System.currentTimeMillis()
-                            val timeSinceLastHeroNav = now - lastHeroNavigationAtMs.value
+                            val prevNavAtMs = lastHeroNavigationAtMs.value
+                            val timeSinceLastHeroNav = now - prevNavAtMs
+                            val isSameRowRapid = prevNavAtMs != 0L &&
+                                timeSinceLastHeroNav in 1..300L &&
+                                lastRapidNavRowKeyRef[0] == rowKey
+                            lastRapidNavRowKeyRef[0] = rowKey
                             onHeroFocusSettleDelayChange(
-                                if (lastHeroNavigationAtMs.value != 0L &&
+                                if (prevNavAtMs != 0L &&
                                     timeSinceLastHeroNav in 1 until 130L // MODERN_HERO_RAPID_NAV_THRESHOLD_MS
                                 ) 400L // MODERN_HERO_RAPID_NAV_SETTLE_MS
                                 else 450L // MODERN_HERO_FOCUS_DEBOUNCE_MS
                             )
                             onLastHeroNavigationAtMsChange(now)
+                            onRapidHorizontalNavChange(isSameRowRapid)
                             onActiveRowKeyChange(rowKey)
                             onActiveItemIndexChange(index)
                         }
@@ -463,7 +477,8 @@ internal fun ModernHomeRowsList(
                     onCatalogItemLongPress = onCatalogItemLongPress,
                     onItemFocus = onItemFocus,
                     onPreloadAdjacentItem = onPreloadAdjacentItem,
-                    enrichedPreviews = enrichedPreviews,
+                    enrichedCardArtStore = enrichedCardArtStore,
+                    targetFocusStore = targetFocusStore,
                     onCatalogSelectionFocused = stableOnCatalogSelectionFocused,
                     onNavigateToDetail = onNavigateToDetail,
                     onNavigateToFolderDetail = onNavigateToFolderDetail,

@@ -432,7 +432,6 @@
 <string name="settings_layout">Aspetto</string>
 <string name="settings_content_discovery">Contenuti e scoperta</string>
 <string name="settings_content_discovery_subtitle">Add-on, plugin, cataloghi e sorgenti di scoperta</string>
-<string name="settings_content_discovery_addons_subtitle">Gestisci add-on, ordine dei cataloghi e collezioni</string>
 <string name="settings_content_discovery_plugins_subtitle">Gestisci repository e provider di stream</string>
 <string name="settings_plugins">Plugin</string>
 <string name="settings_plugins_subtitle">Repository e provider</string>
@@ -3346,6 +3345,8 @@
     <string name="settings_p2p_clear_cache_done">Rimossi %1$s di dati torrent inattivi</string>
     <string name="settings_p2p_clear_cache_failed">Impossibile svuotare la cache torrent.</string>
     <string name="player_switch_to_mpv">Passa al lettore MPV</string>
+    <string name="player_play_without_audio">Riproduci comunque senza audio</string>
+    <string name="player_audio_unavailable_hint">La traccia audio di questo stream non può essere decifrata perché manca la chiave DRM. Puoi comunque guardare il video senza audio.</string>
     <string name="cd_remove_recent_search">Rimuovi %1$s dalle ricerche recenti</string>
     <string name="library_sort_released_desc">Data di uscita ↓</string>
     <string name="library_sort_released_asc">Data di uscita ↑</string>

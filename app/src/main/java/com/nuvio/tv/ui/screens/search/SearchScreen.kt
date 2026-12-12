@@ -85,6 +85,8 @@ import androidx.compose.ui.zIndex
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
+import com.nuvio.tv.ui.util.ImeTeardownKeyBypass
+import com.nuvio.tv.ui.util.imeTeardownKeyBypass
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -461,6 +463,14 @@ fun SearchScreen(
             submitCurrentQuery(trimmedNextQuery)
         }
     }
+    val handleQueryCleared: () -> Unit = {
+        backToFieldLatched = false
+        focusResults = false
+        pendingFocusMoveToResultsQuery = null
+        pendingFocusMoveSawSearching = false
+        pendingFocusMoveHadExistingSearchRows = false
+        viewModel.onEvent(SearchEvent.ClearQuery)
+    }
     val submitRecentSearch: (String) -> Unit = { recentQuery ->
         val trimmedRecentQuery = recentQuery.trim()
         if (trimmedRecentQuery.isNotEmpty()) {
@@ -597,9 +607,12 @@ fun SearchScreen(
         }
     }
 
+    val imeTeardownKeyBypass = remember { ImeTeardownKeyBypass() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .imeTeardownKeyBypass(imeTeardownKeyBypass)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
                     keyEvent.nativeKeyEvent.keyCode in NAVIGATION_KEYS
@@ -1022,10 +1035,12 @@ fun SearchScreen(
                 voiceFocusRequester = if (isVoiceSearchAvailable) voiceFocusRequester else null,
                 searchFocusRequester = searchFocusRequester,
                 onSearchFieldFocusChanged = { focused ->
+                    imeTeardownKeyBypass.onTextFieldFocusChanged(focused)
                     if (focused) lastInputWasVoice = false
                 },
                 onVoiceFocusChanged = { focused -> if (focused) lastInputWasVoice = true },
                 onQueryChanged = handleQueryChanged,
+                onQueryCleared = handleQueryCleared,
                 onSubmit = {
                     submitCurrentQuery(uiState.query.trim())
                 },
@@ -1352,6 +1367,7 @@ private fun SearchInputField(
     onSearchFieldFocusChanged: (Boolean) -> Unit,
     onVoiceFocusChanged: (Boolean) -> Unit,
     onQueryChanged: (String) -> Unit,
+    onQueryCleared: () -> Unit,
     onSubmit: () -> Unit,
     showVoiceSearch: Boolean,
     isVoiceListening: Boolean,
@@ -1643,7 +1659,7 @@ private fun SearchInputField(
                 onClick = {
                     // Clearing drops this button from the row, so hand focus back first.
                     runCatching { searchFocusRequester.requestFocus() }
-                    onQueryChanged("")
+                    onQueryCleared()
                 },
                 modifier = Modifier
                     .onFocusChanged { isClearButtonFocused = it.isFocused }
