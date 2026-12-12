@@ -34,8 +34,11 @@ data class SimklSettingsUiState(
     val username: String? = null,
     val userCode: String? = null,
     val verificationUri: String? = null,
+    val qrUri: String? = null,
     val expiresAtEpochMs: Long? = null,
     val pollIntervalSeconds: Int = 5,
+    val needsV2Reconnect: Boolean = false,
+    val isReconnecting: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -54,20 +57,40 @@ class SimklSettingsViewModel @Inject constructor(
     private var connectJob: Job? = null
     private var identityRefreshJob: Job? = null
     private var pollJob: Job? = null
+    private var reconnectFlowActive: Boolean = false
 
     init {
         viewModelScope.launch {
             authRepository.state.collectLatest { state ->
+                if (!state.isAuthenticated) {
+                    reconnectFlowActive = false
+                } else if (
+                    shouldClearSimklCacheOnReconnect(
+                        previousAccountId = state.pendingReconnectPreviousAccountId,
+                        currentAccountId = state.accountId
+                    )
+                ) {
+                    rewatchConsentRepository.clear()
+                    syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+                }
+                val isReconnecting = state.isAuthenticated && (reconnectFlowActive || state.isReconnecting)
+                val needsV2Reconnect = shouldOfferSimklV2Reconnect(
+                    state = state,
+                    hasV2Credentials = authRepository.hasV2Credentials()
+                )
                 _uiState.update { current ->
                     current.copy(
                         mode = state.mode,
                         credentialsConfigured = authRepository.hasRequiredCredentials(),
-                        isPolling = state.mode == SimklConnectionMode.AWAITING_APPROVAL && current.isPolling,
+                        isPolling = shouldPollSimklPin(state) && current.isPolling,
                         username = state.username,
                         userCode = state.pinSession?.userCode,
                         verificationUri = state.pinSession?.verificationUri,
+                        qrUri = state.pinSession?.qrUri,
                         expiresAtEpochMs = state.pinSession?.expiresAtEpochMs,
                         pollIntervalSeconds = state.pinSession?.intervalSeconds ?: 5,
+                        needsV2Reconnect = needsV2Reconnect,
+                        isReconnecting = isReconnecting,
                         errorMessage = state.error?.message()
                     )
                 }
@@ -89,7 +112,7 @@ class SimklSettingsViewModel @Inject constructor(
                         }
                     }
                 }
-                if (state.mode == SimklConnectionMode.AWAITING_APPROVAL) {
+                if (shouldPollSimklPin(state)) {
                     startPolling(false)
                 } else if (shouldCancelSimklPolling(state.mode)) {
                     pollJob?.cancel()
@@ -110,10 +133,49 @@ class SimklSettingsViewModel @Inject constructor(
             }
             return
         }
-        _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+        reconnectFlowActive = false
+        _uiState.update { it.copy(isLoading = true, isReconnecting = false, errorMessage = null, statusMessage = null) }
         connectJob = viewModelScope.launch {
             try {
                 authRepository.startPinAuth()
+                _uiState.update {
+                    it.copy(
+                        statusMessage = context.getString(R.string.simkl_status_enter_code)
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                _uiState.update {
+                    it.copy(errorMessage = error.toUserMessage())
+                }
+            } finally {
+                connectJob = null
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    fun onReconnect() {
+        if (connectJob?.isActive == true || _uiState.value.isLoading) return
+        if (!authRepository.hasV2Credentials()) {
+            _uiState.update {
+                it.copy(errorMessage = context.getString(R.string.simkl_missing_credentials))
+            }
+            return
+        }
+        reconnectFlowActive = true
+        _uiState.update {
+            it.copy(
+                isReconnecting = true,
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null
+            )
+        }
+        connectJob = viewModelScope.launch {
+            try {
+                authRepository.startPinAuth(forceV2 = true)
                 _uiState.update {
                     it.copy(
                         statusMessage = context.getString(R.string.simkl_status_enter_code)
@@ -139,10 +201,13 @@ class SimklSettingsViewModel @Inject constructor(
         connectJob = null
         pollJob?.cancel()
         pollJob = null
+        reconnectFlowActive = false
         authRepository.cancelPinAuth()
+        val currentState = authRepository.state.value
         _uiState.update {
             it.copy(
-                mode = SimklConnectionMode.DISCONNECTED,
+                mode = currentState.mode,
+                isReconnecting = false,
                 isLoading = false,
                 isPolling = false,
                 statusMessage = null,
@@ -153,20 +218,26 @@ class SimklSettingsViewModel @Inject constructor(
 
     fun onDisconnect() {
         viewModelScope.launch {
+            connectJob?.cancel()
+            connectJob = null
             pollJob?.cancel()
+            pollJob = null
+            reconnectFlowActive = false
             // The answers and the question must not survive signing out: the overlay would stay on
             // screen, and a confirmation or an earlier yes would then write to an account that is no
             // longer connected.
             rewatchConsentRepository.clear()
-            authRepository.disconnect()
-            syncRepository.clearCurrentProfile()
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isPolling = false,
-                    statusMessage = context.getString(R.string.simkl_status_disconnected),
-                    errorMessage = null
-                )
+            authRepository.disconnect {
+                syncRepository.clearCurrentProfile()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isPolling = false,
+                        isReconnecting = false,
+                        statusMessage = context.getString(R.string.simkl_status_disconnected),
+                        errorMessage = null
+                    )
+                }
             }
         }
     }
@@ -198,7 +269,8 @@ class SimklSettingsViewModel @Inject constructor(
         pollJob = viewModelScope.launch {
             _uiState.update { it.copy(isPolling = true, errorMessage = null) }
             while (isActive) {
-                val session = authRepository.state.value.pinSession ?: break
+                val authStateBeforePoll = authRepository.state.value
+                val session = authStateBeforePoll.pinSession ?: break
                 val remaining = session.expiresAtEpochMs - System.currentTimeMillis()
                 if (remaining <= 0L) {
                     authRepository.cancelPinAuth()
@@ -211,17 +283,35 @@ class SimklSettingsViewModel @Inject constructor(
                     break
                 }
                 delay((session.intervalSeconds * 1_000L).coerceAtMost(remaining))
+                val wasReconnecting = reconnectFlowActive || authStateBeforePoll.isReconnecting
+                val previousAccountId = authStateBeforePoll.accountId
                 try {
                     when (authRepository.pollPin()) {
                         SimklPinPollResult.Pending -> _uiState.update {
                             it.copy(statusMessage = context.getString(R.string.simkl_status_waiting))
                         }
                         SimklPinPollResult.Authorized -> {
-                            syncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
+                            reconnectFlowActive = false
+                            val currentState = authRepository.state.value
+                            val effectivePreviousId = currentState.pendingReconnectPreviousAccountId ?: previousAccountId
+                            val currentAccountId = currentState.accountId
+                            if (shouldClearSimklCacheOnReconnect(effectivePreviousId, currentAccountId)) {
+                                rewatchConsentRepository.clear()
+                            }
+                            if (!wasReconnecting || currentAccountId != null || effectivePreviousId == null) {
+                                syncRepository.refresh(TrackingRefreshIntent.INVALIDATED)
+                            }
                             _uiState.update {
                                 it.copy(
                                     isPolling = false,
-                                    statusMessage = context.getString(R.string.simkl_status_connected)
+                                    isReconnecting = false,
+                                    statusMessage = context.getString(
+                                        if (wasReconnecting) {
+                                            R.string.simkl_status_reconnected
+                                        } else {
+                                            R.string.simkl_status_connected
+                                        }
+                                    )
                                 )
                             }
                             break
@@ -251,6 +341,8 @@ class SimklSettingsViewModel @Inject constructor(
 
     private fun SimklAuthError.message(): String = when (this) {
         SimklAuthError.MISSING_CLIENT_ID -> context.getString(R.string.simkl_missing_credentials)
+        SimklAuthError.INVALID_CLIENT -> context.getString(R.string.simkl_error_invalid_client)
+        SimklAuthError.INSUFFICIENT_SCOPE -> context.getString(R.string.simkl_error_insufficient_scope)
         SimklAuthError.PIN_EXPIRED,
         SimklAuthError.PIN_INVALIDATED -> context.getString(R.string.simkl_error_code_expired)
         SimklAuthError.AUTHORIZATION_REVOKED -> context.getString(R.string.simkl_error_authorization_revoked)

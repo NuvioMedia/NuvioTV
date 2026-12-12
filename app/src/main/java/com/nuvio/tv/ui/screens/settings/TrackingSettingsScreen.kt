@@ -269,6 +269,8 @@ fun TrackingSettingsContent(
             SimklAccountDialog(
                 state = simklState,
                 onStartConnection = simklViewModel::onConnect,
+                onReconnect = simklViewModel::onReconnect,
+                onCancelReconnect = simklViewModel::onCancel,
                 onRetryPolling = simklViewModel::onRetryPolling,
                 onSync = simklViewModel::onSyncNow,
                 onDisconnect = {
@@ -277,7 +279,7 @@ fun TrackingSettingsContent(
                     disconnectProvider = TrackingProviderId.SIMKL
                 },
                 onDismiss = {
-                    if (simklState.mode != SimklConnectionMode.CONNECTED) {
+                    if (simklState.mode != SimklConnectionMode.CONNECTED || simklState.isReconnecting) {
                         simklViewModel.onCancel()
                     }
                     activeProvider = null
@@ -830,7 +832,11 @@ private fun simklConnectionPresentation(state: SimklSettingsUiState): TrackingCo
         )
         state.mode == SimklConnectionMode.CONNECTED -> TrackingConnectionPresentation(
             subtitle = stringResource(
-                R.string.simkl_connected_as,
+                if (state.needsV2Reconnect) {
+                    R.string.simkl_connected_legacy_as
+                } else {
+                    R.string.simkl_connected_as
+                },
                 state.username ?: stringResource(R.string.simkl_user_fallback)
             ),
             value = stringResource(R.string.tracking_status_connected),
