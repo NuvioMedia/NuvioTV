@@ -611,9 +611,7 @@
     <string name="audio_lang_original_hint">Requires TMDB enrichment to be enabled</string>
     <string name="audio_preferred_lang">Bevorzugte Audiosprache</string>
     <string name="audio_skip_silence">Stille überspringen</string>
-    <string name="audio_skip_silence_sub">Stille Passagen während der Wiedergabe überspringen</string>
     <string name="audio_remember_delay_per_device">Audio-Verzögerung pro Gerät merken</string>
-    <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route</string>
     <string name="audio_advanced_section">Erweiterte Audioeinstellungen</string>
     <string name="audio_advanced_warning">Diese Einstellungen können auf einigen Geräten zu Problemen führen. Ändern Sie sie nur, wenn Sie wissen, was Sie tun.</string>
     <string name="audio_decoder_device_only">Nur Gerätedecoder</string>

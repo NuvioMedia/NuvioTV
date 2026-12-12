@@ -774,9 +774,7 @@
     <string name="audio_lang_original_hint">需要啟用 TMDB 增強</string>
     <string name="audio_preferred_lang">偏好音訊語言</string>
     <string name="audio_skip_silence">跳過靜音</string>
-    <string name="audio_skip_silence_sub">播放時跳過音訊中的靜音部分</string>
     <string name="audio_remember_delay_per_device">為每個裝置記住音訊延遲</string>
-    <string name="audio_remember_delay_per_device_sub">為目前音訊輸出路線儲存並還原播放器內的音訊延遲</string>
     <string name="audio_advanced_section">進階音訊</string>
     <string name="audio_advanced_warning">這些設定可能會在某些裝置上造成問題。只有在您了解作用時才進行變更。</string>
     <string name="audio_number_of_channels">聲道數量</string>

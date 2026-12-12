@@ -770,9 +770,7 @@
     <string name="audio_lang_original_hint">TMDB সমৃদ্ধকরণ চালু করা প্রয়োজন</string>
     <string name="audio_preferred_lang">পছন্দের অডিও ভাষা</string>
     <string name="audio_skip_silence">সাইলেন্স স্কিপ করুন</string>
-    <string name="audio_skip_silence_sub">প্লেব্যাকের সময় অডিওর সাইলেন্ট অংশগুলো স্কিপ করুন</string>
     <string name="audio_remember_delay_per_device">প্রতিটি ডিভাইসের জন্য অডিও ডিলে মনে রাখুন</string>
-    <string name="audio_remember_delay_per_device_sub">বর্তমান অডিও আউটপুট রুটের জন্য ইন-প্লেয়ার অডিও ডিলে সেভ এবং রিস্টোর করুন</string>
     <string name="audio_advanced_section">অ্যাডভান্সড অডিও</string>
     <string name="audio_advanced_warning">এই সেটিংসের কারণে কিছু ডিভাইসে সমস্যা হতে পারে। আপনি কী করছেন তা জানলেই কেবল পরিবর্তন করুন।</string>
     <string name="audio_number_of_channels">চ্যানেলের সংখ্যা</string>

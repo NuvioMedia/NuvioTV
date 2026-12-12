@@ -9,6 +9,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.CaptioningManager
@@ -36,7 +37,9 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import com.nuvio.tv.ui.screens.player.iec.IecPassthroughAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -70,6 +73,7 @@ import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DolbyVisionExtractorsFactory
 import com.nuvio.tv.core.player.DoviBridge
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
+import com.nuvio.tv.core.player.AudioPassthroughPolicy
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.util.findCause
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
@@ -89,6 +93,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import androidx.media3.common.Tracks
 
@@ -170,6 +175,26 @@ private fun PlayerRuntimeController.disposeExoPlayerBeforeRebuild() {
     }
     _exoPlayer = null
     playbackSpeedAwareAudioSink = null
+    debugAudioTrack = null
+}
+
+private fun PlayerRuntimeController.applyPendingSeeksAtReady(player: ExoPlayer) {
+    tryApplyPendingResumeProgress(player)
+    _uiState.value.pendingSeekPosition?.let { position ->
+        player.seekTo(position)
+        if (NuvioExoPlayerPerformanceHelper.enabled) {
+            seekBufferingUiDeferred = true
+            seekBufferingUiJob?.cancel()
+            seekBufferingUiJob = scope.launch {
+                delay(seekBufferingUiDelayMs)
+                seekBufferingUiDeferred = false
+                if (pendingSeekFlush) {
+                    _uiState.update { it.copy(isBuffering = true) }
+                }
+            }
+        }
+        _uiState.update { it.copy(pendingSeekPosition = null) }
+    }
 }
 
 /**
@@ -214,6 +239,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             lastPlaybackIssueError = null
             playbackIssueReportRequestVersion.incrementAndGet()
             playbackAnalyticsDiagnostics.reset()
+            PlayerAudioUnderrunCounter.reset()
+            PlayerAudioBitrateMeter.reset()
             _uiState.update {
                 it.copy(
                     playbackIssueReportStatus = PlaybackIssueReportStatus.Idle,
@@ -248,6 +275,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             // PCM/passthrough policy in place (Media3 1.8.0 BT semantics; do not rebuild).
             registerAudioDelayRouteCallback()
             currentAudioOutputRoute = AudioOutputRouteDetector.detect(context)
+            isTunnelingActiveForCurrentPlayback = false
             tunnelingBlockedByUsbAudio = playerSettings.effectiveTunnelingEnabled &&
                 AudioOutputRouteDetector.isUsbMediaOutput(context, currentAudioOutputRoute)
             if (tunnelingBlockedByUsbAudio) {
@@ -256,12 +284,20 @@ internal fun PlayerRuntimeController.initializePlayer(
                     "Tunneled playback skipped: media audio goes to USB (route=${currentAudioOutputRoute?.key})"
                 )
             }
-            val tunnelingActive = playerSettings.effectiveTunnelingEnabled && !tunnelingBlockedByUsbAudio
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
             // Re-apply on every (re)initialization without dropping the user's tweak on the current stream.
             applyEffectiveAudioDelay()
+            val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
+                !tunnelingBlockedByUsbAudio
+            currentAudioOutputRoute?.let { route ->
+                if (!route.isBluetooth && _exoPlayer == null) {
+                    AudioRejectionReverifier.start(route.key, playerSettings.audioRejectionsConfirmed) { entry ->
+                        scope.launch { playerSettingsDataStore.clearAudioRejection(entry) }
+                    }
+                }
+            }
             cachedDecoderPriority = playerSettings.decoderPriority
             val preferredAudioLanguages = resolvePreferredAudioLanguages(
                 preferredAudioLanguage = playerSettings.preferredAudioLanguage,
@@ -722,6 +758,19 @@ internal fun PlayerRuntimeController.initializePlayer(
                         streamMime.lowercase().contains("m3u8")
                     )
                     Log.d("NuvioTrackSelector", "selectAllTracks run: streamMime=$streamMime, isHls=$isHls")
+                    promotePassthroughAudioWhenRendererAlive(
+                        mappedTrackInfo,
+                        rendererFormatSupports,
+                        passthroughPolicy = currentAudioPassthroughPolicy,
+                        audioSink = playbackSpeedAwareAudioSink
+                    )
+                    demoteAudioTunnelingWhereItCannotBeClocked(
+                        mappedTrackInfo,
+                        rendererFormatSupports,
+                        ffmpegRendererName = ffmpegAudioRenderer?.name,
+                        audioSink = playbackSpeedAwareAudioSink,
+                        deadClockAudioClasses = PlayerTunnelAvSyncPolicy.deadAudioClasses
+                    )
                     if (isHls) {
                         for (rendererIndex in 0 until mappedTrackInfo.rendererCount) {
                             if (mappedTrackInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_VIDEO) {
@@ -808,10 +857,20 @@ internal fun PlayerRuntimeController.initializePlayer(
                 }
             }.apply {
                 setParameters(buildUponParameters().setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true))
-                if (tunnelingActive && !safeAudioModeEnabled) {
+                isTunnelingActiveForCurrentPlayback = tunnelingActive &&
+                    !safeAudioModeEnabled && !tunnelingDisabledStreamUrls.contains(currentStreamUrl)
+                tunnelingSettingOn = playerSettings.effectiveTunnelingEnabled
+                tunnelLosslessSettingOn = playerSettings.tunnelLosslessAudio
+                if (isTunnelingActiveForCurrentPlayback) {
                     setParameters(buildUponParameters().setTunnelingEnabled(true))
                 } else if (safeAudioModeEnabled) {
                     setParameters(buildUponParameters().setTunnelingEnabled(false).setConstrainAudioChannelCountToDeviceCapabilities(true))
+                }
+                _uiState.update {
+                    it.copy(
+                        tunnelingEnabled = isTunnelingActiveForCurrentPlayback,
+                        audioDelayMs = if (isTunnelingActiveForCurrentPlayback) 0 else audioDelayParts.totalMs
+                    )
                 }
                 if (audioDisabledForStream) {
                     setParameters(buildUponParameters().setDisabledTrackTypes(setOf(C.TRACK_TYPE_AUDIO)))
@@ -884,7 +943,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                 dv7ToDv81LastProbeReasonForCurrentPlayback = "app-extractor-factory"
             }
 
-            audioDelayUs.set(_uiState.value.audioDelayMs.toLong() * 1000L)
+            audioDelayUs.set(
+                if (isTunnelingActiveForCurrentPlayback) 0L else _uiState.value.audioDelayMs.toLong() * 1000L
+            )
             subtitleDelayUs.set(_uiState.value.subtitleDelayMs.toLong() * 1000L)
 
             // ── Fallback Codec Setup ──
@@ -901,8 +962,11 @@ internal fun PlayerRuntimeController.initializePlayer(
             isMapDv7ToHevcActiveForCurrentPlayback = mapDv7ToHevcEnabled
             val convertToDv81Active = !mapDv7ToHevcEnabled &&
                     dv7AutoResult?.decision == DolbyVisionBaseLayerPolicy.Decision.CONVERT_TO_DV81
-            val codecSelector = createDolbyVisionFallbackCodecSelector(convertToDv81Active = convertToDv81Active)
+            val codecSelector = createDolbyVisionFallbackCodecSelector(
+                convertToDv81Active = convertToDv81Active
+            )
             scope.launch(kotlinx.coroutines.Dispatchers.Default) { softwareOnlyDecoderNames }
+            val preferFfmpegAudioActive = preferFfmpegAudioStreamUrls.contains(url)
             // Bluetooth media sink (A2DP / LE Audio): Media3 only advertises PCM. Do not attempt
             // optical/HDMI passthrough — decode to PCM and let the BT stack encode SBC/AAC/aptX/LDAC.
             val isBluetoothAudioOutput = currentAudioOutputRoute?.isBluetooth == true ||
@@ -911,9 +975,16 @@ internal fun PlayerRuntimeController.initializePlayer(
             val isForcePassthroughActive = !isBluetoothAudioOutput &&
                 playerSettings.forceOpticalPassthrough &&
                 playerSettings.decoderPriority != 0
+            // Force bitstream passthrough pins capabilities on API < 29 boxes that report PCM only;
+            // disabled on Bluetooth, Optical transcode, and Prefer app decoders (FFmpeg).
+            val isForceAudioPassthroughActive = !isBluetoothAudioOutput &&
+                !isForcePassthroughActive &&
+                playerSettings.forceAudioPassthrough &&
+                playerSettings.decoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             // Prefer FFmpeg/extension audio decoder on BT so multi-channel TrueHD/DTS always
             // decode to stereo PCM even when the platform MediaCodec path is flaky.
             val effectiveDecoderPriority = if (
+                preferFfmpegAudioActive ||
                 hasTriedAudioPcmFallback ||
                 isForcePassthroughActive ||
                 isBluetoothAudioOutput
@@ -930,12 +1001,105 @@ internal fun PlayerRuntimeController.initializePlayer(
             } else {
                 playerSettings.audioOutputChannels
             }
-            nightModeAudioProcessor.setMode(playerSettings.nightMode)
+            val effectiveNightMode = if (isTunnelingActiveForCurrentPlayback) {
+                com.nuvio.tv.data.local.NightMode.OFF
+            } else {
+                playerSettings.nightMode
+            }
+            nightModeAudioProcessor.setMode(effectiveNightMode)
+            if (isTunnelingActiveForCurrentPlayback) {
+                gainAudioProcessor.setGainDb(AUDIO_AMPLIFICATION_MIN_DB)
+            }
+            _uiState.update { it.copy(nightMode = effectiveNightMode) }
             if (isBluetoothAudioOutput) {
                 Log.i(
                     PlayerRuntimeController.TAG,
                     "Bluetooth media output active (route=${currentAudioOutputRoute?.key}): " +
                         "PCM-only sink, stereo downmix, no optical passthrough"
+                )
+            }
+
+            val currentRouteKey = currentAudioOutputRoute?.key
+            val softwareDecodersAvailable =
+                effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            val livePcmProcessingActive = !isTunnelingActiveForCurrentPlayback &&
+                (nightModeAudioProcessor.isNightModeEnabled() || gainAudioProcessor.isGainEnabled())
+            val surroundInputs = SurroundResolveInputs(
+                routeKey = currentRouteKey,
+                isBluetooth = isBluetoothAudioOutput,
+                softwareDecodersAvailable = softwareDecodersAvailable,
+                forceOpticalActive = isForcePassthroughActive,
+                effectiveDownmixEnabled = effectiveDownmixEnabled,
+                effectiveAudioOutputChannels = effectiveAudioOutputChannels,
+                livePcmProcessingActive = livePcmProcessingActive
+            )
+            surroundResolveInputs = surroundInputs
+            val surround = resolveSurroundForRoute(
+                context = context,
+                playerSettings = playerSettings,
+                inputs = surroundInputs,
+                retryEac3AtFiveOne = eac3Retry.shouldLimitToFiveOne(url, currentRouteKey),
+                eac3DisabledForRoute = eac3Retry.isEac3OpenFailedForRoute(currentRouteKey)
+            )
+            val surroundResolution = surround.resolution
+            tunnelDeadClockSignature = if (isBluetoothAudioOutput || currentRouteKey == null) {
+                null
+            } else {
+                val chain = AudioChainProbe.snapshot(context, currentRouteKey)
+                PlayerTunnelAvSyncPolicy.chainSignature(
+                    fingerprint = Build.FINGERPRINT,
+                    routeKey = currentRouteKey,
+                    direct = chain.direct,
+                    maxPcmChannels = chain.maxPcmChannels,
+                )
+            }
+            tunnelDeadClockSignature?.let { signature ->
+                val seeded = PlayerTunnelAvSyncPolicy.seedFromStore(
+                    classes = playerSettings.tunnelDeadAudioClasses,
+                    storedSignature = playerSettings.tunnelDeadAudioSignature,
+                    currentSignature = signature,
+                )
+                if (seeded.isNotEmpty()) {
+                    Log.i(
+                        PlayerRuntimeController.TAG,
+                        "TUNNEL_AV_SYNC: dead-clock memo restored for $seeded"
+                    )
+                }
+            }
+            val surroundTargetChannels = surround.targetChannels
+            val surroundDownmixEnabled = surround.downmixEnabled
+            val surroundAudioOutputChannels = surround.audioOutputChannels
+            if (!surroundResolution.policy.allowsEverything() || surroundTargetChannels != null) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "SURROUND_RESOLVE: route=$currentRouteKey policy=[ac3=${surroundResolution.policy.allowAc3} " +
+                        "eac3=${surroundResolution.policy.allowEac3} truehd=${surroundResolution.policy.allowTrueHd} " +
+                        "dts=${surroundResolution.policy.allowDts} dtshd=${surroundResolution.policy.allowDtsHd} " +
+                        "learned=${surroundResolution.policy.learnedDeniedGroups}] " +
+                        "transcodePreferred=${surroundResolution.transcodePreferred} " +
+                        "channelTarget=$surroundTargetChannels"
+                )
+                queuePlaybackRawEventLine(
+                    "surround_resolve route=$currentRouteKey " +
+                        "ac3=${surroundResolution.policy.allowAc3} eac3=${surroundResolution.policy.allowEac3} " +
+                        "truehd=${surroundResolution.policy.allowTrueHd} dts=${surroundResolution.policy.allowDts} " +
+                        "dtshd=${surroundResolution.policy.allowDtsHd} transcodePreferred=${surroundResolution.transcodePreferred} " +
+                        "channelTarget=$surroundTargetChannels"
+                )
+            }
+
+            currentAudioPassthroughPolicy = surroundResolution.policy
+            lastAppliedSurroundResolve = surround
+
+            val deniedTranscodeMimes = surround.deniedTranscodeMimes
+            if (deniedTranscodeMimes.isNotEmpty()) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "SURROUND_TRANSCODE: route=$currentRouteKey mimes=$deniedTranscodeMimes"
+                )
+                queuePlaybackRawEventLine(
+                    "surround_transcode route=$currentRouteKey " +
+                        "mimes=${deniedTranscodeMimes.joinToString(",")}"
                 )
             }
 
@@ -970,26 +1134,41 @@ internal fun PlayerRuntimeController.initializePlayer(
                 },
                 gainAudioProcessor = gainAudioProcessor,
                 nightModeAudioProcessor = nightModeAudioProcessor,
-                downmixEnabled = effectiveDownmixEnabled,
-                audioOutputChannels = effectiveAudioOutputChannels,
+                downmixEnabled = surroundDownmixEnabled,
+                audioOutputChannels = surroundAudioOutputChannels,
                 downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
                 downmixLfeLevel = playerSettings.downmixLfeLevel.level,
                 forceOpticalPassthrough = isForcePassthroughActive,
+                forceAudioPassthrough = isForceAudioPassthroughActive,
+                useSystemPassthrough = playerSettings.useSystemPassthrough,
+                losslessTunnel = playerSettings.tunnelLosslessAudio && isTunnelingActiveForCurrentPlayback,
+                deniedTranscodeMimes = deniedTranscodeMimes,
+                eac3Target = surround.eac3Target,
+                limitEac3ToFiveOne = surround.limitEac3ToFiveOne,
+                onDebugAudioTrackCreated = { debugAudioTrack = it },
                 bluetoothForcePcm = isBluetoothAudioOutput,
+                forcePcmForAudioProcessing = livePcmProcessingActive,
                 playbackSpeedProvider = { _uiState.value.playbackSpeed },
                 initialForcePcm = hasTriedAudioPcmFallback || isBluetoothAudioOutput,
-                preferSoftwareAudioOnly = isBluetoothAudioOutput,
+                passthroughPolicy = surroundResolution.policy,
+                // Only the user's own "prefer" setting should move video onto extension decoders.
+                preferSoftwareAudioOnly = isBluetoothAudioOutput || preferFfmpegAudioActive ||
+                    playerSettings.decoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER,
                 mapDv7ToHevc = mapDv7ToHevcEnabled,
                 isInBackgroundProvider = { isInBackground },
                 onPlaybackSpeedAwareAudioSinkCreated = { playbackSpeedAwareAudioSink = it },
+                onAudioDiagnosticEvent = { line -> queuePlaybackRawEventLine(line) },
                 onFfmpegAudioRendererChanged = { renderer ->
                     ffmpegAudioRenderer = renderer
                     renderer?.applyDownmixSettings(
-                        downmixEnabled = effectiveDownmixEnabled,
-                        audioOutputChannels = effectiveAudioOutputChannels,
+                        downmixEnabled = surroundDownmixEnabled,
+                        audioOutputChannels = surroundAudioOutputChannels,
                         downmixNormalizationEnabled = !playerSettings.maintainOriginalAudioOnDownmix,
                         lfeMixLevel = playerSettings.downmixLfeLevel.level,
-                        forceOpticalPassthrough = isForcePassthroughActive
+                        forceOpticalPassthrough = surround.effectiveForceOptical,
+                        deniedTranscodeMimes = deniedTranscodeMimes,
+                        eac3Target = surround.eac3Target,
+                        limitEac3ToFiveOne = surround.limitEac3ToFiveOne
                     )
                     applyCenterMixLevel(_uiState.value.centerMixLevelDb)
                     updateAudioControlAvailability()
@@ -1156,14 +1335,20 @@ internal fun PlayerRuntimeController.initializePlayer(
                     hasTriedAudioPcmFallback = true
                 }
 
-                if (playerSettings.skipSilence) skipSilenceEnabled = true
+                if (playerSettings.effectiveSkipSilence && !isTunnelingActiveForCurrentPlayback) skipSilenceEnabled = true
                 setHandleAudioBecomingNoisy(true)
 
                 runCatching { installExoMediaSession(this) }
                     .onFailure { it.printStackTrace() }
 
-                applyAudioAmplification(_uiState.value.audioAmplificationDb)
+                val startupAmplificationDb = if (playerSettings.persistAudioAmplification) {
+                    playerSettings.audioAmplificationDb
+                } else {
+                    _uiState.value.audioAmplificationDb
+                }
+                applyAudioAmplification(startupAmplificationDb)
                 applyCenterMixLevel(_uiState.value.centerMixLevelDb)
+                updateAudioControlAvailability()
 
                 notifyAudioSessionUpdate(true)
 
@@ -1190,7 +1375,6 @@ internal fun PlayerRuntimeController.initializePlayer(
                     filename = currentFilename,
                     responseHeaders = currentStreamResponseHeaders,
                     mimeTypeOverride = currentStreamMimeType,
-                    audioDelayUsProvider = audioDelayUs::get,
                     mediaMetadata = buildMediaSessionMetadata(),
                     cacheKey = currentStreamCacheKey,
                     bluray = currentStreamBluray,
@@ -1209,7 +1393,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     phase = "starting_stream",
                     message = context.getString(R.string.player_loading_starting)
                 )
-                val isTunneledPlayback = tunnelingActive
+                val isTunneledPlayback = isTunnelingActiveForCurrentPlayback
                 // Hold playWhenReady=false through prepare() so audio does not race ahead
                 // while the video decoder is still opening. The first STATE_READY primes the
                 // pipeline (ColdStartPrime); synchronized play() begins in onRenderedFirstFrame().
@@ -1393,6 +1577,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                     if (_uiState.value.postPlayDismissedForCurrentEpisode) {
                                         _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }
                                     }
+                                    applyPendingSeeksAtReady(this@apply)
                                     if (action.setPlayWhenReady) {
                                         playWhenReady = true
                                     }
@@ -1436,29 +1621,16 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 }
                                 PlayerStartupPlaybackPolicy.ReadyAction.None -> Unit
                             }
-                            tryApplyPendingResumeProgress(this@apply)
-                            _uiState.value.pendingSeekPosition?.let { position ->
-                                seekTo(position)
-                                if (NuvioExoPlayerPerformanceHelper.enabled) {
-                                    seekBufferingUiDeferred = true
-                                    seekBufferingUiJob?.cancel()
-                                    seekBufferingUiJob = scope.launch {
-                                        delay(seekBufferingUiDelayMs)
-                                        seekBufferingUiDeferred = false
-                                        if (pendingSeekFlush) {
-                                            _uiState.update { it.copy(isBuffering = true) }
-                                        }
-                                    }
-                                }
-                                _uiState.update { it.copy(pendingSeekPosition = null) }
-                            }
+                            applyPendingSeeksAtReady(this@apply)
                             tryAutoSelectPreferredSubtitleFromAvailableTracks()
                             if (!NuvioExoPlayerPerformanceHelper.shouldGuardTrackRebuild() || !hasRenderedFirstFrame) {
                                 trackSelectionParameters = trackSelectionParameters.buildUpon().build()
                             }
                             maybeScheduleFirstFrameWatchdog()
+                            maybeScheduleTunnelAvSyncWatchdog()
                         } else if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
                             cancelFirstFrameWatchdog()
+                            cancelTunnelAvSyncWatchdog()
                         }
 
                         if (playbackState == Player.STATE_ENDED) {
@@ -1585,6 +1757,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             (_exoPlayer !== this@apply || streamFallbackJob?.isActive == true)) return
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         cancelFirstFrameWatchdog()
+                        cancelTunnelAvSyncWatchdog()
                         val detailedError = error.toDisplayMessage(context)
                         val audioDrmFailure = error.isAudioDrmFailure() &&
                             !isAudioDisabledForCurrentPlayback
@@ -1634,6 +1807,34 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
+                        val failedEac3Output = failedTranscodedEac3Output(error, ffmpegAudioRenderer?.name)
+                        if (tryEac3FiveOneRetry(error, failedEac3Output?.channelCount, currentPosition)) {
+                            return
+                        }
+
+                        if (failedEac3Output == null && tryPassthroughOpenRetry(error)) {
+                            return
+                        }
+
+                        if (failedEac3Output == null &&
+                            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+                        ) {
+                            val failingMime = (error as? androidx.media3.exoplayer.ExoPlaybackException)
+                                ?.rendererFormat?.sampleMimeType
+                            val rejectedGroup = AudioPassthroughPolicy.groupOf(failingMime)
+                            val rejectionRouteKey = currentAudioOutputRoute?.key
+                            if (rejectedGroup != null && rejectionRouteKey != null) {
+                                AudioRejectionReverifier.ledger.stashPending(
+                                    currentStreamUrl,
+                                    AudioRejectionLedger.entry(rejectionRouteKey, rejectedGroup)
+                                )
+                            }
+                        }
+
+                        if (tryDeniedAudioFfmpegFallback(error)) {
+                            return
+                        }
+
                         // Error handlers: DV codec failures, audio decoder issues, codec state errors.
                         if (error.isDolbyVisionDecoderFailure() && !isMapDv7ToHevcActiveForCurrentPlayback) {
                             // Manual Convert-to-DV8.1 mode 2 failed to decode: try
@@ -1669,6 +1870,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         // audio fallbacks (safe-audio/audio-disabled) on it — they rebuild
                         // the player with the same broken conversion and fail identically.
                         if (error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK &&
+                            !error.isStuckBufferingWatchdog() &&
                             (isExperimentalDv7ToDv81ActiveForCurrentPlayback ||
                                 isManualDv81Mode2ActiveForCurrentPlayback) &&
                             !isMapDv7ToHevcActiveForCurrentPlayback
@@ -1728,6 +1930,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                         }
 
                         if (error.isStuckPlayingNoProgress()) {
+                            if (isTunnelingActiveForCurrentPlayback && this@apply.isTunnelingEnabled &&
+                                !tunnelingDisabledStreamUrls.contains(currentStreamUrl)
+                            ) {
+                                tunnelingDisabledStreamUrls.add(currentStreamUrl)
+                                retryCurrentStreamWithoutTunneling(currentPosition)
+                                return
+                            }
                             if (tryNextAudioFallbackStep(currentPosition)) return
                         }
 
@@ -1877,6 +2086,22 @@ internal fun PlayerRuntimeController.initializePlayer(
                         playbackAnalyticsDiagnostics.onRenderedFirstFrame(eventTime)
                     }
 
+                    override fun onAudioTrackInitialized(
+                        eventTime: AnalyticsListener.EventTime,
+                        audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig
+                    ) {
+                        passthroughOpenRetry.onAudioTrackOpened()
+                        val entry = AudioRejectionReverifier.ledger.takePendingFor(currentStreamUrl) ?: return
+                        val routeKey = AudioRejectionLedger.routeOf(entry) ?: return
+                        val group = AudioRejectionLedger.groupOf(entry) ?: return
+                        Log.i(
+                            PlayerRuntimeController.TAG,
+                            "AUDIO_REJECTION: ${group.name} refused at open on $routeKey, fallback opened " +
+                                "encoding=${audioTrackConfig.encoding}; recording denial"
+                        )
+                        scope.launch { playerSettingsDataStore.recordAudioRejection(routeKey, group.name) }
+                    }
+
                     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
                         playbackAnalyticsDiagnostics.onPlayerError(eventTime, error)
                     }
@@ -1991,6 +2216,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             bufferSizeMs = bufferSizeMs,
                             elapsedSinceLastFeedMs = elapsedSinceLastFeedMs
                         )
+                        PlayerAudioUnderrunCounter.record()
                     }
 
                     override fun onBandwidthEstimate(
@@ -2243,6 +2469,7 @@ internal fun PlayerRuntimeController.buildStartupSubtitleConfigurations(startupS
 
 internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     cancelFirstFrameWatchdog()
+    cancelTunnelAvSyncWatchdog()
     cancelStallWatchdog()
     scheduleSourceStartupTimeout()
     val preparingMessage = context.getString(R.string.player_loading_preparing)
@@ -2305,6 +2532,18 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     }
 }
 
+internal fun surroundTargetToOutputChannels(
+    channels: Int,
+    fallback: com.nuvio.tv.data.local.AudioOutputChannels
+): com.nuvio.tv.data.local.AudioOutputChannels = when (channels) {
+    2 -> com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_2_0
+    3 -> com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_2_1
+    4 -> com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_3_1
+    6 -> com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_5_1
+    8 -> com.nuvio.tv.data.local.AudioOutputChannels.CHANNELS_7_1
+    else -> fallback
+}
+
 // ── CUSTOM RENDERERS FOR AUDIO/SUBTITLES ──
 
 private const val SEEK_SOURCE_SETTLE_MS = 800L
@@ -2326,18 +2565,29 @@ private class SubtitleOffsetRenderersFactory(
     private val downmixNormalizationEnabled: Boolean,
     private val downmixLfeLevel: Float,
     private val forceOpticalPassthrough: Boolean,
+    private val forceAudioPassthrough: Boolean = false,
+    private val useSystemPassthrough: Boolean,
+    private val losslessTunnel: Boolean = false,
+    private val deniedTranscodeMimes: Set<String> = emptySet(),
+    private val eac3Target: Boolean = false,
+    private val limitEac3ToFiveOne: Boolean = false,
+    private val onDebugAudioTrackCreated: (DebugAudioTrackBinding) -> Unit = {},
     private val bluetoothForcePcm: Boolean = false,
+    private val forcePcmForAudioProcessing: Boolean = false,
     private val playbackSpeedProvider: () -> Float,
     private val initialForcePcm: Boolean = false,
     /**
      * When true, [EXTENSION_RENDERER_MODE_PREFER] applies to audio only — video stays on the
-     * platform MediaCodec path so Bluetooth PCM policy does not force software video decode.
+     * platform MediaCodec path so an audio policy (Bluetooth PCM, FFmpeg audio, PCM fallback,
+     * forced passthrough) does not force software video decode.
      */
     private val preferSoftwareAudioOnly: Boolean = false,
+    private val passthroughPolicy: AudioPassthroughPolicy = AudioPassthroughPolicy.ALLOW_ALL,
     private val mapDv7ToHevc: Boolean = false,
     private val isInBackgroundProvider: () -> Boolean = { false },
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
+    private val onAudioDiagnosticEvent: ((String) -> Unit)? = null,
     private val onCuesShown: (List<Cue>) -> Unit = {},
     private val presentCues: (List<Cue>) -> List<Cue> = { it }
 ) : DefaultRenderersFactory(context) {
@@ -2370,7 +2620,7 @@ private class SubtitleOffsetRenderersFactory(
         )
         // Same settings as the platform renderer it replaces; the factory's own DV7 setting only reaches that one.
         for (renderer in built) {
-            if (renderer::class.java == MediaCodecVideoRenderer::class.java) {
+            val videoRenderer = if (renderer::class.java == MediaCodecVideoRenderer::class.java) {
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(getCodecAdapterFactory())
                     .setMediaCodecSelector(mediaCodecSelector)
@@ -2380,10 +2630,16 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
+                HardwareFirstVideoRenderer(builder, isInBackgroundProvider)
             } else {
-                out.add(renderer)
+                renderer
             }
+            out.add(
+                VideoOffsetRenderer(
+                    baseRenderer = videoRenderer,
+                    audioDelayUsProvider = audioDelayUsProvider
+                )
+            )
         }
     }
 
@@ -2394,30 +2650,99 @@ private class SubtitleOffsetRenderersFactory(
     ): AudioSink {
         // Bluetooth: pin Media3-equivalent DEFAULT (PCM-only) so TV HDMI profiles / force-optical
         // cannot advertise AC3/DTS passthrough while audio is routed to A2DP.
-        // Non-BT optical: pin expanded capabilities. Otherwise keep live Builder(context).
+        // Non-BT optical: pin expanded capabilities. On a TV, pin the capabilities read now when
+        // they include a bitstream format. Otherwise keep live Builder(context).
+        val pinnedTvCapabilities = if (bluetoothForcePcm || forceOpticalPassthrough || forceAudioPassthrough) {
+            null
+        } else {
+            TvAudioCapabilityPin.pinnedCapabilities(context)
+        }
+        val rawPassthroughBufferBytes = AtomicInteger(0)
+        val bufferSizeProvider =
+            DefaultAudioSink.AudioTrackBufferSizeProvider { minBuffer, encoding, outputMode, pcmFrameSize, sampleRate, bitrate, maxSpeed ->
+                val resolved = cappedPassthroughBufferSizeProvider.getBufferSizeInBytes(
+                    minBuffer,
+                    encoding,
+                    outputMode,
+                    pcmFrameSize,
+                    sampleRate,
+                    bitrate,
+                    maxSpeed
+                )
+                rawPassthroughBufferBytes.set(
+                    if (outputMode == DefaultAudioSink.OUTPUT_MODE_PASSTHROUGH) resolved else 0
+                )
+                resolved
+            }
         val builder = when {
             bluetoothForcePcm -> {
                 DefaultAudioSink.Builder()
                     .setAudioCapabilities(AudioOutputRouteDetector.bluetoothPcmOnlyCapabilities())
+            }
+            forceAudioPassthrough -> {
+                val forcedEncodings = ForcedPassthroughCapabilities.encodingsFor(passthroughPolicy)
+                android.util.Log.i(
+                    PlayerRuntimeController.TAG,
+                    "Audio sink capabilities pinned for forced passthrough: ${forcedEncodings.joinToString()}"
+                )
+                DefaultAudioSink.Builder()
+                    .setAudioCapabilities(ForcedPassthroughCapabilities.build(passthroughPolicy))
             }
             forceOpticalPassthrough -> {
                 @Suppress("DEPRECATION")
                 DefaultAudioSink.Builder()
                     .setAudioCapabilities(buildStableAudioCapabilities(context, true))
             }
+            pinnedTvCapabilities != null -> {
+                DefaultAudioSink.Builder().setAudioCapabilities(pinnedTvCapabilities)
+            }
             else -> DefaultAudioSink.Builder(context)
         }
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
+            .setAudioTrackBufferSizeProvider(bufferSizeProvider)
+            .setAudioTrackProvider(object : DefaultAudioSink.AudioTrackProvider {
+                private val delegate = DefaultAudioSink.AudioTrackProvider.DEFAULT
+                override fun getAudioTrack(
+                    config: AudioSink.AudioTrackConfig,
+                    audioAttributes: androidx.media3.common.AudioAttributes,
+                    audioSessionId: Int,
+                    context: Context?
+                ): android.media.AudioTrack =
+                    delegate.getAudioTrack(config, audioAttributes, audioSessionId, context).also {
+                        onDebugAudioTrackCreated(DebugAudioTrackBinding(it, config))
+                    }
+
+                override fun getAudioTrackChannelConfig(channelConfig: Int): Int =
+                    delegate.getAudioTrackChannelConfig(channelConfig)
+            })
         val baseAudioSink = builder.build()
-        // Audio sync hook: tap the base sink so the returned sink stays a PlaybackSpeedAwareAudioSink
-        // and buildAudioRenderers keeps installing PlaybackSpeedAwareAudioRenderer.
-        val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
+        // Audio sync hook: tap the base sink underneath IEC/speed wrappers so the returned sink
+        // stays a PlaybackSpeedAwareAudioSink and IEC passthrough detection remains intact.
+        var speedAwareSink: PlaybackSpeedAwareAudioSink? = null
+        val iecAudioSink = IecPassthroughAudioSink(
             sink = AudioSyncTaps.wrapAudioSink(baseAudioSink),
-            initialForcePcm = initialForcePcm,
-            forcePcmForBluetooth = bluetoothForcePcm
+            hbrIecEnabled = !useSystemPassthrough && !forceAudioPassthrough && !forceOpticalPassthrough && !bluetoothForcePcm && !losslessTunnel,
+            onIecBecameReady = {
+                Handler(Looper.getMainLooper()).post {
+                    speedAwareSink?.notifyAudioProcessingRequirementChanged()
+                }
+            },
+            onDiagnosticEvent = onAudioDiagnosticEvent,
+            audioOutputReady = { AudioOutputRouteDetector.hasHdmiOutput(context) }
         )
+        val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
+            sink = iecAudioSink,
+            initialForcePcm = initialForcePcm,
+            forcePcmForBluetooth = bluetoothForcePcm,
+            forcePcmForAudioProcessing = forcePcmForAudioProcessing,
+            passthroughPolicy = passthroughPolicy,
+            losslessTunnel = losslessTunnel,
+            onDiagnosticEvent = onAudioDiagnosticEvent,
+            rawPassthroughBufferBytesProvider = rawPassthroughBufferBytes::get
+        )
+        speedAwareSink = playbackSpeedAwareAudioSink
         playbackSpeedAwareAudioSink.setInitialPlaybackSpeed(playbackSpeedProvider())
         onPlaybackSpeedAwareAudioSinkCreated(playbackSpeedAwareAudioSink)
         return playbackSpeedAwareAudioSink
@@ -2500,20 +2825,31 @@ private class SubtitleOffsetRenderersFactory(
                 audioOutputChannels = audioOutputChannels,
                 downmixNormalizationEnabled = downmixNormalizationEnabled,
                 lfeMixLevel = downmixLfeLevel,
-                forceOpticalPassthrough = forceOpticalPassthrough
+                forceOpticalPassthrough = forceOpticalPassthrough && !forcePcmForAudioProcessing,
+                deniedTranscodeMimes = deniedTranscodeMimes,
+                eac3Target = eac3Target,
+                limitEac3ToFiveOne = limitEac3ToFiveOne
             )
         }
         onFfmpegAudioRendererChanged(ffmpegRenderers.firstOrNull())
     }
 }
-private fun FfmpegAudioRenderer.applyDownmixSettings(
+internal fun FfmpegAudioRenderer.applyDownmixSettings(
     downmixEnabled: Boolean,
     audioOutputChannels: com.nuvio.tv.data.local.AudioOutputChannels,
     downmixNormalizationEnabled: Boolean,
     lfeMixLevel: Float,
-    forceOpticalPassthrough: Boolean
+    forceOpticalPassthrough: Boolean,
+    deniedTranscodeMimes: Set<String>,
+    eac3Target: Boolean = false,
+    limitEac3ToFiveOne: Boolean = false
 ) {
     setForceOpticalPassthrough(forceOpticalPassthrough)
+    setDeniedTranscodeMimes(deniedTranscodeMimes)
+    applyEac3Transcoding(
+        enabled = eac3Target && !forceOpticalPassthrough && deniedTranscodeMimes.isNotEmpty(),
+        forceFiveOne = limitEac3ToFiveOne
+    )
     if (downmixEnabled) {
         setAudioOutputChannels(
             audioOutputChannels.ffmpegLayoutName,
@@ -2651,6 +2987,34 @@ private class CueNormalizingTextOutput(
     }
 }
 
+/**
+ * Shifts the video renderer's effective clock by `+audioDelayUs` on every render tick so audio
+ * delay adjustments apply immediately without mutating MediaCodec input PTS or forcing a track
+ * reselection / internal seek (which would flush audio passthrough and trigger rebuffering).
+ */
+internal class VideoOffsetRenderer(
+    baseRenderer: Renderer,
+    private val audioDelayUsProvider: () -> Long
+) : ForwardingRenderer(baseRenderer) {
+
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val adjustedPositionUs = adjustVideoPositionUs(positionUs, audioDelayUsProvider())
+        super.render(adjustedPositionUs, elapsedRealtimeUs)
+    }
+
+    override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long {
+        val adjustedPositionUs = adjustVideoPositionUs(positionUs, audioDelayUsProvider())
+        return super.getDurationToProgressUs(adjustedPositionUs, elapsedRealtimeUs)
+    }
+
+    companion object {
+        fun adjustVideoPositionUs(positionUs: Long, audioDelayUs: Long): Long {
+            if (positionUs == C.TIME_UNSET) return C.TIME_UNSET
+            return (positionUs + audioDelayUs).coerceAtLeast(0L)
+        }
+    }
+}
+
 private class SubtitleOffsetRenderer(
     private val baseRenderer: Renderer,
     private val subtitleDelayUsProvider: () -> Long,
@@ -2700,6 +3064,17 @@ private fun PlaybackException.isAudioTrackFailure(): Boolean {
         append(cause?.cause?.message ?: "")
     }
     return isAudioTrackFailure(errorCode, details)
+}
+
+private fun PlaybackException.isStuckBufferingWatchdog(): Boolean {
+    val details = buildString {
+        append(message ?: "")
+        append(' ')
+        append(cause?.message ?: "")
+        append(' ')
+        append(cause?.cause?.message ?: "")
+    }
+    return isStuckBufferingWatchdog(errorCode, details)
 }
 
 private fun PlaybackException.isAudioDrmFailure(): Boolean {
@@ -2840,6 +3215,144 @@ private fun DefaultRenderersFactory.applyMapDv7ToHevcIfSupported(enabled: Boolea
         this
     }.getOrElse { this }
 }
+
+private fun promotePassthroughAudioWhenRendererAlive(
+    mappedTrackInfo: androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo,
+    rendererFormatSupports: Array<out Array<out IntArray>>,
+    passthroughPolicy: AudioPassthroughPolicy?,
+    audioSink: AudioSink?
+) {
+    for (rendererIndex in 0 until mappedTrackInfo.rendererCount) {
+        if (mappedTrackInfo.getRendererType(rendererIndex) != C.TRACK_TYPE_AUDIO) continue
+        val trackGroups = mappedTrackInfo.getTrackGroups(rendererIndex)
+        val supports = rendererFormatSupports[rendererIndex]
+        var rendererAlive = false
+        for (groupIndex in 0 until trackGroups.length) {
+            val group = trackGroups[groupIndex]
+            for (trackIndex in 0 until group.length) {
+                if (RendererCapabilities.getFormatSupport(supports[groupIndex][trackIndex]) ==
+                    C.FORMAT_HANDLED
+                ) {
+                    rendererAlive = true
+                }
+            }
+        }
+        if (!rendererAlive) continue
+        for (groupIndex in 0 until trackGroups.length) {
+            val group = trackGroups[groupIndex]
+            for (trackIndex in 0 until group.length) {
+                val mime = group.getFormat(trackIndex).sampleMimeType ?: continue
+                if (!isPassthroughAudioMime(mime)) continue
+                val current = supports[groupIndex][trackIndex]
+                val sinkSupport = audioSink?.getFormatSupport(group.getFormat(trackIndex))
+                    ?: AudioSink.SINK_FORMAT_UNSUPPORTED
+                if (!PassthroughTrackPromotion.shouldPromote(
+                        current,
+                        sinkSupport,
+                        policyDenies = passthroughPolicy?.deniesPassthrough(mime) == true
+                    )
+                ) continue
+                supports[groupIndex][trackIndex] = RendererCapabilities.create(
+                    C.FORMAT_HANDLED,
+                    RendererCapabilities.ADAPTIVE_SEAMLESS,
+                    RendererCapabilities.getTunnelingSupport(current),
+                    RendererCapabilities.getHardwareAccelerationSupport(current),
+                    RendererCapabilities.getDecoderSupport(current)
+                )
+            }
+        }
+    }
+}
+
+private fun demoteAudioTunnelingWhereItCannotBeClocked(
+    mappedTrackInfo: androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo,
+    rendererFormatSupports: Array<out Array<out IntArray>>,
+    ffmpegRendererName: String?,
+    audioSink: PlaybackSpeedAwareAudioSink?,
+    deadClockAudioClasses: Set<String>
+) {
+    for (rendererIndex in 0 until mappedTrackInfo.rendererCount) {
+        if (mappedTrackInfo.getRendererType(rendererIndex) != C.TRACK_TYPE_AUDIO) continue
+        val rendererName = mappedTrackInfo.getRendererName(rendererIndex)
+        val isFfmpegRenderer = ffmpegRendererName != null && rendererName == ffmpegRendererName
+        val trackGroups = mappedTrackInfo.getTrackGroups(rendererIndex)
+        val supports = rendererFormatSupports[rendererIndex]
+        for (groupIndex in 0 until trackGroups.length) {
+            val group = trackGroups[groupIndex]
+            for (trackIndex in 0 until group.length) {
+                val format = group.getFormat(trackIndex)
+                val reason = when {
+                    isFfmpegRenderer ->
+                        if (deadClockAudioClasses.contains(PlaybackSpeedAwareAudioSink.TUNNEL_AUDIO_CLASS_PCM)) {
+                            "dead-tunnel-clock"
+                        } else {
+                            null
+                        }
+                    audioSink == null -> null
+                    audioSink.demandsNonTunnelledVideo(format) -> "iec-hbr"
+                    audioSink.hbrDemandsNonTunnelledVideo(format) -> "hbr-format"
+                    deadClockAudioClasses.isNotEmpty() &&
+                        deadClockAudioClasses.contains(audioSink.tunnelAudioClass(format)) -> "dead-tunnel-clock"
+                    else -> null
+                } ?: continue
+                val current = supports[groupIndex][trackIndex]
+                if (RendererCapabilities.getTunnelingSupport(current) ==
+                    RendererCapabilities.TUNNELING_NOT_SUPPORTED
+                ) {
+                    continue
+                }
+                Log.d(
+                    "NuvioTrackSelector",
+                    "Tunnelling cleared for renderer=$rendererName mime=${format.sampleMimeType} reason=$reason"
+                )
+                supports[groupIndex][trackIndex] = RendererCapabilities.create(
+                    RendererCapabilities.getFormatSupport(current),
+                    RendererCapabilities.getAdaptiveSupport(current),
+                    RendererCapabilities.TUNNELING_NOT_SUPPORTED,
+                    RendererCapabilities.getHardwareAccelerationSupport(current),
+                    RendererCapabilities.getDecoderSupport(current)
+                )
+            }
+        }
+    }
+}
+
+private fun isPassthroughAudioMime(mime: String): Boolean {
+    return PassthroughWaterLevelPacer.isPassthroughMime(mime)
+}
+
+private val defaultPassthroughBuffers = DefaultAudioTrackBufferSizeProvider.Builder().build()
+
+private val cappedPassthroughBufferSizeProvider =
+    DefaultAudioSink.AudioTrackBufferSizeProvider { minBuffer, encoding, outputMode, pcmFrameSize, sampleRate, bitrate, maxSpeed ->
+        val size = defaultPassthroughBuffers.getBufferSizeInBytes(
+            minBuffer,
+            encoding,
+            outputMode,
+            pcmFrameSize,
+            sampleRate,
+            bitrate,
+            maxSpeed
+        )
+        val capBytes = if (outputMode == DefaultAudioSink.OUTPUT_MODE_PASSTHROUGH) {
+            passthroughBufferCapBytes(encoding)
+        } else {
+            Int.MAX_VALUE
+        }
+        maxOf(minBuffer, minOf(size, capBytes))
+    }
+
+internal fun passthroughBufferCapBytes(encoding: Int): Int {
+    return when (encoding) {
+        C.ENCODING_DOLBY_TRUEHD -> 2 * 61_440
+        C.ENCODING_DTS_HD, C.ENCODING_DTS_UHD_P2 -> 4 * 30_720
+        C.ENCODING_DTS -> 16 * 2_012
+        C.ENCODING_E_AC3, C.ENCODING_E_AC3_JOC -> 2 * 10_752
+        C.ENCODING_AC3 -> 1_536 * 8
+        C.ENCODING_AC4 -> 16_384
+        else -> 16_384
+    }
+    }
 
 private fun buildStableAudioCapabilities(context: Context, forceOpticalPassthrough: Boolean = false): AudioCapabilities {
     val detected = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)

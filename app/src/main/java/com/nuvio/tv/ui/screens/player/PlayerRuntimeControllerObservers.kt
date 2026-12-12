@@ -342,6 +342,28 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                 else -> currentState.centerMixLevelDb
             }
 
+            val effectiveTunnelingUi = if (
+                _exoPlayer != null && resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
+            ) {
+                isTunnelingActiveForCurrentPlayback
+            } else {
+                settings.effectiveTunnelingEnabled &&
+                    !tunnelingBlockedByUsbAudio &&
+                    !tunnelingDisabledStreamUrls.contains(currentStreamUrl) &&
+                    !isSafeAudioModeActiveForCurrentPlayback &&
+                    resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
+            }
+            val effectiveAudioAmplificationDb = if (effectiveTunnelingUi) {
+                AUDIO_AMPLIFICATION_MIN_DB
+            } else {
+                resolvedAudioAmplificationDb
+            }
+            val effectiveNightMode = if (effectiveTunnelingUi) {
+                com.nuvio.tv.data.local.NightMode.OFF
+            } else {
+                settings.nightMode
+            }
+
             _uiState.update { state ->
                 val shouldShowOverlay = when {
                     !settings.loadingOverlayEnabled -> false
@@ -374,11 +396,9 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     showChaptersPanel = state.showChaptersPanel && settings.exoChaptersEnabled,
                     internalPlayerEngine = resolvedInternalPlayerEngine,
                     frameRateMatchingMode = settings.frameRateMatchingMode,
-                    tunnelingEnabled = settings.effectiveTunnelingEnabled &&
-                            !tunnelingBlockedByUsbAudio &&
-                            resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
+                    tunnelingEnabled = effectiveTunnelingUi,
                     persistAudioAmplification = settings.persistAudioAmplification,
-                    audioAmplificationDb = resolvedAudioAmplificationDb,
+                    audioAmplificationDb = effectiveAudioAmplificationDb,
                     centerMixLevelDb = resolvedCenterMixLevelDb
                 )
             }
@@ -393,14 +413,14 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             if (settings.subtitleStyle.usesStyledRenderer != currentState.subtitleStyle.usesStyledRenderer) {
                 refreshStyledSubtitles()
             }
-            if (resolvedAudioAmplificationDb != currentState.audioAmplificationDb) {
-                applyAudioAmplification(resolvedAudioAmplificationDb)
+            if (effectiveAudioAmplificationDb != currentState.audioAmplificationDb) {
+                applyAudioAmplification(effectiveAudioAmplificationDb)
             }
             if (resolvedCenterMixLevelDb != currentState.centerMixLevelDb) {
                 applyCenterMixLevel(resolvedCenterMixLevelDb)
             }
-            if (settings.nightMode != currentState.nightMode) {
-                applyNightMode(settings.nightMode)
+            if (effectiveNightMode != currentState.nightMode) {
+                applyNightMode(effectiveNightMode)
             }
 
             if (settings.rememberAudioDelayPerDevice && !wasRememberingAudioDelayPerDevice) {
@@ -837,9 +857,18 @@ internal fun PlayerRuntimeController.retryCurrentStreamWithVc1TrackSelectionBypa
     scheduleDeferredPlayerReinitialize(fromPositionMs = fromPositionMs)
 }
 
+internal fun PlayerRuntimeController.retryCurrentStreamWithoutTunneling(fromPositionMs: Long) {
+    scheduleDeferredPlayerReinitialize(fromPositionMs = fromPositionMs)
+}
+
 internal fun PlayerRuntimeController.cancelFirstFrameWatchdog() {
     firstFrameWatchdogJob?.cancel()
     firstFrameWatchdogJob = null
+}
+
+internal fun PlayerRuntimeController.cancelTunnelAvSyncWatchdog() {
+    tunnelAvSyncWatchdogJob?.cancel()
+    tunnelAvSyncWatchdogJob = null
 }
 
 internal fun PlayerRuntimeController.cancelStallWatchdog() {
@@ -991,6 +1020,131 @@ internal fun PlayerRuntimeController.maybeScheduleFirstFrameWatchdog() {
     }
 }
 
+internal fun PlayerRuntimeController.maybeScheduleTunnelAvSyncWatchdog() {
+    if (!isTunnelingActiveForCurrentPlayback) return
+    if (_exoPlayer?.isTunnelingEnabled != true) return
+    if (!currentStreamHasVideoTrack) return
+    if (tunnelingDisabledStreamUrls.contains(currentStreamUrl)) return
+    if (tunnelAvSyncWatchdogJob?.isActive == true) return
+
+    tunnelAvSyncWatchdogJob = scope.launch {
+        var lastPositionMs: Long? = null
+        var stalledMs = 0L
+        var readyMs = 0L
+        var firstReadyPositionMs: Long? = null
+        var pendingDeadClockMemo: Pair<String, String>? = null
+        while (isActive) {
+            delay(PlayerRuntimeController.TUNNEL_AV_SYNC_CHECK_MS)
+            val livePlayer = _exoPlayer ?: return@launch
+            val positionMs = livePlayer.currentPosition
+            if (firstReadyPositionMs == null && livePlayer.playbackState == Player.STATE_READY) {
+                firstReadyPositionMs = positionMs
+            }
+            val result = PlayerTunnelAvSyncPolicy.evaluate(
+                PlayerTunnelAvSyncPolicy.Input(
+                    isTunnelingActive = isTunnelingActiveForCurrentPlayback,
+                    isTunnelingApplied = livePlayer.isTunnelingEnabled,
+                    hasVideoTrack = currentStreamHasVideoTrack,
+                    isReady = livePlayer.playbackState == Player.STATE_READY,
+                    playWhenReady = livePlayer.playWhenReady,
+                    userPausedManually = userPausedManually,
+                    positionMs = positionMs,
+                    bufferedPositionMs = livePlayer.bufferedPosition,
+                    lastPositionMs = lastPositionMs,
+                    stalledMs = stalledMs,
+                    intervalMs = PlayerRuntimeController.TUNNEL_AV_SYNC_CHECK_MS,
+                    stallThresholdMs = PlayerRuntimeController.TUNNEL_AV_SYNC_STALL_MS,
+                    renderedOutputBufferCount = livePlayer.videoDecoderCounters?.renderedOutputBufferCount,
+                    readyMs = readyMs,
+                    noFrameThresholdMs = PlayerRuntimeController.TUNNEL_AV_SYNC_NO_FRAME_MS,
+                    tunnelingAlreadyDisarmed = tunnelingDisabledStreamUrls.contains(currentStreamUrl),
+                )
+            )
+            lastPositionMs = positionMs
+            stalledMs = result.stalledMs
+            readyMs = result.readyMs
+            when (result.decision) {
+                PlayerTunnelAvSyncPolicy.Decision.Stop -> return@launch
+                PlayerTunnelAvSyncPolicy.Decision.None -> Unit
+                PlayerTunnelAvSyncPolicy.Decision.DisableTunnelingAndRebuild -> {
+                    val audioClass = playbackSpeedAwareAudioSink?.currentTunnelAudioClass
+                    val audioLabel = audioClass ?: "unknown"
+                    if (result.reason == PlayerTunnelAvSyncPolicy.Reason.PositionFrozen) {
+                        if (audioClass != null) {
+                            PlayerTunnelAvSyncPolicy.deadAudioClasses.add(audioClass)
+                            val signature = tunnelDeadClockSignature
+                            if (signature != null && positionMs == firstReadyPositionMs) {
+                                pendingDeadClockMemo = audioClass to signature
+                            }
+                        }
+                        Log.w(
+                            PlayerRuntimeController.TAG,
+                            "TUNNEL_AV_SYNC: position frozen at ${positionMs}ms for ${stalledMs}ms under " +
+                                "tunnelling (audio=$audioLabel); disabling tunnelling for this stream"
+                        )
+                        queuePlaybackRawEventLine(
+                            "tunnel_av_sync_disable_tunneling stalledMs=$stalledMs positionMs=$positionMs " +
+                                "audioClass=$audioLabel reason=position-frozen"
+                        )
+                    } else {
+                        Log.w(
+                            PlayerRuntimeController.TAG,
+                            "TUNNEL_AV_SYNC: no tunnelled video frame rendered after ${readyMs}ms at " +
+                                "position ${positionMs}ms (audio=$audioLabel); disabling tunnelling for this stream"
+                        )
+                        queuePlaybackRawEventLine(
+                            "tunnel_av_sync_disable_tunneling readyMs=$readyMs positionMs=$positionMs " +
+                                "audioClass=$audioLabel reason=no-rendered-frames"
+                        )
+                    }
+                    tunnelingDisabledStreamUrls.add(currentStreamUrl)
+                    val rebuiltFrom = livePlayer
+                    retryCurrentStreamWithoutTunneling(positionMs)
+                    pendingDeadClockMemo?.let { (memoClass, signature) ->
+                        persistDeadClockMemoWhenRebuildPlays(memoClass, signature, currentStreamUrl, rebuiltFrom)
+                    }
+                    return@launch
+                }
+            }
+        }
+    }
+}
+
+private fun PlayerRuntimeController.persistDeadClockMemoWhenRebuildPlays(
+    audioClass: String,
+    signature: String,
+    streamUrl: String,
+    rebuiltFrom: Player
+) {
+    scope.launch {
+        var firstPositionMs: Long? = null
+        repeat(PlayerTunnelAvSyncPolicy.MEMO_CONFIRM_SAMPLES) {
+            delay(PlayerRuntimeController.TUNNEL_AV_SYNC_CHECK_MS)
+            if (isReleasingPlayer || currentStreamUrl != streamUrl) return@launch
+            val player = _exoPlayer ?: return@repeat
+            if (player === rebuiltFrom || player.playbackState != Player.STATE_READY) return@repeat
+            val positionMs = player.currentPosition
+            val first = firstPositionMs
+            if (first == null) {
+                firstPositionMs = positionMs
+                return@repeat
+            }
+            if (positionMs > first) {
+                playerSettingsDataStore.recordTunnelDeadAudioClass(audioClass, signature)
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "TUNNEL_AV_SYNC: dead-clock memo persisted class=$audioClass (untunnelled rebuild playing)"
+                )
+                return@launch
+            }
+        }
+        Log.i(
+            PlayerRuntimeController.TAG,
+            "TUNNEL_AV_SYNC: dead-clock memo not persisted class=$audioClass (untunnelled rebuild did not play)"
+        )
+    }
+}
+
 internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: String? = null) {
     val displayMessage = errorMessage?.takeIf { it.isNotBlank() }
         ?: _exoPlayer?.playerError?.toDisplayMessage(context)
@@ -998,6 +1152,7 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
     if (returnToFeatureAfterExtraFailure(displayMessage)) return
     if (tryNextStream(displayMessage)) return
     cancelFirstFrameWatchdog()
+    cancelTunnelAvSyncWatchdog()
     cancelStallWatchdog()
     cancelStableProgressReset()
     errorRetryJob?.cancel()
@@ -1025,9 +1180,12 @@ internal fun PlayerRuntimeController.handleVc1PlaybackFailure(errorMessage: Stri
 
 internal fun PlayerRuntimeController.scheduleDeferredPlayerReinitialize(
     fromPositionMs: Long,
-    clearResumeProgress: Boolean = false
+    clearResumeProgress: Boolean = false,
+    startPaused: Boolean = false
 ) {
+    val streamUrl = currentStreamUrl
     cancelFirstFrameWatchdog()
+    cancelTunnelAvSyncWatchdog()
     cancelStallWatchdog()
     if (clearResumeProgress) {
         pendingResumeProgress = null
@@ -1041,9 +1199,10 @@ internal fun PlayerRuntimeController.scheduleDeferredPlayerReinitialize(
     }
     scope.launch {
         yield()
+        if (currentStreamUrl != streamUrl) return@launch
         runCatching {
             releasePlayer(flushPlaybackState = true, keepTorrentStream = true)
-            reinitializeCurrentStream()
+            reinitializeCurrentStream(startPaused = startPaused)
         }.onFailure { e ->
             _uiState.update {
                 it.copy(

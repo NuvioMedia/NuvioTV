@@ -674,9 +674,7 @@
     <string name="audio_lang_original_hint">Kërkon që pasurimi TMDB të jetë i aktivizuar</string>
     <string name="audio_preferred_lang">Gjuha e preferuar e audios</string>
     <string name="audio_skip_silence">Kapërce heshtjen</string>
-    <string name="audio_skip_silence_sub">Kapërce pjesët e heshtura të audios gjatë riprodhimit</string>
     <string name="audio_remember_delay_per_device">Mbaj mend vonesën e audios për çdo pajisje</string>
-    <string name="audio_remember_delay_per_device_sub">Ruaj dhe rikthe vonesën e audios në luajtës për rrugën aktuale të daljes së audios</string>
     <string name="audio_advanced_section">Audio e avancuar</string>
     <string name="audio_advanced_warning">Këto cilësime mund të shkaktojnë probleme në disa pajisje. Ndryshoji vetëm nëse e di çfarë po bën.</string>
     <string name="audio_number_of_channels">Numri i kanaleve</string>

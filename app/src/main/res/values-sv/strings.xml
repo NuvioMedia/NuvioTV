@@ -486,7 +486,6 @@
     <string name="audio_lang_device">Enhetens språk</string>
     <string name="audio_preferred_lang">Föredraget ljudspråk</string>
     <string name="audio_skip_silence">Hoppa över tystnad</string>
-    <string name="audio_skip_silence_sub">Hoppa över tysta delar av ljudet under uppspelning</string>
     <string name="audio_night_mode">Nattläge</string>
     <string name="audio_night_mode_sub">Förstärker dialog och svaga ljud så att du kan hålla volymen låg</string>
     <string name="audio_night_mode_desc">Förstärker dialog och svaga ljud. Högljudda scener behåller sin ursprungliga mixning. Påverkar ljud som avkodas av appen. Dolby- och DTS-ljud som skickas direkt till en receiver eller soundbar påverkas inte.</string>
@@ -499,7 +498,6 @@
     <string name="audio_night_mode_strong">Kraftig</string>
     <string name="audio_night_mode_strong_desc">Upp till +15 dB för låg lyssningsvolym sent på kvällen</string>
     <string name="audio_remember_delay_per_device">Kom ihåg ljudfördröjningen per enhet</string>
-    <string name="audio_remember_delay_per_device_sub">Spara och återställ spelarens ljudfördröjning för den aktuella ljudutgången</string>
     <string name="audio_advanced_section">Avancerat ljud</string>
     <string name="audio_advanced_warning">Dessa inställningar kan orsaka problem på vissa enheter. Ändra bara om du vet vad du gör.</string>
     <string name="audio_number_of_channels">Antal kanaler</string>

@@ -881,7 +881,6 @@
     <string name="audio_lang_original_hint">Zahteva omogućeno TMDB obogaćivanje</string>
     <string name="audio_preferred_lang">Željeni jezik zvuka</string>
     <string name="audio_skip_silence">Preskoči tišinu</string>
-    <string name="audio_skip_silence_sub">Preskoči tihe delove zvuka tokom reprodukcije</string>
     <string name="audio_night_mode">Noćni režim</string>
     <string name="audio_night_mode_sub">Pojačava dijalog i tihe zvukove, pa možete držati jačinu zvuka nisko</string>
     <string name="audio_night_mode_desc">Pojačava dijalog i tihe zvukove; glasne scene ostaju onakve kakve su miksovane. Radi na zvuku koji dekodira aplikacija. Dolby i DTS koji se kao passthrough šalju na prijemnik ili zvučnu traku ostaju nepromenjeni.</string>
@@ -894,7 +893,6 @@
     <string name="audio_night_mode_strong">Jako</string>
     <string name="audio_night_mode_strong_desc">Do +15 dB, za kasnonoćno gledanje uz tihi zvuk</string>
     <string name="audio_remember_delay_per_device">Zapamti kašnjenje zvuka po uređaju</string>
-    <string name="audio_remember_delay_per_device_sub">Sačuvaj i vrati kašnjenje zvuka u plejeru za trenutni izlazni zvučni put</string>
     <string name="audio_advanced_section">Napredni zvuk</string>
     <string name="audio_advanced_warning">Ova podešavanja mogu izazvati probleme na nekim uređajima. Menjajte samo ako znate šta radite.</string>
     <string name="audio_number_of_channels">Broj kanala</string>

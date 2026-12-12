@@ -838,7 +838,6 @@
     <string name="audio_lang_original_hint">Requer que o enriquecimento TMDB esteja ativado</string>
     <string name="audio_preferred_lang">Idioma de áudio preferido</string>
     <string name="audio_skip_silence">Ignorar silêncio</string>
-    <string name="audio_skip_silence_sub">Ignorar partes silenciosas do áudio durante a reprodução</string>
     <string name="audio_night_mode">Modo noturno</string>
     <string name="audio_night_mode_sub">Realça os diálogos e sons baixos para poderes manter o volume reduzido</string>
     <string name="audio_night_mode_desc">Realça os diálogos e sons baixos; as cenas com som alto mantêm a mistura original. Funciona em áudio descodificado pela aplicação. Dolby e DTS enviados por passthrough para um recetor ou barra de som permanecem inalterados.</string>
@@ -851,7 +850,6 @@
     <string name="audio_night_mode_strong">Forte</string>
     <string name="audio_night_mode_strong_desc">Até +15 dB, para ver à noite com volume baixo</string>
     <string name="audio_remember_delay_per_device">Memorizar atraso de áudio por dispositivo</string>
-    <string name="audio_remember_delay_per_device_sub">Guardar e repor o atraso de áudio do leitor para a saída de áudio atual</string>
     <string name="audio_advanced_section">Áudio avançado</string>
     <string name="audio_advanced_warning">Estas definições podem causar problemas nalguns dispositivos. Altera-as apenas se souberes o que estás a fazer.</string>
     <string name="audio_number_of_channels">Número de canais</string>

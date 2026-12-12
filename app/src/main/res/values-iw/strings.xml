@@ -879,7 +879,6 @@
     <string name="audio_lang_original_hint">דורש הפעלה של העשרת מידע מ-TMDB</string>
     <string name="audio_preferred_lang">שפת שמע מועדפת</string>
     <string name="audio_skip_silence">דילוג על שקט</string>
-    <string name="audio_skip_silence_sub">זיהוי ודילוג אוטומטי על קטעים שקטים במהלך הניגון</string>
     <string name="audio_night_mode">מצב לילה</string>
     <string name="audio_night_mode_sub">מגביר דיאלוגים וצלילים שקטים, כדי שאפשר יהיה להשאיר את עוצמת הקול נמוכה</string>
     <string name="audio_night_mode_desc">מגביר דיאלוגים וצלילים שקטים; סצנות רועשות נשארות כפי שמיקסו. פועל על שמע שמפוענח על ידי האפליקציה. Dolby ו-DTS שנשלחים למקלט או לסאונדבר במעבר ישיר (passthrough) נשארים ללא שינוי.</string>
@@ -892,7 +891,6 @@
     <string name="audio_night_mode_strong">חזק</string>
     <string name="audio_night_mode_strong_desc">עד &#x200E;+15 dB, לצפייה בשעות הלילה המאוחרות בעוצמת קול נמוכה</string>
     <string name="audio_remember_delay_per_device">זכירת עיכוב שמע לפי מכשיר</string>
-    <string name="audio_remember_delay_per_device_sub">שמירה ושחזור של עיכוב השמע בנגן עבור נתיב פלט השמע הנוכחי</string>
     <string name="audio_advanced_section">שמע מתקדם</string>
     <string name="audio_advanced_warning">הגדרות אלה עלולות לגרום לבעיות בחלק מהמכשירים. מומלץ לשנות רק אם יודעים בדיוק מה משנים.</string>
     <string name="audio_number_of_channels">מספר ערוצים</string>

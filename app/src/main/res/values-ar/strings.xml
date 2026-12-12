@@ -744,7 +744,6 @@
     <string name="audio_lang_original_hint">يتطلب تفعيل إثراء بيانات TMDB</string>
     <string name="audio_preferred_lang">لغة الصوت المفضلة</string>
     <string name="audio_skip_silence">تخطي الصمت</string>
-    <string name="audio_skip_silence_sub">تخطي الأجزاء الصامتة من الصوت أثناء التشغيل</string>
     <string name="audio_night_mode">الوضع الليلي</string>
     <string name="audio_night_mode_sub">يرفع الحوار والأصوات الهادئة لتتمكن من إبقاء الصوت منخفضًا</string>
     <string name="audio_night_mode_desc">يرفع الحوار والأصوات الهادئة؛ وتبقى المشاهد الصاخبة كما مُزجت. يعمل على الصوت الذي يفك ترميزه التطبيق. أما Dolby وDTS المُرسلة إلى جهاز استقبال أو شريط صوتي كتمرير مباشر فتبقى كما هي.</string>
@@ -757,7 +756,6 @@
     <string name="audio_night_mode_strong">قوي</string>
     <string name="audio_night_mode_strong_desc">حتى +15 ديسيبل، للمشاهدة في وقت متأخر بصوت منخفض</string>
     <string name="audio_remember_delay_per_device">تذكر تأخير الصوت لكل جهاز</string>
-    <string name="audio_remember_delay_per_device_sub">حفظ واستعادة قيمة تأخير الصوت داخل المشغل لمخرج الصوت الحالي</string>
     <string name="audio_advanced_section">إعدادات صوتية متقدمة</string>
     <string name="audio_advanced_warning">هذه الإعدادات قد تسبب مشاكل في بعض الأجهزة. غيرها فقط إذا كنت تعرف ما تفعله.</string>
     <string name="audio_number_of_channels">عدد قنوات الصوت</string>

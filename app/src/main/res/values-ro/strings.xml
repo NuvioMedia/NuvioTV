@@ -870,7 +870,6 @@
     <string name="audio_lang_original_hint">Necesită activarea detaliilor TMDB</string>
     <string name="audio_preferred_lang">Limbă audio preferată</string>
     <string name="audio_skip_silence">Omite pauzele de liniște</string>
-    <string name="audio_skip_silence_sub">Omite porțiunile fără sunet în timpul redării</string>
     <string name="audio_night_mode">Mod de noapte</string>
     <string name="audio_night_mode_sub">Amplifică dialogurile și sunetele încete, ca să poți ține volumul scăzut</string>
     <string name="audio_night_mode_desc">Amplifică dialogurile și sunetele încete; scenele zgomotoase rămân așa cum au fost mixate. Funcționează pe audio decodat de aplicație. Semnalul Dolby și DTS trimis ca passthrough către receiver sau soundbar rămâne nemodificat.</string>
@@ -883,7 +882,6 @@
     <string name="audio_night_mode_strong">Puternic</string>
     <string name="audio_night_mode_strong_desc">Până la +15 dB, pentru vizionare târzie la volum mic</string>
     <string name="audio_remember_delay_per_device">Ține minte întârzierea audio pentru fiecare dispozitiv</string>
-    <string name="audio_remember_delay_per_device_sub">Salvează și aplică automat întârzierea audio pentru ieșirea audio folosită acum</string>
     <string name="audio_advanced_section">Audio avansat</string>
     <string name="audio_advanced_warning">Aceste setări pot cauza probleme pe unele dispozitive. Modifică-le doar dacă știi ce faci.</string>
     <string name="audio_number_of_channels">Număr de canale</string>

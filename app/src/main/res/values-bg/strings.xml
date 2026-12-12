@@ -819,9 +819,7 @@
     <string name="audio_lang_original_hint">Изисква се активиране на обогатяването на TMDB</string>
     <string name="audio_preferred_lang">Предпочитан език за звука</string>
     <string name="audio_skip_silence">Пропускане на тишината</string>
-    <string name="audio_skip_silence_sub">Пропускане на тихи части от аудиото по време на възпроизвеждане</string>
     <string name="audio_remember_delay_per_device">Запомняне на аудио забавянето за всяко устройство</string>
-    <string name="audio_remember_delay_per_device_sub">Запазване и възстановяване на забавянето на звука в плейъра за текущия маршрут на аудио изхода</string>
     <string name="audio_advanced_section">Разширено аудио</string>
     <string name="audio_advanced_warning">Тези настройки може да причинят проблеми на някои устройства. Променяйте ги само ако знаете какво правите.</string>
     <string name="audio_number_of_channels">Брой канали</string>

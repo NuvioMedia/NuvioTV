@@ -607,9 +607,7 @@
     <string name="audio_lang_original_hint">Kræver at TMDB-berigelse er aktiveret</string>
     <string name="audio_preferred_lang">Foretrukket lydsprog</string>
     <string name="audio_skip_silence">Spring stilhed over</string>
-    <string name="audio_skip_silence_sub">Spring stille dele af lyden over under afspilning</string>
     <string name="audio_remember_delay_per_device">Husk lydforsinkelse pr. enhed</string>
-    <string name="audio_remember_delay_per_device_sub">Gem og gendan lydforsinkelsen i afspilleren for den aktuelle lydudgangsrute</string>
     <string name="audio_advanced_section">Avanceret Lyd</string>
     <string name="audio_advanced_warning">Disse indstillinger kan skabe problemer på nogle enheder. Ændr kun hvis du ved hvad du gør.</string>
     <string name="audio_number_of_channels">Antal kanaler</string>
