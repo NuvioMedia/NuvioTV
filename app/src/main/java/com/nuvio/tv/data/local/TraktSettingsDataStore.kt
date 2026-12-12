@@ -89,6 +89,7 @@ class TraktSettingsDataStore @Inject constructor(
     private val simklRewatchModeKey = stringPreferencesKey("simkl_rewatch_mode")
     private val simklWatchedThresholdPercentKey = intPreferencesKey("simkl_watched_threshold_percent")
     private val ratingSourceKey = stringPreferencesKey("rating_source")
+    private val rateOnAllServicesKey = booleanPreferencesKey("rate_on_all_services")
 
     val continueWatchingDaysCap: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -314,5 +315,18 @@ class TraktSettingsDataStore @Inject constructor(
                 prefs[ratingSourceKey] = source.storageId
             }
         }
+    }
+
+    /**
+     * Whether a rating is also written to the other connected services that take ratings, besides
+     * [ratingSource]. Off by default: a rating then goes to one account only, as it did before the
+     * option existed.
+     */
+    val rateOnAllServices: StateFlow<Boolean> = profileManager.activeProfileId.flatMapLatest { pid ->
+        factory.get(pid, FEATURE).data.map { prefs -> prefs[rateOnAllServicesKey] ?: false }
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    suspend fun setRateOnAllServices(enabled: Boolean) {
+        store().edit { prefs -> prefs[rateOnAllServicesKey] = enabled }
     }
 }
