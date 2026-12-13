@@ -40,6 +40,10 @@ object LiveSession {
         return nowFav
     }
 
+    fun clearRecents(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("recent").apply()
+    }
+
     fun recents(context: Context): List<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("recent", "").orEmpty()
             .split('\n').filter { it.isNotBlank() }
