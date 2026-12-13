@@ -170,7 +170,7 @@ class LiveTvActivity : ComponentActivity() {
                         StreamProber.probe(
                             acc.liveUrl(v.streamId), cacheDir,
                             thumb = Thumbs.file(ctx, v.streamId),
-                            maxMs = if (refresh) 2_000L else 3_000L
+                            maxMs = 2_000L
                         )
                     }
                     cache.put(v.streamId, r)

@@ -114,10 +114,10 @@ class XtreamClient(private val account: XtreamAccount, private val cacheDir: Fil
         return out
     }
 
-    /** The channel lists rarely change; keep them for 6 hours so opening Live TV is instant. */
+    /** The channel lists rarely change; keep them for 24 hours so opening Live TV is instant. */
     private fun cached(name: String, fetch: () -> String): String {
         val f = File(cacheDir, "ev_xtream_${account.username.hashCode()}_$name.json")
-        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3600_000L) {
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) {
             return f.readText()
         }
         return try {
@@ -144,6 +144,10 @@ object ChannelGrouper {
         "BACKUP", "YEDEK", "ALT", "VIP", "PLUS", "HDR", "SDR", "MULTI", "TEST", "NEW", "YENI", "LIVE", "CANLI",
         "ORJ", "ORIGINAL", "ORIJINAL", "4KUHD", "UHD4K", "FULLHD", "FULL", "LOW", "HIGH", "MOBILE"
     )
+    // Compiled once: key() runs for every one of the ~14k streams.
+    private val punctuation = Regex("[\\[\\](){}|:_*•·.\\-+/#!]")
+    private val fpsTag = Regex("\\b(\\d{2,3})\\s*FPS\\b")
+    private val whitespace = Regex("\\s+")
     private val countryPrefix = Regex("^\\s*[\\[(|]?\\s*([A-Z]{2,3})\\s*[\\])|:]\\s*")
     private val superscriptMap = mapOf(
         "ᴴᴰ" to " HD", "ᶠᴴᴰ" to " FHD", "ᵁᴴᴰ" to " UHD", "⁴ᴷ" to " 4K", "ᴿᴬᵂ" to " RAW", "ˢᴰ" to " SD", "⁶⁰ᶠᵖˢ" to " 60FPS", "⁵⁰ᶠᵖˢ" to " 50FPS"
@@ -158,11 +162,11 @@ object ChannelGrouper {
         val cc = countryPrefix.find(s)?.takeIf { it.range.first == 0 }
         val country = cc?.groupValues?.get(1).orEmpty()
         if (cc != null) s = s.substring(cc.range.last + 1)
-        s = s.replace(Regex("[\\[\\](){}|:_*•·.\\-+/#!]"), " ")
-        s = s.replace(Regex("\\b(\\d{2,3})\\s*FPS\\b"), " ")
-        val tokens = s.split(Regex("\\s+")).filter { it.isNotBlank() && it !in noiseTokens }
+        s = s.replace(punctuation, " ")
+        s = s.replace(fpsTag, " ")
+        val tokens = s.split(whitespace).filter { it.isNotBlank() && it !in noiseTokens }
         // "BEIN SPORTS 1" and "BEINSPORTS1" should meet.
-        val body = tokens.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+        val body = tokens.joinToString(" ").replace(whitespace, " ").trim()
             .ifBlank { name.uppercase(Locale.ROOT).trim() }
         return if (country.isNotEmpty()) "$country: $body" else body
     }
@@ -175,12 +179,17 @@ object ChannelGrouper {
         // Group within a category so "Spor > beIN Sports 1" and "4K > beIN Sports 1 4K" merge only by name;
         // we merge across categories too, because providers often keep 4K feeds in a separate category.
         val byKey = LinkedHashMap<String, MutableList<LiveStream>>()
-        for (s in streams) byKey.getOrPut(compactKey(key(s.name))) { mutableListOf() } += s
+        val firstKey = HashMap<String, String>()
+        for (s in streams) {
+            val full = key(s.name)
+            val compact = compactKey(full)
+            byKey.getOrPut(compact) { firstKey[compact] = full; mutableListOf() } += s
+        }
         return byKey.map { (k, list) ->
             val first = list.first()
             ChannelGroup(
                 key = k,
-                displayName = displayName(key(first.name)),
+                displayName = displayName(firstKey[k] ?: key(first.name)),
                 categoryId = first.categoryId,
                 icon = list.firstNotNullOfOrNull { it.icon },
                 variants = list
