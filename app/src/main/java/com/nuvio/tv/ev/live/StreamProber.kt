@@ -181,8 +181,11 @@ object StreamProber {
             if (times.size >= 10) {
                 times.sort()
                 durationUs = times.last() - times.first()
-                if (durationUs > 0) {
-                    val measured = (times.size - 1) * 1_000_000.0 / durationUs
+                // Median frame interval: robust against gaps from dropped packets or a cut-off download,
+                // which made a plain count/duration read e.g. 38 fps for a 50 fps feed.
+                val deltas = times.zipWithNext { x, y -> y - x }.filter { it > 0 }.sorted()
+                if (deltas.isNotEmpty()) {
+                    val measured = 1_000_000.0 / deltas[deltas.size / 2]
                     if (fps <= 0 || kotlin.math.abs(measured - fps) > 3) fps = measured
                 }
             }

@@ -362,7 +362,7 @@ class LiveTvActivity : ComponentActivity() {
                     when {
                         n.keyCode == AndroidKeyEvent.KEYCODE_MENU && e.type == KeyEventType.KeyUp -> { onDetails(); true }
                         isOk && e.type == KeyEventType.KeyDown && n.repeatCount == 0 -> { longPressed = false; false }
-                        isOk && e.type == KeyEventType.KeyDown && n.repeatCount == 3 -> { longPressed = true; onDetails(); true }
+                        isOk && e.type == KeyEventType.KeyDown && !longPressed && (n.repeatCount >= 1 || n.isLongPress) -> { longPressed = true; onDetails(); true }
                         isOk && e.type == KeyEventType.KeyDown -> true
                         isOk && e.type == KeyEventType.KeyUp && longPressed -> { longPressed = false; true }
                         else -> false
