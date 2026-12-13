@@ -23,8 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.theme.accentBrush
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -46,6 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val IconSize = 288.dp
 private val OpeningSize = 220.dp
 private val WordmarkSize = 352.dp
+private val SpinnerOffset = 96.dp
 private const val OPENING_HOLD_MS = 350L
 private const val WORDMARK_REVEAL = 0.42f
 
@@ -54,25 +59,38 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
     var playing by mutableStateOf(true)
 }
 
+/**
+ * The launch splash. Once its surface shows the first frame, [LaunchAnimationPlayer] draws everything,
+ * including the loading spinner and the fade-out when [fadingOut] turns true. The Compose icon and
+ * spinner below are only visible before that, or if the animation fails to load.
+ */
 @Composable
-internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = Modifier) {
+internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val background = colorResource(R.color.splash_background)
-    val sizePx = with(LocalDensity.current) { WordmarkSize.roundToPx() }
+    val density = LocalDensity.current
+    val spinnerSize = NuvioTheme.spacing.xxxl
+    val spinnerBrush = NuvioTheme.palette.accentBrush()
+    var surfaceShowing by remember { mutableStateOf(false) }
+    var surfaceFailed by remember { mutableStateOf(false) }
     val player = remember(state) {
+        val spinnerPx = with(density) { spinnerSize.toPx() }
         LaunchAnimationPlayer(
             context = context,
             resource = state.resource,
             background = background.toArgb(),
-            sizePx = sizePx,
+            sizePx = with(density) { WordmarkSize.roundToPx() },
             openingScale = OpeningSize / WordmarkSize,
-            revealFraction = WORDMARK_REVEAL
+            revealFraction = WORDMARK_REVEAL,
+            spinner = LaunchAnimationPlayer.Spinner(spinnerPx, with(density) { SpinnerOffset.toPx() }),
+            onFirstFrame = { surfaceShowing = true }
         )
     }
     DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(player, spinnerBrush) {
+        player.setSpinnerBrush(spinnerBrush, with(density) { spinnerSize.toPx() })
+    }
 
-    var finalFrame by remember { mutableStateOf<ImageBitmap?>(null) }
-    var surfaceAttached by remember { mutableStateOf(true) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, lifecycle) {
         lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
@@ -87,34 +105,32 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
             val finished = CompletableDeferred<Unit>()
             player.play(duration) { finished.complete(Unit) }
             finished.await()
-            finalFrame = player.finalFrame?.asImageBitmap()
+        } else {
+            surfaceFailed = true
         }
         state.playing = false
-        // Let Compose draw the final frame under the surface before removing it, so there is no gap.
-        withFrameNanos { }
-        withFrameNanos { }
-        surfaceAttached = false
+    }
+    LaunchedEffect(fadingOut) {
+        if (fadingOut) player.fadeOut()
     }
 
+    // Compose must stay transparent under a visible surface, or the overlay's own fade would
+    // darken Home twice while the surface fades out.
+    val composeSplash = !surfaceShowing || surfaceFailed
     Box(
-        modifier = modifier.fillMaxSize().background(background),
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (composeSplash) Modifier.background(background) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        val frame = finalFrame
-        if (frame == null) {
+        if (composeSplash) {
             Image(
                 painter = painterResource(state.icon),
                 contentDescription = stringResource(R.string.cd_nuvio_logo),
                 modifier = Modifier.size(IconSize)
             )
-        } else {
-            Image(
-                bitmap = frame,
-                contentDescription = stringResource(R.string.cd_nuvio_logo),
-                modifier = Modifier.size(WordmarkSize)
-            )
         }
-        if (surfaceAttached) {
+        if (!surfaceFailed) {
             AndroidView(
                 factory = { viewContext ->
                     SurfaceView(viewContext).apply {
@@ -123,15 +139,21 @@ internal fun LaunchAnimation(state: LaunchAnimationState, modifier: Modifier = M
                         holder.addCallback(player)
                     }
                 },
-                modifier = Modifier.size(WordmarkSize)
+                modifier = Modifier.fillMaxSize()
             )
         }
         AnimatedVisibility(
-            visible = !state.playing,
-            modifier = Modifier.offset(y = 96.dp),
+            visible = surfaceFailed && !state.playing,
+            modifier = Modifier.offset(y = SpinnerOffset),
             enter = fadeIn(tween(delayMillis = 400))
         ) {
-            LoadingIndicator(modifier = Modifier.size(NuvioTheme.spacing.xxxl))
+            LoadingIndicator(modifier = Modifier.size(spinnerSize))
         }
     }
+}
+
+private fun LaunchAnimationPlayer.setSpinnerBrush(brush: Brush, sizePx: Float) = when (brush) {
+    is ShaderBrush -> setSpinnerPaint(brush.createShader(Size(sizePx, sizePx)), 0)
+    is SolidColor -> setSpinnerPaint(null, brush.value.toArgb())
+    else -> setSpinnerPaint(null, Color.White.toArgb())
 }
