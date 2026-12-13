@@ -9,7 +9,12 @@ data class SimklAuthScope(
 
 data class SimklAuthorization(
     val scope: SimklAuthScope,
-    val accessToken: String
+    val accessToken: String,
+    val refreshToken: String? = null,
+    val accessTokenExpiresAtEpochMs: Long? = null,
+    val accessTokenLifetimeMs: Long? = null,
+    val refreshTokenExpiresAtEpochMs: Long? = null,
+    val authVersion: SimklAuthVersion = detectSimklAuthVersion(accessToken)
 )
 
 interface SimklAuthStorage {
@@ -24,7 +29,20 @@ interface SimklAuthStorage {
         error: SimklAuthError? = null,
         scope: SimklAuthScope = currentScope()
     ): Boolean
-    fun completePinAuthorization(token: String, scope: SimklAuthScope): Boolean
+    fun completePinAuthorization(
+        token: String,
+        scope: SimklAuthScope,
+        refreshToken: String? = null,
+        accessTokenExpiresAtEpochMs: Long? = null,
+        accessTokenLifetimeMs: Long? = null,
+        refreshTokenExpiresAtEpochMs: Long? = null,
+        grantedScope: String? = null
+    ): Boolean
+    fun updateRefreshedTokens(
+        tokens: SimklRefreshedTokens,
+        scope: SimklAuthScope,
+        expectedAccessToken: String? = null
+    ): Boolean
     fun saveIdentity(
         username: String?,
         accountId: Long?,
@@ -34,6 +52,9 @@ interface SimklAuthStorage {
     ): Boolean
     fun recordSettingsActivityWatermark(
         watermark: String,
+        scope: SimklAuthScope = currentScope()
+    ): Boolean
+    fun clearPendingReconnectAccount(
         scope: SimklAuthScope = currentScope()
     ): Boolean
     fun clearAuth(

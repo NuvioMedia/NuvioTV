@@ -2,6 +2,7 @@ package com.nuvio.tv.data.repository
 
 import android.util.Log
 import com.nuvio.tv.data.simkl.SimklApiConfiguration
+import com.nuvio.tv.data.simkl.simklUserAgent
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -26,9 +27,10 @@ class SimklIdResolver @Inject constructor(
     @Named("simkl") private val okHttpClient: OkHttpClient,
     private val simklConfig: SimklApiConfiguration
 ) {
-    private val clientId = simklConfig.clientId
+    private val clientId = simklConfig.publicClientId()
     private val appName = simklConfig.appName
     private val appVersion = simklConfig.appVersion
+    private val userAgent = simklUserAgent(simklConfig)
 
     data class ResolvedIds(
         val simklId: Long,
@@ -199,7 +201,11 @@ class SimklIdResolver @Inject constructor(
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .get()
+                .build()
             val response = noRedirectClient.newCall(request).execute()
             val location = response.header("Location")
             response.close()
@@ -210,7 +216,12 @@ class SimklIdResolver @Inject constructor(
     @Suppress("BlockingMethodInNonBlockingContext")
     private suspend fun httpGet(url: String): String? {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+                .get()
+                .build()
             okHttpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) response.body?.string() else null
             }

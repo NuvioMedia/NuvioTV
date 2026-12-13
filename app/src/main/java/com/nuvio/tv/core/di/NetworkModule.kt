@@ -234,6 +234,13 @@ object NetworkModule {
                 scope = authorization.scope,
                 expectedAccessToken = authorization.accessToken
             )
+        },
+        onTokensRefreshed = { authorization, tokens ->
+            storage.updateRefreshedTokens(
+                tokens = tokens,
+                scope = authorization.scope,
+                expectedAccessToken = authorization.accessToken
+            )
         }
     )
 

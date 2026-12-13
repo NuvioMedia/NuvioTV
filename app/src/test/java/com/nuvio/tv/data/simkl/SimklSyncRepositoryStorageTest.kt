@@ -6,11 +6,16 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import java.io.IOException
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onEach
@@ -329,6 +334,185 @@ class SimklSyncRepositoryStorageTest {
         assertEquals(listOf("sync:edit", "playback:edit"), opLog)
         assertEquals("", playbackStore.value[playbackKey])
         assertNull(syncStore.value[snapshotKey])
+    }
+
+    @Test
+    fun `refresh clears cached snapshot when pending reconnect resolves to a different account`() = runTest {
+        val storage = FakeSimklSyncStorage()
+        val activeProfile = MutableStateFlow(1)
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns activeProfile
+        }
+        val authScope = SimklAuthScope(profileId = 1, generation = 0L)
+        val authState = MutableStateFlow(
+            SimklAuthState(
+                isAuthenticated = true,
+                authVersion = SimklAuthVersion.V2,
+                accountId = null,
+                pendingReconnectPreviousAccountId = 42L
+            )
+        )
+        val authStorage = mockk<SimklAuthStorage>(relaxed = true) {
+            every { state } returns authState
+            every { currentScope() } returns authScope
+            every { isCurrent(authScope) } returns true
+            every { clearPendingReconnectAccount(authScope) } answers {
+                authState.value = authState.value.copy(pendingReconnectPreviousAccountId = null)
+                true
+            }
+        }
+        val authRepo = mockk<SimklAuthRepository>(relaxed = true) {
+            coEvery { refreshUserSettings(any(), eq(authScope)) } answers {
+                authState.value = authState.value.copy(username = "bob", accountId = 99L)
+                "bob"
+            }
+        }
+        val receivedSnapshot = slot<SimklSyncSnapshot>()
+        val engine = mockk<SimklSyncEngine> {
+            coEvery { synchronize(capture(receivedSnapshot)) } returns SimklSyncSnapshot(isInitialized = true)
+        }
+
+        val aliceSnapshot = SimklSyncSnapshot(
+            isInitialized = true,
+            entries = listOf(
+                SimklLibraryEntry(
+                    mediaType = SimklMediaType.MOVIES,
+                    movie = SimklMedia(title = "Alice Movie", ids = mapOf("imdb" to JsonPrimitive("tt1")))
+                )
+            )
+        )
+        storage.snapshots[1] = json.encodeToString(aliceSnapshot)
+
+        val repository = SimklSyncRepository(
+            engine = engine,
+            storage = storage,
+            authRepository = authRepo,
+            authStorage = authStorage,
+            profileManager = profileManager,
+            settingsDataStore = settingsStore()
+        )
+
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+
+        assertTrue(receivedSnapshot.isCaptured)
+        assertTrue(receivedSnapshot.captured.entries.isEmpty())
+        assertEquals(false, receivedSnapshot.captured.isInitialized)
+        assertNull(authState.value.pendingReconnectPreviousAccountId)
+        verify(exactly = 1) { authStorage.clearPendingReconnectAccount(authScope) }
+    }
+
+    @Test
+    fun `refresh preserves cached snapshot when pending reconnect resolves to the same account`() = runTest {
+        val storage = FakeSimklSyncStorage()
+        val activeProfile = MutableStateFlow(1)
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns activeProfile
+        }
+        val authScope = SimklAuthScope(profileId = 1, generation = 0L)
+        val authState = MutableStateFlow(
+            SimklAuthState(
+                isAuthenticated = true,
+                authVersion = SimklAuthVersion.V2,
+                username = "alice",
+                accountId = 42L,
+                pendingReconnectPreviousAccountId = 42L
+            )
+        )
+        val authStorage = mockk<SimklAuthStorage>(relaxed = true) {
+            every { state } returns authState
+            every { currentScope() } returns authScope
+            every { isCurrent(authScope) } returns true
+            every { clearPendingReconnectAccount(authScope) } answers {
+                authState.value = authState.value.copy(pendingReconnectPreviousAccountId = null)
+                true
+            }
+        }
+        val authRepo = mockk<SimklAuthRepository>(relaxed = true)
+        val receivedSnapshot = slot<SimklSyncSnapshot>()
+        val engine = mockk<SimklSyncEngine> {
+            coEvery { synchronize(capture(receivedSnapshot)) } answers { receivedSnapshot.captured }
+        }
+
+        val aliceSnapshot = SimklSyncSnapshot(
+            isInitialized = true,
+            entries = listOf(
+                SimklLibraryEntry(
+                    mediaType = SimklMediaType.MOVIES,
+                    movie = SimklMedia(title = "Alice Movie", ids = mapOf("imdb" to JsonPrimitive("tt1")))
+                )
+            )
+        )
+        storage.snapshots[1] = json.encodeToString(aliceSnapshot)
+
+        val repository = SimklSyncRepository(
+            engine = engine,
+            storage = storage,
+            authRepository = authRepo,
+            authStorage = authStorage,
+            profileManager = profileManager,
+            settingsDataStore = settingsStore()
+        )
+
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+
+        assertEquals(1, receivedSnapshot.captured.entries.size)
+        assertEquals("Alice Movie", receivedSnapshot.captured.entries.single().movie?.title)
+        assertNull(authState.value.pendingReconnectPreviousAccountId)
+        verify(exactly = 1) { authStorage.clearPendingReconnectAccount(authScope) }
+    }
+
+    @Test
+    fun `refresh skips synchronizing stale snapshot while pending reconnect identity cannot be verified`() = runTest {
+        val storage = FakeSimklSyncStorage()
+        val activeProfile = MutableStateFlow(1)
+        val profileManager = mockk<ProfileManager> {
+            every { activeProfileId } returns activeProfile
+        }
+        val authScope = SimklAuthScope(profileId = 1, generation = 0L)
+        val authState = MutableStateFlow(
+            SimklAuthState(
+                isAuthenticated = true,
+                authVersion = SimklAuthVersion.V2,
+                accountId = null,
+                pendingReconnectPreviousAccountId = 42L
+            )
+        )
+        val authStorage = mockk<SimklAuthStorage>(relaxed = true) {
+            every { state } returns authState
+            every { currentScope() } returns authScope
+            every { isCurrent(authScope) } returns true
+        }
+        val authRepo = mockk<SimklAuthRepository>(relaxed = true) {
+            coEvery { refreshUserSettings(any(), eq(authScope)) } throws IOException("Offline")
+        }
+        val engine = mockk<SimklSyncEngine>(relaxed = true)
+
+        val aliceSnapshot = SimklSyncSnapshot(
+            isInitialized = true,
+            entries = listOf(
+                SimklLibraryEntry(
+                    mediaType = SimklMediaType.MOVIES,
+                    movie = SimklMedia(title = "Alice Movie", ids = mapOf("imdb" to JsonPrimitive("tt1")))
+                )
+            )
+        )
+        storage.snapshots[1] = json.encodeToString(aliceSnapshot)
+
+        val repository = SimklSyncRepository(
+            engine = engine,
+            storage = storage,
+            authRepository = authRepo,
+            authStorage = authStorage,
+            profileManager = profileManager,
+            settingsDataStore = settingsStore()
+        )
+
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+
+        coVerify(exactly = 0) { engine.synchronize(any()) }
+        verify(exactly = 0) { authStorage.clearPendingReconnectAccount(any()) }
+        assertEquals(42L, authState.value.pendingReconnectPreviousAccountId)
+        assertNotNull(repository.state.value.errorMessage)
     }
 
     private class RecordingPreferencesDataStore(
