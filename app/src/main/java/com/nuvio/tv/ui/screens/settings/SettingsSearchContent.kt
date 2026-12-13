@@ -121,6 +121,7 @@ internal fun SettingsSearchContent(
     isAddonManagementReadOnly: Boolean,
     initialFocusRequester: FocusRequester? = null,
     focusInputRequestId: Long = 0L,
+    onFocusInputConsumed: () -> Unit = {},
     restoreResultKey: String? = null,
     restoreResultRequestId: Long = 0L,
     onRestoreResultFocusConsumed: () -> Unit = {},
@@ -220,10 +221,25 @@ internal fun SettingsSearchContent(
     val showingQueryResults = query.isNotBlank()
     val displayedEntries = if (showingQueryResults) results else suggestions
 
+    val isVoiceSearchAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
     val internalSearchBoxFocusRequester = remember { FocusRequester() }
-    val searchBoxFocusRequester = initialFocusRequester ?: internalSearchBoxFocusRequester
+    val internalVoiceFocusRequester = remember { FocusRequester() }
+    val voiceFocusRequester = if (isVoiceSearchAvailable) {
+        initialFocusRequester ?: internalVoiceFocusRequester
+    } else {
+        internalVoiceFocusRequester
+    }
+    val searchBoxFocusRequester = if (!isVoiceSearchAvailable) {
+        initialFocusRequester ?: internalSearchBoxFocusRequester
+    } else {
+        internalSearchBoxFocusRequester
+    }
+    val primaryInputFocusRequester = if (isVoiceSearchAvailable) {
+        voiceFocusRequester
+    } else {
+        searchBoxFocusRequester
+    }
     val textInputFocusRequester = remember { FocusRequester() }
-    val voiceFocusRequester = remember { FocusRequester() }
     val imeTeardownKeyBypass = remember { ImeTeardownKeyBypass() }
     val listState = remember(normalizedQuery) { LazyListState() }
     val coroutineScope = rememberCoroutineScope()
@@ -249,7 +265,6 @@ internal fun SettingsSearchContent(
         }
     }
 
-    val isVoiceSearchAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
     val speechRecognizer = remember(context, isVoiceSearchAvailable) {
         if (isVoiceSearchAvailable) {
             runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
@@ -353,12 +368,21 @@ internal fun SettingsSearchContent(
         }
     }
 
-    // Focus input when explicitly summoned (e.g. KEYCODE_SEARCH)
-    LaunchedEffect(focusInputRequestId) {
+    // Focus primary input (voice mic when available, otherwise text box) when entering Search
+    LaunchedEffect(focusInputRequestId, restoreResultKey) {
         if (focusInputRequestId == 0L) return@LaunchedEffect
+        if (restoreResultKey != null) {
+            onFocusInputConsumed()
+            return@LaunchedEffect
+        }
         isEditing = false
-        withFrameNanos { }
-        runCatching { searchBoxFocusRequester.requestFocus() }
+        val deadline = System.nanoTime() + 350_000_000L
+        var focused = false
+        while (!focused && System.nanoTime() < deadline) {
+            withFrameNanos { }
+            focused = runCatching { primaryInputFocusRequester.requestFocus() }.getOrDefault(false)
+        }
+        onFocusInputConsumed()
     }
 
     // Restore focus to the exact clicked result row when returning via Back
@@ -594,7 +618,8 @@ private fun SettingsSearchInputBar(
                 isListening = isVoiceListening,
                 rmsLevel = voiceRmsLevel,
                 focusRequester = voiceFocusRequester,
-                onClick = onVoiceSearch
+                onClick = onVoiceSearch,
+                onMoveDown = if (hasListItems) onMoveToResults else null
             )
         }
 
@@ -744,7 +769,8 @@ private fun SettingsSearchInputBar(
                 onClick = {
                     runCatching { searchBoxFocusRequester.requestFocus() }
                     onQueryChange("")
-                }
+                },
+                onMoveDown = if (hasListItems) onMoveToResults else null
             )
         }
     }
@@ -755,7 +781,8 @@ private fun SettingsSearchVoiceButton(
     isListening: Boolean,
     rmsLevel: Float,
     focusRequester: FocusRequester,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onMoveDown: (() -> Unit)? = null
 ) {
     val themeAccent = NuvioTheme.colors.Secondary
 
@@ -815,7 +842,8 @@ private fun SettingsSearchVoiceButton(
             modifier = Modifier.focusRequester(focusRequester),
             containerColor = if (isListening) themeAccent.copy(alpha = 0.15f) else NuvioTheme.colors.BackgroundCard,
             iconTint = if (isListening) themeAccent else NuvioTheme.colors.TextPrimary,
-            accentBorderColor = if (isListening) themeAccent else null
+            accentBorderColor = if (isListening) themeAccent else null,
+            onMoveDown = onMoveDown
         )
     }
 }
@@ -828,7 +856,8 @@ private fun SettingsSearchActionButton(
     modifier: Modifier = Modifier,
     containerColor: Color = NuvioTheme.colors.BackgroundCard,
     iconTint: Color = NuvioTheme.colors.TextPrimary,
-    accentBorderColor: Color? = null
+    accentBorderColor: Color? = null,
+    onMoveDown: (() -> Unit)? = null
 ) {
     val buttonShape = RoundedCornerShape(NuvioTheme.radii.md)
     val unfocusedBorder = BorderStroke(
@@ -843,7 +872,25 @@ private fun SettingsSearchActionButton(
 
     Card(
         onClick = onClick,
-        modifier = modifier.size(54.dp),
+        modifier = modifier
+            .size(54.dp)
+            .let { baseModifier ->
+                if (onMoveDown != null) {
+                    baseModifier.onPreviewKeyEvent { keyEvent ->
+                        if (
+                            keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                            keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                        ) {
+                            onMoveDown()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                } else {
+                    baseModifier
+                }
+            },
         colors = CardDefaults.colors(
             containerColor = containerColor,
             focusedContainerColor = containerColor

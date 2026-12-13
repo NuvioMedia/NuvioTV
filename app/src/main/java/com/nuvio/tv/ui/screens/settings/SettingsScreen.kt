@@ -773,13 +773,18 @@ fun SettingsScreen(
                                     }
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                                         val pane = focusedRailPane
+                                        val enteringSearch = pane is SettingsPaneSelection.Search || (pane == null && isSearchSelected)
                                         pane?.let(selectFocusedPane)
                                         allowDetailAutofocus = true
-                                        if (pane is SettingsPaneSelection.Search || isSearchSelected) {
+                                        if (enteringSearch) {
                                             pendingSearchInputFocusRequestId += 1L
+                                            true
+                                        } else {
+                                            false
                                         }
+                                    } else {
+                                        false
                                     }
-                                    false
                                 },
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm, Alignment.CenterHorizontally),
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
@@ -908,6 +913,7 @@ fun SettingsScreen(
                                 isAddonManagementReadOnly = isAddonManagementReadOnly,
                                 searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
                                 searchInputFocusRequestId = pendingSearchInputFocusRequestId,
+                                onSearchInputFocusConsumed = { pendingSearchInputFocusRequestId = 0L },
                                 restoreSearchResultKey = pendingSearchResultFocusKey,
                                 restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                                 onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
@@ -1109,6 +1115,7 @@ fun SettingsScreen(
                         isAddonManagementReadOnly = isAddonManagementReadOnly,
                         searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
                         searchInputFocusRequestId = pendingSearchInputFocusRequestId,
+                        onSearchInputFocusConsumed = { pendingSearchInputFocusRequestId = 0L },
                         restoreSearchResultKey = pendingSearchResultFocusKey,
                         restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                         onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
@@ -1161,6 +1168,7 @@ private fun SettingsMainPane(
     isAddonManagementReadOnly: Boolean,
     searchInitialFocusRequester: FocusRequester?,
     searchInputFocusRequestId: Long,
+    onSearchInputFocusConsumed: () -> Unit,
     restoreSearchResultKey: String?,
     restoreSearchResultRequestId: Long,
     onRestoreSearchResultFocusConsumed: () -> Unit,
@@ -1199,6 +1207,7 @@ private fun SettingsMainPane(
             isAddonManagementReadOnly = isAddonManagementReadOnly,
             initialFocusRequester = searchInitialFocusRequester,
             focusInputRequestId = searchInputFocusRequestId,
+            onFocusInputConsumed = onSearchInputFocusConsumed,
             restoreResultKey = restoreSearchResultKey,
             restoreResultRequestId = restoreSearchResultRequestId,
             onRestoreResultFocusConsumed = onRestoreSearchResultFocusConsumed
