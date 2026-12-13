@@ -9,7 +9,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import com.nuvio.tv.ev.isTelevision
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -81,6 +87,7 @@ class LiveTvActivity : ComponentActivity() {
 
     private val probeTick = mutableIntStateOf(0)
     private val measuringName = mutableStateOf<String?>(null)
+    private val statusNote = mutableStateOf<String?>(null)
     /** Channel cards on screen right now; the background loop keeps their previews and numbers fresh. */
     @Volatile private var windowGroups: List<ChannelGroup> = emptyList()
     @Volatile private var lastInteraction = System.currentTimeMillis()
@@ -118,6 +125,14 @@ class LiveTvActivity : ComponentActivity() {
                 while (isActive) {
                     val acc = LiveSession.account
                     if (acc == null || LiveSession.allChannels.isEmpty()) { delay(1_500); continue }
+                    // Phones: never pull streams just for previews over mobile data.
+                    val metered = getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+                    if (metered) {
+                        measuringName.value = null
+                        statusNote.value = "Mobil veride ölçüm ve önizleme duraklatıldı"
+                        delay(5_000); continue
+                    }
+                    statusNote.value = null
                     // After 10 minutes without a key press, stop refreshing (no need to pull streams all night).
                     val idle = System.currentTimeMillis() - lastInteraction > 10 * 60_000L
                     val window = windowGroups
@@ -250,7 +265,7 @@ class LiveTvActivity : ComponentActivity() {
         var checking by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val first = remember { FocusRequester() }
-        Column(Modifier.fillMaxSize().padding(horizontal = 160.dp, vertical = 64.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = if (isTelevision()) 160.dp else 20.dp, vertical = if (isTelevision()) 64.dp else 24.dp)) {
             EvText("IPTV hesabı (Xtream Codes)", size = 32, bold = true)
             Spacer(Modifier.height(8.dp))
             EvText("Sağlayıcınızın verdiği sunucu adresi, kullanıcı adı ve şifre.", size = 18, color = EvColors.TextDim)
@@ -336,55 +351,90 @@ class LiveTvActivity : ComponentActivity() {
         }
 
         BackHandler(enabled = detailFor != null) { detailFor = null }
-        if (detailFor == null) Row(Modifier.fillMaxSize().padding(20.dp)) {
-            Column(Modifier.width(250.dp).fillMaxHeight()) {
-                EvText("Canlı TV", size = 28, bold = true)
-                EvText(measuringName.value?.let { "Ölçülüyor: $it" } ?: " ", size = 12, color = EvColors.TextDim)
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
-                    itemsIndexed(catEntries, key = { _, e -> e.first }) { i, (id, name) ->
-                        EvFocusCard(
-                            modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(catFocus) else Modifier),
-                            selected = id == selectedCat,
-                            onFocus = { selectedCat = id; touch() },
-                            onClick = { selectedCat = id }
-                        ) { EvText(name, size = 16, maxLines = 1) }
-                    }
-                    item {
-                        Spacer(Modifier.height(14.dp))
-                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onReload) { EvText("Listeyi yenile", size = 14, color = EvColors.TextDim) }
-                        Spacer(Modifier.height(5.dp))
-                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onChangeAccount) { EvText("Hesabı değiştir", size = 14, color = EvColors.TextDim) }
-                    }
-                }
+        val tv = remember { isTelevision() }
+        val status = statusNote.value ?: measuringName.value?.let { "Ölçülüyor: $it" } ?: " "
+        val grid: @Composable (Modifier, GridCells) -> Unit = { m, cells ->
+            if (channelList.isEmpty()) {
+                EvText(
+                    if (selectedCat == CAT_FAV) "Henüz favori yok. Bir kanala basılı tutup favoriye ekleyin." else "Bu listede kanal yok.",
+                    size = 17, color = EvColors.TextDim, maxLines = 3
+                )
             }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                EvText("OK: en iyi linkle aç   ·   OK'a basılı tut / MENU: linkler, ölçüm, favori", size = 13, color = EvColors.TextDim)
-                Spacer(Modifier.height(8.dp))
-                if (channelList.isEmpty()) {
-                    EvText(
-                        if (selectedCat == CAT_FAV) "Henüz favori yok. Bir kanalda OK'a basılı tutup favoriye ekleyin." else "Bu listede kanal yok.",
-                        size = 17, color = EvColors.TextDim, maxLines = 3
+            LazyVerticalGrid(
+                columns = cells,
+                state = gridState,
+                modifier = m,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(6.dp)
+            ) {
+                gridItemsIndexed(channelList, key = { _, g -> g.key }) { index, g ->
+                    ChannelCard(
+                        number = LiveSession.numbers[g.key] ?: (index + 1),
+                        group = g,
+                        isFavorite = g.key in favs,
+                        tick = tick,
+                        onOpen = { LivePlayerActivity.start(this@LiveTvActivity, channelList, index) },
+                        onDetails = { detailFor = g }
                     )
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    state = gridState,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(6.dp)
-                ) {
-                    gridItemsIndexed(channelList, key = { _, g -> g.key }) { index, g ->
-                        ChannelCard(
-                            number = LiveSession.numbers[g.key] ?: (index + 1),
-                            group = g,
-                            isFavorite = g.key in favs,
-                            tick = tick,
-                            onOpen = { LivePlayerActivity.start(this@LiveTvActivity, channelList, index) },
-                            onDetails = { detailFor = g }
-                        )
+            }
+        }
+        if (detailFor == null) BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (maxWidth < 700.dp) {
+                // Phone: categories as a scrolling strip on top, cards fill the rest.
+                Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    EvText("Canlı TV", size = 24, bold = true)
+                    EvText(status, size = 12, color = EvColors.TextDim)
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(catEntries.size) { i ->
+                            val (id, name) = catEntries[i]
+                            EvFocusCard(selected = id == selectedCat, onClick = { selectedCat = id; touch() }) {
+                                EvText(name, size = 14, maxLines = 1)
+                            }
+                        }
+                        item {
+                            EvFocusCard(onClick = onReload) { EvText("Yenile", size = 14, color = EvColors.TextDim) }
+                        }
+                        item {
+                            EvFocusCard(onClick = onChangeAccount) { EvText("Hesap", size = 14, color = EvColors.TextDim) }
+                        }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    grid(Modifier.weight(1f), GridCells.Adaptive(150.dp))
+                }
+            } else Row(Modifier.fillMaxSize().padding(20.dp)) {
+                Column(Modifier.width(250.dp).fillMaxHeight()) {
+                    EvText("Canlı TV", size = 28, bold = true)
+                    EvText(status, size = 12, color = EvColors.TextDim)
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
+                        itemsIndexed(catEntries, key = { _, e -> e.first }) { i, (id, name) ->
+                            EvFocusCard(
+                                modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(catFocus) else Modifier),
+                                selected = id == selectedCat,
+                                onFocus = { if (tv) { selectedCat = id; touch() } },
+                                onClick = { selectedCat = id }
+                            ) { EvText(name, size = 16, maxLines = 1) }
+                        }
+                        item {
+                            Spacer(Modifier.height(14.dp))
+                            EvFocusCard(Modifier.fillMaxWidth(), onClick = onReload) { EvText("Listeyi yenile", size = 14, color = EvColors.TextDim) }
+                            Spacer(Modifier.height(5.dp))
+                            EvFocusCard(Modifier.fillMaxWidth(), onClick = onChangeAccount) { EvText("Hesabı değiştir", size = 14, color = EvColors.TextDim) }
+                        }
+                    }
+                }
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    EvText(
+                        if (tv) "OK: en iyi linkle aç   ·   OK'a basılı tut / MENU: linkler, ölçüm, favori"
+                        else "Dokun: en iyi linkle aç   ·   Basılı tut: linkler, ölçüm, favori",
+                        size = 13, color = EvColors.TextDim
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    grid(Modifier.weight(1f), if (tv) GridCells.Fixed(4) else GridCells.Adaptive(170.dp))
                 }
             }
         }
@@ -403,7 +453,7 @@ class LiveTvActivity : ComponentActivity() {
                 onDismiss = { detailFor = null }
             )
         }
-        LaunchedEffect(Unit) { delay(150); runCatching { catFocus.requestFocus() } }
+        LaunchedEffect(Unit) { if (isTelevision()) { delay(150); runCatching { catFocus.requestFocus() } } }
     }
 
     @Composable
@@ -438,6 +488,7 @@ class LiveTvActivity : ComponentActivity() {
                     }
                 },
             onFocus = { touch() },
+            onLongClick = onDetails,
             onClick = onOpen
         ) {
             Column {
@@ -510,14 +561,15 @@ class LiveTvActivity : ComponentActivity() {
         ) {
             Column(
                 Modifier
-                    .width(900.dp)
+                    .fillMaxWidth(0.96f)
+                    .widthIn(max = 900.dp)
                     .background(EvColors.Surface, RoundedCornerShape(16.dp))
-                    .padding(28.dp)
+                    .padding(if (isTelevision()) 28.dp else 16.dp)
             ) {
                 EvText(group.displayName, size = 28, bold = true)
                 EvText("Linkler en iyiden kötüye. Seçtiğiniz link bu kanal için sabitlenir.", size = 15, color = EvColors.TextDim)
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     EvFocusCard(Modifier.focusRequester(first), onClick = { onPlayVariant(null) }) {
                         EvText(if (pinned != null) "Otomatik seçime dön" else "Otomatik (en iyi)", size = 17, bold = true)
                     }

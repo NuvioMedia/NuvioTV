@@ -11,7 +11,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.content.pm.ActivityInfo
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
+import com.nuvio.tv.ev.isTelevision
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -48,6 +52,13 @@ class LivePlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!isTelevision()) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        }
 
         val dataSource = DefaultHttpDataSource.Factory()
             .setUserAgent(XtreamClient.USER_AGENT)
@@ -166,16 +177,36 @@ class LivePlayerActivity : Activity() {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> { zap(-1); return true }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { zap(1); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> { showInfo(); return true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                // Manually step to the next link of the same channel.
-                if (candidates.size > 1) {
-                    candidateIndex = (candidateIndex + 1) % candidates.size
-                    playCurrent()
-                }
-                return true
-            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { nextLink(); return true }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Manually step to the next link of the same channel. */
+    private fun nextLink() {
+        if (candidates.size > 1) {
+            candidateIndex = (candidateIndex + 1) % candidates.size
+            playCurrent()
+        } else showInfo()
+    }
+
+    // Touch: tap = info, swipe up/down = next/previous channel, swipe sideways = next link.
+    private val gestures by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean { showInfo(); return true }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                val dx = e2.x - (e1?.x ?: e2.x)
+                val dy = e2.y - (e1?.y ?: e2.y)
+                if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) zap(if (dy < 0) 1 else -1) else nextLink()
+                return true
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        gestures.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStop() {

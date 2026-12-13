@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.nuvio.tv.ev
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +64,7 @@ fun EvFocusCard(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     onFocus: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     content: @Composable (focused: Boolean) -> Unit
 ) {
@@ -86,9 +90,15 @@ fun EvFocusCard(
                 color = if (focused) Color.White else if (selected) EvColors.Accent else Color.Transparent,
                 shape = shape
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(12.dp)
     ) {
         content(focused)
     }
 }
+
+
+/** True on a TV (remote control), false on phones/tablets (touch). */
+fun android.content.Context.isTelevision(): Boolean =
+    (getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager)?.currentModeType ==
+        android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
