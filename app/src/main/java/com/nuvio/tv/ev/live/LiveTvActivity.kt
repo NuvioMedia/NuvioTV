@@ -5,7 +5,21 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,13 +75,22 @@ import kotlinx.coroutines.withContext
 
 private const val CAT_FAV = "__fav"
 private const val CAT_RECENT = "__recent"
+private const val CAT_ALL = "__all"
 
 class LiveTvActivity : ComponentActivity() {
 
     private val probeTick = mutableIntStateOf(0)
     private val measuringName = mutableStateOf<String?>(null)
-    /** Groups the user is looking at right now; measured first in the background. */
-    @Volatile private var visibleGroups: List<ChannelGroup> = emptyList()
+    /** Channel cards on screen right now; the background loop keeps their previews and numbers fresh. */
+    @Volatile private var windowGroups: List<ChannelGroup> = emptyList()
+    @Volatile private var lastInteraction = System.currentTimeMillis()
+
+    private fun touch() { lastInteraction = System.currentTimeMillis() }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        touch()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,25 +111,56 @@ class LiveTvActivity : ComponentActivity() {
     private fun startBackgroundMeasuring() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                delay(2_500)
-                val cache = ProbeCache(this@LiveTvActivity)
+                delay(1_500)
+                val ctx = this@LiveTvActivity
+                val cache = ProbeCache(ctx)
+                var refreshTurn = false
                 while (isActive) {
                     val acc = LiveSession.account
-                    if (acc == null || LiveSession.groups.isEmpty()) { delay(2_000); continue }
-                    val favKeys = LiveSession.favorites(this@LiveTvActivity)
-                    val recentKeys = LiveSession.recents(this@LiveTvActivity).toSet()
-                    val byKey = LiveSession.groups.associateBy { it.key }
-                    val priority = (favKeys + recentKeys).mapNotNull { byKey[it] } + visibleGroups
-                    val next = priority.asSequence()
-                        .flatMap { g -> g.variants.asSequence().map { g to it } }
-                        .firstOrNull { (_, v) -> cache.get(v.streamId) == null }
-                    if (next == null) { measuringName.value = null; delay(5_000); continue }
-                    val (g, v) = next
+                    if (acc == null || LiveSession.allChannels.isEmpty()) { delay(1_500); continue }
+                    // After 10 minutes without a key press, stop refreshing (no need to pull streams all night).
+                    val idle = System.currentTimeMillis() - lastInteraction > 10 * 60_000L
+                    val window = windowGroups
+                    val now = System.currentTimeMillis()
+
+                    // 1) Every card on screen gets a first picture + measurement (its best-guess link).
+                    var job: Pair<ChannelGroup, LiveStream>? = window.firstNotNullOfOrNull { g ->
+                        if (Thumbs.forGroup(ctx, g, null) != null) return@firstNotNullOfOrNull null
+                        LiveSession.candidates(ctx, g).firstOrNull { cache.get(it.stream.streamId) == null }?.let { g to it.stream }
+                    }
+                    var refresh = false
+                    if (job == null && !idle) {
+                        // 2) Then alternate: rank the remaining links, and refresh the oldest preview.
+                        val unmeasured = (window + LiveSession.favorites(ctx).mapNotNull { k -> LiveSession.allChannels.firstOrNull { it.key == k } })
+                            .asSequence()
+                            .flatMap { g -> g.variants.asSequence().map { g to it } }
+                            .firstOrNull { (_, v) -> cache.get(v.streamId) == null }
+                        val stale = window.mapNotNull { g ->
+                            val best = LiveSession.candidates(ctx, g).firstOrNull { it.probe?.ok == true } ?: return@mapNotNull null
+                            val age = now - (Thumbs.forGroup(ctx, g, best.stream.streamId)?.lastModified() ?: 0L)
+                            Triple(g, best.stream, age)
+                        }.filter { it.third > 12_000 }.maxByOrNull { it.third }
+                        if (refreshTurn && stale != null || unmeasured == null) {
+                            if (stale != null) { job = stale.first to stale.second; refresh = true }
+                        } else {
+                            job = unmeasured
+                        }
+                        refreshTurn = !refreshTurn
+                    }
+                    val current = job
+                    if (current == null) { measuringName.value = null; delay(if (idle) 5_000 else 1_500); continue }
+                    val (g, v) = current
                     measuringName.value = g.displayName
-                    val r = withContext(Dispatchers.IO) { StreamProber.probe(acc.liveUrl(v.streamId), cacheDir) }
+                    val r = withContext(Dispatchers.IO) {
+                        StreamProber.probe(
+                            acc.liveUrl(v.streamId), cacheDir,
+                            thumb = Thumbs.file(ctx, v.streamId),
+                            maxMs = if (refresh) 2_000L else 3_000L
+                        )
+                    }
                     cache.put(v.streamId, r)
                     probeTick.intValue++
-                    delay(700) // let the provider close the previous connection
+                    delay(500) // let the provider close the previous connection (single-connection accounts)
                 }
             }
         }
@@ -140,7 +194,10 @@ class LiveTvActivity : ComponentActivity() {
                         val streams = client.streams()
                         LiveSession.account = acc
                         LiveSession.categories = cats
-                        LiveSession.groups = ChannelGrouper.group(streams)
+                        val grouped = ChannelGrouper.group(streams)
+                        LiveSession.groups = grouped
+                        val (all, secs) = ChannelDirectory.build(cats, grouped)
+                        LiveSession.setDirectory(all, secs)
                     }
                 } catch (e: Exception) {
                     error = e.message ?: e.javaClass.simpleName
@@ -249,75 +306,78 @@ class LiveTvActivity : ComponentActivity() {
     @Composable
     private fun BrowseScreen(onReload: () -> Unit, onChangeAccount: () -> Unit) {
         val tick by probeTick
-        val groups = LiveSession.groups
-        val categories = LiveSession.categories
-        val byCategory = remember(groups) {
-            val map = LinkedHashMap<String, MutableList<ChannelGroup>>()
-            for (g in groups) for (catId in g.variants.map { it.categoryId }.distinct()) map.getOrPut(catId) { mutableListOf() } += g
-            map
-        }
+        val all = LiveSession.allChannels
+        val sections = LiveSession.sections
         var favVersion by remember { mutableIntStateOf(0) }
         val favs = remember(favVersion) { LiveSession.favorites(this) }
         val recents = remember(favVersion, tick) { LiveSession.recents(this) }
-        val byKey = remember(groups) { groups.associateBy { it.key } }
+        val byKey = remember(all) { all.associateBy { it.key } }
 
-        val catEntries: List<Pair<String, String>> = remember(categories, byCategory) {
-            listOf(CAT_FAV to "★ Favoriler", CAT_RECENT to "Son izlenenler") +
-                categories.filter { byCategory.containsKey(it.id) }.map { it.id to it.name }
+        val catEntries: List<Pair<String, String>> = remember(sections) {
+            listOf(CAT_FAV to "★ Favoriler", CAT_RECENT to "Son izlenenler", CAT_ALL to "Tüm kanallar (${all.size})") +
+                sections.map { it.id to it.name }
         }
-        var selectedCat by remember { mutableStateOf(if (favs.isNotEmpty()) CAT_FAV else catEntries.getOrNull(2)?.first ?: CAT_FAV) }
+        var selectedCat by remember { mutableStateOf(if (favs.isNotEmpty()) CAT_FAV else CAT_ALL) }
         val channelList: List<ChannelGroup> = when (selectedCat) {
-            CAT_FAV -> favs.mapNotNull { byKey[it] }.sortedBy { it.displayName }
+            CAT_FAV -> favs.mapNotNull { byKey[it] }.sortedBy { LiveSession.numbers[it.key] ?: Int.MAX_VALUE }
             CAT_RECENT -> recents.mapNotNull { byKey[it] }
-            else -> byCategory[selectedCat].orEmpty()
+            CAT_ALL -> all
+            else -> sections.firstOrNull { it.id == selectedCat }?.groups.orEmpty()
         }
-        visibleGroups = channelList.take(25)
         var detailFor by remember { mutableStateOf<ChannelGroup?>(null) }
         val catFocus = remember { FocusRequester() }
+        val gridState = rememberLazyGridState()
+        LaunchedEffect(selectedCat) { runCatching { gridState.scrollToItem(0) } }
+        // The cards on screen are what the background loop keeps fresh.
+        LaunchedEffect(gridState, channelList) {
+            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.index } }.collect { idx ->
+                windowGroups = idx.mapNotNull { channelList.getOrNull(it) }
+            }
+        }
 
         BackHandler(enabled = detailFor != null) { detailFor = null }
-        if (detailFor == null) Row(Modifier.fillMaxSize().padding(24.dp)) {
-            // Categories
-            Column(Modifier.width(340.dp).fillMaxHeight()) {
-                EvText("Canlı TV", size = 30, bold = true)
-                measuringName.value?.let { EvText("Ölçülüyor: $it", size = 13, color = EvColors.TextDim) }
-                Spacer(Modifier.height(10.dp))
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+        if (detailFor == null) Row(Modifier.fillMaxSize().padding(20.dp)) {
+            Column(Modifier.width(250.dp).fillMaxHeight()) {
+                EvText("Canlı TV", size = 28, bold = true)
+                EvText(measuringName.value?.let { "Ölçülüyor: $it" } ?: " ", size = 12, color = EvColors.TextDim)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
                     itemsIndexed(catEntries, key = { _, e -> e.first }) { i, (id, name) ->
                         EvFocusCard(
                             modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(catFocus) else Modifier),
                             selected = id == selectedCat,
-                            onFocus = { selectedCat = id },
+                            onFocus = { selectedCat = id; touch() },
                             onClick = { selectedCat = id }
-                        ) { EvText(name, size = 18) }
+                        ) { EvText(name, size = 16, maxLines = 1) }
                     }
                     item {
-                        Spacer(Modifier.height(16.dp))
-                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onReload) { EvText("Listeyi yenile", size = 16, color = EvColors.TextDim) }
-                        Spacer(Modifier.height(6.dp))
-                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onChangeAccount) { EvText("Hesabı değiştir", size = 16, color = EvColors.TextDim) }
+                        Spacer(Modifier.height(14.dp))
+                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onReload) { EvText("Listeyi yenile", size = 14, color = EvColors.TextDim) }
+                        Spacer(Modifier.height(5.dp))
+                        EvFocusCard(Modifier.fillMaxWidth(), onClick = onChangeAccount) { EvText("Hesabı değiştir", size = 14, color = EvColors.TextDim) }
                     }
                 }
             }
-            Spacer(Modifier.width(24.dp))
-            // Channels
+            Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                EvText(
-                    "OK: en iyi linkle aç   ·   OK'a basılı tut: linkler, ölçüm, favori",
-                    size = 14, color = EvColors.TextDim
-                )
-                Spacer(Modifier.height(10.dp))
+                EvText("OK: en iyi linkle aç   ·   OK'a basılı tut / MENU: linkler, ölçüm, favori", size = 13, color = EvColors.TextDim)
+                Spacer(Modifier.height(8.dp))
                 if (channelList.isEmpty()) {
                     EvText(
-                        if (selectedCat == CAT_FAV) "Henüz favori yok. Bir kanalda OK'a basılı tutup favoriye ekleyin." else "Bu kategoride kanal yok.",
-                        size = 18, color = EvColors.TextDim, maxLines = 3
+                        if (selectedCat == CAT_FAV) "Henüz favori yok. Bir kanalda OK'a basılı tutup favoriye ekleyin." else "Bu listede kanal yok.",
+                        size = 17, color = EvColors.TextDim, maxLines = 3
                     )
                 }
-                val listState = rememberLazyListState()
-                LaunchedEffect(selectedCat) { runCatching { listState.scrollToItem(0) } }
-                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsIndexed(channelList, key = { _, g -> g.key }) { index, g ->
-                        ChannelRow(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    state = gridState,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(6.dp)
+                ) {
+                    gridItemsIndexed(channelList, key = { _, g -> g.key }) { index, g ->
+                        ChannelCard(
+                            number = LiveSession.numbers[g.key] ?: (index + 1),
                             group = g,
                             isFavorite = g.key in favs,
                             tick = tick,
@@ -347,10 +407,19 @@ class LiveTvActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ChannelRow(group: ChannelGroup, isFavorite: Boolean, tick: Int, onOpen: () -> Unit, onDetails: () -> Unit) {
+    private fun ChannelCard(number: Int, group: ChannelGroup, isFavorite: Boolean, tick: Int, onOpen: () -> Unit, onDetails: () -> Unit) {
         val best = remember(group.key, tick) { LiveSession.candidates(this, group).firstOrNull() }
-        val measured = remember(group.key, tick) {
-            val c = ProbeCache(this); group.variants.count { c.get(it.streamId) != null }
+        val thumbFile = remember(group.key, tick) { Thumbs.forGroup(this, group, best?.stream?.streamId) }
+        val stamp = thumbFile?.lastModified() ?: 0L
+        var picture by remember(group.key) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(thumbFile?.path, stamp) {
+            val f = thumbFile ?: return@LaunchedEffect
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })?.asImageBitmap()
+                }.getOrNull()
+            }
+            if (bmp != null) picture = bmp
         }
         var longPressed by remember { mutableStateOf(false) }
         EvFocusCard(
@@ -368,17 +437,52 @@ class LiveTvActivity : ComponentActivity() {
                         else -> false
                     }
                 },
+            onFocus = { touch() },
             onClick = onOpen
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    EvText((if (isFavorite) "★ " else "") + group.displayName, size = 20, bold = true)
-                    val bestLabel = best?.probe?.takeIf { it.ok }?.label ?: "ölçülmedi"
-                    EvText(
-                        "${group.variants.size} link · ölçülen $measured · en iyi: $bestLabel",
-                        size = 14, color = if (best?.probe?.ok == true) EvColors.Good else EvColors.TextDim
-                    )
+            Column {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF15151C)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val pic = picture
+                    if (pic != null) {
+                        Image(pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        EvText(group.displayName, size = 13, color = EvColors.TextDim, maxLines = 2)
+                    }
+                    val ageSec = if (stamp > 0) (System.currentTimeMillis() - stamp) / 1000 else Long.MAX_VALUE
+                    if (ageSec < 90) {
+                        Box(
+                            Modifier.align(Alignment.TopStart).padding(5.dp)
+                                .background(EvColors.Accent, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) { EvText("CANLI", size = 9, bold = true) }
+                    }
                 }
+                Spacer(Modifier.height(6.dp))
+                EvText((if (isFavorite) "★ " else "") + "$number  ${group.displayName}", size = 14, bold = true, maxLines = 1)
+                val p = best?.probe
+                val ageSec = if (p != null) (System.currentTimeMillis() - p.measuredAt) / 1000 else 0
+                val ago = when {
+                    p == null -> ""
+                    ageSec < 60 -> " · ${ageSec} sn önce"
+                    ageSec < 3600 -> " · ${ageSec / 60} dk önce"
+                    else -> " · ${ageSec / 3600} sa önce"
+                }
+                EvText(
+                    when {
+                        p == null -> "${group.variants.size} link · ölçülmedi"
+                        p.ok -> p.label + ago
+                        else -> "açılmıyor$ago"
+                    },
+                    size = 11,
+                    color = when { p == null -> EvColors.TextDim; p.ok -> EvColors.Good; else -> EvColors.Warn },
+                    maxLines = 1
+                )
             }
         }
     }

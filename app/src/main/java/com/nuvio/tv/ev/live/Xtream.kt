@@ -190,8 +190,61 @@ object ChannelGrouper {
 
     private fun compactKey(k: String) = k.replace(" ", "")
 
-    private fun turkishFold(s: String): String = s
+    internal fun turkishFold(s: String): String = s
         .replace('İ', 'I').replace('ı', 'i').replace('Ş', 'S').replace('ş', 's')
         .replace('Ğ', 'G').replace('ğ', 'g').replace('Ü', 'U').replace('ü', 'u')
         .replace('Ö', 'O').replace('ö', 'o').replace('Ç', 'C').replace('ç', 'c')
+}
+
+
+/** A provider category after merging its quality copies ("TURKIYE UHD" + "TURKIYE H265" -> "TURKIYE"). */
+data class ChannelSection(val id: String, val name: String, val groups: List<ChannelGroup>)
+
+/**
+ * Turns the provider's categories into a real TV channel list: every channel appears exactly once,
+ * in the first category it belongs to, with all of its links from every category merged in.
+ */
+object ChannelDirectory {
+    private val qualityWords = setOf(
+        "UHD", "FHD", "HD", "SD", "4K", "8K", "HEVC", "H265", "H264", "X265", "RAW", "FPS", "50FPS", "60FPS",
+        "HDR", "YEDEK", "BACKUP", "VIP", "LOW", "HQ", "1080P", "720P", "2160P", "4KUHD", "UHD4K", "FULLHD"
+    )
+
+    fun normalizeCategory(name: String): String {
+        val up = ChannelGrouper.turkishFold(name).uppercase(Locale.ROOT)
+        val words = up.split(Regex("[\\s|:/\\-_()\\[\\]]+")).filter { it.isNotBlank() && it !in qualityWords }
+        return words.joinToString(" ").ifBlank { up.trim() }
+    }
+
+    /** "TURKIYE UHD" -> "TURKIYE", keeping the provider's own spelling and separators otherwise. */
+    private fun cleanTitle(name: String): String {
+        var s = name
+        for (w in qualityWords) s = s.replace(Regex("(?i)(?<![\\p{L}\\d])" + Regex.escape(w) + "(?![\\p{L}\\d])"), " ")
+        return s.replace(Regex("\\s+"), " ").trim().trim('|', '-', '/', ':').trim().ifBlank { name.trim() }
+    }
+
+    /** Returns the whole numbered list (in category order) and the merged sections. */
+    fun build(categories: List<LiveCategory>, groups: List<ChannelGroup>): Pair<List<ChannelGroup>, List<ChannelSection>> {
+        val catOrder = HashMap<String, Int>()
+        val catSection = HashMap<String, String>()
+        val sectionOrder = LinkedHashMap<String, Int>()
+        val sectionTitle = HashMap<String, String>()
+        categories.forEachIndexed { i, c ->
+            catOrder[c.id] = i
+            val norm = normalizeCategory(c.name)
+            catSection[c.id] = norm
+            sectionOrder.getOrPut(norm) { sectionOrder.size }
+            sectionTitle.getOrPut(norm) { cleanTitle(c.name) }
+        }
+        val buckets = LinkedHashMap<String, MutableList<ChannelGroup>>()
+        for (g in groups) {
+            val primaryCat = g.variants.minByOrNull { catOrder[it.categoryId] ?: Int.MAX_VALUE }?.categoryId
+            val section = primaryCat?.let { catSection[it] } ?: "DIGER"
+            buckets.getOrPut(section) { mutableListOf() } += g
+        }
+        val sections = buckets.entries
+            .sortedBy { sectionOrder[it.key] ?: Int.MAX_VALUE }
+            .map { (name, list) -> ChannelSection(id = "sec:$name", name = sectionTitle[name] ?: "Diğer", groups = list) }
+        return sections.flatMap { it.groups } to sections
+    }
 }

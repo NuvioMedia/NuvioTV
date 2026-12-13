@@ -14,6 +14,16 @@ object LiveSession {
     var account: XtreamAccount? = null
     var categories: List<LiveCategory> = emptyList()
     var groups: List<ChannelGroup> = emptyList()
+    /** Every channel once, numbered like a TV (index + 1). */
+    var allChannels: List<ChannelGroup> = emptyList()
+    var sections: List<ChannelSection> = emptyList()
+    var numbers: Map<String, Int> = emptyMap()
+
+    fun setDirectory(all: List<ChannelGroup>, secs: List<ChannelSection>) {
+        allChannels = all
+        sections = secs
+        numbers = all.withIndex().associate { (i, g) -> g.key to i + 1 }
+    }
     /** The list the player zaps through (the category the user opened the channel from). */
     var zapList: List<ChannelGroup> = emptyList()
 

@@ -1,6 +1,9 @@
 package com.nuvio.tv.ev.live
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +104,8 @@ class ProbeCache(context: Context) {
 object StreamProber {
     private const val MAX_BYTES = 8L * 1024 * 1024
     private const val MAX_MS = 3_000L
+    private const val THUMB_W = 384
+    private const val THUMB_H = 216
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
@@ -112,14 +117,18 @@ object StreamProber {
      * Downloads a few seconds of the live MPEG-TS stream into a temp file, then lets the platform
      * extractor read the real video format and sample timeline from it.
      */
-    fun probe(url: String, tmpDir: File): ProbeResult {
+    /**
+     * Downloads a few seconds of the feed and measures it. With [thumb] set, also saves one decoded
+     * frame there as a small JPEG, which the channel grid shows as a live-ish preview.
+     */
+    fun probe(url: String, tmpDir: File, thumb: File? = null, maxMs: Long = MAX_MS): ProbeResult {
         val tmp = File.createTempFile("probe", ".ts", tmpDir)
         try {
             val start = System.nanoTime()
             var firstByteMs = 0L
             var total = 0L
             val call = http.newCall(Request.Builder().url(url).header("User-Agent", XtreamClient.USER_AGENT).build())
-            call.timeout().timeout(MAX_MS + 3_000, TimeUnit.MILLISECONDS)
+            call.timeout().timeout(maxMs + 3_000, TimeUnit.MILLISECONDS)
             call.execute().use { resp ->
                 if (!resp.isSuccessful) return ProbeResult(ok = false, error = "HTTP ${resp.code}")
                 val body = resp.body ?: return ProbeResult(ok = false, error = "Boş cevap")
@@ -133,14 +142,16 @@ object StreamProber {
                         out.write(buf, 0, n)
                         total += n
                         val elapsed = (System.nanoTime() - start) / 1_000_000
-                        if (total >= MAX_BYTES || elapsed >= MAX_MS) break
+                        if (total >= MAX_BYTES || elapsed >= maxMs) break
                     }
                 }
             }
             val elapsedMs = ((System.nanoTime() - start) / 1_000_000 - firstByteMs).coerceAtLeast(1)
             if (total < 64 * 1024) return ProbeResult(ok = false, error = "Yayın akmıyor", firstByteMs = firstByteMs)
             val throughput = total * 8 * 1000 / elapsedMs
-            return analyze(tmp, total, throughput, firstByteMs)
+            val result = analyze(tmp, total, throughput, firstByteMs)
+            if (result.ok && thumb != null) saveThumb(tmp, thumb)
+            return result
         } catch (e: Exception) {
             return ProbeResult(ok = false, error = e.javaClass.simpleName + ": " + (e.message ?: ""))
         } finally {
@@ -207,6 +218,29 @@ object StreamProber {
         }
     }
 
+    private fun saveThumb(src: File, dst: File) {
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(src.absolutePath)
+            val frame = if (Build.VERSION.SDK_INT >= 27) {
+                mmr.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB_W, THUMB_H)
+            } else {
+                mmr.getFrameAtTime(-1)?.let { full ->
+                    Bitmap.createScaledBitmap(full, THUMB_W, THUMB_H, true).also { if (it !== full) full.recycle() }
+                }
+            } ?: return
+            dst.parentFile?.mkdirs()
+            val tmp = File(dst.parentFile, dst.name + ".tmp")
+            tmp.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 72, it) }
+            frame.recycle()
+            if (!tmp.renameTo(dst)) tmp.delete()
+        } catch (_: Throwable) {
+            // Some feeds (or low memory) cannot be decoded; the card just keeps its previous picture.
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }
+
     private fun MediaFormat.optInt(key: String): Int =
         if (containsKey(key)) runCatching { getInteger(key) }.getOrElse { runCatching { getFloat(key).toInt() }.getOrDefault(0) } else 0
 
@@ -250,5 +284,17 @@ object StreamProber {
                 }
             }.awaitAll()
         }.sortedByDescending { it.second.score }
+    }
+}
+
+
+/** Where the preview frames live: one small JPEG per measured link. */
+object Thumbs {
+    fun file(context: Context, streamId: Long): File = File(File(context.cacheDir, "ev_thumbs"), "$streamId.jpg")
+
+    /** Preview for a channel: the preferred link's frame if it has one, otherwise the newest of any link. */
+    fun forGroup(context: Context, group: ChannelGroup, preferredStreamId: Long?): File? {
+        preferredStreamId?.let { id -> file(context, id).takeIf { it.exists() }?.let { return it } }
+        return group.variants.asSequence().map { file(context, it.streamId) }.filter { it.exists() }.maxByOrNull { it.lastModified() }
     }
 }
