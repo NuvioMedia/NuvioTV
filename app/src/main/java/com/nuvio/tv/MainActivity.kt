@@ -1256,6 +1256,7 @@ open class MainActivity : ComponentActivity() {
                                     )
                                 )
                             }
+                            addAll(com.nuvio.tv.ev.EvHooks.extraDrawerItems())
                             add(
                                 DrawerItem(
                                     route = Screen.Settings.route,
@@ -2567,6 +2568,7 @@ private fun navigateToDrawerRoute(
     currentRoute: String?,
     targetRoute: String
 ) {
+    if (com.nuvio.tv.ev.EvHooks.handleDrawerRoute(navController.context, targetRoute)) return
     if (currentRoute == targetRoute) {
         if (targetRoute == Screen.Home.route) {
             // Scroll Home to top by clearing saved focus/scroll state on the ViewModel.
