@@ -785,43 +785,38 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
                         ) {
                             item(key = "settings_search_rail_item") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SettingsTopBarTab(
-                                        title = searchTitle,
-                                        icon = Icons.Default.Search,
-                                        isSelected = isSearchSelected,
-                                        focusRequester = searchRailFocusRequester,
-                                        onClick = onSearchRailClick,
-                                        onFocused = {
-                                            val restoringTo = railRestoringTarget
-                                            if (restoringTo is SettingsPaneSelection.Search) {
-                                                railRestoringTarget = null
-                                                railFocusOnSearch = true
-                                            } else if (restoringTo == null) {
-                                                railFocusOnSearch = true
-                                            }
-                                            focusedRailPane = SettingsPaneSelection.Search
-                                        },
-                                        onFocusedTabPositioned = { tabCoordinates ->
-                                            topBarCoordinates?.let { container ->
-                                                focusedTabBounds = container.localBoundingBoxOf(tabCoordinates, clipBounds = false)
-                                            }
-                                        },
-                                        suppressSelectedVisual = railHadFocus
-                                            && focusedRailPane != null
-                                            && focusedRailPane !is SettingsPaneSelection.Search
-                                    )
-                                    if (visibleSections.isNotEmpty()) {
-                                        SettingsTopBarDivider()
-                                    }
-                                }
+                                SettingsTopBarTab(
+                                    title = searchTitle,
+                                    icon = Icons.Default.Search,
+                                    isSelected = isSearchSelected,
+                                    focusRequester = searchRailFocusRequester,
+                                    onClick = onSearchRailClick,
+                                    onFocused = {
+                                        val restoringTo = railRestoringTarget
+                                        if (restoringTo is SettingsPaneSelection.Search) {
+                                            railRestoringTarget = null
+                                            railFocusOnSearch = true
+                                        } else if (restoringTo == null) {
+                                            railFocusOnSearch = true
+                                        }
+                                        focusedRailPane = SettingsPaneSelection.Search
+                                    },
+                                    onFocusedTabPositioned = { tabCoordinates ->
+                                        topBarCoordinates?.let { container ->
+                                            focusedTabBounds = container.localBoundingBoxOf(tabCoordinates, clipBounds = false)
+                                        }
+                                    },
+                                    suppressSelectedVisual = railHadFocus
+                                        && focusedRailPane != null
+                                        && focusedRailPane !is SettingsPaneSelection.Search
+                                )
                             }
                             itemsIndexed(
                                 items = visibleSections,
                                 key = { _, section -> section.category }
                             ) { index, section ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (visibleCategories.startsNewGroup(index)) {
+                                    if (index == 0 || visibleCategories.startsNewGroup(index)) {
                                         SettingsTopBarDivider()
                                     }
                                     SettingsTopBarTab(
@@ -1014,38 +1009,33 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                     ) {
                         item(key = "settings_search_rail_item") {
-                            Column {
-                                SettingsRailButton(
-                                    onFocused = {
-                                        val restoringTo = railRestoringTarget
-                                        if (restoringTo is SettingsPaneSelection.Search) {
-                                            railRestoringTarget = null
-                                            railFocusOnSearch = true
-                                        } else if (restoringTo == null) {
-                                            railFocusOnSearch = true
-                                        }
-                                        focusedRailPane = SettingsPaneSelection.Search
-                                    },
-                                    title = searchTitle,
-                                    icon = Icons.Default.Search,
-                                    isSelected = isSearchSelected,
-                                    focusRequester = searchRailFocusRequester,
-                                    onClick = onSearchRailClick,
-                                    suppressSelectedVisual = railHadFocus
-                                        && focusedRailPane != null
-                                        && focusedRailPane !is SettingsPaneSelection.Search
-                                )
-                                if (visibleSections.isNotEmpty()) {
-                                    SettingsRailDivider()
-                                }
-                            }
+                            SettingsRailButton(
+                                onFocused = {
+                                    val restoringTo = railRestoringTarget
+                                    if (restoringTo is SettingsPaneSelection.Search) {
+                                        railRestoringTarget = null
+                                        railFocusOnSearch = true
+                                    } else if (restoringTo == null) {
+                                        railFocusOnSearch = true
+                                    }
+                                    focusedRailPane = SettingsPaneSelection.Search
+                                },
+                                title = searchTitle,
+                                icon = Icons.Default.Search,
+                                isSelected = isSearchSelected,
+                                focusRequester = searchRailFocusRequester,
+                                onClick = onSearchRailClick,
+                                suppressSelectedVisual = railHadFocus
+                                    && focusedRailPane != null
+                                    && focusedRailPane !is SettingsPaneSelection.Search
+                            )
                         }
                         itemsIndexed(
                             items = visibleSections,
                             key = { _, section -> section.category }
                         ) { index, section ->
                             Column {
-                                if (visibleCategories.startsNewGroup(index)) {
+                                if (index == 0 || visibleCategories.startsNewGroup(index)) {
                                     SettingsRailDivider()
                                 }
                                 SettingsRailButton(
