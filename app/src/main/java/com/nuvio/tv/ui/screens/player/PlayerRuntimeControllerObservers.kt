@@ -216,6 +216,7 @@ internal fun PlayerRuntimeController.refreshSubtitlesForCurrentEpisode() {
     pendingAddonSubtitleTrackId = null
     pendingAudioSelectionAfterSubtitleRefresh = null
     resetSubtitleAutoSyncState()
+    invalidateAutomaticSubtitleSyncPlayback() // AutoSync hook
     attachedAddonSubtitleKeys = emptySet()
     stopSidecarAddonSubtitle(clearView = true)
     _uiState.update {

@@ -125,7 +125,7 @@ internal fun PlayerRuntimeController.selectInternalSubtitleByUser(index: Int) {
     pendingAddonSubtitleTrackId = null
     pendingAudioSelectionAfterSubtitleRefresh = null
     resetSubtitleAutoSyncState()
-    cancelAutomaticSubtitleSync() // AutoSync hook
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     if (_uiState.value.serverSubtitleTracks.isNotEmpty()) {
         selectServerSubtitle(index)
     } else {
@@ -141,7 +141,7 @@ internal fun PlayerRuntimeController.disableSubtitlesByUser() {
     pendingAddonSubtitleTrackId = null
     pendingAudioSelectionAfterSubtitleRefresh = null
     resetSubtitleAutoSyncState()
-    cancelAutomaticSubtitleSync() // AutoSync hook
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     rememberSubtitleDisabled()
     disableSubtitles()
     if (hasBurnedInServerSubtitle) clearServerSubtitle()
@@ -149,6 +149,7 @@ internal fun PlayerRuntimeController.disableSubtitlesByUser() {
 }
 
 internal fun PlayerRuntimeController.selectAddonSubtitleByUser(subtitle: Subtitle) {
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     autoSubtitleSelected = true
     rememberAddonSubtitleSelection(subtitle)
     selectAddonSubtitle(subtitle)

@@ -45,6 +45,19 @@ internal object AutoSyncLibassSubtitles {
     }
 
     /**
+     * Pre-registers [retimedText] under [trackId] so a concurrent or subsequent Media3 parser load
+     * serves the synchronized copy instead of overwriting it with the plain file.
+     */
+    fun remember(assHandler: AssHandler, trackId: String, retimedText: String): String {
+        val bytes = retimedText.toByteArray(Charsets.UTF_8)
+        val libassTrackId = libassTrackId(trackId, trackIdsByHandler[assHandler].orEmpty())
+        synchronized(retimedByHandler) {
+            retimedByHandler.getOrPut(assHandler) { ConcurrentHashMap() }[libassTrackId] = bytes
+        }
+        return libassTrackId
+    }
+
+    /**
      * Shows [retimedText] in place of the subtitle libass registered under [trackId].
      * [AssHandler.replaceTrack] parses the copy into a new track before the renderer switches to
      * it, so the subtitle never disappears while a large file parses, and releases the old track.
