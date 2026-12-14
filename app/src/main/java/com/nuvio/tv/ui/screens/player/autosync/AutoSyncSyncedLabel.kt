@@ -72,7 +72,16 @@ internal data class AutoSyncDetails(
 internal fun AutoSyncTimelineRetimeResult.toAutoSyncDetails(url: String, applied: Boolean) = AutoSyncDetails(
     url = url,
     via = AutoSyncVia.EMBEDDED,
-    segments = listOf(AutoSyncSegment(fromMediaMs = 0L, scale = alignmentScale, shiftMs = alignmentInterceptMs)),
+    segments = buildList {
+        add(AutoSyncSegment(fromMediaMs = 0L, scale = alignmentScale, shiftMs = alignmentInterceptMs))
+        for (edit in edits) {
+            val totalShift = alignmentInterceptMs + edit.shiftMs
+            val mediaMs = (edit.startMs.toDouble() * alignmentScale + totalShift)
+                .roundToLong()
+                .coerceAtLeast(0L)
+            add(AutoSyncSegment(fromMediaMs = mediaMs, scale = alignmentScale, shiftMs = totalShift))
+        }
+    },
     applied = applied,
     coveragePercent = (targetCoverage * 100).roundToInt().coerceIn(0, 100),
 )
@@ -107,11 +116,16 @@ internal object AutoSyncSyncedSubtitle {
         subtitleUrl: String,
         state: AutoSyncState = AutoSyncState.SYNCED,
         via: AutoSyncVia = AutoSyncVia.EMBEDDED,
-    ) {
-        _status.value = Status(subtitleUrl, state, via)
-        if (via == AutoSyncVia.EMBEDDED && (state == AutoSyncState.SYNCED || state == AutoSyncState.NOT_NEEDED)) {
+    ): Status {
+        val next = Status(subtitleUrl, state, via)
+        _status.value = next
+        if (
+            via == AutoSyncVia.EMBEDDED &&
+            (state == AutoSyncState.SYNCED || state == AutoSyncState.PARTIAL || state == AutoSyncState.NOT_NEEDED)
+        ) {
             _embeddedSyncedUrls.value = _embeddedSyncedUrls.value + subtitleUrl
         }
+        return next
     }
 
     fun fail(run: Status?) {
