@@ -181,7 +181,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 shared != null -> shared
                 autoSyncCancelled.get() -> downloadSubtitleBody(
                     url = selectedSubtitle.url,
-                    lang = selectedSubtitle.lang,
+                    languageHint = selectedSubtitle.lang,
                     headers = selectedSubtitle.headers,
                 )
                 else -> throw IllegalStateException("Subtitle body unavailable")
@@ -338,12 +338,11 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 search(withAlternatives = true)
             }
 
-            selectionJob?.join()
             val summary = session.finishAndDrain(
                 finalProposal = null,
                 terminalOutcome = analysisOutcome,
             )
-            if (!summary.ownerStillValid || !isOwnerValid(requireSelectionSettled = true)) return@launch
+            if (!summary.ownerStillValid || !isOwnerValid()) return@launch
 
             val finalApplied = summary.applied
             if (finalApplied == null) {
@@ -842,12 +841,11 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 search(ass = false)
             }
 
-            selectionJob?.join()
             val summary = session.finishAndDrain(
                 finalProposal = null,
                 terminalOutcome = analysisOutcome,
             )
-            if (!summary.ownerStillValid || !isOwnerValid(requireSelectionSettled = true)) return@launch
+            if (!summary.ownerStillValid || !isOwnerValid()) return@launch
 
             val finalApplied = summary.applied
             if (finalApplied == null) {
