@@ -3,7 +3,7 @@ package com.nuvio.tv.ui.screens.player.autosync
 import android.os.SystemClock
 import androidx.media3.common.C
 import com.nuvio.tv.ui.screens.player.BdavAutoSyncSources
-import com.nuvio.tv.ui.screens.player.SubtitleEpisode
+import com.nuvio.tv.core.player.SubtitleEpisode
 import com.nuvio.tv.ui.screens.player.SubtitleSyncCue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -111,6 +111,8 @@ internal object AutomaticSubtitleSync {
                 eldest: MutableMap.MutableEntry<ResolvedCacheKey, AutoSyncResolvedTimeline>?,
             ): Boolean = size > MAX_RESOLVED_CACHE_ENTRIES
         }
+
+    internal suspend fun warmIndexedReferences(indexedTimeline: IndexedEmbeddedTimeline) {}
 
     /** Records a verified applied timeline in the content-validated reuse cache. */
     internal fun recordAppliedTimeline(
