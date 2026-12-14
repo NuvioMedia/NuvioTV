@@ -295,6 +295,7 @@ internal fun SettingsRailSearchItem(
     onTextFieldFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var isVoiceFocused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -307,12 +308,13 @@ internal fun SettingsRailSearchItem(
             SettingsMenuVoiceButton(
                 isListening = voiceSearch.isListening,
                 rmsLevel = voiceSearch.rmsLevel,
-                isSelected = isSelected,
-                suppressSelectedVisual = suppressSelectedVisual,
                 isHorizon = false,
                 focusRequester = voiceFocusRequester,
                 onFocused = onVoiceFocused,
-                onFocusChanged = onVoiceFocusChanged,
+                onFocusChanged = { focused ->
+                    isVoiceFocused = focused
+                    onVoiceFocusChanged(focused)
+                },
                 onClick = onVoiceClick
             )
         }
@@ -321,7 +323,7 @@ internal fun SettingsRailSearchItem(
             query = query,
             isEditing = isEditing,
             isSelected = isSelected,
-            suppressSelectedVisual = suppressSelectedVisual,
+            suppressSelectedVisual = suppressSelectedVisual || isVoiceFocused || voiceSearch.isListening,
             isHorizon = false,
             placeholder = stringResource(R.string.settings_search_title),
             boxFocusRequester = searchBoxFocusRequester,
@@ -359,6 +361,7 @@ internal fun SettingsTopBarSearchItem(
     onFocusedTabPositioned: ((LayoutCoordinates) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    var isVoiceFocused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier.settingsOptionRow(searchBoxFocusRequester),
         verticalAlignment = Alignment.CenterVertically,
@@ -368,12 +371,13 @@ internal fun SettingsTopBarSearchItem(
             SettingsMenuVoiceButton(
                 isListening = voiceSearch.isListening,
                 rmsLevel = voiceSearch.rmsLevel,
-                isSelected = isSelected,
-                suppressSelectedVisual = suppressSelectedVisual,
                 isHorizon = true,
                 focusRequester = voiceFocusRequester,
                 onFocused = onVoiceFocused,
-                onFocusChanged = onVoiceFocusChanged,
+                onFocusChanged = { focused ->
+                    isVoiceFocused = focused
+                    onVoiceFocusChanged(focused)
+                },
                 onClick = onVoiceClick,
                 onFocusedTabPositioned = onFocusedTabPositioned
             )
@@ -383,7 +387,7 @@ internal fun SettingsTopBarSearchItem(
             query = query,
             isEditing = isEditing,
             isSelected = isSelected,
-            suppressSelectedVisual = suppressSelectedVisual,
+            suppressSelectedVisual = suppressSelectedVisual || isVoiceFocused || voiceSearch.isListening,
             isHorizon = true,
             placeholder = stringResource(R.string.settings_search_placeholder),
             boxFocusRequester = searchBoxFocusRequester,
@@ -746,8 +750,6 @@ private fun SettingsSearchEmptyStateCard(
 private fun SettingsMenuVoiceButton(
     isListening: Boolean,
     rmsLevel: Float,
-    isSelected: Boolean,
-    suppressSelectedVisual: Boolean,
     isHorizon: Boolean,
     focusRequester: FocusRequester,
     onFocused: () -> Unit,
@@ -758,7 +760,6 @@ private fun SettingsMenuVoiceButton(
     val themeAccent = NuvioTheme.colors.Secondary
     val zen = !isHorizon && isFlatSettingsStyle()
     val buttonShape = if (zen) SettingsZenRowShape else RoundedCornerShape(SettingsPillRadius)
-    val showSelected = isSelected && !suppressSelectedVisual
     val glideIndicator = isHorizon && onFocusedTabPositioned != null
 
     var isFocused by remember { mutableStateOf(false) }
@@ -768,7 +769,6 @@ private fun SettingsMenuVoiceButton(
         targetValue = when {
             isListening -> themeAccent
             isFocused -> NuvioTheme.colors.OnSecondary
-            showSelected -> NuvioTheme.colors.TextPrimary
             else -> NuvioTheme.colors.TextSecondary
         },
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
@@ -780,7 +780,7 @@ private fun SettingsMenuVoiceButton(
         activeContainerColor = themeAccent.copy(alpha = 0.15f),
         isHorizon = isHorizon,
         zen = zen,
-        showSelected = showSelected,
+        showSelected = false,
         glideIndicator = glideIndicator
     )
     val cardBorder = menuSearchCardBorder(
@@ -788,7 +788,7 @@ private fun SettingsMenuVoiceButton(
         activeBorder = BorderStroke(NuvioTheme.spacing.xxs, themeAccent),
         isHorizon = isHorizon,
         zen = zen,
-        showSelected = showSelected,
+        showSelected = false,
         glideIndicator = glideIndicator,
         shape = buttonShape
     )
@@ -852,7 +852,7 @@ private fun SettingsMenuVoiceButton(
                     tint = when {
                         isHorizon -> horizonIconColor
                         isListening -> themeAccent
-                        isSelected || isFocused -> NuvioTheme.colors.TextPrimary
+                        isFocused -> NuvioTheme.colors.TextPrimary
                         else -> NuvioTheme.colors.TextSecondary
                     },
                     modifier = Modifier.size(if (isHorizon) 16.dp else 18.dp)
