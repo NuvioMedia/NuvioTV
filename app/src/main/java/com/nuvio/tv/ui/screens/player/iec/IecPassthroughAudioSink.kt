@@ -663,7 +663,7 @@ internal class IecPassthroughAudioSink(
     }
 
     /**
-     * The position the player restarts from after a seek. The first TrueHD unit that can start the
+     * The position the player starts or restarts from. The first TrueHD unit that can start the
      * stream (a major sync) usually lies a little past it, so the clock would start ahead of the
      * picture; [anchorTrueHd] fills that gap with filler that counts as playing time instead.
      */
@@ -678,8 +678,8 @@ internal class IecPassthroughAudioSink(
             0L
         }
         val contentStartUs = bufferPtsUs + offsetUs
-        val leadInFrames = queueTrueHdLeadIn(contentStartUs)
-        startPtsUs = contentStartUs - leadInFrames * trueHdLeadInFrameUs()
+        val (leadInFrames, leadInUs) = queueTrueHdLeadIn(contentStartUs)
+        startPtsUs = contentStartUs - leadInUs
         resetPositionUs = C.TIME_UNSET
         val deltaUs = if (firstBufferPtsUs != C.TIME_UNSET) contentStartUs - firstBufferPtsUs else 0L
         val line = "iec_anchor mode=TRUEHD bufferPts=$bufferPtsUs discardedAu=$discardedAuSinceReset " +
@@ -689,24 +689,38 @@ internal class IecPassthroughAudioSink(
         android.util.Log.i("IecPassthrough", line)
     }
 
-    private fun trueHdLeadInFrameUs(): Long {
+    private fun trueHdLeadInFrameUs(frame: ByteArray): Long {
         val track = iecTrack ?: return 0L
-        if (track.frameSizeBytes <= 0 || track.sampleRate <= 0 || fillerFrame.isEmpty()) return 0L
-        return fillerFrame.size.toLong() / track.frameSizeBytes * C.MICROS_PER_SECOND / track.sampleRate
+        if (track.frameSizeBytes <= 0 || track.sampleRate <= 0 || frame.isEmpty()) return 0L
+        return frame.size.toLong() / track.frameSizeBytes * C.MICROS_PER_SECOND / track.sampleRate
     }
 
-    /** Queues whole filler frames ahead of the first content frame so the clock starts at the reset position. */
-    private fun queueTrueHdLeadIn(contentStartUs: Long): Int {
-        if (!isKeepAliveActive || resetPositionUs == C.TIME_UNSET) return 0
+    /** The keep-alive filler once it runs; before the first start, the padding frame it starts from. */
+    private fun trueHdLeadInFrame(): ByteArray? {
+        val track = iecTrack ?: return null
+        if (fillerFrame.isNotEmpty()) return fillerFrame
+        val frame = TrueHdMatPacker.paddingOnlyFrame()
+        return if (track.payload == HbrPayload.MAT) frame else Iec61937Packer.packTrueHdInPlace(frame)
+    }
+
+    /**
+     * Queues whole filler frames ahead of the first content frame so the clock starts at the reset
+     * position: after a seek while keep-alive runs, and on the first start before the track plays.
+     */
+    private fun queueTrueHdLeadIn(contentStartUs: Long): Pair<Int, Long> {
+        val none = 0 to 0L
+        if (!keepAliveEnabled || resetPositionUs == C.TIME_UNSET) return none
+        if (!isKeepAliveActive && trackStarted) return none
+        val frame = trueHdLeadInFrame() ?: return none
         val leadUs = contentStartUs - resetPositionUs
-        val frameUs = trueHdLeadInFrameUs()
-        if (leadUs <= 0L || leadUs > MAX_TRUEHD_LEAD_IN_US || frameUs <= 0L) return 0
+        val frameUs = trueHdLeadInFrameUs(frame)
+        if (leadUs <= 0L || leadUs > MAX_TRUEHD_LEAD_IN_US || frameUs <= 0L) return none
         val frames = ((leadUs + frameUs / 2) / frameUs).toInt()
         repeat(frames) {
-            pendingFrames.add(fillerFrame.copyOf())
+            pendingFrames.add(frame.copyOf())
             sourcesOnFrame.add(0)
         }
-        return frames
+        return frames to frames * frameUs
     }
 
     private fun moveDtsCarrierIfNeeded(buffer: ByteBuffer, maxTwoChannelBytes: Int): Boolean {
@@ -1648,7 +1662,6 @@ internal class IecPassthroughAudioSink(
         leftover = ByteArray(0)
         startPtsUs = C.TIME_UNSET
         firstBufferPtsUs = C.TIME_UNSET
-        if (!keepTrack) resetPositionUs = C.TIME_UNSET
         discardedAuSinceReset = 0
         if (keepTrack) dtsDuration.clearPts() else dtsDuration.reset()
         if (!keepTrack) {

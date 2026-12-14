@@ -321,6 +321,55 @@ class IecKeepAliveTest {
     }
 
     @Test
+    fun firstStartBeforeTheFirstMajorSync_clockStartsAtTheResetPosition() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events)
+        val startPts = 30_000_000L
+        sink.flush()
+        sink.onPositionReset(startPts)
+        sink.configure(trueHdFormat(), 0, null)
+
+        val skippedUnits = 80
+        var pts = startPts
+        for (i in 0 until skippedUnits + 48) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i == skippedUnits)
+            assertTrue("unit $i", sink.handleBuffer(ByteBuffer.wrap(unit), pts, 1))
+            pts += AU_US
+        }
+        val contentStartUs = startPts + skippedUnits * AU_US
+        assertTrue(events.any { it.contains("anchorPts=$contentStartUs") && it.contains("leadInFrames=3") })
+
+        sink.play()
+        val firstContent = track.writes.indexOfFirst { !it.filler }
+        val contentByte = track.writes.take(firstContent).sumOf { it.bytes }
+        val clockStartUs = contentStartUs - 3 * 20_000L
+        track.playHead = contentByte - 3 * FRAME
+        assertEquals("the lead-in starts at the reset position", clockStartUs, sink.getCurrentPositionUs(false))
+        assertTrue(kotlin.math.abs(clockStartUs - startPts) < 10_000L)
+        track.playHead = contentByte
+        clock[0] += 60_000_000L
+        assertEquals("content plays at its own time", contentStartUs, sink.getCurrentPositionUs(false))
+    }
+
+    @Test
+    fun firstStartWithKeepAliveOff_keepsTheOldStart() {
+        val track = HeadTrack()
+        val events = mutableListOf<String>()
+        val sink = sink(track, events, keepAlive = false)
+        sink.configure(trueHdFormat(), 0, null)
+        val startPts = 30_000_000L
+        sink.onPositionReset(startPts)
+        var pts = startPts
+        for (i in 0 until 128) {
+            val unit = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i == 80)
+            sink.handleBuffer(ByteBuffer.wrap(unit), pts, 1)
+            pts += AU_US
+        }
+        assertTrue(events.any { it.contains("leadInFrames=0 clockStartPts=${startPts + 80 * AU_US}") })
+    }
+
+    @Test
     fun seekWithoutAKnownResetPosition_keepsTheOldStart() {
         val track = HeadTrack()
         val events = mutableListOf<String>()
