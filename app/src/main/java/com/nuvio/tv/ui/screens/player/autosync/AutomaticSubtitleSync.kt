@@ -138,7 +138,6 @@ internal object AutomaticSubtitleSync {
 
     suspend fun findTimelineRetime(
         sourceKey: String,
-        episode: SubtitleEpisode? = null,
         selectedSubtitleUrl: String,
         selectedSubtitleHeaders: Map<String, String>,
         selectedSubtitleBodyDeferred: Deferred<String?>? = null,
@@ -149,6 +148,7 @@ internal object AutomaticSubtitleSync {
         onNoSubtitleTracks: () -> Unit = {},
         onAnalysisOutcome: ((AutoSyncAnalysisOutcome) -> Unit)? = null,
         sourceHeaders: Map<String, String> = emptyMap(),
+        episode: SubtitleEpisode? = null,
         /** False when the player does not feed [EmbeddedSubtitleCueStore] (mpv): indexed references only. */
         allowLiveReference: Boolean = true,
         alternativesLoading: () -> Boolean = { false },
