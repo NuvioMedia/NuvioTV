@@ -14,11 +14,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import java.io.File
@@ -95,13 +97,20 @@ class ProfileDataStoreFactory @Inject constructor(
             cache.keys.filter { it.endsWith(suffix) }
         }
         for (key in keysToRemove) {
-            val scoped = synchronized(lock) { cache.remove(key) } ?: continue
+            val scoped = synchronized(lock) { cache[key] } ?: continue
             runCatching { scoped.store.edit { it.clear() } }
             // Cancel the scope so DataStore releases the file from its active-files
-            // registry. Wait for completion before any subsequent get() can create
-            // a fresh DataStore for the same path.
-            scoped.job.cancel()
-            scoped.job.join()
+            // registry. Keep the entry in `cache` until `job.join()` finishes so no
+            // concurrent `get()` can create a second DataStore for the same path.
+            withContext(NonCancellable) {
+                scoped.job.cancel()
+                scoped.job.join()
+                synchronized(lock) {
+                    if (cache[key] === scoped) {
+                        cache.remove(key)
+                    }
+                }
+            }
         }
     }
 
@@ -237,10 +246,11 @@ private class ShadowCopyDataStore(
 
     @Volatile
     private var shadowWritten = false
+    private val shadowCopyInFlight = AtomicBoolean(false)
 
     override val data: kotlinx.coroutines.flow.Flow<Preferences>
         get() = delegate.data.also {
-            if (!shadowWritten) {
+            if (!shadowWritten && shadowCopyInFlight.compareAndSet(false, true)) {
                 scope.launch(Dispatchers.IO) {
                     try {
                         val prefs = delegate.data.first()
@@ -248,7 +258,12 @@ private class ShadowCopyDataStore(
                             factory.writeShadowCopy(fileName, prefs)
                             shadowWritten = true
                         }
-                    } catch (_: Exception) { }
+                    } catch (_: Exception) {
+                    } finally {
+                        if (!shadowWritten) {
+                            shadowCopyInFlight.set(false)
+                        }
+                    }
                 }
             }
         }

@@ -471,7 +471,6 @@
     <string name="settings_layout">レイアウト</string>
     <string name="settings_content_discovery">コンテンツ &amp; ディスカバー</string>
     <string name="settings_content_discovery_subtitle">アドオン、プラグイン、カタログ、発見ソース</string>
-    <string name="settings_content_discovery_addons_subtitle">アドオン、カタログ順序、コレクションを管理</string>
     <string name="settings_content_discovery_plugins_subtitle">リポジトリとストリームプロバイダーを管理</string>
     <string name="settings_plugins">プラグイン</string>
     <string name="settings_plugins_subtitle">リポジトリとプロバイダー</string>

@@ -58,7 +58,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.qr.QrCodeGenerator
-import com.nuvio.tv.data.repository.TraktProgressService
+import com.nuvio.tv.data.trakt.TraktCachedStats
 import com.nuvio.tv.data.simkl.SIMKL_AUTOMATIC_REFRESH_INTERVAL_MINUTES
 import com.nuvio.tv.data.simkl.SimklConnectionMode
 import com.nuvio.tv.ui.components.LoadingIndicator
@@ -75,6 +75,7 @@ internal fun TraktAccountDialog(
     state: TraktUiState,
     onStartConnection: () -> Unit,
     onRetryPolling: () -> Unit,
+    onSync: () -> Unit,
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -99,6 +100,7 @@ internal fun TraktAccountDialog(
                 errorMessage = state.errorMessage,
                 isLoading = state.isLoading,
                 onDisconnect = onDisconnect,
+                onSync = onSync,
                 tokenRefreshText = state.tokenExpiresAtMillis?.let { expiresAt ->
                     stringResource(
                         R.string.trakt_token_refreshes,
@@ -490,7 +492,7 @@ internal fun ConnectedTrackingAccountContent(
     onDisconnect: () -> Unit,
     onSync: (() -> Unit)? = null,
     tokenRefreshText: String? = null,
-    stats: TraktProgressService.TraktCachedStats? = null,
+    stats: TraktCachedStats? = null,
     isStatsLoading: Boolean = false,
     onVisit: (() -> Unit)? = null,
     onInfo: (() -> Unit)? = null
@@ -844,7 +846,7 @@ private fun TrackingDialogBrand.cardBrush(): Brush = when (this) {
 
 @Composable
 private fun TraktConnectedStatsStrip(
-    stats: TraktProgressService.TraktCachedStats?,
+    stats: TraktCachedStats?,
     isLoading: Boolean
 ) {
     val values = if (isLoading) {

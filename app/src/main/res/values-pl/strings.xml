@@ -80,6 +80,7 @@
 
     <!-- MetaDetailsViewModel -->
     <string name="detail_added_to_library">Dodano do biblioteki</string>
+    <string name="cd_in_library">W bibliotece</string>
     <string name="detail_removed_from_library">Usunięto z biblioteki</string>
     <string name="detail_episode_marked_watched">Odcinek oznaczony jako obejrzany</string>
     <string name="detail_episode_marked_unwatched">Odcinek oznaczony jako nieobejrzany</string>
@@ -558,6 +559,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Zawsze tło z logo dla poziomych plakatów</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignoruj poziomy plakat z dodatku i użyj tła z nakładką logo.</string>
+    <string name="layout_show_library_badge">Pokaż znacznik \"W bibliotece\"</string>
+    <string name="layout_show_library_badge_sub">Oznaczaj plakaty tytułów z biblioteki znacznikiem zakładki.</string>
     <string name="layout_hero_description_auto_scroll">Automatyczne przewijanie opisów</string>
     <string name="layout_hero_description_auto_scroll_sub">Powoli przewijaj długie opisy na ekranie głównym zamiast je ucinać.</string>
     <string name="web_custom_poster_title">Niestandardowe źródło plakatów</string>
@@ -3047,7 +3050,9 @@
     <!-- Content & Discovery -->
     <string name="settings_content_discovery">Treści i odkrywanie</string>
     <string name="settings_content_discovery_subtitle">Dodatki, wtyczki, katalogi i źródła odkrywania</string>
-    <string name="settings_content_discovery_addons_subtitle">Zarządzaj dodatkami, kolejnością katalogów i kolekcjami</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Instaluj, usuwaj i ustawiaj kolejność dodatków</string>
+    <string name="settings_content_discovery_section_sources">Źródła</string>
+    <string name="settings_content_discovery_section_home">Ekran główny</string>
     <string name="settings_content_discovery_plugins_subtitle">Zarządzaj repozytoriami i dostawcami strumieni</string>
 
     <!-- DV7 Diagnostics -->
@@ -3576,6 +3581,27 @@
     <string name="autosync_status_no_fit">Mogą nie pasować</string>
     <string name="autosync_status_no_reference">Brak napisów w wideo</string>
     <string name="autosync_status_failed">Nieudana</string>
+    <string name="autosync_status_disabled">Wyłączona</string>
+    <string name="subtitle_sync_panel_title">Synchronizacja napisów</string>
+    <string name="subtitle_sync_force_audio">Synchronizuj z dźwiękiem</string>
+    <string name="subtitle_sync_force_audio_desc">Pomija napisy w wideo i dopasowuje te napisy do dialogów</string>
+    <string name="subtitle_sync_use_embedded">Synchronizuj z napisami w wideo</string>
+    <string name="subtitle_sync_use_embedded_desc">Wraca do czasu dopasowanego do napisów w wideo</string>
+    <string name="subtitle_sync_disable">Wyłącz automatyczną synchronizację</string>
+    <string name="subtitle_sync_disable_desc">Pokazuje te napisy z ich oryginalnym czasem</string>
+    <string name="subtitle_sync_enable">Włącz automatyczną synchronizację</string>
+    <string name="subtitle_sync_enable_desc">Synchronizuje te napisy ponownie</string>
+    <string name="subtitle_sync_stat_source">Dopasowano do</string>
+    <string name="subtitle_sync_source_embedded">Napisów w wideo</string>
+    <string name="subtitle_sync_source_audio">Dźwięku</string>
+    <string name="subtitle_sync_stat_offset">Aktualne przesunięcie</string>
+    <string name="subtitle_sync_stat_offset_kept">Zmierzone przesunięcie (niezastosowane)</string>
+    <string name="subtitle_sync_stat_speed">Korekta tempa</string>
+    <string name="subtitle_sync_stat_segments">Fragmenty o różnym przesunięciu</string>
+    <string name="subtitle_sync_stat_coverage">Dopasowane kwestie</string>
+    <string name="subtitle_sync_stat_user_delay">Twoje opóźnienie</string>
+    <string name="player_subtitles_turned_on">Napisy włączone</string>
+    <string name="player_subtitles_turned_off">Napisy wyłączone</string>
 
     <string name="layout_trailer_4k">Zwiastuny 4K</string>
     <string name="layout_trailer_4k_sub">Odtwarzaj zwiastuny w rozdzielczości powyżej 1080p, gdy są dostępne. Zużywa znacznie więcej pamięci; domyślnie wyłączone na urządzeniach z 2 GB RAM lub mniej.</string>
@@ -3661,4 +3687,65 @@
     <string name="cd_emoji_option">Emoji %1$s</string>
     <string name="cd_trailer_controls">Sterowanie zwiastunem</string>
     <string name="cd_seek_bar">Pasek przewijania</string>
+
+    <string name="episodes_cd_rewatched">Obejrzane ponownie</string>
+    <string name="episodes_mark_rewatched">Oznacz jako obejrzane ponownie</string>
+    <string name="episodes_mark_not_rewatched">Oznacz jako nieobejrzane ponownie</string>
+    <string name="detail_episode_marked_rewatched">Odcinek oznaczono jako obejrzany ponownie</string>
+    <string name="detail_episode_marked_not_rewatched">Odcinek oznaczono jako nieobejrzany ponownie</string>
+    <string name="detail_rewatch_too_soon">Simkl nie zapisał tego ponownego obejrzenia: odcinek obejrzano mniej niż 48 godzin temu.</string>
+    <string name="detail_rewatch_not_recorded">Simkl nie zapisał tego ponownego obejrzenia.</string>
+    <string name="settings_tracking_completion_title">Próg obejrzenia</string>
+    <string name="settings_tracking_completion_subtitle">Procent odtworzenia wymagany, aby oznaczyć tytuł jako obejrzany. Znaczniki napisów końcowych mają pierwszeństwo, jeśli są dostępne.</string>
+    <string name="settings_tracking_completion_value">%1$s%%</string>
+    <string name="settings_tracking_rewatch_title">Zapisuj ponowne obejrzenia</string>
+    <string name="settings_tracking_rewatch_subtitle">Zapisuje ponowne obejrzenia tytułów ukończonych ponad 2 dni temu jako osobne sesje w Simkl i śledzi trwające serie w Kontynuuj oglądanie.</string>
+    <string name="settings_tracking_rewatch_dialog_title">Zapisuj ponowne obejrzenia</string>
+    <string name="settings_tracking_rewatch_dialog_subtitle">Sesje ponownego obejrzenia wymagają Simkl PRO albo VIP i powstają tylko dla tytułów, które już ukończono.</string>
+    <string name="settings_tracking_rewatch_off">Wyłączone</string>
+    <string name="settings_tracking_rewatch_off_subtitle">Nie zapisuje ponownych obejrzeń w Simkl ani nie pokazuje trwających sesji w Kontynuuj oglądanie.</string>
+    <string name="settings_tracking_rewatch_semi">Półautomatycznie</string>
+    <string name="settings_tracking_rewatch_semi_subtitle">Pyta raz przed rozpoczęciem nowej sesji ponownego obejrzenia. Gdy jest aktywna, pozostałe odcinki serii zapisują się automatycznie.</string>
+    <string name="settings_tracking_rewatch_automatic">Automatycznie</string>
+    <string name="settings_tracking_rewatch_automatic_subtitle">Samoczynnie rozpoczyna sesję ponownego obejrzenia i zapisuje ponowne obejrzenia, gdy odtwarzasz ukończony tytuł.</string>
+    <string name="settings_tracking_rewatch_pro_title">Zapisywanie ponownych obejrzeń wymaga Simkl PRO albo VIP.</string>
+    <string name="settings_tracking_rewatch_pro_description">Simkl zapisuje ponowne obejrzenia tylko na kontach Pro albo VIP. Sesje już obecne na koncie Simkl zostają, nawet gdy plan się zmieni.</string>
+    <string name="settings_tracking_rewatch_pro_upgrade">Ulepsz</string>
+    <string name="settings_tracking_rewatch_pro_not_now">Nie teraz</string>
+    <string name="rewatch_prompt_title">Ten tytuł jest już ukończony.</string>
+    <string name="rewatch_prompt_subtitle">Rozpocząć sesję ponownego obejrzenia w Simkl?</string>
+    <string name="rewatch_prompt_confirm">Tak</string>
+    <string name="rewatch_prompt_dismiss">Nie</string>
+    <string name="settings_usenet_subtitle">Dostawcy, indeksery, odtwarzanie i diagnostyka</string>
+    <string name="audio_zero_dovi_l5_title">Ignoruj metadane letterboxu Dolby Vision (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">Zeruje przesunięcia aktywnego obszaru Dolby Vision L5 podczas odtwarzania. Usuwa ciemniejsze lub półprzezroczyste pasy wzdłuż krawędzi letterboxu w plikach z uszkodzonymi metadanymi L5.</string>
+    <string name="debrid_format_server_results">Użyj dla serwerów multimediów</string>
+    <string name="debrid_format_server_results_description">Pokazuje wyniki serwerów multimediów tymi szablonami zamiast zwykłych szczegółów.</string>
+    <string name="player_play_without_audio">Odtwarzaj mimo to bez dźwięku</string>
+    <string name="player_audio_unavailable_hint">Ścieżki dźwiękowej tego strumienia nie da się odszyfrować, bo brakuje klucza DRM. Wideo można nadal oglądać bez dźwięku.</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
+    <string name="cast_detail_filter_all">Wszystkie</string>
+    <string name="update_optimized_install_title">Aplikacja zamyka się podczas tej aktualizacji</string>
+    <string name="update_optimized_install_message">Przy włączonych zoptymalizowanych instalacjach aplikacja zamyka się, gdy Android instaluje i optymalizuje aktualizację, i nie da się jej otworzyć, dopóki to się nie skończy. Może to zająć około minuty. To normalne: poczekaj, a potem otwórz aplikację ponownie.</string>
+    <string name="update_optimized_install_message_reopens">Przy włączonych zoptymalizowanych instalacjach aplikacja zamyka się, gdy Android instaluje i optymalizuje aktualizację, i nie da się jej otworzyć, dopóki to się nie skończy. Może to zająć około minuty. To normalne: aplikacja otworzy się sama, gdy skończy.</string>
+    <string name="update_use_system_installer">Użyj instalatora Androida bez optymalizacji</string>
+    <string name="web_debrid_preset_detailed">Szablon szczegółowy</string>
+    <string name="player_finding_next_stream">Szukanie następnego strumienia…</string>
+    <string name="player_trying_next_stream">Próba następnego strumienia (próba %1$d)…</string>
+    <string name="player_stream_fallback_exhausted">Brak kolejnych działających strumieni. Wybierz inne źródło albo spróbuj ponownie.</string>
+    <string name="usenet_builtin_addon_title">Wbudowany Usenet</string>
+    <string name="usenet_builtin_addon_desc">Wyniki z własnych dostawców NNTP i indekserów Newznab. Przesuń, aby wybrać, gdzie są wyświetlane.</string>
+    <string name="usenet_fallback">Automatyczny zapas Usenet</string>
+    <string name="usenet_fallback_description">Gdy strumień Usenet zawiedzie, próbuj kolejnych źródeł Usenet aż do ustawionego limitu prób. Torrenty i inne strumienie nigdy nie przełączają się automatycznie.</string>
+    <string name="player_disc_titles">Tytuły płyty</string>
+    <string name="player_disc_title_feature">Film · %1$d min</string>
+    <string name="player_disc_title_extra">Dodatkowy · %1$d min</string>
+    <string name="player_disc_title_subtitles">Napisy %1$s</string>
+    <string name="player_disc_title_failed">Nie udało się odtworzyć tego tytułu</string>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d klip</item>
+        <item quantity="few">%d klipy</item>
+        <item quantity="many">%d klipów</item>
+        <item quantity="other">%d klipu</item>
+    </plurals>
 </resources>

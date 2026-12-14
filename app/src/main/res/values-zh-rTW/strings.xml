@@ -452,7 +452,6 @@
     <string name="settings_layout">佈局</string>
     <string name="settings_content_discovery">內容與探索</string>
     <string name="settings_content_discovery_subtitle">擴充套件、外掛、目錄與探索來源</string>
-    <string name="settings_content_discovery_addons_subtitle">管理擴充套件、目錄順序和收藏</string>
     <string name="settings_content_discovery_plugins_subtitle">管理倉庫和串流提供者</string>
     <string name="settings_plugins">外掛</string>
     <string name="settings_plugins_subtitle">倉庫與提供者</string>

@@ -474,7 +474,6 @@
     <string name="settings_layout">Diseño</string>
     <string name="settings_content_discovery">Contenido &amp; descubrimiento</string>
     <string name="settings_content_discovery_subtitle">Complementos, catálogos y fuentes de descubrimiento</string>
-    <string name="settings_content_discovery_addons_subtitle">Administra complementos, orden de catálogos y colecciones</string>
     <string name="settings_content_discovery_plugins_subtitle">Administra repositorios y proveedores de transmisión</string>
     <string name="settings_plugins">Complementos</string>
     <string name="settings_plugins_subtitle">Repositorios y proveedores</string>

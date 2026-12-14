@@ -452,7 +452,6 @@
     <string name="settings_layout">布局</string>
     <string name="settings_content_discovery">内容与发现</string>
     <string name="settings_content_discovery_subtitle">扩展、插件、目录与发现来源</string>
-    <string name="settings_content_discovery_addons_subtitle">管理扩展、目录顺序和收藏</string>
     <string name="settings_content_discovery_plugins_subtitle">管理仓库和流提供者</string>
     <string name="settings_plugins">插件</string>
     <string name="settings_plugins_subtitle">仓库与提供者</string>

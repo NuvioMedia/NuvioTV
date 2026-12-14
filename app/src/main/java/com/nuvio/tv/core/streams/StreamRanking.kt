@@ -137,6 +137,9 @@ data class StreamRankingFacts(
     }
 }
 
+// The case-sensitive iTunes source tag can appear alongside a separate Italian language tag.
+internal val ITUNES_SOURCE_TAG = Regex("(?<![A-Za-z0-9])iT(?![A-Za-z0-9])")
+
 /**
  * Its own fixed patterns run on java.util.regex, native on Android and about twice as fast as RE2J
  * for them; they stay linear in the bounded title, since none nests or leaves open a quantifier.
@@ -146,7 +149,7 @@ data class StreamRankingFacts(
 private object StreamReleaseParser {
     private fun pattern(value: String) = NativePattern.compile(value, NativePattern.CASE_INSENSITIVE)
     private fun token(value: String) = pattern("(?:^|[^a-z0-9])(?:$value)(?:\\z|[^a-z0-9])")
-    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360)p?(?:\\z|[^0-9])")
+    private val resolution = pattern("(?:^|[^0-9])(2160|1440|1080|720|576|480|360|240|144)p?(?:\\z|[^0-9])")
     private val uhd = token("4k|uhd")
     private val remux = token("remux")
     private val bluray = token("blu[ ._-]?ray|b[dr]rip|bdremux|b[dr]mv")
@@ -181,7 +184,10 @@ private object StreamReleaseParser {
         "dual" to token("dual|dual[ ._-]?audio")
     )
     private fun NativePattern.has(text: String) = matcher(text).find()
-    fun languages(title: String): Set<String> = languagePatterns.filterValues { it.has(title) }.keys.toSet()
+    fun languages(title: String): Set<String> {
+        val languageTitle = ITUNES_SOURCE_TAG.replace(title, " ")
+        return languagePatterns.filterValues { it.has(languageTitle) }.keys.toSet()
+    }
     fun parse(title: String): StreamRankingFacts {
         // Bound custom/indexer input before applying even linear-time matchers.
         val text = extension.matcher(title.take(2048)).replaceFirst("")
@@ -289,7 +295,8 @@ class StreamRankingEngine(val profile: StreamRankingProfile) {
     private val scoring = rules.filter { it.source.action == StreamRankingAction.BOOST }
     private val filtering = rules.filter { it.source.action != StreamRankingAction.BOOST }
 
-    fun <T> rank(candidates: List<StreamRankingCandidate<T>>, now: Long = System.currentTimeMillis()): List<StreamRankingResult<T>> {
+    fun <T> rank(candidates: List<StreamRankingCandidate<T>>, now: Long = System.currentTimeMillis(),
+        preference: Comparator<T>? = null): List<StreamRankingResult<T>> {
         var accepted = candidates
         for (rule in filtering) {
             val filtered = accepted.filter {
@@ -298,6 +305,10 @@ class StreamRankingEngine(val profile: StreamRankingProfile) {
             if (rule.source.minimumRemaining == 0 || filtered.count { it.reliability < 2 } >= rule.source.minimumRemaining) accepted = filtered
         }
         data class Ranked<T>(val result: StreamRankingResult<T>, val keys: Map<StreamRankingKey, Double?>)
+        val priority = Comparator<StreamRankingCandidate<T>> { a, b ->
+            val reliability = a.reliability.compareTo(b.reliability)
+            if (reliability != 0) reliability else preference?.compare(a.value, b.value) ?: 0
+        }
         val ranked = accepted.map { candidate ->
             val facts = candidate.facts
             val matching = scoring.filter { it.matches(facts, now) }
@@ -318,7 +329,7 @@ class StreamRankingEngine(val profile: StreamRankingProfile) {
             )
             Ranked(StreamRankingResult(candidate, score, profile.tiers.getOrNull(tier)?.name, matching.map { it.source.name }), keys)
         }.sortedWith { left, right ->
-            var compared = left.result.candidate.reliability.compareTo(right.result.candidate.reliability)
+            var compared = priority.compare(left.result.candidate, right.result.candidate)
             for (sort in profile.sort) {
                 if (compared != 0) break
                 val a = left.keys[sort.key]
@@ -342,7 +353,7 @@ class StreamRankingEngine(val profile: StreamRankingProfile) {
             if (count < profile.topPerBucket) leaders += it else overflow += it.copy(overflow = true)
         }
         // Reliability is authoritative even when adding variety; known dead releases cannot jump the queue.
-        return (leaders + overflow).sortedBy { it.candidate.reliability }
+        return (leaders + overflow).sortedWith { a, b -> priority.compare(a.candidate, b.candidate) }
     }
 
     companion object {

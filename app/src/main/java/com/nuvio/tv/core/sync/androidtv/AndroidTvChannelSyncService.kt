@@ -8,6 +8,7 @@ import com.nuvio.tv.core.poster.withCustomPosterArt
 import com.nuvio.tv.core.recommendations.TvRecommendationManager
 import com.nuvio.tv.data.local.CachedInProgressItem
 import com.nuvio.tv.data.local.CachedNextUpItem
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
@@ -48,19 +49,20 @@ class AndroidTvChannelSyncService @Inject constructor(
     private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val traktSettingsDataStore: TraktSettingsDataStore,
-    private val tvRecommendationManager: TvRecommendationManager
+    private val tvRecommendationManager: TvRecommendationManager,
+    private val profileManager: ProfileManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @OptIn(FlowPreview::class)
     fun start() {
-        if (!manager.isSupported()) {
-            Log.d(TAG, "Non-leanback device; channel sync skipped")
-            return
-        }
-        TvChannelRefreshJobService.cancelPeriodic(context)
-
         scope.launch {
+            if (!manager.isSupported()) {
+                Log.d(TAG, "Non-leanback device; channel sync skipped")
+                return@launch
+            }
+            TvChannelRefreshJobService.cancelPeriodic(context)
+
             // Observe cache snapshot updates and settings changes to trigger reconciliation.
             // snapshotVersion bumps every time the CW pipeline writes new data to disk cache.
             // We drop the initial value (0) to avoid reconciling with stale disk cache before
@@ -86,6 +88,12 @@ class AndroidTvChannelSyncService @Inject constructor(
      * Called both from the live observer and from [TvChannelRefreshJobService].
      */
     suspend fun reconcileFromCache(settings: ChannelSettingsSnapshot? = null) {
+        // Both snapshots of one profile: a switch between the two reads would mix two profiles' rows.
+        // The boot job runs this in a cold process, where the active profile is the default 1 until
+        // the persisted one is resolved. The settings below follow the active profile, so they are
+        // read after that too.
+        profileManager.activeProfileReady.first { it }
+        val profileId = profileManager.activeProfileId.value
         val resolvedSettings = settings ?: run {
             val daysCap = traktSettingsDataStore.continueWatchingDaysCap.first()
             val dismissed = traktSettingsDataStore.dismissedNextUpKeys.first()
@@ -93,9 +101,9 @@ class AndroidTvChannelSyncService @Inject constructor(
             ChannelSettingsSnapshot(daysCap, dismissed, useEpisodeThumbnails)
         }
 
-        val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot() }
+        val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot(profileId) }
             .getOrDefault(emptyList())
-        val nextUpItems = runCatching { cwEnrichmentCache.getNextUpSnapshot() }
+        val nextUpItems = runCatching { cwEnrichmentCache.getNextUpSnapshot(profileId) }
             .getOrDefault(emptyList())
 
         val posterPattern = patternForScreen(

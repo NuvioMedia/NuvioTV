@@ -725,7 +725,8 @@ internal fun episodeOverlayBackdropRequest(
         .crossfade(true)
         .size(width = widthPx, height = heightPx)
         .apply {
-            if (blur) transformations(BlurTransformation())
+            // The decode size above already shrinks the backdrop for blurring.
+            if (blur) transformations(BlurTransformation(downscale = 1))
         }
         .build()
 }

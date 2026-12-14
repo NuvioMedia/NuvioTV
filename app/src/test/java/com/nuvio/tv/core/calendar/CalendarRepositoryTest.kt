@@ -1,10 +1,13 @@
 package com.nuvio.tv.core.calendar
 
 import android.content.Context
+import com.nuvio.tv.cachedNextUp
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
+import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.remote.supabase.CalendarRemoteSeries
 import com.nuvio.tv.data.remote.supabase.SupabaseCalendarRemoteDataSource
 import com.nuvio.tv.domain.model.AuthState
@@ -20,13 +23,17 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -179,6 +186,37 @@ class CalendarRepositoryTest {
         assertEquals(listOf("tt1"), fetched.toList())
     }
 
+    @Test
+    fun `after a switch the calendar pairs the new profile's stored rows with its own Next Up rows`() = runBlocking {
+        // More followed series than the target limit so the first two stay only via CW or calendar.
+        val libraryIds = (0 until CALENDAR_MAX_TARGETS + 2).map { "tt%07d".format(it) }
+        val (p1CwId, p2CalId) = libraryIds[0] to libraryIds[1]
+        val activeProfile = MutableStateFlow(1)
+        val nowMs = System.currentTimeMillis()
+        newStore().write(
+            "user_p2",
+            CalendarSnapshot(listOf(CalendarSeries(p2CalId, "series", episodes = listOf(CalendarEpisode("$p2CalId:1:1", 1, 1, "Pilot", upcomingRelease())), fetchedAt = nowMs, nextRefreshAt = nowMs + 86_400_000L)))
+        )
+        val p1NextUp = listOf(cachedNextUp(p1CwId, season = 2, episode = 1, episodeTitle = null, hasAired = false))
+        val cwCache = mockk<ContinueWatchingEnrichmentCache> {
+            every { snapshotVersion } returns MutableStateFlow(1)
+            coEvery { getNextUpSnapshot() } answers { if (activeProfile.value == 1) p1NextUp else emptyList() }
+            coEvery { getNextUpSnapshot(1) } returns p1NextUp
+            coEvery { getNextUpSnapshot(2) } returns emptyList()
+        }
+        val repository = newRepository(libraryIds, activeProfile, cwCache)
+        val latest = MutableStateFlow<List<String>>(emptyList())
+        val collector = launch(Dispatchers.IO) { repository.targets.collect { latest.value = it.map { s -> s.contentId } } }
+        try {
+            withTimeout(5_000) { latest.first { p1CwId in it } }
+            activeProfile.value = 2
+            val afterSwitch = withTimeout(5_000) { latest.first { p2CalId in it } }
+            assertFalse(p1CwId in afterSwitch)
+        } finally {
+            collector.cancelAndJoin()
+        }
+    }
+
     private suspend fun refreshAndWait(repository: CalendarRepository, runs: Int) {
         repository.refresh()
         withTimeout(5_000) { repository.completedRefreshes.first { it >= runs } }
@@ -189,9 +227,16 @@ class CalendarRepositoryTest {
         return CalendarStore(context)
     }
 
-    private fun newRepository(libraryIds: List<String>): CalendarRepository {
+    private fun newRepository(
+        libraryIds: List<String>,
+        activeProfile: MutableStateFlow<Int> = MutableStateFlow(1),
+        cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk {
+            every { snapshotVersion } returns MutableStateFlow(0)
+            coEvery { getNextUpSnapshot(any()) } returns emptyList()
+        }
+    ): CalendarRepository {
         val authManager = mockk<AuthManager> { every { authState } returns this@CalendarRepositoryTest.authState }
-        val profileManager = mockk<ProfileManager> { every { activeProfileId } returns MutableStateFlow(1) }
+        val profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
         val libraryRepository = mockk<LibraryRepository> {
             every { libraryItems } returns flowOf(libraryIds.mapIndexed { index, id -> libraryEntry(id, index.toLong()) })
         }
@@ -211,10 +256,7 @@ class CalendarRepositoryTest {
             profileManager = profileManager,
             libraryRepository = libraryRepository,
             watchProgressRepository = watchProgressRepository,
-            cwEnrichmentCache = mockk {
-                every { snapshotVersion } returns MutableStateFlow(0)
-                coEvery { getNextUpSnapshot() } returns emptyList()
-            }
+            cwEnrichmentCache = cwEnrichmentCache
         )
     }
 

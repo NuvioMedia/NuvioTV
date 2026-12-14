@@ -166,6 +166,49 @@ class PlayerNextEpisodeRulesTest {
         assertFalse(shouldShow(positionMs = 25 * 60_000L, durationMs = 0L))
     }
 
+    // IntroDB timestamps from a longer release can start after a shorter file ends
+    // (25 fps cut, 4% shorter): outro at 2506-2531 s, file of 2428 s.
+    private val outroAfterFileEnd = listOf(outro(startSec = 2_506.0, endSec = 2_531.0))
+
+    private fun shouldShowWithOutro(
+        positionMs: Long,
+        durationMs: Long,
+        mode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.MINUTES_BEFORE_END,
+        percent: Float = 99f
+    ) = shouldShow(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        skipIntervals = outroAfterFileEnd,
+        mode = mode,
+        percent = percent,
+        minutesBeforeEnd = 1f
+    )
+
+    @Test
+    fun `an outro starting after the end of the file falls back to the percentage threshold`() {
+        val mode = NextEpisodeThresholdMode.PERCENTAGE
+        // 99% of 2428 s is 2403.72 s.
+        assertFalse(shouldShowWithOutro(positionMs = 2_403_000L, durationMs = 2_428_000L, mode = mode))
+        assertTrue(shouldShowWithOutro(positionMs = 2_404_000L, durationMs = 2_428_000L, mode = mode))
+    }
+
+    @Test
+    fun `an outro starting after the end of the file falls back to the minutes threshold`() {
+        assertFalse(shouldShowWithOutro(positionMs = 2_367_000L, durationMs = 2_428_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_368_000L, durationMs = 2_428_000L))
+    }
+
+    @Test
+    fun `an outro ending near the file end still fires at the outro start`() {
+        assertFalse(shouldShowWithOutro(positionMs = 2_505_000L, durationMs = 2_533_000L))
+        assertTrue(shouldShowWithOutro(positionMs = 2_506_000L, durationMs = 2_533_000L))
+    }
+
+    @Test
+    fun `a short heuristic tail after an outro shows no card`() {
+        assertFalse(shouldShowWithOutro(positionMs = 2_540_000L, durationMs = 2_550_000L))
+    }
+
     private fun awayFromEnd(positionMs: Long, durationMs: Long) =
         PlayerNextEpisodeRules.isAwayFromEnd(
             positionMs = positionMs,

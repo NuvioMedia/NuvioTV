@@ -143,6 +143,14 @@
     <string name="cw_new_episode">Nieuwe aflevering</string>
     <string name="cw_new_episode_short">Nieuw</string>
     <string name="cw_new_season">Nieuw seizoen</string>
+    <string name="cw_premiere">Première</string>
+    <string name="cw_premiere_date">Première op %1$s</string>
+    <string name="cw_premiere_today">Première vandaag</string>
+    <string name="cw_premiere_tomorrow">Première morgen</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Première over %d dag</item>
+        <item quantity="other">Première over %d dagen</item>
+    </plurals>
     <string name="cw_resume">Hervatten</string>
     <string name="cw_percent_watched">%1$d%% bekeken</string>
     <string name="cw_hours_min_left">%1$du %2$dm resterend</string>
@@ -208,6 +216,7 @@
     <string name="episodes_season_actions">Seizoensacties</string>
 
     <string name="detail_added_to_library">Toegevoegd aan bibliotheek</string>
+    <string name="cd_in_library">In bibliotheek</string>
     <string name="detail_removed_from_library">Verwijderd uit bibliotheek</string>
     <string name="detail_episode_marked_watched">Aflevering gemarkeerd als bekeken</string>
     <string name="detail_episode_marked_unwatched">Aflevering gemarkeerd als onbekeken</string>
@@ -480,7 +489,9 @@
     <string name="settings_layout">Indeling</string>
     <string name="settings_content_discovery">Inhoud &amp; ontdekken</string>
     <string name="settings_content_discovery_subtitle">Add-ons, plug-ins, catalogi en ontdekkingsbronnen</string>
-    <string name="settings_content_discovery_addons_subtitle">Beheer add-ons, catalogusvolgorde en collecties</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Installeer, verwijder en orden je add-ons</string>
+    <string name="settings_content_discovery_section_sources">Bronnen</string>
+    <string name="settings_content_discovery_section_home">Home</string>
     <string name="settings_content_discovery_plugins_subtitle">Beheer repositories en streamproviders</string>
     <string name="settings_plugins">Plug-ins</string>
     <string name="settings_plugins_subtitle">Repositories en providers</string>
@@ -859,6 +870,7 @@
     <string name="audio_trailer_section">Trailer</string>
     <string name="audio_autoplay_trailers">Trailers automatisch afspelen</string>
     <string name="audio_autoplay_trailers_sub">Speel trailers automatisch af op het detailscherm en na afloop van een film of aflevering</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Speel trailers automatisch af op het detailscherm en na afloop van een film of aflevering. Vereist een meta-add-on die directe trailerstreams levert; YouTube-trailers worden in deze versie niet ondersteund.</string>
     <string name="audio_trailer_delay">Trailervertraging</string>
     <string name="audio_section">Audio</string>
     <string name="audio_lang_default">Standaard (mediabestand)</string>
@@ -1090,6 +1102,8 @@
     <string name="layout_section_custom_poster_desc">Gebruik illustraties van een externe posterservice.</string>
     <string name="layout_collapse_sidebar">Zijbalk inklappen</string>
     <string name="layout_collapse_sidebar_sub">Verberg de zijbalk standaard; toon bij focus.</string>
+    <string name="layout_hide_calendar">Kalender verbergen</string>
+    <string name="layout_hide_calendar_sub">Verwijder Kalender uit de zijbalk.</string>
     <string name="layout_hide_floating_pill">Zwevende pil verbergen</string>
     <string name="layout_hide_floating_pill_sub">Verberg de zwevende navigatie-indicator op het startscherm.</string>
     <string name="layout_modern_sidebar">Moderne zijbalk</string>
@@ -1137,6 +1151,8 @@
     <string name="layout_cw_enabled_sub">Toon de rij Verder kijken op het startscherm.</string>
     <string name="layout_use_episode_thumbnails_cw">Afleveringsminiaturen in Verder kijken gebruiken</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Gebruik afleveringsminiaturen als standaardafbeelding. Als dit uitstaat, wordt de achtergrondafbeelding gebruikt.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Afleveringsminiaturen in de kalender gebruiken</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Posterkaarten tonen geen afleveringsminiaturen, dus dit geldt alleen voor de afleveringskalender. Als dit uitstaat, wordt de achtergrondafbeelding gebruikt.</string>
     <string name="layout_season_posters">Seizoensposters</string>
     <string name="layout_season_posters_sub">Toon seizoenen als posters in plaats van teksttabbladen, indien beschikbaar.</string>
     <string name="layout_blur_unwatched">Onbekeken afleveringen vervagen</string>
@@ -1151,10 +1167,14 @@
     <string name="layout_episode_options_overlay_blur_desc">Gebruik de volledige schermindeling met vervaagde afleveringsillustratie.</string>
     <string name="layout_blur_cw_next_up">Onbekeken vervagen in Verder kijken</string>
     <string name="layout_blur_cw_next_up_sub">Vervaag miniaturen van onbekeken afleveringen in Verder kijken om spoilers te voorkomen.</string>
+    <string name="layout_blur_calendar">Onbekeken vervagen in de kalender</string>
+    <string name="layout_blur_calendar_sub">Posterkaarten tonen geen afleveringsminiaturen, dus dit geldt alleen voor de afleveringskalender.</string>
     <string name="layout_next_up_furthest_episode">Volgende vanaf verste aflevering</string>
     <string name="layout_next_up_furthest_episode_sub">Toon de volgende aflevering op basis van de verst bekeken aflevering. Schakel dit uit bij herkijken om in plaats daarvan de meest recent bekeken aflevering te gebruiken.</string>
     <string name="layout_show_unaired_next_up">Nog niet uitgezonden afleveringen tonen</string>
     <string name="layout_show_unaired_next_up_sub">Neem komende afleveringen op in Verder kijken voordat ze worden uitgezonden.</string>
+    <string name="layout_show_premieres_in_cw">Premières in Verder kijken tonen</string>
+    <string name="layout_show_premieres_in_cw_sub">Toon de eerste aflevering van nieuwe series uit je bibliotheek in Verder kijken.</string>
     <string name="layout_cw_card_style_card">Kaart</string>
     <string name="layout_cw_card_style_wide">Breed</string>
     <string name="layout_cw_card_style_poster">Poster</string>
@@ -1201,7 +1221,9 @@
     <string name="layout_autoplay_trailer">Trailer automatisch afspelen</string>
     <string name="layout_autoplay_trailer_expanded">Trailer automatisch afspelen in uitgevouwen kaart</string>
     <string name="layout_autoplay_trailer_sub">Speel een trailerpreview af voor inhoud met focus, indien beschikbaar.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Speel een trailerpreview af voor inhoud met focus, indien beschikbaar. Vereist een meta-add-on die directe trailerstreams levert; YouTube-trailers worden in deze versie niet ondersteund.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Speel de trailer af binnen de uitgevouwen achtergrond, indien beschikbaar.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Speel de trailer af binnen de uitgevouwen achtergrond, indien beschikbaar. Vereist een meta-add-on die directe trailerstreams levert; YouTube-trailers worden in deze versie niet ondersteund.</string>
     <string name="layout_trailer_muted">Trailer gedempt afspelen</string>
     <string name="layout_trailer_muted_sub_preview">Demp het trailergeluid tijdens de automatische preview.</string>
     <string name="layout_trailer_muted_sub_expanded">Demp het trailergeluid in uitgevouwen kaarten.</string>
@@ -1275,6 +1297,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">Tv-aanbevelingen</string>
     <string name="layout_always_show_landscape_clearlogo">Altijd achtergrond met logo voor liggende posters</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Negeer de liggende poster van de add-on en gebruik in plaats daarvan de achtergrond met een clearlogo-overlay.</string>
+    <string name="layout_show_library_badge">Badge \"In bibliotheek\" tonen</string>
+    <string name="layout_show_library_badge_sub">Markeer posters van titels in je bibliotheek met een bladwijzerbadge.</string>
     <string name="layout_hero_description_auto_scroll">Beschrijvingen automatisch scrollen</string>
     <string name="layout_hero_description_auto_scroll_sub">Scrol lange beschrijvingen op het startscherm langzaam door in plaats van ze af te kappen.</string>
     <string name="web_custom_poster_title">Aangepaste posterbron</string>
@@ -1491,6 +1515,8 @@
     <string name="debrid_formatter_configure">Web-editor openen</string>
     <string name="debrid_formatter_reset_title">Opmaak herstellen</string>
     <string name="debrid_formatter_reset_subtitle">Herstel de standaardopmaak van bronnen.</string>
+    <string name="debrid_format_server_results">Gebruiken voor mediaservers</string>
+    <string name="debrid_format_server_results_description">Toon resultaten van mediaservers met deze sjablonen in plaats van de gebruikelijke details.</string>
     <string name="debrid_formatter_qr_instruction">Scan deze QR-code met je telefoon om de instellingen van Debrid-bronnen te configureren.</string>
     <string name="settings_stream_badges_section">Fusion-stijl</string>
     <string name="settings_stream_size_badges_title">Groottelabels</string>
@@ -1972,6 +1998,8 @@
     <string name="player_error_title">Afspeelfout</string>
     <string name="player_go_back">Terug</string>
     <string name="player_switch_to_mpv">Overschakelen naar MPV-speler</string>
+    <string name="player_play_without_audio">Toch afspelen zonder audio</string>
+    <string name="player_audio_unavailable_hint">Het audiospoor van deze stream kan niet worden ontsleuteld omdat de DRM-sleutel ontbreekt. Je kunt de video nog wel zonder audio bekijken.</string>
     <string name="player_report_issue">Probleem melden</string>
     <string name="player_report_issue_sending">Afspeelrapport verzenden...</string>
     <string name="player_report_issue_sending_button">Verzenden...</string>
@@ -1999,6 +2027,7 @@
     <string name="stream_info_filename">Bestandsnaam</string>
     <string name="stream_info_size">Grootte</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Resolutie</string>
     <string name="stream_info_frame_rate">Framerate</string>
     <string name="stream_info_bitrate">Bitrate</string>
@@ -2165,6 +2194,26 @@
 
     <string name="library_syncing">Trakt-bibliotheek synchroniseren\u2026</string>
     <string name="library_title">Bibliotheek</string>
+    <string name="calendar_title">Kalender</string>
+    <string name="calendar_today">Vandaag</string>
+    <string name="calendar_tomorrow">Morgen</string>
+    <string name="calendar_yesterday">Gisteren</string>
+    <string name="calendar_updating">Bijwerken…</string>
+    <string name="calendar_empty_title">Geen komende afleveringen</string>
+    <string name="calendar_empty_subtitle">Nieuwe afleveringen van series in je bibliotheek en de series die je kijkt, verschijnen hier</string>
+    <string name="calendar_view_month">Maand</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Vorige maand</string>
+    <string name="calendar_next_month">Volgende maand</string>
+    <string name="calendar_day_empty">Geen uitzendingen</string>
+    <string name="calendar_aired">Uitgezonden</string>
+    <string name="calendar_upcoming">Aankomend</string>
+    <string name="calendar_premiere">Première</string>
+    <string name="calendar_next_airing">Volgende: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d aflevering</item>
+        <item quantity="other">%d afleveringen</item>
+    </plurals>
     <string name="library_filter_list">Lijst</string>
     <string name="library_filter_type">Type</string>
     <string name="library_filter_sort">Sorteren</string>
@@ -2544,6 +2593,7 @@
     <string name="nav_discover">Ontdekken</string>
     <string name="nav_search">Zoeken</string>
     <string name="nav_library">Bibliotheek</string>
+    <string name="nav_calendar">Kalender</string>
     <string name="nav_addons">Add-ons</string>
     <string name="nav_movies">Films</string>
     <string name="nav_series">Series</string>
@@ -3347,6 +3397,7 @@
     <string name="web_debrid_min_size_gb">Min. grootte in GB</string>
     <string name="web_debrid_max_size_gb">Max. grootte in GB</string>
     <string name="web_debrid_restore_default">Standaard herstellen</string>
+    <string name="web_debrid_preset_detailed">Uitgebreide voorinstelling</string>
     <string name="web_debrid_save_settings">Instellingen opslaan</string>
     <string name="web_debrid_status_load_error">Kon de Debrid-instellingen niet laden</string>
 
@@ -3549,6 +3600,27 @@
     <string name="autosync_status_no_fit">Komt mogelijk niet overeen</string>
     <string name="autosync_status_no_reference">Geen ingesloten ondertitels</string>
     <string name="autosync_status_failed">Mislukt</string>
+    <string name="autosync_status_disabled">Uitgeschakeld</string>
+    <string name="subtitle_sync_panel_title">Ondertitelsynchronisatie</string>
+    <string name="subtitle_sync_force_audio">Synchroniseren met audio</string>
+    <string name="subtitle_sync_force_audio_desc">Negeer de ingesloten ondertitels en stem deze ondertitel af op de dialoog</string>
+    <string name="subtitle_sync_use_embedded">Synchroniseren met ingesloten ondertitels</string>
+    <string name="subtitle_sync_use_embedded_desc">Ga terug naar de timing die is afgestemd op de ondertitels in de video</string>
+    <string name="subtitle_sync_disable">Automatische synchronisatie uitschakelen</string>
+    <string name="subtitle_sync_disable_desc">Toon deze ondertitel met de originele timing</string>
+    <string name="subtitle_sync_enable">Automatische synchronisatie inschakelen</string>
+    <string name="subtitle_sync_enable_desc">Synchroniseer deze ondertitel opnieuw</string>
+    <string name="subtitle_sync_stat_source">Gesynchroniseerd met</string>
+    <string name="subtitle_sync_source_embedded">Ingesloten ondertitels</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Huidige verschuiving</string>
+    <string name="subtitle_sync_stat_offset_kept">Gemeten verschuiving (niet toegepast)</string>
+    <string name="subtitle_sync_stat_speed">Snelheidscorrectie</string>
+    <string name="subtitle_sync_stat_segments">Delen met verschillende verschuivingen</string>
+    <string name="subtitle_sync_stat_coverage">Overeenkomende regels</string>
+    <string name="subtitle_sync_stat_user_delay">Je vertraging</string>
+    <string name="player_subtitles_turned_on">Ondertiteling aan</string>
+    <string name="player_subtitles_turned_off">Ondertiteling uit</string>
     <string name="stream_resume_from_time">Hervatten vanaf %1$s</string>
     <string name="stream_resume_from_percent">Hervatten vanaf %1$d%%</string>
     <string name="player_disc_titles">Disctitels</string>

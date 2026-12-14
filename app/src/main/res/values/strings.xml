@@ -216,6 +216,7 @@
     <string name="episodes_season_actions">Season actions</string>
 
     <string name="detail_added_to_library">Added to library</string>
+    <string name="cd_in_library">In library</string>
     <string name="detail_removed_from_library">Removed from library</string>
     <string name="detail_episode_marked_watched">Episode marked as watched</string>
     <string name="detail_episode_marked_unwatched">Episode marked as unwatched</string>
@@ -488,7 +489,9 @@
     <string name="settings_layout">Layout</string>
     <string name="settings_content_discovery">Content &amp; Discovery</string>
     <string name="settings_content_discovery_subtitle">Add-ons, plugins, catalogs, and discovery sources</string>
-    <string name="settings_content_discovery_addons_subtitle">Manage add-ons, catalog order, and collections</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Install, remove, and order your add-ons</string>
+    <string name="settings_content_discovery_section_sources">Sources</string>
+    <string name="settings_content_discovery_section_home">Home</string>
     <string name="settings_content_discovery_plugins_subtitle">Manage repositories and stream providers</string>
     <string name="settings_plugins">Plugins</string>
     <string name="settings_plugins_subtitle">Repositories and providers</string>
@@ -1316,6 +1319,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Always Backdrop with Logo for Landscape Posters</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignore landscape poster from addon and use backdrop with clearlogo overlay instead.</string>
+    <string name="layout_show_library_badge">Show \"In Library\" Badge</string>
+    <string name="layout_show_library_badge_sub">Mark posters of titles in your library with a bookmark badge.</string>
     <string name="layout_hero_description_auto_scroll">Auto-scroll Descriptions</string>
     <string name="layout_hero_description_auto_scroll_sub">Slowly scroll long descriptions on the Home screen and cast pages instead of cutting them off.</string>
     <string name="web_custom_poster_title">Custom Poster Source</string>
@@ -2015,6 +2020,8 @@
     <string name="player_error_title">Playback Error</string>
     <string name="player_go_back">Go Back</string>
     <string name="player_switch_to_mpv">Switch to MPV Player</string>
+    <string name="player_play_without_audio">Play anyway without audio</string>
+    <string name="player_audio_unavailable_hint">The audio track of this stream cannot be decrypted because its DRM key is missing. You can still watch the video without audio.</string>
     <string name="player_report_issue">Report Issue</string>
     <string name="player_report_issue_sending">Sending playback report...</string>
     <string name="player_report_issue_sending_button">Sending...</string>
@@ -3615,11 +3622,33 @@
     <string name="autosync_label_synced">Auto synced</string>
     <string name="autosync_status_title">Auto Sync Status</string>
     <string name="autosync_status_synced">Synced</string>
+    <string name="autosync_status_partial">Partially synced</string>
     <string name="autosync_status_not_needed">Not needed</string>
     <string name="autosync_status_in_progress">In progress</string>
     <string name="autosync_status_no_fit">May not match</string>
     <string name="autosync_status_no_reference">No embedded subtitles</string>
     <string name="autosync_status_failed">Failed</string>
+    <string name="autosync_status_disabled">Turned off</string>
+    <string name="subtitle_sync_panel_title">Subtitle sync</string>
+    <string name="subtitle_sync_force_audio">Sync to audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignore the embedded subtitles and match this subtitle to the dialogue</string>
+    <string name="subtitle_sync_use_embedded">Sync to embedded subtitles</string>
+    <string name="subtitle_sync_use_embedded_desc">Go back to the timing matched with the subtitles in the video</string>
+    <string name="subtitle_sync_disable">Turn off auto sync</string>
+    <string name="subtitle_sync_disable_desc">Show this subtitle with its original timing</string>
+    <string name="subtitle_sync_enable">Turn on auto sync</string>
+    <string name="subtitle_sync_enable_desc">Sync this subtitle again</string>
+    <string name="subtitle_sync_stat_source">Synced to</string>
+    <string name="subtitle_sync_source_embedded">Embedded subtitles</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Current shift</string>
+    <string name="subtitle_sync_stat_offset_kept">Measured shift (not applied)</string>
+    <string name="subtitle_sync_stat_speed">Speed correction</string>
+    <string name="subtitle_sync_stat_segments">Parts with different shifts</string>
+    <string name="subtitle_sync_stat_coverage">Matched lines</string>
+    <string name="subtitle_sync_stat_user_delay">Your delay</string>
+    <string name="player_subtitles_turned_on">Subtitles on</string>
+    <string name="player_subtitles_turned_off">Subtitles off</string>
     <string name="stream_resume_from_time">Resume from %1$s</string>
     <string name="stream_resume_from_percent">Resume from %1$d%%</string>
     <string name="player_disc_titles">Disc titles</string>
