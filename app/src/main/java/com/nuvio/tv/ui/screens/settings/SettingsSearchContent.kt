@@ -73,6 +73,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -127,9 +128,9 @@ internal fun rememberSettingsVoiceSearch(
     onQueryRecognized: (String) -> Unit
 ): SettingsVoiceSearchState {
     val context = LocalContext.current
-    val strVoiceNoSpeech = stringResource(R.string.search_voice_no_speech)
-    val strVoiceMicPermission = stringResource(R.string.search_voice_mic_permission)
-    val strVoiceFailed = stringResource(R.string.search_voice_failed)
+    val strVoiceNoSpeechState = rememberUpdatedState(stringResource(R.string.search_voice_no_speech))
+    val strVoiceMicPermissionState = rememberUpdatedState(stringResource(R.string.search_voice_mic_permission))
+    val strVoiceFailedState = rememberUpdatedState(stringResource(R.string.search_voice_failed))
     val strVoiceUnavailable = stringResource(R.string.search_voice_unavailable)
 
     var isVoiceListening by remember { mutableStateOf(false) }
@@ -138,52 +139,18 @@ internal fun rememberSettingsVoiceSearch(
         if (recognized.isNotBlank()) {
             onQueryRecognized(recognized)
         } else {
-            Toast.makeText(context, strVoiceNoSpeech, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, strVoiceNoSpeechState.value, Toast.LENGTH_SHORT).show()
         }
     }
 
     val isVoiceSearchAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
-    val speechRecognizer = remember(context, isVoiceSearchAvailable) {
-        if (isVoiceSearchAvailable) {
-            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
-        } else {
-            null
+    val recognizerHolder = remember(context, isVoiceSearchAvailable) {
+        object {
+            var instance: SpeechRecognizer? = null
         }
     }
-    val buildRecognizeIntent: () -> Intent = {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        }
-    }
-    var recordAudioPermissionGranted by remember(context) {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val requestAudioPermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        recordAudioPermissionGranted = granted
-        if (granted) {
-            isVoiceListening = true
-            runCatching {
-                speechRecognizer?.cancel()
-                speechRecognizer?.startListening(buildRecognizeIntent())
-            }.onFailure {
-                isVoiceListening = false
-                Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            Toast.makeText(context, strVoiceMicPermission, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    DisposableEffect(speechRecognizer) {
-        val listener = object : RecognitionListener {
+    val recognitionListener = remember(recognizerHolder, context) {
+        object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) {
@@ -199,13 +166,13 @@ internal fun rememberSettingsVoiceSearch(
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        Toast.makeText(context, strVoiceNoSpeech, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strVoiceNoSpeechState.value, Toast.LENGTH_SHORT).show()
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                     SpeechRecognizer.ERROR_CLIENT -> Unit
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        Toast.makeText(context, strVoiceMicPermission, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strVoiceMicPermissionState.value, Toast.LENGTH_SHORT).show()
                     else ->
-                        Toast.makeText(context, strVoiceFailed, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strVoiceFailedState.value, Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -222,27 +189,72 @@ internal fun rememberSettingsVoiceSearch(
 
             override fun onPartialResults(partialResults: Bundle?) = Unit
         }
-        speechRecognizer?.setRecognitionListener(listener)
-        onDispose {
-            speechRecognizer?.setRecognitionListener(null)
-            speechRecognizer?.destroy()
+    }
+    val buildRecognizeIntent: () -> Intent = {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
     }
-
-    val launchVoiceSearch: () -> Unit = {
-        if (!isVoiceSearchAvailable || speechRecognizer == null) {
+    val startVoiceListening: () -> Unit = {
+        val recognizer = recognizerHolder.instance
+            ?: if (isVoiceSearchAvailable) {
+                runCatching {
+                    SpeechRecognizer.createSpeechRecognizer(context).apply {
+                        setRecognitionListener(recognitionListener)
+                    }
+                }.getOrNull()?.also { recognizerHolder.instance = it }
+            } else {
+                null
+            }
+        if (recognizer == null) {
+            isVoiceListening = false
             Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
-        } else if (!recordAudioPermissionGranted) {
-            requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
         } else {
             isVoiceListening = true
             runCatching {
-                speechRecognizer.cancel()
-                speechRecognizer.startListening(buildRecognizeIntent())
+                recognizer.cancel()
+                recognizer.startListening(buildRecognizeIntent())
             }.onFailure {
                 isVoiceListening = false
                 Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+    var recordAudioPermissionGranted by remember(context) {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val requestAudioPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        recordAudioPermissionGranted = granted
+        if (granted) {
+            startVoiceListening()
+        } else {
+            Toast.makeText(context, strVoiceMicPermissionState.value, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(recognizerHolder) {
+        onDispose {
+            recognizerHolder.instance?.setRecognitionListener(null)
+            recognizerHolder.instance?.destroy()
+            recognizerHolder.instance = null
+        }
+    }
+
+    val launchVoiceSearch: () -> Unit = {
+        if (!isVoiceSearchAvailable) {
+            Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
+        } else if (!recordAudioPermissionGranted) {
+            requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            startVoiceListening()
         }
     }
 
@@ -250,7 +262,7 @@ internal fun rememberSettingsVoiceSearch(
         isVoiceSearchAvailable,
         isVoiceListening,
         voiceRmsLevel,
-        speechRecognizer,
+        recognizerHolder,
         recordAudioPermissionGranted
     ) {
         SettingsVoiceSearchState(
@@ -404,6 +416,8 @@ internal fun SettingsSearchContent(
     restoreResultKey: String? = null,
     restoreResultRequestId: Long = 0L,
     onRestoreResultFocusConsumed: () -> Unit = {},
+    onReturnToSearchInput: () -> Unit = {},
+    onHasFocusableContentChanged: (Boolean) -> Unit = {},
     searchViewModel: SettingsSearchViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -499,19 +513,22 @@ internal fun SettingsSearchContent(
     val recentEntries = remember(recentEntryKeys, entries) {
         recentSettingsEntries(recentKeys = recentEntryKeys, entries = entries)
     }
-    val suggestions = remember(entries) { quickSuggestionEntries(entries) }
     val showingQueryResults = query.isNotBlank()
     val showingRecentEntries = !showingQueryResults && recentEntries.isNotEmpty()
     val displayedEntries = when {
         showingQueryResults -> results
         showingRecentEntries -> recentEntries
-        else -> suggestions
+        else -> emptyList()
+    }
+    val hasFocusableContent = displayedEntries.isNotEmpty() || query.isNotEmpty()
+
+    LaunchedEffect(hasFocusableContent) {
+        onHasFocusableContentChanged(hasFocusableContent)
     }
 
     val listState = remember(normalizedQuery, showingRecentEntries) { LazyListState() }
     val clearButtonFocusRequester = remember { FocusRequester() }
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    var pendingFocusFirstAfterClearRecent by remember { mutableStateOf(false) }
 
     // Focus first result (or Clear button when empty) when moving into Results pane
     LaunchedEffect(focusFirstResultRequestId, restoreResultKey, displayedEntries, listState) {
@@ -526,17 +543,10 @@ internal fun SettingsSearchContent(
             rowFocusRequesters[firstKey]?.let { requestFocusWithRetry(it) }
         } else if (query.isNotEmpty()) {
             requestFocusWithRetry(clearButtonFocusRequester)
+        } else {
+            onReturnToSearchInput()
         }
         onFocusFirstResultConsumed()
-    }
-
-    // Move focus safely to Quick shortcuts after Clear recent removes its button
-    LaunchedEffect(pendingFocusFirstAfterClearRecent, showingRecentEntries, displayedEntries, listState) {
-        if (!pendingFocusFirstAfterClearRecent || showingRecentEntries) return@LaunchedEffect
-        pendingFocusFirstAfterClearRecent = false
-        val firstKey = displayedEntries.firstOrNull()?.key ?: return@LaunchedEffect
-        runCatching { listState.scrollToItem(0, 0) }
-        rowFocusRequesters[firstKey]?.let { requestFocusWithRetry(it) }
     }
 
     // Restore focus to the exact clicked result row when returning via Back
@@ -553,7 +563,11 @@ internal fun SettingsSearchContent(
             } else {
                 displayedEntries.firstOrNull()?.key?.let { rowFocusRequesters[it] }
             }
-            fallbackRequester?.let { runCatching { it.requestFocus() } }
+            if (fallbackRequester != null) {
+                runCatching { fallbackRequester.requestFocus() }
+            } else {
+                onReturnToSearchInput()
+            }
         }
         onRestoreResultFocusConsumed()
     }
@@ -590,8 +604,8 @@ internal fun SettingsSearchContent(
                         if (query.isNotEmpty()) {
                             onClearQuery()
                         } else {
-                            pendingFocusFirstAfterClearRecent = true
                             searchViewModel.clearRecentEntries()
+                            onReturnToSearchInput()
                         }
                     },
                     modifier = Modifier.focusRequester(clearButtonFocusRequester),
@@ -635,41 +649,22 @@ internal fun SettingsSearchContent(
         }
 
         if (showingQueryResults && results.isEmpty()) {
-            SettingsGroupCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SearchOff,
-                        contentDescription = null,
-                        tint = NuvioTheme.colors.TextTertiary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)) {
-                        Text(
-                            text = stringResource(R.string.settings_search_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NuvioTheme.colors.TextPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_search_empty_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NuvioTheme.colors.TextSecondary
-                        )
-                    }
-                }
-            }
+            SettingsSearchEmptyStateCard(
+                icon = Icons.Default.SearchOff,
+                title = stringResource(R.string.settings_search_empty_title),
+                subtitle = stringResource(R.string.settings_search_empty_subtitle)
+            )
+        } else if (!showingQueryResults && !showingRecentEntries) {
+            SettingsSearchEmptyStateCard(
+                icon = Icons.Default.Search,
+                title = stringResource(R.string.settings_search_idle_title),
+                subtitle = stringResource(R.string.settings_search_idle_subtitle)
+            )
         } else {
-            val sectionTitle = when {
-                showingQueryResults -> stringResource(R.string.settings_search_results_header, results.size)
-                showingRecentEntries -> stringResource(R.string.settings_search_recent_header)
-                else -> stringResource(R.string.settings_search_suggestions_header)
+            val sectionTitle = if (showingQueryResults) {
+                stringResource(R.string.settings_search_results_header, results.size)
+            } else {
+                stringResource(R.string.settings_search_recent_header)
             }
 
             SettingsGroupCard(
@@ -710,6 +705,44 @@ internal fun SettingsSearchContent(
 }
 
 @Composable
+private fun SettingsSearchEmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String
+) {
+    SettingsGroupCard(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = NuvioTheme.colors.TextTertiary,
+                modifier = Modifier.size(28.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NuvioTheme.colors.TextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NuvioTheme.colors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsMenuVoiceButton(
     isListening: Boolean,
     rmsLevel: Float,
@@ -731,30 +764,6 @@ private fun SettingsMenuVoiceButton(
     var isFocused by remember { mutableStateOf(false) }
     var buttonCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "settingsMenuVoicePulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "settingsMenuVoicePulseScale"
-    )
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "settingsMenuVoicePulseAlpha"
-    )
-    val animatedRms by animateFloatAsState(
-        targetValue = if (isListening) rmsLevel else 0f,
-        animationSpec = tween(100),
-        label = "settingsMenuVoiceRms"
-    )
     val horizonIconColor by animateColorAsState(
         targetValue = when {
             isListening -> themeAccent
@@ -796,23 +805,11 @@ private fun SettingsMenuVoiceButton(
         modifier = sizeModifier
     ) {
         if (isListening) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val radius = (size.minDimension / 2f) * pulseScale
-                drawCircle(
-                    color = themeAccent.copy(alpha = pulseAlpha * 0.4f),
-                    radius = radius
-                )
-            }
-        }
-        if (isListening && animatedRms > 0.01f) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val rmsRadius = (size.minDimension / 2f) * (1f + animatedRms * 0.35f)
-                drawCircle(
-                    color = themeAccent.copy(alpha = 0.25f + animatedRms * 0.25f),
-                    radius = rmsRadius,
-                    style = Stroke(width = 2.5f + animatedRms * 3f)
-                )
-            }
+            SettingsVoicePulseOverlay(
+                rmsLevel = rmsLevel,
+                accentColor = themeAccent,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
         val voiceDescription = stringResource(R.string.cd_voice_search)
@@ -861,6 +858,53 @@ private fun SettingsMenuVoiceButton(
                     modifier = Modifier.size(if (isHorizon) 16.dp else 18.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsVoicePulseOverlay(
+    rmsLevel: Float,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "settingsMenuVoicePulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "settingsMenuVoicePulseScale"
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.5f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "settingsMenuVoicePulseAlpha"
+    )
+    val animatedRms by animateFloatAsState(
+        targetValue = rmsLevel,
+        animationSpec = tween(100),
+        label = "settingsMenuVoiceRms"
+    )
+
+    Canvas(modifier = modifier) {
+        val baseRadius = size.minDimension / 2f
+        drawCircle(
+            color = accentColor.copy(alpha = pulseAlpha * 0.4f),
+            radius = baseRadius * pulseScale
+        )
+        if (animatedRms > 0.01f) {
+            drawCircle(
+                color = accentColor.copy(alpha = 0.25f + animatedRms * 0.25f),
+                radius = baseRadius * (1f + animatedRms * 0.35f),
+                style = Stroke(width = 2.5f + animatedRms * 3f)
+            )
         }
     }
 }
@@ -985,18 +1029,21 @@ private fun SettingsMenuSearchField(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = null,
-                tint = if (isHorizon) {
-                    horizonContentColor
-                } else if (isSelected || isBoxFocused || isEditing || isInputFocused) {
-                    NuvioTheme.colors.TextPrimary
-                } else {
-                    NuvioTheme.colors.TextSecondary
-                },
-                modifier = Modifier.size(if (isHorizon) 16.dp else 18.dp)
-            )
+            val showSearchIcon = isHorizon || (!isEditing && fieldValue.text.isEmpty())
+            if (showSearchIcon) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = if (isHorizon) {
+                        horizonContentColor
+                    } else if (isSelected || isBoxFocused || isEditing || isInputFocused) {
+                        NuvioTheme.colors.TextPrimary
+                    } else {
+                        NuvioTheme.colors.TextSecondary
+                    },
+                    modifier = Modifier.size(if (isHorizon) 16.dp else 18.dp)
+                )
+            }
 
             Box(modifier = Modifier.weight(1f)) {
                 BasicTextField(

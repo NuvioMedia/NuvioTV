@@ -443,8 +443,7 @@ internal data class SettingsSearchEntry(
     val categoryLabel: String,
     val sectionLabel: String = "",
     val icon: ImageVector,
-    val target: SettingsSearchTarget,
-    val isQuickSuggestion: Boolean = false
+    val target: SettingsSearchTarget
 ) {
     val breadcrumb: String = listOf(categoryLabel, sectionLabel)
         .filter { it.isNotBlank() && !it.equals(title, ignoreCase = true) }

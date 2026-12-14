@@ -975,9 +975,9 @@ private fun OptionRow(
             items = options,
             key = { _, option -> option.value }
         ) { optionIndex, option ->
-            val isAnchor = anchorKey != null && (
+            val resolvedAnchorKey = anchorKey?.takeIf {
                 option.value == selectedValue || (!hasExactOptionMatch && optionIndex == 0)
-            )
+            }
             ValueChip(
                 label = option.label,
                 isSelected = option.value == selectedValue,
@@ -985,9 +985,9 @@ private fun OptionRow(
                 modifier = Modifier
                     .then(if (optionIndex == 0) Modifier.focusRequester(firstOptionFocusRequester) else Modifier)
                     .then(
-                        if (isAnchor) {
+                        if (resolvedAnchorKey != null) {
                             Modifier.settingsSearchAnchor(
-                                anchorKey!!,
+                                resolvedAnchorKey,
                                 shape = RoundedCornerShape(SettingsPillRadius)
                             )
                         } else {

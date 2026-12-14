@@ -7,7 +7,6 @@ import com.google.gson.reflect.TypeToken
 import com.nuvio.tv.core.profile.ProfileManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -46,13 +45,13 @@ class SettingsSearchHistoryDataStore @Inject constructor(
         val normalized = entryKey.trim()
         if (normalized.isEmpty()) return
 
-        val current = recentEntryKeys.first()
-        val updated = buildList {
-            add(normalized)
-            addAll(current.filterNot { existing -> existing == normalized })
-        }.take(maxItems.coerceAtLeast(1))
-
+        val clampedMax = maxItems.coerceAtLeast(1)
         store().edit { prefs ->
+            val current = parseRecentEntryKeys(prefs[recentEntryKeysKey])
+            val updated = buildList {
+                add(normalized)
+                addAll(current.filterNot { existing -> existing == normalized })
+            }.take(clampedMax)
             prefs[recentEntryKeysKey] = gson.toJson(updated)
         }
     }

@@ -3,7 +3,6 @@ package com.nuvio.tv.ui.screens.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,8 +15,7 @@ class SettingsSearchEngineTest {
         hiddenDescription: String = "",
         technicalAliases: String = "",
         categoryLabel: String = "Settings",
-        sectionLabel: String = "",
-        isQuickSuggestion: Boolean = false
+        sectionLabel: String = ""
     ): SettingsSearchEntry = SettingsSearchEntry(
         key = key,
         title = title,
@@ -30,8 +28,7 @@ class SettingsSearchEngineTest {
         target = SettingsSearchTarget.CategoryItem(
             category = SettingsCategory.PLAYBACK,
             targetKey = key
-        ),
-        isQuickSuggestion = isQuickSuggestion
+        )
     )
 
     @Test
@@ -168,18 +165,6 @@ class SettingsSearchEngineTest {
         val second = entry(key = "second", title = "Buffer Mode", visibleSubtitle = "Same priority")
         val ordered = searchSettings("buffer", listOf(first, second))
         assertEquals(listOf("first", "second"), ordered.map { it.key })
-    }
-
-    @Test
-    fun `quickSuggestionEntries returns only marked entries in original order`() {
-        val q1 = entry(key = "q1", title = "One", isQuickSuggestion = true)
-        val normal = entry(key = "n", title = "Two", isQuickSuggestion = false)
-        val q2 = entry(key = "q2", title = "Three", isQuickSuggestion = true)
-
-        val result = quickSuggestionEntries(listOf(q1, normal, q2))
-        assertEquals(listOf("q1", "q2"), result.map { it.key })
-        assertTrue(result.all { it.isQuickSuggestion })
-        assertFalse(result.any { it.key == "n" })
     }
 
     @Test

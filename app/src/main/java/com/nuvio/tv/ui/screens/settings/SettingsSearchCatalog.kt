@@ -73,8 +73,7 @@ internal fun buildSettingsSearchEntries(
         categoryLabel: String,
         sectionLabel: String = "",
         icon: ImageVector,
-        target: SettingsSearchTarget,
-        isQuickSuggestion: Boolean = false
+        target: SettingsSearchTarget
     ) {
         entries += SettingsSearchEntry(
             key = key,
@@ -85,8 +84,7 @@ internal fun buildSettingsSearchEntries(
             categoryLabel = categoryLabel,
             sectionLabel = sectionLabel,
             icon = icon,
-            target = target,
-            isQuickSuggestion = isQuickSuggestion
+            target = target
         )
     }
 
@@ -173,8 +171,7 @@ internal fun buildSettingsSearchEntries(
             target = SettingsSearchTarget.CategoryItem(
                 category = SettingsCategory.APPEARANCE,
                 targetKey = SettingsSearchKeys.APPEARANCE_COLOR_THEME
-            ),
-            isQuickSuggestion = true
+            )
         )
         addEntry(
             key = SettingsSearchKeys.APPEARANCE_AMOLED,
@@ -306,8 +303,7 @@ internal fun buildSettingsSearchEntries(
             target = SettingsSearchTarget.CategoryItem(
                 category = SettingsCategory.APPEARANCE,
                 targetKey = SettingsSearchKeys.APPEARANCE_LANGUAGE
-            ),
-            isQuickSuggestion = true
+            )
         )
     }
 
@@ -322,8 +318,7 @@ internal fun buildSettingsSearchEntries(
             title: String,
             visibleSubtitle: String = "",
             hiddenDescription: String = "",
-            technicalAliases: String = "",
-            isQuickSuggestion: Boolean = false
+            technicalAliases: String = ""
         ) {
             if (section !in visibleLayoutSections) return
             addEntry(
@@ -339,8 +334,7 @@ internal fun buildSettingsSearchEntries(
                     category = SettingsCategory.LAYOUT,
                     targetKey = key,
                     layoutSection = section
-                ),
-                isQuickSuggestion = isQuickSuggestion
+                )
             )
         }
 
@@ -351,8 +345,7 @@ internal fun buildSettingsSearchEntries(
             title = str(LayoutSection.HOME_LAYOUT.title),
             visibleSubtitle = str(LayoutSection.HOME_LAYOUT.description),
             hiddenDescription = str(R.string.settings_search_desc_home_layout),
-            technicalAliases = "modern classic grid home screen view layout",
-            isQuickSuggestion = true
+            technicalAliases = "modern classic grid home screen view layout"
         )
         if (visibility.selectedHomeLayout == HomeLayout.MODERN) {
             addLayoutEntry(
@@ -519,8 +512,7 @@ internal fun buildSettingsSearchEntries(
             section = LayoutSection.CONTINUE_WATCHING,
             title = str(R.string.layout_cw_enabled),
             visibleSubtitle = str(R.string.layout_cw_enabled_sub),
-            technicalAliases = "continue watching resume row home",
-            isQuickSuggestion = !visibility.isEssentialMode
+            technicalAliases = "continue watching resume row home"
         )
         if (visibility.continueWatchingEnabled) {
             addLayoutEntry(
@@ -901,8 +893,7 @@ internal fun buildSettingsSearchEntries(
             technicalAliases = "stremio addons extensions install manifest torrentio",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Explore,
-            target = SettingsSearchTarget.Addons,
-            isQuickSuggestion = true
+            target = SettingsSearchTarget.Addons
         )
         addEntry(
             key = SettingsSearchKeys.DISCOVERY_MEDIA_SERVERS,
@@ -1021,8 +1012,7 @@ internal fun buildSettingsSearchEntries(
                     category = SettingsCategory.PLAYBACK,
                     targetKey = SettingsSearchKeys.ESSENTIAL_SUBTITLE_LANG,
                     lazyItemKey = "subtitles_audio"
-                ),
-                isQuickSuggestion = true
+                )
             )
             addEntry(
                 key = SettingsSearchKeys.ESSENTIAL_FORCED_SUBS,
@@ -1048,8 +1038,7 @@ internal fun buildSettingsSearchEntries(
                     category = SettingsCategory.PLAYBACK,
                     targetKey = SettingsSearchKeys.ESSENTIAL_AUDIO_LANG,
                     lazyItemKey = "subtitles_audio"
-                ),
-                isQuickSuggestion = true
+                )
             )
             addEntry(
                 key = SettingsSearchKeys.ESSENTIAL_DECODER_PRIORITY,
@@ -1076,8 +1065,7 @@ internal fun buildSettingsSearchEntries(
                 visibleSubtitle: String = "",
                 hiddenDescription: String = "",
                 technicalAliases: String = "",
-                fallbackTargetKey: String? = null,
-                isQuickSuggestion: Boolean = false
+                fallbackTargetKey: String? = null
             ) {
                 if (section !in visiblePlaybackSections) return
                 addEntry(
@@ -1094,8 +1082,7 @@ internal fun buildSettingsSearchEntries(
                         targetKey = key,
                         fallbackTargetKey = fallbackTargetKey,
                         playbackSection = section
-                    ),
-                    isQuickSuggestion = isQuickSuggestion
+                    )
                 )
             }
 
@@ -1113,8 +1100,7 @@ internal fun buildSettingsSearchEntries(
                 title = str(R.string.playback_internal_player_engine),
                 hiddenDescription = str(R.string.settings_search_desc_internal_engine),
                 technicalAliases = "exoplayer media3 mpv libmpv auto player engine",
-                fallbackTargetKey = SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER,
-                isQuickSuggestion = true
+                fallbackTargetKey = SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUTO_SWITCH_ENGINE,
@@ -1440,8 +1426,7 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.AUDIO,
                 title = str(R.string.audio_preferred_lang),
                 hiddenDescription = str(R.string.settings_search_desc_audio_preferred),
-                technicalAliases = "audio track dubbing language default original",
-                isQuickSuggestion = true
+                technicalAliases = "audio track dubbing language default original"
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUDIO_SECONDARY,
@@ -1538,8 +1523,7 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_preferred_lang),
                 hiddenDescription = str(R.string.settings_search_desc_sub_preferred),
-                technicalAliases = "subtitle captions cc language default",
-                isQuickSuggestion = true
+                technicalAliases = "subtitle captions cc language default"
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_SECONDARY,
@@ -1622,8 +1606,7 @@ internal fun buildSettingsSearchEntries(
                 title = str(R.string.sub_appearance),
                 visibleSubtitle = str(R.string.sub_appearance_desc),
                 hiddenDescription = str(R.string.settings_search_desc_sub_appearance),
-                technicalAliases = "font size bold text color opacity background corner roundness outline stroke drop shadow vertical offset position subtitles",
-                isQuickSuggestion = true
+                technicalAliases = "font size bold text color opacity background corner roundness outline stroke drop shadow vertical offset position subtitles"
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_HDR_STYLE,
@@ -1686,8 +1669,7 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.VIDEO,
                 title = str(R.string.playback_afr_mode),
                 hiddenDescription = str(R.string.settings_search_desc_afr),
-                technicalAliases = "afr auto frame rate 24p 23.976 match refresh rate hz judder",
-                isQuickSuggestion = true
+                technicalAliases = "afr auto frame rate 24p 23.976 match refresh rate hz judder"
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_VIDEO_RES_MATCH,
@@ -1702,8 +1684,7 @@ internal fun buildSettingsSearchEntries(
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.dv7_handling_title),
                     hiddenDescription = str(R.string.settings_search_desc_dv7),
-                    technicalAliases = "dolby vision profile 7 dv7 dv8.1 libdovi fel hevc fallback",
-                    isQuickSuggestion = true
+                    technicalAliases = "dolby vision profile 7 dv7 dv8.1 libdovi fel hevc fallback"
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_DV7_PRESERVE,
@@ -1967,8 +1948,7 @@ internal fun buildSettingsSearchEntries(
             target = SettingsSearchTarget.CategoryItem(
                 category = SettingsCategory.INTEGRATION,
                 integrationSection = IntegrationSettingsSection.Debrid
-            ),
-            isQuickSuggestion = true
+            )
         )
         addDebridEntry(
             key = SettingsSearchKeys.DEBRID_CLOUD_LIBRARY,
@@ -2550,8 +2530,7 @@ internal fun buildSettingsSearchEntries(
             technicalAliases: String = "",
             sectionLabel: String,
             lazyItemKey: String,
-            fallbackTargetKey: String? = null,
-            isQuickSuggestion: Boolean = false
+            fallbackTargetKey: String? = null
         ) {
             addEntry(
                 key = key,
@@ -2567,8 +2546,7 @@ internal fun buildSettingsSearchEntries(
                     targetKey = key,
                     fallbackTargetKey = fallbackTargetKey,
                     lazyItemKey = lazyItemKey
-                ),
-                isQuickSuggestion = isQuickSuggestion
+                )
             )
         }
 
@@ -2578,8 +2556,7 @@ internal fun buildSettingsSearchEntries(
             hiddenDescription = str(R.string.settings_search_desc_trakt),
             technicalAliases = "trakt scrobble sync watchlist history",
             sectionLabel = accountsSection,
-            lazyItemKey = "tracking_accounts",
-            isQuickSuggestion = true
+            lazyItemKey = "tracking_accounts"
         )
         addTrackingEntry(
             key = SettingsSearchKeys.TRACKING_SIMKL,
@@ -2697,8 +2674,7 @@ internal fun buildSettingsSearchEntries(
             technicalAliases: String = "",
             sectionLabel: String = "",
             lazyItemKey: String? = null,
-            fallbackTargetKey: String? = null,
-            isQuickSuggestion: Boolean = false
+            fallbackTargetKey: String? = null
         ) {
             addEntry(
                 key = key,
@@ -2714,8 +2690,7 @@ internal fun buildSettingsSearchEntries(
                     targetKey = key,
                     fallbackTargetKey = fallbackTargetKey,
                     lazyItemKey = lazyItemKey
-                ),
-                isQuickSuggestion = isQuickSuggestion
+                )
             )
         }
 
@@ -2725,8 +2700,7 @@ internal fun buildSettingsSearchEntries(
                 title = str(R.string.experience_mode_switch_to_advanced),
                 visibleSubtitle = str(R.string.experience_mode_switch_to_advanced_subtitle),
                 hiddenDescription = str(R.string.settings_search_desc_experience_mode),
-                technicalAliases = "full settings advanced mode unlock",
-                isQuickSuggestion = true
+                technicalAliases = "full settings advanced mode unlock"
             )
         } else {
             val expSection = str(R.string.experience_mode_group_title)
@@ -2831,8 +2805,7 @@ internal fun buildSettingsSearchEntries(
                 hiddenDescription = str(R.string.settings_search_desc_speed_test),
                 technicalAliases = "bandwidth latency fast.com internet speed test",
                 sectionLabel = netSection,
-                lazyItemKey = "network_tests",
-                isQuickSuggestion = true
+                lazyItemKey = "network_tests"
             )
             addAdvancedEntry(
                 key = SettingsSearchKeys.ADVANCED_STREAM_SPEED_TEST,

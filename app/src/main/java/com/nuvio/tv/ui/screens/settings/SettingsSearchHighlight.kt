@@ -153,31 +153,33 @@ internal fun Modifier.settingsSearchAnchor(
 
     val isPrimaryTarget = pending?.targetKey == key
     LaunchedEffect(pending?.requestId, isPrimaryTarget, canFocus, key) {
-        if (!isPrimaryTarget || pending == null) return@LaunchedEffect
+        val activePending = pending ?: return@LaunchedEffect
+        if (!isPrimaryTarget) return@LaunchedEffect
         withFrameNanos { }
         runCatching { bringIntoViewRequester.bringIntoView() }
         withFrameNanos { }
 
         if (!canFocus) {
-            controller.triggerFallback(disabledTargetKey = key, requestId = pending.requestId)
+            controller.triggerFallback(disabledTargetKey = key, requestId = activePending.requestId)
             return@LaunchedEffect
         }
 
         val deadline = System.nanoTime() + ANCHOR_FOCUS_RETRY_WINDOW_NS
         var focused = false
-        while (!focused && controller.pendingRequest?.requestId == pending.requestId && System.nanoTime() < deadline) {
+        while (!focused && controller.pendingRequest?.requestId == activePending.requestId && System.nanoTime() < deadline) {
             focused = runCatching { anchorFocusRequester.requestFocus() }.getOrDefault(false)
             if (!focused) withFrameNanos { }
         }
         if (focused) {
-            controller.markLanded(key = key, requestId = pending.requestId)
+            controller.markLanded(key = key, requestId = activePending.requestId)
         }
     }
 
     val isFallbackTarget = pending?.fallbackTargetKey == key &&
         controller.fallbackActiveRequestId == pending.requestId
     LaunchedEffect(pending?.requestId, controller.fallbackActiveRequestId, isFallbackTarget, canFocus, key) {
-        if (!isFallbackTarget || pending == null) return@LaunchedEffect
+        val activePending = pending ?: return@LaunchedEffect
+        if (!isFallbackTarget) return@LaunchedEffect
         withFrameNanos { }
         runCatching { bringIntoViewRequester.bringIntoView() }
         withFrameNanos { }
@@ -185,12 +187,12 @@ internal fun Modifier.settingsSearchAnchor(
         if (canFocus) {
             val deadline = System.nanoTime() + FALLBACK_FOCUS_RETRY_WINDOW_NS
             var focused = false
-            while (!focused && controller.pendingRequest?.requestId == pending.requestId && System.nanoTime() < deadline) {
+            while (!focused && controller.pendingRequest?.requestId == activePending.requestId && System.nanoTime() < deadline) {
                 focused = runCatching { anchorFocusRequester.requestFocus() }.getOrDefault(false)
                 if (!focused) withFrameNanos { }
             }
         }
-        controller.clearPending(pending.requestId)
+        controller.clearPending(activePending.requestId)
     }
 
     val isHighlighted = controller.highlightedKey == key

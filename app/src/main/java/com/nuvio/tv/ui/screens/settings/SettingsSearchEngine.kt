@@ -68,9 +68,6 @@ internal fun searchSettings(
     return scored.map { it.entry }
 }
 
-internal fun quickSuggestionEntries(entries: List<SettingsSearchEntry>): List<SettingsSearchEntry> =
-    entries.filter { it.isQuickSuggestion }
-
 internal fun recentSettingsEntries(
     recentKeys: List<String>,
     entries: List<SettingsSearchEntry>

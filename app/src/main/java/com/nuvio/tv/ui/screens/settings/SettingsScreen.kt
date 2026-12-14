@@ -244,6 +244,7 @@ fun SettingsScreen(
     var pendingReturnFocusToSearchBox by remember { mutableStateOf(false) }
     var isSearchVoiceFocusedInMenu by remember { mutableStateOf(false) }
     var isSearchBoxFocusedInMenu by remember { mutableStateOf(false) }
+    var hasSearchPaneTargets by remember { mutableStateOf(false) }
     var returnToSearchEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSearchResultFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSearchResultFocusRequestId by remember { mutableLongStateOf(0L) }
@@ -699,8 +700,12 @@ fun SettingsScreen(
                 isSearchEditing = false
                 keyboardController?.hide()
                 if (moveToResults) {
-                    pendingReturnFocusToSearchBox = false
-                    moveToSearchResults()
+                    if (hasSearchPaneTargets || searchQuery.isNotBlank()) {
+                        pendingReturnFocusToSearchBox = false
+                        moveToSearchResults()
+                    } else {
+                        pendingReturnFocusToSearchBox = true
+                    }
                 } else {
                     pendingReturnFocusToSearchBox = returnFocusToBox
                 }
@@ -718,14 +723,18 @@ fun SettingsScreen(
                 voiceSearch.launch()
             }
 
-            val clearSearchQueryAndFocusInput: () -> Unit = {
-                searchQuery = ""
+            val returnFocusToSearchInput: () -> Unit = {
                 isSearchEditing = false
                 pendingReturnFocusToSearchBox = false
                 keyboardController?.hide()
                 allowDetailAutofocus = false
                 detailHasFocus = false
                 focusRailItem(SettingsPaneSelection.Search, searchBoxFocusRequester, 0)
+            }
+
+            val clearSearchQueryAndFocusInput: () -> Unit = {
+                searchQuery = ""
+                returnFocusToSearchInput()
             }
 
             val onSectionClick: (SettingsSectionSpec) -> Unit = { section ->
@@ -891,7 +900,9 @@ fun SettingsScreen(
                                             isSearchBoxFocusedInMenu ||
                                             (pane == null && isSearchSelected)
                                         if (enteringSearch) {
-                                            moveToSearchResults()
+                                            if (hasSearchPaneTargets || searchQuery.isNotBlank()) {
+                                                moveToSearchResults()
+                                            }
                                             true
                                         } else {
                                             pane?.let(selectFocusedPane)
@@ -1043,6 +1054,8 @@ fun SettingsScreen(
                                 restoreSearchResultKey = pendingSearchResultFocusKey,
                                 restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                                 onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
+                                onReturnToSearchInput = returnFocusToSearchInput,
+                                onHasSearchPaneTargetsChanged = { hasSearchPaneTargets = it },
                                 allowDetailAutofocus = allowDetailAutofocus,
                                 contentFocusRequesters = contentFocusRequesters,
                                 experienceModeViewModel = experienceModeViewModel,
@@ -1124,7 +1137,9 @@ fun SettingsScreen(
                                             // Move from Mic -> Search text field inside the rail first
                                             false
                                         } else {
-                                            moveToSearchResults()
+                                            if (hasSearchPaneTargets || searchQuery.isNotBlank()) {
+                                                moveToSearchResults()
+                                            }
                                             true
                                         }
                                     } else {
@@ -1261,6 +1276,8 @@ fun SettingsScreen(
                         restoreSearchResultKey = pendingSearchResultFocusKey,
                         restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                         onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
+                        onReturnToSearchInput = returnFocusToSearchInput,
+                        onHasSearchPaneTargetsChanged = { hasSearchPaneTargets = it },
                         allowDetailAutofocus = allowDetailAutofocus,
                         contentFocusRequesters = contentFocusRequesters,
                         experienceModeViewModel = experienceModeViewModel,
@@ -1314,6 +1331,8 @@ private fun SettingsMainPane(
     restoreSearchResultKey: String?,
     restoreSearchResultRequestId: Long,
     onRestoreSearchResultFocusConsumed: () -> Unit,
+    onReturnToSearchInput: () -> Unit,
+    onHasSearchPaneTargetsChanged: (Boolean) -> Unit,
     allowDetailAutofocus: Boolean,
     contentFocusRequesters: Map<SettingsCategory, FocusRequester>,
     experienceModeViewModel: ExperienceModeSettingsViewModel,
@@ -1352,7 +1371,9 @@ private fun SettingsMainPane(
             onFocusFirstResultConsumed = onFocusFirstSearchResultConsumed,
             restoreResultKey = restoreSearchResultKey,
             restoreResultRequestId = restoreSearchResultRequestId,
-            onRestoreResultFocusConsumed = onRestoreSearchResultFocusConsumed
+            onRestoreResultFocusConsumed = onRestoreSearchResultFocusConsumed,
+            onReturnToSearchInput = onReturnToSearchInput,
+            onHasFocusableContentChanged = onHasSearchPaneTargetsChanged
         )
         is SettingsPaneSelection.Category -> SettingsDetailPane(
             selectedCategory = pane.category,
