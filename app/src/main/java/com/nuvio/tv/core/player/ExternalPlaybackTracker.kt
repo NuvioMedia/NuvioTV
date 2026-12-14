@@ -748,6 +748,8 @@ class ExternalPlaybackTracker @Inject constructor(
      */
     private suspend fun resolveFallbackDurationMs(metadata: ExternalPlaybackMetadata): Long {
         if (metadata.contentType.equals("cloud", ignoreCase = true)) return 0L
+        // A free-text Usenet search's result has no meta, and keeps no progress.
+        if (com.nuvio.tv.core.usenet.UsenetQuery.of(metadata.videoId) != null) return 0L
         val existing = currentSavedProgress(metadata)
         if (existing != null && existing.duration > 0L) return existing.duration
         return fetchRuntimeMsFromMeta(metadata)
@@ -1476,6 +1478,8 @@ class ExternalPlaybackTracker @Inject constructor(
         // The synthetic sequence values are only for Cloud Library auto-next. Do not create
         // Continue Watching or tracking entries for files that did not have them before.
         if (metadata.contentType.equals("cloud", ignoreCase = true)) return
+        // Nor for a free-text Usenet search's result, which belongs to no title.
+        if (com.nuvio.tv.core.usenet.UsenetQuery.of(metadata.videoId) != null) return
         val effectiveDuration = durationMs ?: 0L
         // A result whose duration was backfilled runs after the screen's ON_RESUME has already
         // stopped tracking, so the in-memory position can be zero by now. The persisted copy still

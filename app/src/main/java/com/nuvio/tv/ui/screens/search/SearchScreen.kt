@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.focusGroup
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
@@ -146,7 +148,9 @@ fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel(),
     onNavigateToDetail: (String, String, String) -> Unit,
     onNavigateToSeeAll: (catalogId: String, addonId: String, type: String) -> Unit = { _, _, _ -> },
-    onOpenDiscover: () -> Unit = {}
+    onOpenDiscover: () -> Unit = {},
+    /** Opens the Usenet indexers' results for the typed text itself, outside any catalog. */
+    onSearchUsenet: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
@@ -687,7 +691,13 @@ fun SearchScreen(
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
-                    isScreenActive = isScreenActive
+                    isScreenActive = isScreenActive,
+                    showUsenetSearch = uiState.usenetSearchAvailable &&
+                        trimmedQuery.length >= MIN_SEARCH_QUERY_LENGTH,
+                    onSearchUsenet = {
+                        keyboardController?.hide()
+                        onSearchUsenet(trimmedQuery)
+                    }
                 )
             }
 
@@ -1212,7 +1222,9 @@ private fun SearchInputField(
     showDiscoverButton: Boolean,
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
-    isScreenActive: Boolean = true
+    isScreenActive: Boolean = true,
+    showUsenetSearch: Boolean = false,
+    onSearchUsenet: () -> Unit = {}
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
     var isVoiceButtonFocused by remember { mutableStateOf(false) }
@@ -1488,6 +1500,39 @@ private fun SearchInputField(
                     contentDescription = stringResource(R.string.cd_clear_search),
                     tint = NuvioTheme.colors.TextPrimary
                 )
+            }
+        }
+
+        // The typed text searched on the Usenet indexers as it is, for what no catalog lists.
+        if (showUsenetSearch) {
+            Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+            Button(
+                onClick = onSearchUsenet,
+                modifier = Modifier.height(NuvioTheme.spacing.huge),
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary,
+                    focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                    focusedContentColor = NuvioTheme.colors.Primary
+                ),
+                shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+            ) {
+                // The button's own content row is not as tall as the fixed height: centre it here.
+                Row(
+                    modifier = Modifier.fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.tv.material3.Icon(
+                        imageVector = Icons.Default.Dns,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                    Text(
+                        text = stringResource(R.string.search_usenet_button),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
