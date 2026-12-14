@@ -394,6 +394,11 @@ class LiveTvActivity : ComponentActivity() {
                                 EvText(name, size = 14, maxLines = 1)
                             }
                         }
+                        if (recents.isNotEmpty()) item {
+                            EvFocusCard(onClick = { LiveSession.clearRecents(this@LiveTvActivity); favVersion++ }) {
+                                EvText("Son izlenenleri sil", size = 14, color = EvColors.TextDim)
+                            }
+                        }
                         item {
                             EvFocusCard(onClick = onReload) { EvText("Yenile", size = 14, color = EvColors.TextDim) }
                         }
@@ -420,6 +425,12 @@ class LiveTvActivity : ComponentActivity() {
                         }
                         item {
                             Spacer(Modifier.height(14.dp))
+                            if (recents.isNotEmpty()) {
+                                EvFocusCard(Modifier.fillMaxWidth(), onClick = { LiveSession.clearRecents(this@LiveTvActivity); favVersion++ }) {
+                                    EvText("Son izlenenleri sil", size = 14, color = EvColors.TextDim)
+                                }
+                                Spacer(Modifier.height(5.dp))
+                            }
                             EvFocusCard(Modifier.fillMaxWidth(), onClick = onReload) { EvText("Listeyi yenile", size = 14, color = EvColors.TextDim) }
                             Spacer(Modifier.height(5.dp))
                             EvFocusCard(Modifier.fillMaxWidth(), onClick = onChangeAccount) { EvText("Hesabı değiştir", size = 14, color = EvColors.TextDim) }
