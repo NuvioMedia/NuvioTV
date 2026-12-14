@@ -18,7 +18,9 @@ import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -144,10 +146,13 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
         view.setTag(R.id.player_view_sidecar_generation_tag, subtitleKey)
         showSidecarCues(view, emptyList())
     }
-    fun isCurrent() =
-        activeSidecarSubtitleKey == subtitleKey && activeSidecarGeneration == generation
-
-    sidecarSubtitleJob = scope.launch {
+    val loadJob = scope.launch(start = CoroutineStart.LAZY) {
+        val thisJob = coroutineContext[Job]
+        fun isCurrent() =
+            isActive &&
+                sidecarSubtitleJob === thisJob &&
+                activeSidecarSubtitleKey == subtitleKey &&
+                activeSidecarGeneration == generation
         try {
             val rawBody = rawBodyLoader?.invoke()
                 ?: downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
@@ -214,6 +219,8 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
             // Intentionally no attachAddonSubtitleViaMediaReload — keeps A/V buffer intact.
         }
     }
+    sidecarSubtitleJob = loadJob
+    loadJob.start()
     return true
 }
 
