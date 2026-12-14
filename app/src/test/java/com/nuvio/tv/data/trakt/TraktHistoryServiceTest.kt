@@ -9,6 +9,12 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryRemoveCountDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryRemoveResponseDto
 import com.nuvio.tv.data.repository.TraktAuthService
 import com.nuvio.tv.data.repository.TraktEpisodeMappingService
+import com.nuvio.tv.data.repository.EpisodeMappingEntry
+import com.nuvio.tv.data.repository.TraktEpisodeResolution
+import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryAddRequestDto
+import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryAddResponseDto
+import com.nuvio.tv.domain.model.WatchProgress
+import io.mockk.slot
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -46,7 +52,10 @@ class TraktHistoryServiceTest {
         }
     }
 
-    private fun service(snapshot: TraktSyncSnapshot): Pair<TraktHistoryService, TraktSyncRepository> {
+    private fun service(
+        snapshot: TraktSyncSnapshot,
+        mapping: TraktEpisodeMappingService = mockk(relaxed = true)
+    ): Pair<TraktHistoryService, TraktSyncRepository> {
         val profiles = mockk<ProfileManager> { every { activeProfileId } returns MutableStateFlow(1) }
         val remote = mockk<TraktSyncRemote> {
             coEvery { fetchActivities() } returns (snapshot.activities ?: TraktSyncActivities())
@@ -56,7 +65,7 @@ class TraktHistoryServiceTest {
             mockk<Context>(relaxed = true),
             api,
             auth,
-            mockk<TraktEpisodeMappingService>(relaxed = true),
+            mapping,
             mockk<TmdbService>(relaxed = true),
             repository
         )
@@ -80,6 +89,51 @@ class TraktHistoryServiceTest {
 
         assertTrue(repository.projection.value.isMovieWatched("tt0111161", null))
     }
+
+    @Test
+    fun `a season is written in Trakt numbering and episodes with an unknown number are left out`() = runBlocking {
+        val mapping = mockk<TraktEpisodeMappingService> {
+            coEvery { resolveTraktEpisode(any(), any(), any(), 2, 1, any()) } returns
+                TraktEpisodeResolution.Mapped(EpisodeMappingEntry(1, 21))
+            coEvery { resolveTraktEpisode(any(), any(), any(), 2, 2, any()) } returns TraktEpisodeResolution.Unavailable
+        }
+        val request = slot<TraktHistoryAddRequestDto>()
+        coEvery { api.addHistory(any(), capture(request)) } returns Response.success(
+            TraktHistoryAddResponseDto(added = TraktHistoryRemoveCountDto(episodes = 1))
+        )
+        val (history, repository) = service(
+            TraktSyncSnapshot(
+                schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
+                isInitialized = true,
+                activities = TraktSyncActivities(all = "2026-12-09T09:00:00.000Z")
+            ),
+            mapping
+        )
+        repository.ensureLoaded()
+
+        history.markSeasonWatchedBatch(listOf(bleachEpisode(1), bleachEpisode(2)))
+
+        val season = request.captured.shows!!.single().seasons!!.single()
+        assertEquals(1, season.number)
+        assertEquals(listOf(21), season.episodes!!.map { it.number })
+        assertEquals(setOf(1 to 21), repository.projection.value.watchedShowEpisodes["tt0434665"])
+    }
+
+    private fun bleachEpisode(episode: Int) = WatchProgress(
+        contentId = "tt0434665",
+        contentType = "series",
+        name = "Bleach",
+        poster = null,
+        backdrop = null,
+        logo = null,
+        videoId = "kitsu:12:$episode",
+        season = 2,
+        episode = episode,
+        episodeTitle = null,
+        position = 0L,
+        duration = 0L,
+        lastWatched = 0L
+    )
 
     @Test
     fun `a confirmed removal is applied locally`() = runBlocking {
