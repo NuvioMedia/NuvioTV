@@ -493,15 +493,25 @@ internal fun SettingsSearchContent(
     }
 
     val entries = rememberSettingsSearchEntries(visibility = visibility)
+    val recentEntryKeys by searchViewModel.recentEntryKeys.collectAsStateWithLifecycle()
     val normalizedQuery = remember(query) { normalizeForSearch(query) }
     val results = remember(query, entries) { searchSettings(query = query, entries = entries) }
+    val recentEntries = remember(recentEntryKeys, entries) {
+        recentSettingsEntries(recentKeys = recentEntryKeys, entries = entries)
+    }
     val suggestions = remember(entries) { quickSuggestionEntries(entries) }
     val showingQueryResults = query.isNotBlank()
-    val displayedEntries = if (showingQueryResults) results else suggestions
+    val showingRecentEntries = !showingQueryResults && recentEntries.isNotEmpty()
+    val displayedEntries = when {
+        showingQueryResults -> results
+        showingRecentEntries -> recentEntries
+        else -> suggestions
+    }
 
-    val listState = remember(normalizedQuery) { LazyListState() }
+    val listState = remember(normalizedQuery, showingRecentEntries) { LazyListState() }
     val clearButtonFocusRequester = remember { FocusRequester() }
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingFocusFirstAfterClearRecent by remember { mutableStateOf(false) }
 
     // Focus first result (or Clear button when empty) when moving into Results pane
     LaunchedEffect(focusFirstResultRequestId, restoreResultKey, displayedEntries, listState) {
@@ -518,6 +528,15 @@ internal fun SettingsSearchContent(
             requestFocusWithRetry(clearButtonFocusRequester)
         }
         onFocusFirstResultConsumed()
+    }
+
+    // Move focus safely to Quick shortcuts after Clear recent removes its button
+    LaunchedEffect(pendingFocusFirstAfterClearRecent, showingRecentEntries, displayedEntries, listState) {
+        if (!pendingFocusFirstAfterClearRecent || showingRecentEntries) return@LaunchedEffect
+        pendingFocusFirstAfterClearRecent = false
+        val firstKey = displayedEntries.firstOrNull()?.key ?: return@LaunchedEffect
+        runCatching { listState.scrollToItem(0, 0) }
+        rowFocusRequesters[firstKey]?.let { requestFocusWithRetry(it) }
     }
 
     // Restore focus to the exact clicked result row when returning via Back
@@ -559,10 +578,22 @@ internal fun SettingsSearchContent(
                 modifier = Modifier.weight(1f)
             )
 
-            if (query.isNotEmpty()) {
+            if (query.isNotEmpty() || showingRecentEntries) {
                 val clearShape = RoundedCornerShape(NuvioTheme.radii.md)
+                val clearLabelRes = if (query.isNotEmpty()) {
+                    R.string.settings_search_clear
+                } else {
+                    R.string.settings_search_clear_recent
+                }
                 Card(
-                    onClick = onClearQuery,
+                    onClick = {
+                        if (query.isNotEmpty()) {
+                            onClearQuery()
+                        } else {
+                            pendingFocusFirstAfterClearRecent = true
+                            searchViewModel.clearRecentEntries()
+                        }
+                    },
                     modifier = Modifier.focusRequester(clearButtonFocusRequester),
                     colors = CardDefaults.colors(
                         containerColor = NuvioTheme.colors.BackgroundCard,
@@ -593,7 +624,7 @@ internal fun SettingsSearchContent(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = stringResource(R.string.settings_search_clear),
+                            text = stringResource(clearLabelRes),
                             style = MaterialTheme.typography.labelLarge,
                             color = NuvioTheme.colors.TextPrimary,
                             maxLines = 1
@@ -635,10 +666,10 @@ internal fun SettingsSearchContent(
                 }
             }
         } else {
-            val sectionTitle = if (showingQueryResults) {
-                stringResource(R.string.settings_search_results_header, results.size)
-            } else {
-                stringResource(R.string.settings_search_suggestions_header)
+            val sectionTitle = when {
+                showingQueryResults -> stringResource(R.string.settings_search_results_header, results.size)
+                showingRecentEntries -> stringResource(R.string.settings_search_recent_header)
+                else -> stringResource(R.string.settings_search_suggestions_header)
             }
 
             SettingsGroupCard(
@@ -664,7 +695,10 @@ internal fun SettingsSearchContent(
                             SettingsSearchResultRow(
                                 entry = entry,
                                 focusRequester = rowRequester,
-                                onClick = { onOpenResult(entry) }
+                                onClick = {
+                                    searchViewModel.recordOpenedEntry(entry.key)
+                                    onOpenResult(entry)
+                                }
                             )
                         }
                     }

@@ -181,4 +181,20 @@ class SettingsSearchEngineTest {
         assertTrue(result.all { it.isQuickSuggestion })
         assertFalse(result.any { it.key == "n" })
     }
+
+    @Test
+    fun `recentSettingsEntries preserves recency order and filters hidden keys`() {
+        val alpha = entry(key = "alpha", title = "Alpha")
+        val beta = entry(key = "beta", title = "Beta")
+        val gamma = entry(key = "gamma", title = "Gamma")
+
+        val resolved = recentSettingsEntries(
+            recentKeys = listOf("gamma", "hidden_key", "alpha"),
+            entries = listOf(alpha, beta, gamma)
+        )
+        assertEquals(listOf("gamma", "alpha"), resolved.map { it.key })
+
+        assertTrue(recentSettingsEntries(emptyList(), listOf(alpha)).isEmpty())
+        assertTrue(recentSettingsEntries(listOf("alpha"), emptyList()).isEmpty())
+    }
 }

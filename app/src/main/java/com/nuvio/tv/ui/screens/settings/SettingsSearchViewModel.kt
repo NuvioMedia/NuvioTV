@@ -15,6 +15,7 @@ import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import com.nuvio.tv.data.local.SettingsSearchHistoryDataStore
 import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
 import com.nuvio.tv.data.local.ThemeDataStore
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 internal data class SettingsSearchDynamicState(
@@ -93,11 +95,31 @@ class SettingsSearchViewModel @Inject constructor(
     trackingRatings: TrackingRatings,
     traktSettingsDataStore: TraktSettingsDataStore,
     authManager: AuthManager,
+    private val settingsSearchHistoryDataStore: SettingsSearchHistoryDataStore,
     private val serverConfiguration: ServerConfiguration
 ) : ViewModel() {
 
     val usesEmailPasswordLogin: Boolean
         get() = serverConfiguration.isCustom && serverConfiguration.capabilities.emailPasswordAuth
+
+    internal val recentEntryKeys: StateFlow<List<String>> =
+        settingsSearchHistoryDataStore.recentEntryKeys.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    internal fun recordOpenedEntry(entryKey: String) {
+        viewModelScope.launch {
+            settingsSearchHistoryDataStore.recordOpenedEntry(entryKey)
+        }
+    }
+
+    internal fun clearRecentEntries() {
+        viewModelScope.launch {
+            settingsSearchHistoryDataStore.clearRecentEntries()
+        }
+    }
 
     private data class LayoutCoreSlice(
         val selectedHomeLayout: HomeLayout = HomeLayout.MODERN,

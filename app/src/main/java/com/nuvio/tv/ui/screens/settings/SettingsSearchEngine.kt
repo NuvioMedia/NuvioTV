@@ -71,6 +71,15 @@ internal fun searchSettings(
 internal fun quickSuggestionEntries(entries: List<SettingsSearchEntry>): List<SettingsSearchEntry> =
     entries.filter { it.isQuickSuggestion }
 
+internal fun recentSettingsEntries(
+    recentKeys: List<String>,
+    entries: List<SettingsSearchEntry>
+): List<SettingsSearchEntry> {
+    if (recentKeys.isEmpty() || entries.isEmpty()) return emptyList()
+    val entriesByKey = entries.associateBy { it.key }
+    return recentKeys.mapNotNull { key -> entriesByKey[key] }
+}
+
 private data class ScoredSettingsEntry(
     val entry: SettingsSearchEntry,
     val score: Int,
