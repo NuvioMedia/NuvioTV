@@ -220,6 +220,7 @@ fun DebridSettingsContent(
                                 subtitle = stringResource(R.string.debrid_cloud_library_description),
                                 checked = uiState.canUseCloudLibrary,
                                 onToggle = { viewModel.setCloudLibraryEnabled(!uiState.cloudLibraryEnabled) },
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_CLOUD_LIBRARY),
                                 modifier = Modifier
                                     .padding(top = NuvioTheme.spacing.xxs)
                                     .then(
@@ -228,10 +229,6 @@ fun DebridSettingsContent(
                                         } else {
                                             Modifier
                                         }
-                                    )
-                                    .settingsSearchAnchor(
-                                        SettingsSearchKeys.DEBRID_CLOUD_LIBRARY,
-                                        canFocus = uiState.hasCloudLibraryProvider
                                     ),
                                 enabled = uiState.hasCloudLibraryProvider
                             )
@@ -243,6 +240,7 @@ fun DebridSettingsContent(
                                 subtitle = stringResource(R.string.debrid_enable_subtitle),
                                 checked = uiState.canResolvePlayableLinks,
                                 onToggle = { viewModel.onEvent(DebridSettingsEvent.ToggleEnabled(!uiState.enabled)) },
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_ENABLED),
                                 modifier = Modifier
                                     .then(
                                         if (initialFocusRequester != null && entryOnDebridToggle) {
@@ -250,10 +248,6 @@ fun DebridSettingsContent(
                                         } else {
                                             Modifier
                                         }
-                                    )
-                                    .settingsSearchAnchor(
-                                        SettingsSearchKeys.DEBRID_ENABLED,
-                                        canFocus = uiState.hasResolverProvider
                                     ),
                                 enabled = uiState.hasResolverProvider
                             )
@@ -266,7 +260,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_resolve_with_description),
                                     value = activeResolverProvider.displayName,
                                     onClick = { showResolverPicker = true },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_RESOLVE_WITH),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_RESOLVE_WITH),
                                     enabled = true
                                 )
                             }
@@ -303,6 +297,7 @@ fun DebridSettingsContent(
                                             DebridProviderAuthMethod.ApiKey -> activeApiKeyDialog = provider.id
                                         }
                                     },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.debridProvider(provider.id)),
                                     modifier = Modifier
                                         .then(
                                             if (
@@ -314,8 +309,7 @@ fun DebridSettingsContent(
                                             } else {
                                                 Modifier
                                             }
-                                        )
-                                        .settingsSearchAnchor(SettingsSearchKeys.debridProvider(provider.id)),
+                                        ),
                                     enabled = true
                                 )
                             }
@@ -333,7 +327,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_prepare_instant_playback_description),
                                     checked = prepareEnabled,
                                     onToggle = { viewModel.setInstantPlaybackPreparationEnabled(!prepareEnabled) },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_PREPARE_LINKS),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_PREPARE_LINKS),
                                     enabled = true
                                 )
                             }
@@ -345,7 +339,7 @@ fun DebridSettingsContent(
                                         subtitle = null,
                                         value = prepareCountLabel(uiState.instantPlaybackPreparationLimit),
                                         onClick = { showPrepareCountDialog = true },
-                                        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_PREPARE_COUNT),
+                                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_PREPARE_COUNT),
                                         enabled = true
                                     )
                                 }
@@ -362,9 +356,9 @@ fun DebridSettingsContent(
                                 subtitle = stringResource(R.string.debrid_formatter_subtitle),
                                 value = stringResource(R.string.debrid_formatter_configure),
                                 onClick = { viewModel.startFormatterQrMode() },
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_FORMATTER),
                                 modifier = Modifier
-                                    .focusRequester(formatterFocusRequester)
-                                    .settingsSearchAnchor(SettingsSearchKeys.DEBRID_FORMATTER),
+                                    .focusRequester(formatterFocusRequester),
                                 // Built-in Usenet results can use these templates too, without Debrid.
                                 enabled = true
                             )
@@ -376,7 +370,7 @@ fun DebridSettingsContent(
                                 subtitle = stringResource(R.string.debrid_format_server_results_description),
                                 checked = uiState.formatServerResults,
                                 onToggle = { viewModel.setFormatServerResults(!uiState.formatServerResults) },
-                                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_FORMAT_SERVERS)
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_FORMAT_SERVERS)
                             )
                         }
 
@@ -386,7 +380,7 @@ fun DebridSettingsContent(
                                 subtitle = stringResource(R.string.debrid_formatter_reset_subtitle),
                                 value = stringResource(R.string.layout_reset_default),
                                 onClick = { viewModel.resetFormatterTemplates() },
-                                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_FORMATTER_RESET),
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_FORMATTER_RESET),
                                 enabled = true
                             )
                         }
@@ -402,7 +396,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_stream_max_results_subtitle),
                                     value = streamMaxResultsLabel(uiState.streamPreferences.maxResults),
                                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_RESULTS },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_MAX_RESULTS),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_MAX_RESULTS),
                                     enabled = true
                                 )
                             }
@@ -413,7 +407,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_stream_sort_subtitle),
                                     value = sortProfileLabel(uiState.streamPreferences.sortCriteria),
                                     onClick = { activeStreamPicker = DebridStreamPicker.SORT_MODE },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_SORT_MODE),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_SORT_MODE),
                                     enabled = true
                                 )
                             }
@@ -424,7 +418,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_stream_per_resolution_limit_subtitle),
                                     value = streamMaxResultsLabel(uiState.streamPreferences.maxPerResolution),
                                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_RESOLUTION },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_PER_RES_LIMIT),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_PER_RES_LIMIT),
                                     enabled = true
                                 )
                             }
@@ -435,7 +429,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_stream_per_quality_limit_subtitle),
                                     value = streamMaxResultsLabel(uiState.streamPreferences.maxPerQuality),
                                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_QUALITY },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_PER_QUALITY_LIMIT),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_PER_QUALITY_LIMIT),
                                     enabled = true
                                 )
                             }
@@ -446,7 +440,7 @@ fun DebridSettingsContent(
                                     subtitle = stringResource(R.string.debrid_stream_size_range_subtitle),
                                     value = sizeRangeLabel(uiState.streamPreferences, context),
                                     onClick = { activeStreamPicker = DebridStreamPicker.SIZE_RANGE },
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.DEBRID_SIZE_RANGE),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DEBRID_SIZE_RANGE),
                                     enabled = true
                                 )
                             }
@@ -458,7 +452,7 @@ fun DebridSettingsContent(
                                         subtitle = subtitle,
                                         value = value,
                                         onClick = { activeStreamPicker = picker },
-                                        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.debridRule(picker.name)),
+                                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.debridRule(picker.name)),
                                         enabled = true
                                     )
                                 }

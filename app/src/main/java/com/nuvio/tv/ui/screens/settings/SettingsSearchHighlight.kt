@@ -118,6 +118,23 @@ private const val ANCHOR_FOCUS_RETRY_WINDOW_NS = 450_000_000L
 private const val FALLBACK_FOCUS_RETRY_WINDOW_NS = 350_000_000L
 
 /**
+ * Applies [settingsSearchAnchor] behavior when [binding] is [SettingsSearchBinding.Key],
+ * or leaves the modifier unchanged for [SettingsSearchBinding.Unsearchable].
+ */
+internal fun Modifier.settingsSearchBinding(
+    binding: SettingsSearchBinding,
+    canFocus: Boolean = true,
+    shape: Shape? = null
+): Modifier = when (binding) {
+    is SettingsSearchBinding.Key -> settingsSearchAnchor(
+        key = binding.key,
+        canFocus = canFocus,
+        shape = shape
+    )
+    is SettingsSearchBinding.Unsearchable -> this
+}
+
+/**
  * Registers this composable as a deep-link destination for Settings Search.
  *
  * When [SettingsSearchDeepLinkController.pendingRequest] targets [key], this modifier brings

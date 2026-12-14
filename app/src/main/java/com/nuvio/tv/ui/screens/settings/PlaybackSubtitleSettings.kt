@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
@@ -53,10 +52,7 @@ internal fun PlaybackSubtitlesSection(
         value = subtitleLanguageLabel(style),
         enabled = languageSelectionEnabled,
         onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_LANGUAGE) },
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_PREFERRED,
-            canFocus = languageSelectionEnabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_PREFERRED)
     )
     SettingsActionRow(
         title = stringResource(R.string.sub_secondary_lang),
@@ -66,10 +62,7 @@ internal fun PlaybackSubtitlesSection(
             ?: stringResource(R.string.sub_not_set),
         enabled = languageSelectionEnabled,
         onClick = { onOpenDialog(PlaybackDialog.SECONDARY_SUBTITLE_LANGUAGE) },
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_SECONDARY,
-            canFocus = languageSelectionEnabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_SECONDARY)
     )
     autoSyncSettingsItems(enabled = enabled) // AutoSync hook
     audioSyncSettingsItems(enabled = enabled)
@@ -80,10 +73,7 @@ internal fun PlaybackSubtitlesSection(
         checked = style.useForcedSubtitles,
         onToggle = { onUpdate { setUseForcedSubtitles(!style.useForcedSubtitles) } },
         enabled = enabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_FORCED,
-            canFocus = enabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_FORCED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_show_only_preferred_languages),
@@ -97,10 +87,7 @@ internal fun PlaybackSubtitlesSection(
         checked = style.filtersToPreferredLanguages,
         onToggle = { onUpdate { setSubtitleShowOnlyPreferredLanguages(!style.filtersToPreferredLanguages) } },
         enabled = enabled && style.hasPreferredSubtitleLanguage,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_ONLY_PREFERRED,
-            canFocus = enabled && style.hasPreferredSubtitleLanguage
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_ONLY_PREFERRED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_strip_sdh),
@@ -108,10 +95,7 @@ internal fun PlaybackSubtitlesSection(
         checked = style.stripSdh,
         onToggle = { onUpdate { setSubtitleStripSdh(!style.stripSdh) } },
         enabled = enabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_STRIP_SDH,
-            canFocus = enabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_STRIP_SDH)
     )
 
     SettingsSectionLabel(text = stringResource(R.string.sub_style_label))
@@ -120,10 +104,7 @@ internal fun PlaybackSubtitlesSection(
         subtitle = stringResource(R.string.sub_appearance_desc),
         onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_APPEARANCE) },
         enabled = enabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_APPEARANCE,
-            canFocus = enabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_APPEARANCE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_hdr_style),
@@ -131,10 +112,7 @@ internal fun PlaybackSubtitlesSection(
         checked = style.hdrStyleEnabled,
         onToggle = { onUpdate { setSubtitleHdrStyleEnabled(!style.hdrStyleEnabled) } },
         enabled = enabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_HDR_STYLE,
-            canFocus = enabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_STYLE)
     )
     if (style.hdrStyleEnabled) {
         ColorSettingsItem(
@@ -142,10 +120,7 @@ internal fun PlaybackSubtitlesSection(
             currentColor = Color(style.hdrTextColor),
             onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_HDR_TEXT_COLOR) },
             enabled = enabled,
-            modifier = Modifier.settingsSearchAnchor(
-                SettingsSearchKeys.PLAYBACK_SUB_HDR_COLOR,
-                canFocus = enabled
-            )
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_COLOR)
         )
         SliderSettingsItem(
             title = stringResource(R.string.sub_hdr_brightness),
@@ -156,11 +131,7 @@ internal fun PlaybackSubtitlesSection(
             step = 5,
             onValueChange = { brightness -> onUpdate { setSubtitleHdrBrightness(brightness) } },
             enabled = enabled,
-            modifier = Modifier.settingsSearchAnchor(
-                SettingsSearchKeys.PLAYBACK_SUB_HDR_BRIGHTNESS,
-                canFocus = enabled,
-                shape = settingsTallRowShape()
-            )
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_BRIGHTNESS)
         )
         SettingsToggleRow(
             title = stringResource(R.string.sub_hdr_dim_player_controls),
@@ -168,10 +139,7 @@ internal fun PlaybackSubtitlesSection(
             checked = style.hdrDimPlayerControls,
             onToggle = { onUpdate { setSubtitleHdrDimPlayerControls(!style.hdrDimPlayerControls) } },
             enabled = enabled,
-            modifier = Modifier.settingsSearchAnchor(
-                SettingsSearchKeys.PLAYBACK_SUB_HDR_DIM_CONTROLS,
-                canFocus = enabled
-            )
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_DIM_CONTROLS)
         )
     }
 
@@ -182,10 +150,7 @@ internal fun PlaybackSubtitlesSection(
         checked = settings.useLibass,
         onToggle = { onUpdate { setUseLibass(!settings.useLibass) } },
         enabled = enabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_SUB_LIBASS,
-            canFocus = enabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS)
     )
     if (settings.useLibass) {
         SettingsActionRow(
@@ -200,17 +165,14 @@ internal fun PlaybackSubtitlesSection(
                 libassRenderModeLabel(settings.libassRenderMode),
             onClick = { onOpenDialog(PlaybackDialog.LIBASS_RENDER_MODE) },
             enabled = !settings.effectiveTunnelingEnabled,
-            modifier = Modifier.settingsSearchAnchor(
-                SettingsSearchKeys.PLAYBACK_SUB_LIBASS_MODE,
-                canFocus = !settings.effectiveTunnelingEnabled
-            )
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS_MODE)
         )
         SettingsActionRow(
             title = stringResource(R.string.sub_libass_render_scale),
             subtitle = stringResource(R.string.sub_libass_render_scale_sub),
             value = settings.libassRenderScale.label,
             onClick = { onOpenDialog(PlaybackDialog.LIBASS_RENDER_SCALE) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_SUB_LIBASS_SCALE)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS_SCALE)
         )
     }
 }

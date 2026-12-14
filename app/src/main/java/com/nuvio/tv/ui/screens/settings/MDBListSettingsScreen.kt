@@ -191,6 +191,7 @@ internal fun MDBListSettingsBody(
                                         onEvent(MDBListSettingsEvent.ToggleEnabled(!uiState.enabled))
                                     }
                                 },
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_ENABLED),
                                 modifier = Modifier
                                     .then(
                                         if (initialFocusRequester != null) {
@@ -199,7 +200,6 @@ internal fun MDBListSettingsBody(
                                             Modifier
                                         }
                                     )
-                                    .settingsSearchAnchor(SettingsSearchKeys.MDBLIST_ENABLED)
                             )
 
                             SettingsActionRow(
@@ -218,10 +218,7 @@ internal fun MDBListSettingsBody(
                                     }
                                 },
                                 enabled = uiState.enabled,
-                                modifier = Modifier.settingsSearchAnchor(
-                                    SettingsSearchKeys.MDBLIST_API_KEY,
-                                    canFocus = uiState.enabled
-                                )
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_API_KEY)
                             )
 
                             SettingsToggleRow(
@@ -234,6 +231,7 @@ internal fun MDBListSettingsBody(
                                         onEvent(MDBListSettingsEvent.ToggleShowOnHero(!uiState.showOnHero))
                                     }
                                 },
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_HERO_RATINGS),
                                 modifier = Modifier
                                     .focusProperties {
                                         val firstMoveRequester = ratingItems.firstOrNull()
@@ -241,10 +239,6 @@ internal fun MDBListSettingsBody(
                                             ?.let { moveButtonFocusRequesters[it.provider] }
                                         if (firstMoveRequester != null) down = firstMoveRequester
                                     }
-                                    .settingsSearchAnchor(
-                                        SettingsSearchKeys.MDBLIST_HERO_RATINGS,
-                                        canFocus = uiState.enabled
-                                    )
                             )
 
                             Text(

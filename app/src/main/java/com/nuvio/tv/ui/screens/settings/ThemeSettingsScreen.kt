@@ -259,7 +259,7 @@ fun ThemeSettingsContent(
                     onToggle = {
                         viewModel.onEvent(ThemeSettingsEvent.ToggleAmoledMode(!uiState.amoledMode))
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.APPEARANCE_AMOLED)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMOLED)
                 )
                 if (uiState.amoledMode) {
                     SettingsToggleRow(
@@ -271,7 +271,7 @@ fun ThemeSettingsContent(
                                 ThemeSettingsEvent.ToggleAmoledSurfacesMode(!uiState.amoledSurfacesMode)
                             )
                         },
-                        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.APPEARANCE_AMOLED_SURFACES)
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMOLED_SURFACES)
                     )
                 }
             }
@@ -329,10 +329,7 @@ fun ThemeSettingsContent(
                         viewModel.onEvent(ThemeSettingsEvent.DismissAppIconFailure)
                         showAppIconDialog = true
                     },
-                    modifier = Modifier.settingsSearchAnchor(
-                        SettingsSearchKeys.APPEARANCE_APP_ICON,
-                        canFocus = appIconState.pending == null
-                    )
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_APP_ICON)
                 )
             }
 
@@ -348,14 +345,14 @@ fun ThemeSettingsContent(
                     subtitle = stringResource(R.string.appearance_font_subtitle),
                     value = uiState.selectedFont.displayName,
                     onClick = { showFontDialog = true },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.APPEARANCE_FONT)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_FONT)
                 )
                 SettingsActionRow(
                     title = stringResource(R.string.appearance_language),
                     subtitle = stringResource(R.string.appearance_language_subtitle),
                     value = currentLocaleName,
                     onClick = { showLanguageDialog = true },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.APPEARANCE_LANGUAGE)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_LANGUAGE)
                 )
             }
         }

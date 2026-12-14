@@ -145,7 +145,7 @@ internal fun UsenetSettingsContent(
                     subtitle = stringResource(section.description),
                     value = stringResource(if (open) R.string.layout_open else R.string.layout_closed),
                     onClick = { toggle(section) },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_DIAGNOSTICS),
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_DIAGNOSTICS),
                     leadingIcon = section.icon,
                     trailingIcon = if (open) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight
                 )

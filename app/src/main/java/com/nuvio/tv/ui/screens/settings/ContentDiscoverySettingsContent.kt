@@ -165,6 +165,7 @@ private fun ContentDiscoveryHub(
                     title = stringResource(R.string.addon_title),
                     subtitle = stringResource(R.string.settings_content_discovery_addons_list_subtitle),
                     onClick = onNavigateToAddons,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_ADDONS),
                     leadingIcon = Icons.Default.Extension,
                     modifier = rowModifier(ADDONS_ROW)
                 )
@@ -172,6 +173,7 @@ private fun ContentDiscoveryHub(
                     title = stringResource(R.string.settings_media_servers),
                     subtitle = stringResource(R.string.settings_media_servers_subtitle),
                     onClick = onNavigateToServers,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_MEDIA_SERVERS),
                     leadingIcon = Icons.Default.Dns,
                     modifier = Modifier.focusRequester(serversFocusRequester)
                 )
@@ -180,6 +182,7 @@ private fun ContentDiscoveryHub(
                         title = stringResource(R.string.plugin_title),
                         subtitle = stringResource(R.string.settings_content_discovery_plugins_subtitle),
                         onClick = onNavigateToPlugins,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_PLUGINS),
                         leadingIcon = Icons.Default.Power,
                         modifier = rowModifier(PLUGINS_ROW)
                     )
@@ -195,6 +198,7 @@ private fun ContentDiscoveryHub(
                             title = stringResource(R.string.addon_reorder_title),
                             subtitle = stringResource(R.string.addon_reorder_subtitle),
                             onClick = onNavigateToCatalogOrder,
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_CATALOG_ORDER),
                             leadingIcon = Icons.Default.Reorder,
                             modifier = rowModifier(CATALOG_ORDER_ROW)
                         )
@@ -204,6 +208,7 @@ private fun ContentDiscoveryHub(
                             title = stringResource(R.string.collections_card_title),
                             subtitle = stringResource(R.string.collections_card_subtitle),
                             onClick = onNavigateToCollections,
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_COLLECTIONS),
                             leadingIcon = Icons.Default.FolderOpen,
                             modifier = rowModifier(COLLECTIONS_ROW)
                         )

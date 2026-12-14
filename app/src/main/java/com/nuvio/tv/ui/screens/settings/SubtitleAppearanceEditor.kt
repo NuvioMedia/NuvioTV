@@ -134,6 +134,7 @@ private fun SubtitleAppearanceControls(
                     subtitle = if (fontMissing) stringResource(R.string.sub_font_missing) else null,
                     value = subtitleFontLabel(style.fontId, fonts),
                     onClick = onOpenFontPicker,
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog"),
                     modifier = Modifier.focusRequester(firstFocusRequester)
                 )
             }
@@ -145,7 +146,8 @@ private fun SubtitleAppearanceControls(
                     minValue = 50,
                     maxValue = 200,
                     step = 10,
-                    onValueChange = { size -> onUpdate { setSubtitleSize(size) } }
+                    onValueChange = { size -> onUpdate { setSubtitleSize(size) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "bold") {
@@ -153,7 +155,8 @@ private fun SubtitleAppearanceControls(
                     title = stringResource(R.string.sub_bold),
                     subtitle = stringResource(R.string.sub_bold_sub),
                     checked = style.bold,
-                    onToggle = { onUpdate { setSubtitleBold(!style.bold) } }
+                    onToggle = { onUpdate { setSubtitleBold(!style.bold) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "text_color") {
@@ -176,7 +179,8 @@ private fun SubtitleAppearanceControls(
                     step = 5,
                     onValueChange = { opacity ->
                         onUpdate { setSubtitleTextColor(textColor.copy(alpha = opacity / 100f).toArgb()) }
-                    }
+                    },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "background_color") {
@@ -199,7 +203,8 @@ private fun SubtitleAppearanceControls(
                     step = 5,
                     onValueChange = { opacity ->
                         onUpdate { setSubtitleBackgroundColor(backgroundColor.copy(alpha = opacity / 100f).toArgb()) }
-                    }
+                    },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "background_radius") {
@@ -211,7 +216,8 @@ private fun SubtitleAppearanceControls(
                     maxValue = SubtitleStyleSettings.BACKGROUND_RADIUS_MAX,
                     step = 2,
                     enabled = backgroundOpacity > 0,
-                    onValueChange = { radius -> onUpdate { setSubtitleBackgroundRadius(radius) } }
+                    onValueChange = { radius -> onUpdate { setSubtitleBackgroundRadius(radius) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "outline") {
@@ -219,7 +225,8 @@ private fun SubtitleAppearanceControls(
                     title = stringResource(R.string.sub_outline),
                     subtitle = stringResource(R.string.sub_outline_sub),
                     checked = style.outlineEnabled,
-                    onToggle = { onUpdate { setSubtitleOutlineEnabled(!style.outlineEnabled) } }
+                    onToggle = { onUpdate { setSubtitleOutlineEnabled(!style.outlineEnabled) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             if (style.outlineEnabled) {
@@ -239,7 +246,8 @@ private fun SubtitleAppearanceControls(
                         minValue = SubtitleStyleSettings.OUTLINE_WIDTH_MIN,
                         maxValue = SubtitleStyleSettings.OUTLINE_WIDTH_MAX,
                         step = 1,
-                        onValueChange = { width -> onUpdate { setSubtitleOutlineWidth(width) } }
+                        onValueChange = { width -> onUpdate { setSubtitleOutlineWidth(width) } },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                     )
                 }
             }
@@ -248,7 +256,8 @@ private fun SubtitleAppearanceControls(
                     title = stringResource(R.string.sub_shadow),
                     subtitle = stringResource(R.string.sub_shadow_desc),
                     checked = style.shadowEnabled,
-                    onToggle = { onUpdate { setSubtitleShadowEnabled(!style.shadowEnabled) } }
+                    onToggle = { onUpdate { setSubtitleShadowEnabled(!style.shadowEnabled) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             if (style.shadowEnabled) {
@@ -260,7 +269,8 @@ private fun SubtitleAppearanceControls(
                         minValue = 0,
                         maxValue = 100,
                         step = 5,
-                        onValueChange = { opacity -> onUpdate { setSubtitleShadowOpacity(opacity) } }
+                        onValueChange = { opacity -> onUpdate { setSubtitleShadowOpacity(opacity) } },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                     )
                 }
                 item(key = "shadow_size") {
@@ -271,7 +281,8 @@ private fun SubtitleAppearanceControls(
                         minValue = SubtitleStyleSettings.SHADOW_SIZE_MIN,
                         maxValue = SubtitleStyleSettings.SHADOW_SIZE_MAX,
                         step = 1,
-                        onValueChange = { size -> onUpdate { setSubtitleShadowSize(size) } }
+                        onValueChange = { size -> onUpdate { setSubtitleShadowSize(size) } },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                     )
                 }
             }
@@ -283,7 +294,8 @@ private fun SubtitleAppearanceControls(
                     minValue = -20,
                     maxValue = 50,
                     step = 1,
-                    onValueChange = { offset -> onUpdate { setSubtitleVerticalOffset(offset) } }
+                    onValueChange = { offset -> onUpdate { setSubtitleVerticalOffset(offset) } },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Subtitle Appearance editor dialog")
                 )
             }
             item(key = "reset") {

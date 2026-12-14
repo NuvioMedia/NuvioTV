@@ -149,14 +149,15 @@ fun AboutSettingsContent(
                                 title = stringResource(R.string.about_privacy_policy),
                                 subtitle = stringResource(R.string.about_privacy_policy_subtitle),
                                 trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                                modifier = (if (!AppFeaturePolicy.inAppUpdatesEnabled) {
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_PRIVACY_POLICY),
+                                modifier = if (!AppFeaturePolicy.inAppUpdatesEnabled) {
                                     firstRowModifier.then(
                                         if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester)
                                         else Modifier
                                     )
                                 } else {
                                     Modifier
-                                }).settingsSearchAnchor(SettingsSearchKeys.ABOUT_PRIVACY_POLICY),
+                                },
                                 onClick = {
                                     val intent = Intent(
                                         Intent.ACTION_VIEW,
@@ -171,7 +172,7 @@ fun AboutSettingsContent(
                                     title = stringResource(R.string.support_nuvio_name),
                                     subtitle = stringResource(R.string.about_supporters_contributors_subtitle),
                                     trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_SUPPORT_NUVIO),
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_SUPPORT_NUVIO),
                                     onClick = onNavigateToSupportersContributors
                                 )
                             }
@@ -180,7 +181,7 @@ fun AboutSettingsContent(
                                 title = stringResource(R.string.about_licenses_attributions),
                                 subtitle = stringResource(R.string.about_licenses_attributions_subtitle),
                                 trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_LICENSES),
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_LICENSES),
                                 onClick = onNavigateToLicensesAttributions
                             )
                         }

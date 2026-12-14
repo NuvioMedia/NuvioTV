@@ -109,6 +109,7 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_enable_subtitle),
                         checked = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleEnabled(!uiState.enabled)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ENABLED),
                         modifier = Modifier
                             .padding(top = NuvioTheme.spacing.xxs)
                             .then(
@@ -117,7 +118,6 @@ fun TmdbSettingsContent(
                                 } else {
                                     Modifier
                                 })
-                            .settingsSearchAnchor(SettingsSearchKeys.TMDB_ENABLED)
                     )
                 }
 
@@ -132,10 +132,7 @@ fun TmdbSettingsContent(
                                 TmdbSettingsEvent.ToggleModernHomeEnabled(!uiState.modernHomeEnabled)
                             )
                         },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_MODERN_HOME,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_MODERN_HOME)
                     )
                 }
 
@@ -150,10 +147,7 @@ fun TmdbSettingsContent(
                                 TmdbSettingsEvent.ToggleEnrichContinueWatching(!uiState.enrichContinueWatching)
                             )
                         },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_ENRICH_CW,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ENRICH_CW)
                     )
                 }
 
@@ -168,10 +162,7 @@ fun TmdbSettingsContent(
                         value = languageName,
                         enabled = uiState.enabled,
                         onClick = { showLanguageDialog = true },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_LANGUAGE,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_LANGUAGE)
                     )
                 }
 
@@ -182,10 +173,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useArtwork,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleArtwork(!uiState.useArtwork)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_ARTWORK,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ARTWORK)
                     )
                 }
 
@@ -196,10 +184,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useBasicInfo,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleBasicInfo(!uiState.useBasicInfo)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_BASIC_INFO,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_BASIC_INFO)
                     )
                 }
 
@@ -210,10 +195,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useDetails,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleDetails(!uiState.useDetails)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_DETAILS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_DETAILS)
                     )
                 }
 
@@ -224,10 +206,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useCredits,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleCredits(!uiState.useCredits)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_CREDITS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_CREDITS)
                     )
                 }
 
@@ -238,10 +217,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useProductions,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleProductions(!uiState.useProductions)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_PRODUCTIONS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_PRODUCTIONS)
                     )
                 }
 
@@ -252,10 +228,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useNetworks,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleNetworks(!uiState.useNetworks)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_NETWORKS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_NETWORKS)
                     )
                 }
 
@@ -266,10 +239,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useEpisodes,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleEpisodes(!uiState.useEpisodes)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_EPISODES,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_EPISODES)
                     )
                 }
 
@@ -280,10 +250,7 @@ fun TmdbSettingsContent(
                         checked = uiState.useSeasonPosters,
                         enabled = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleSeasonPosters(!uiState.useSeasonPosters)) },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_SEASON_POSTERS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_SEASON_POSTERS)
                     )
                 }
 
@@ -299,10 +266,7 @@ fun TmdbSettingsContent(
                                     TmdbSettingsEvent.ToggleTrailers(!uiState.useTrailers)
                                 )
                             },
-                            modifier = Modifier.settingsSearchAnchor(
-                                SettingsSearchKeys.TMDB_TRAILERS,
-                                canFocus = uiState.enabled
-                            )
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_TRAILERS)
                         )
                     }
                 }
@@ -318,10 +282,7 @@ fun TmdbSettingsContent(
                                 TmdbSettingsEvent.ToggleMoreLikeThis(!uiState.useMoreLikeThis)
                             )
                         },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_MORE_LIKE_THIS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_MORE_LIKE_THIS)
                     )
                 }
 
@@ -336,10 +297,7 @@ fun TmdbSettingsContent(
                                 TmdbSettingsEvent.ToggleCollections(!uiState.useCollections)
                             )
                         },
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.TMDB_COLLECTIONS,
-                            canFocus = uiState.enabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_COLLECTIONS)
                     )
                 }
 

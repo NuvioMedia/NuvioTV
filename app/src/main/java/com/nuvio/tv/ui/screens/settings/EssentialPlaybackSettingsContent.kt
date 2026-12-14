@@ -84,12 +84,9 @@ fun EssentialPlaybackSettingsContent(
                             coroutineScope.launch { viewModel.setStreamAutoPlayMode(next) }
                         },
                         enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_STREAM_SELECTION),
                         modifier = Modifier
                             .then(if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier)
-                            .settingsSearchAnchor(
-                                SettingsSearchKeys.ESSENTIAL_STREAM_SELECTION,
-                                canFocus = settings != null
-                            )
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.essential_autoplay_next_episode),
@@ -102,10 +99,7 @@ fun EssentialPlaybackSettingsContent(
                             }
                         },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_AUTOPLAY_NEXT,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_AUTOPLAY_NEXT)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.autoplay_post_play_recommendations),
@@ -118,10 +112,7 @@ fun EssentialPlaybackSettingsContent(
                             }
                         },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_POST_PLAY,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_POST_PLAY)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.essential_p2p_streams),
@@ -136,10 +127,7 @@ fun EssentialPlaybackSettingsContent(
                             }
                         },
                         enabled = torrentSettings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_P2P,
-                            canFocus = torrentSettings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_P2P)
                     )
                 }
             }
@@ -151,10 +139,7 @@ fun EssentialPlaybackSettingsContent(
                         value = settings?.let { subtitleLanguageLabel(it.subtitleStyle) },
                         onClick = { showSubtitleLanguageDialog = true },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_SUBTITLE_LANG,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_SUBTITLE_LANG)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.sub_use_forced_subtitles),
@@ -165,10 +150,7 @@ fun EssentialPlaybackSettingsContent(
                             coroutineScope.launch { viewModel.setUseForcedSubtitles(!current.subtitleStyle.useForcedSubtitles) }
                         },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_FORCED_SUBS,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_FORCED_SUBS)
                     )
                     SettingsActionRow(
                         title = stringResource(R.string.essential_audio_language),
@@ -176,10 +158,7 @@ fun EssentialPlaybackSettingsContent(
                         value = settings?.let { audioLanguageLabel(it.preferredAudioLanguage) },
                         onClick = { showAudioLanguageDialog = true },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_AUDIO_LANG,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_AUDIO_LANG)
                     )
                     SettingsActionRow(
                         title = stringResource(R.string.audio_decoder_priority),
@@ -187,10 +166,7 @@ fun EssentialPlaybackSettingsContent(
                         value = settings?.let { decoderPriorityLabel(it.decoderPriority) },
                         onClick = { showDecoderPriorityDialog = true },
                         enabled = settings != null,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ESSENTIAL_DECODER_PRIORITY,
-                            canFocus = settings != null
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_DECODER_PRIORITY)
                     )
                 }
             }

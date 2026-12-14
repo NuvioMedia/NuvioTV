@@ -34,80 +34,80 @@ internal fun UsenetSettingsCard(
             subtitle = stringResource(R.string.usenet_self_hosted_description),
             checked = configuration.allowPrivateNetwork,
             onToggle = { update(configuration.copy(allowPrivateNetwork = !configuration.allowPrivateNetwork)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SELF_HOSTED))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_SELF_HOSTED))
         SettingsActionRow(title = stringResource(R.string.usenet_search_user_agent),
             subtitle = stringResource(R.string.usenet_search_user_agent_description),
             value = if (configuration.searchUserAgent.isBlank()) stringResource(R.string.usenet_user_agent_default, configuration.searchAgent)
                 else configuration.searchAgent,
             onClick = { picker = "searchUserAgent" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SEARCH_UA))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_SEARCH_UA))
         SettingsActionRow(title = stringResource(R.string.usenet_download_user_agent),
             subtitle = stringResource(R.string.usenet_download_user_agent_description),
             value = if (configuration.downloadUserAgent.isBlank()) stringResource(R.string.usenet_user_agent_default, configuration.downloadAgent)
                 else configuration.downloadAgent,
             onClick = { picker = "downloadUserAgent" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_DOWNLOAD_UA))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_DOWNLOAD_UA))
         SettingsToggleRow(title = stringResource(R.string.usenet_fallback),
             subtitle = stringResource(R.string.usenet_fallback_description),
             checked = configuration.fallbackEnabled,
             onToggle = { update(configuration.copy(fallbackEnabled = !configuration.fallbackEnabled)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FALLBACK))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_FALLBACK))
         SettingsActionRow(title = stringResource(R.string.usenet_fallback_max_attempts),
             subtitle = stringResource(R.string.usenet_fallback_max_attempts_description),
             value = configuration.fallbackMaxAttempts.toString(), onClick = { picker = "fallbackAttempts" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FALLBACK_ATTEMPTS))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_FALLBACK_ATTEMPTS))
         SettingsToggleRow(title = stringResource(R.string.usenet_hole_filling),
             subtitle = stringResource(R.string.usenet_hole_filling_description),
             checked = configuration.holeFilling,
             onToggle = { update(configuration.copy(holeFilling = !configuration.holeFilling)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_HOLE_FILLING))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_HOLE_FILLING))
         if (configuration.holeFilling) {
             SettingsActionRow(title = stringResource(R.string.usenet_max_missing_articles),
                 subtitle = stringResource(R.string.usenet_max_missing_articles_description),
                 value = configuration.maxMissingArticles.toString(), onClick = { picker = "missingArticles" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_MAX_MISSING))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_MAX_MISSING))
             SettingsActionRow(title = stringResource(R.string.usenet_max_consecutive_missing),
                 subtitle = stringResource(R.string.usenet_max_consecutive_missing_description),
                 value = configuration.maxConsecutiveMissing.toString(), onClick = { picker = "consecutiveMissing" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_MAX_CONSECUTIVE))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_MAX_CONSECUTIVE))
         }
         SettingsToggleRow(title = stringResource(R.string.usenet_prefetch_results),
             subtitle = stringResource(R.string.usenet_prefetch_results_description),
             checked = configuration.prefetchResults,
             onToggle = { update(configuration.copy(prefetchResults = !configuration.prefetchResults)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_PREFETCH))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_PREFETCH))
         SettingsToggleRow(title = stringResource(R.string.usenet_cache_nzb),
             subtitle = stringResource(R.string.usenet_cache_nzb_description),
             checked = configuration.cacheNzb,
             onToggle = { update(configuration.copy(cacheNzb = !configuration.cacheNzb)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_CACHE_NZB))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_CACHE_NZB))
         SettingsToggleRow(title = stringResource(R.string.usenet_fast_mkv),
             subtitle = stringResource(R.string.usenet_fast_mkv_description),
             checked = configuration.fastMkvStartup,
             onToggle = { update(configuration.copy(fastMkvStartup = !configuration.fastMkvStartup)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FAST_MKV))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_FAST_MKV))
         SettingsToggleRow(title = stringResource(R.string.usenet_fast_nzb),
             subtitle = stringResource(R.string.usenet_fast_nzb_description),
             checked = configuration.fastNzbFetch,
             onToggle = { update(configuration.copy(fastNzbFetch = !configuration.fastNzbFetch)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FAST_NZB))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_FAST_NZB))
         SettingsToggleRow(title = stringResource(R.string.usenet_prewarm),
             subtitle = stringResource(R.string.usenet_prewarm_description),
             checked = configuration.prewarmOnLaunch,
             onToggle = { update(configuration.copy(prewarmOnLaunch = !configuration.prewarmOnLaunch)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_PREWARM))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_PREWARM))
         SettingsActionRow(title = stringResource(R.string.usenet_profile),
             subtitle = stringResource(R.string.usenet_profile_description),
             value = profiles.first { it.value == configuration.profile }.title, onClick = { picker = "profile" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_PROFILE))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_PROFILE))
         SettingsActionRow(title = stringResource(R.string.usenet_read_ahead),
             subtitle = stringResource(R.string.usenet_read_ahead_description),
             value = configuration.readAhead.takeIf { it > 0 }?.toString() ?: automatic, onClick = { picker = "ahead" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_READ_AHEAD))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_READ_AHEAD))
         SettingsActionRow(title = stringResource(R.string.usenet_connections),
             subtitle = stringResource(R.string.usenet_connections_description),
             value = configuration.maxConnections.takeIf { it > 0 }?.toString() ?: automatic, onClick = { picker = "connections" },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_CONNECTIONS))
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_CONNECTIONS))
     }
     when (picker) {
         "missingArticles" -> SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_max_missing_articles),

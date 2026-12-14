@@ -92,7 +92,7 @@ internal fun LayoutHomeLayoutSection(
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetModernHeroFullScreenBackdropEnabled(!uiState.modernHeroFullScreenBackdropEnabled))
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_FULLSCREEN_HERO)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FULLSCREEN_HERO)
         )
     }
 
@@ -104,7 +104,7 @@ internal fun LayoutHomeLayoutSection(
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetClassicFocusGradientEnabled(!uiState.classicFocusGradientEnabled))
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_CLASSIC_GRADIENT)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CLASSIC_GRADIENT)
         )
     }
 
@@ -114,7 +114,7 @@ internal fun LayoutHomeLayoutSection(
             subtitle = stringResource(R.string.layout_show_hero_sub),
             checked = uiState.heroSectionEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetHeroSectionEnabled(!uiState.heroSectionEnabled)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_SHOW_HERO)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_SHOW_HERO)
         )
         if (uiState.heroSectionEnabled && uiState.availableCatalogs.isNotEmpty()) {
             Text(
@@ -169,7 +169,7 @@ internal fun LayoutHomeContentSection(
             subtitle = stringResource(R.string.layout_modern_poster_labels_sub),
             checked = uiState.modernPosterLabelsEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetModernPosterLabelsEnabled(!uiState.modernPosterLabelsEnabled)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_POSTER_LABELS)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_POSTER_LABELS)
         )
     }
     if (uiState.selectedLayout != HomeLayout.MODERN) {
@@ -178,14 +178,14 @@ internal fun LayoutHomeContentSection(
             subtitle = stringResource(R.string.layout_poster_labels_sub),
             checked = uiState.posterLabelsEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetPosterLabelsEnabled(!uiState.posterLabelsEnabled)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_POSTER_LABELS)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_POSTER_LABELS)
         )
         SettingsToggleRow(
             title = stringResource(R.string.layout_addon_name),
             subtitle = stringResource(R.string.layout_addon_name_sub),
             checked = uiState.catalogAddonNameEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetCatalogAddonNameEnabled(!uiState.catalogAddonNameEnabled)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_ADDON_NAME)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_ADDON_NAME)
         )
     }
     SettingsToggleRow(
@@ -193,14 +193,14 @@ internal fun LayoutHomeContentSection(
         subtitle = stringResource(R.string.layout_catalog_type_sub),
         checked = uiState.catalogTypeSuffixEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetCatalogTypeSuffixEnabled(!uiState.catalogTypeSuffixEnabled)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_CATALOG_TYPE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CATALOG_TYPE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_hide_unreleased),
         subtitle = stringResource(R.string.layout_hide_unreleased_sub),
         checked = uiState.hideUnreleasedContent,
         onToggle = { onEvent(LayoutSettingsEvent.SetHideUnreleasedContent(!uiState.hideUnreleasedContent)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_HIDE_UNRELEASED)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_HIDE_UNRELEASED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_overall_ratings),
@@ -220,7 +220,7 @@ internal fun LayoutHomeContentSection(
             }
             onEvent(LayoutSettingsEvent.SetHomeImdbRatingsVisibility(visibility))
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_OVERALL_RATINGS)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_OVERALL_RATINGS)
     )
     // Grid only shows descriptions in the hero carousel, Classic also in expanded cards.
     if (
@@ -235,7 +235,7 @@ internal fun LayoutHomeContentSection(
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetHeroDescriptionAutoScrollEnabled(!uiState.heroDescriptionAutoScrollEnabled))
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_HERO_AUTO_SCROLL)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_HERO_AUTO_SCROLL)
         )
     }
 }
@@ -250,7 +250,7 @@ internal fun LayoutSidebarSection(
         subtitle = stringResource(R.string.layout_modern_sidebar_sub),
         checked = uiState.modernSidebarEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarEnabled(!uiState.modernSidebarEnabled)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR)
     )
     if (uiState.modernSidebarEnabled) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -259,7 +259,7 @@ internal fun LayoutSidebarSection(
                 subtitle = stringResource(R.string.layout_modern_sidebar_blur_sub),
                 checked = uiState.modernSidebarBlurEnabled,
                 onToggle = { onEvent(LayoutSettingsEvent.SetModernSidebarBlurEnabled(!uiState.modernSidebarBlurEnabled)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR_BLUR)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR_BLUR)
             )
         }
         SettingsToggleRow(
@@ -267,7 +267,7 @@ internal fun LayoutSidebarSection(
             subtitle = stringResource(R.string.layout_hide_floating_pill_sub),
             checked = uiState.sidebarCollapsedByDefault,
             onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_HIDE_FLOATING_PILL)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_HIDE_FLOATING_PILL)
         )
     } else {
         SettingsToggleRow(
@@ -275,7 +275,7 @@ internal fun LayoutSidebarSection(
             subtitle = stringResource(R.string.layout_collapse_sidebar_sub),
             checked = uiState.sidebarCollapsedByDefault,
             onToggle = { onEvent(LayoutSettingsEvent.SetSidebarCollapsed(!uiState.sidebarCollapsedByDefault)) },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_COLLAPSE_SIDEBAR)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_COLLAPSE_SIDEBAR)
         )
     }
     DiscoverLocationRow(
@@ -288,7 +288,7 @@ internal fun LayoutSidebarSection(
         subtitle = stringResource(R.string.layout_hide_calendar_sub),
         checked = uiState.hideCalendar,
         onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_HIDE_CALENDAR)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_HIDE_CALENDAR)
     )
 }
 
@@ -427,7 +427,7 @@ private fun DiscoverLocationRow(
                 }
             )
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_SHOW_DISCOVER)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_SHOW_DISCOVER)
     )
     if (sectionEnabled) {
         val currentLabel = when (selectedLocation) {
@@ -440,7 +440,7 @@ private fun DiscoverLocationRow(
             subtitle = null,
             value = currentLabel,
             onClick = { dialogOpen = true },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DISCOVER_LOCATION)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DISCOVER_LOCATION)
         )
     }
 

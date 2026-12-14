@@ -6,6 +6,23 @@ import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.HomeLayout
 
+@Immutable
+internal sealed interface SettingsSearchBinding {
+    @Immutable
+    data class Key(val key: String) : SettingsSearchBinding {
+        init {
+            require(key.isNotBlank()) { "SettingsSearchBinding.Key must not be blank" }
+        }
+    }
+
+    @Immutable
+    data class Unsearchable(val reason: String) : SettingsSearchBinding {
+        init {
+            require(reason.isNotBlank()) { "SettingsSearchBinding.Unsearchable reason must not be blank" }
+        }
+    }
+}
+
 internal object SettingsSearchKeys {
     // Account & Profiles & Party
     const val ACCOUNT_SIGN_IN = "account_sign_in"

@@ -2,7 +2,6 @@ package com.nuvio.tv.ui.screens.settings
 
 import android.text.format.Formatter
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,38 +38,35 @@ internal fun PlaybackP2pSection(
                 onOpenDialog(PlaybackDialog.P2P_CONSENT)
             }
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_P2P_ENABLE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_ENABLE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.settings_p2p_hide_stats_title),
         subtitle = stringResource(R.string.settings_p2p_hide_stats_subtitle),
         checked = p2p.hideStats,
         onToggle = { onUpdate { setHideTorrentStats(!p2p.hideStats) } },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_P2P_HIDE_STATS)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_HIDE_STATS)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_profile_title),
         subtitle = stringResource(profileDescription(p2p.profile)),
         value = stringResource(profileLabel(p2p.profile)),
         onClick = { onOpenDialog(PlaybackDialog.TORRENT_PROFILE) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_P2P_PROFILE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_PROFILE)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_cache_size_title),
         subtitle = stringResource(R.string.settings_p2p_cache_size_description),
         value = stringResource(cacheSizeLabel(p2p.cacheSize)),
         onClick = { onOpenDialog(PlaybackDialog.TORRENT_CACHE_SIZE) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.PLAYBACK_P2P_CACHE_SIZE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_CACHE_SIZE)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_clear_cache_title),
         subtitle = p2p.cacheSummary,
         onClick = onClearTorrentCache,
         enabled = p2p.cacheClearEnabled,
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.PLAYBACK_P2P_CLEAR_CACHE,
-            canFocus = p2p.cacheClearEnabled
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_CLEAR_CACHE)
     )
 }
 

@@ -66,7 +66,8 @@ internal fun UsenetFiltersDialog(config: UsenetSourceConfiguration, update: (Use
                 val count = listOf(rules.required, rules.excluded, rules.included, rules.preferred).count { it.isNotEmpty() }
                 SettingsActionRow(title = stringResource(item.titleRes), subtitle = null,
                     value = if (count == 0) null else stringResource(R.string.usenet_filter_configured, count),
-                    enabled = item != UsenetCriterion.INDEXER || config.indexers.isNotEmpty(), onClick = { category = item })
+                    enabled = item != UsenetCriterion.INDEXER || config.indexers.isNotEmpty(), onClick = { category = item },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
             }
             SettingsSectionLabel(stringResource(R.string.usenet_filter_limits))
             limits()
@@ -111,10 +112,12 @@ private fun FilterCategoryDialog(key: UsenetCriterion, options: List<SettingsPic
                     val values = entry.values(rules)
                     SettingsActionRow(title = stringResource(entry.title), subtitle = stringResource(hint(entry)),
                         value = values.joinToString(", ") { names[it] ?: it }.ifEmpty { stringResource(R.string.action_none) },
-                        onClick = { editing = entry })
+                        onClick = { editing = entry },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_language_order), subtitle = null,
-                    enabled = rules.preferred.isNotEmpty(), onClick = { ordering = true })
+                    enabled = rules.preferred.isNotEmpty(), onClick = { ordering = true },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
             }
         }
     }
@@ -152,15 +155,19 @@ internal fun UsenetSortPriorityDialog(config: UsenetSourceConfiguration, update:
         else -> NuvioDialog(title = stringResource(R.string.usenet_sort_priority), onDismiss = onDismiss) {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 SettingsActionRow(title = stringResource(R.string.usenet_sort_criteria),
-                    subtitle = stringResource(R.string.usenet_sort_criteria_hint), onClick = { choosing = true })
+                    subtitle = stringResource(R.string.usenet_sort_criteria_hint), onClick = { choosing = true },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
                 for ((index, item) in order.withIndex()) {
                     SettingsActionRow(title = "${index + 1}. ${stringResource(item.titleRes)}", subtitle = null,
-                        onClick = { moving = item })
+                        onClick = { moving = item },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
                 }
                 if (UsenetCriterion.SIZE in order) SettingsToggleRow(title = stringResource(R.string.usenet_sort_smallest),
-                    subtitle = null, checked = config.smallestFirst, onToggle = { update(config.copy(smallestFirst = !config.smallestFirst)) })
+                    subtitle = null, checked = config.smallestFirst, onToggle = { update(config.copy(smallestFirst = !config.smallestFirst)) },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
                 if (UsenetCriterion.AGE in order) SettingsToggleRow(title = stringResource(R.string.usenet_sort_oldest),
-                    subtitle = null, checked = config.oldestFirst, onToggle = { update(config.copy(oldestFirst = !config.oldestFirst)) })
+                    subtitle = null, checked = config.oldestFirst, onToggle = { update(config.copy(oldestFirst = !config.oldestFirst)) },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filter or sort dialog"))
                 SettingsSectionLabel(stringResource(R.string.usenet_sort_ties))
                 fallback()
             }

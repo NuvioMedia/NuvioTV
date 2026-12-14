@@ -1570,6 +1570,7 @@ private fun EssentialAdvancedSettingsContent(
                 subtitle = stringResource(R.string.experience_mode_switch_to_advanced_subtitle),
                 value = stringResource(R.string.experience_mode_essential),
                 onClick = { showConfirmation = true },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED),
                 modifier = Modifier
                     .then(
                         if (initialFocusRequester != null) {
@@ -1578,7 +1579,6 @@ private fun EssentialAdvancedSettingsContent(
                             Modifier
                         }
                     )
-                    .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED)
             )
         }
     }
@@ -1701,6 +1701,7 @@ private fun IntegrationSettingsContent(
                                     subtitle = stringResource(R.string.settings_debrid_subtitle),
                                     leadingIcon = Icons.Default.CloudDownload,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Debrid) },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.INTEGRATION_HUB_DEBRID),
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Debrid) {
                                         Modifier.focusRequester(hubEntryFocusRequester)
                                     } else {
@@ -1714,6 +1715,7 @@ private fun IntegrationSettingsContent(
                                     subtitle = stringResource(R.string.settings_usenet_subtitle),
                                     leadingIcon = Icons.Default.Dns,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Usenet) },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.INTEGRATION_HUB_USENET),
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Usenet) {
                                         Modifier.focusRequester(hubEntryFocusRequester)
                                     } else {
@@ -1727,6 +1729,7 @@ private fun IntegrationSettingsContent(
                                     subtitle = stringResource(R.string.settings_tmdb_subtitle),
                                     leadingRawIconRes = R.raw.mdblist_tmdb,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Tmdb) },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.INTEGRATION_HUB_TMDB),
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Tmdb) {
                                         Modifier.focusRequester(hubEntryFocusRequester)
                                     } else {
@@ -1740,6 +1743,7 @@ private fun IntegrationSettingsContent(
                                     subtitle = stringResource(R.string.settings_mdblist_subtitle),
                                     leadingRawIconRes = R.raw.mdblist_logo,
                                     onClick = { onSelectSection(IntegrationSettingsSection.MdbList) },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.INTEGRATION_HUB_MDBLIST),
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.MdbList) {
                                         Modifier.focusRequester(hubEntryFocusRequester)
                                     } else {
@@ -1753,6 +1757,7 @@ private fun IntegrationSettingsContent(
                                     subtitle = stringResource(R.string.settings_animeskip_subtitle),
                                     leadingIcon = Icons.Default.FastForward,
                                     onClick = { onSelectSection(IntegrationSettingsSection.AnimeSkip) },
+                                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.INTEGRATION_HUB_ANIMESKIP),
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.AnimeSkip) {
                                         Modifier.focusRequester(hubEntryFocusRequester)
                                     } else {

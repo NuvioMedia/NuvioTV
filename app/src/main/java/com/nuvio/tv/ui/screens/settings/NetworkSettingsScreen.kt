@@ -466,6 +466,7 @@ fun AdvancedSettingsContent(
                     subtitle = stringResource(R.string.experience_mode_switch_to_essential_subtitle),
                     value = stringResource(R.string.experience_mode_advanced),
                     onClick = { showExperienceModeConfirmation = true },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_SWITCH_TO_ESSENTIAL),
                     modifier = Modifier
                         .then(
                             if (initialFocusRequester != null) {
@@ -474,7 +475,6 @@ fun AdvancedSettingsContent(
                                 Modifier
                             }
                         )
-                        .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ESSENTIAL)
                 )
             }
         }
@@ -495,7 +495,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_FAST_HORIZONTAL)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_FAST_HORIZONTAL)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_nuvio_focus_scroll),
@@ -508,7 +508,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_FOCUS_SCROLL)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_FOCUS_SCROLL)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_rgb565),
@@ -521,7 +521,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_RGB565)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_RGB565)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_hardware_bitmaps),
@@ -534,7 +534,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_HARDWARE_BITMAPS)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_HARDWARE_BITMAPS)
                 )
             }
         }
@@ -560,7 +560,7 @@ fun AdvancedSettingsContent(
                             profileManager.setStartupSplashEnabled(!startupSplashEnabled)
                         }
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_STARTUP_SPLASH)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_STARTUP_SPLASH)
                 )
                 val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
                 SettingsToggleRow(
@@ -572,7 +572,7 @@ fun AdvancedSettingsContent(
                             profileManager.setRememberLastProfileEnabled(!rememberLastProfileEnabled)
                         }
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_REMEMBER_LAST_PROFILE)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_REMEMBER_LAST_PROFILE)
                 )
 
                 val confirmExitEnabled by profileManager.confirmExitEnabled.collectAsState()
@@ -585,7 +585,7 @@ fun AdvancedSettingsContent(
                             profileManager.setConfirmExitEnabled(!confirmExitEnabled)
                         }
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_CONFIRM_EXIT)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_CONFIRM_EXIT)
                 )
             }
         }
@@ -600,7 +600,7 @@ fun AdvancedSettingsContent(
                     subtitle = stringResource(R.string.advanced_sentry_reports_subtitle),
                     checked = uiState.sentryEnabled,
                     onToggle = { showSentryDialog = true },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SENTRY_REPORTS)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_SENTRY_REPORTS)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_playback_issue_reports),
@@ -613,7 +613,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_PLAYBACK_ISSUE_REPORTS)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_PLAYBACK_ISSUE_REPORTS)
                 )
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_player_stats_hud),
@@ -626,7 +626,7 @@ fun AdvancedSettingsContent(
                             )
                         )
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_PLAYER_STATS_HUD)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_PLAYER_STATS_HUD)
                 )
             }
         }
@@ -651,7 +651,7 @@ fun AdvancedSettingsContent(
                         }
                     ) else null,
                     onClick = { if (!isRunning) runSpeedTest() },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SPEED_TEST)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_SPEED_TEST)
                 )
                 val isStreamRunning = streamTestState != "Idle" && streamTestState != "Done" && streamTestState != "Error"
                 val hasStream = !lastStreamUrl.isNullOrBlank()
@@ -683,10 +683,7 @@ fun AdvancedSettingsContent(
                     } else null,
                     enabled = hasStream && !localStream && !isStreamRunning,
                     onClick = { if (hasStream && !localStream && !isStreamRunning) runStreamDiagnostics() },
-                    modifier = Modifier.settingsSearchAnchor(
-                        SettingsSearchKeys.ADVANCED_STREAM_SPEED_TEST,
-                        canFocus = hasStream && !localStream && !isStreamRunning
-                    )
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_STREAM_SPEED_TEST)
                 )
             }
         }
@@ -841,7 +838,7 @@ fun AdvancedSettingsContent(
                             }
                         }
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ADVANCED_CLEAR_CW_CACHE)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_CLEAR_CW_CACHE)
                 )
             }
         }
@@ -876,10 +873,7 @@ fun AdvancedSettingsContent(
                         value = currentLabel,
                         onClick = { showModeDialog = true },
                         enabled = overrideEnabled,
-                        modifier = Modifier.settingsSearchAnchor(
-                            SettingsSearchKeys.ADVANCED_DV7_CONVERSION_MODE,
-                            canFocus = overrideEnabled
-                        )
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ADVANCED_DV7_CONVERSION_MODE)
                     )
                 }
                 if (showModeDialog) {

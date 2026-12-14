@@ -64,6 +64,7 @@ import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import com.nuvio.tv.ui.screens.settings.SettingsDetailHeader
 import com.nuvio.tv.ui.screens.settings.SettingsGroupCard
+import com.nuvio.tv.ui.screens.settings.SettingsSearchBinding
 import com.nuvio.tv.ui.screens.settings.SettingsStandaloneScaffold
 import com.nuvio.tv.ui.screens.settings.SettingsVerticalScrollIndicators
 import com.nuvio.tv.ui.screens.settings.settingsHeaderInset
@@ -522,6 +523,7 @@ private fun PartyContent(
                             title = stringResource(R.string.party_watch_with_party),
                             subtitle = null,
                             onClick = { onWatch(party.media) },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Watch Party room entry outside Settings"),
                             leadingIcon = Icons.Rounded.PlayArrow,
                             modifier = Modifier.focusRequester(watchFocusRequester),
                         )

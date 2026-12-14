@@ -39,12 +39,12 @@ internal fun UpdateChannelSettings(
         subtitle = stringResource(R.string.about_update_channel_subtitle),
         value = channelName,
         onClick = { showChannelDialog = true },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_UPDATE_CHANNEL),
         modifier = modifier
             .then(
                 if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester)
                 else Modifier
             )
-            .settingsSearchAnchor(SettingsSearchKeys.ABOUT_UPDATE_CHANNEL)
     )
 
     SettingsToggleRow(
@@ -54,7 +54,7 @@ internal fun UpdateChannelSettings(
         onToggle = {
             viewModel.setUpdateBannerEnabled(!state.updateBannerEnabled)
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_UPDATE_BANNER)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_UPDATE_BANNER)
     )
 
     if (state.optimizeDuringInstallSupported) {
@@ -65,7 +65,7 @@ internal fun UpdateChannelSettings(
             onToggle = {
                 viewModel.setOptimizeDuringInstall(!state.optimizeDuringInstall)
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_UPDATE_OPTIMIZE)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_UPDATE_OPTIMIZE)
         )
     }
 
@@ -77,7 +77,7 @@ internal fun UpdateChannelSettings(
             onToggle = {
                 viewModel.setAutoInstallEnabled(!state.autoInstallEnabled)
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_UPDATE_AUTO_INSTALL)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_UPDATE_AUTO_INSTALL)
         )
         if (state.autoInstallEnabled) {
             SettingsToggleRow(
@@ -87,7 +87,7 @@ internal fun UpdateChannelSettings(
                 onToggle = {
                     viewModel.setAutoInstallNoticeEnabled(!state.autoInstallNoticeEnabled)
                 },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_UPDATE_AUTO_INSTALL_NOTICE)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_UPDATE_AUTO_INSTALL_NOTICE)
             )
         }
     }
@@ -99,7 +99,7 @@ internal fun UpdateChannelSettings(
         onClick = {
             viewModel.checkForUpdates(force = true, showNoUpdateFeedback = true)
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.ABOUT_CHECK_UPDATES)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ABOUT_CHECK_UPDATES)
     )
 
     if (showChannelDialog) {

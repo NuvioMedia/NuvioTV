@@ -136,17 +136,17 @@ internal fun UsenetSourcesCard(
                     if (!configuration.enabled && !configuration.firstUseAccepted) notice = true
                     else update(configuration.copy(enabled = !configuration.enabled))
                 },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_BUILTIN_ENABLED),
                 modifier = Modifier
-                    .focusRequester(initialFocusRequester)
-                    .settingsSearchAnchor(SettingsSearchKeys.USENET_BUILTIN_ENABLED))
+                    .focusRequester(initialFocusRequester))
             if (configuration.enabled && !configuration.ready) {
                 SettingsNote(stringResource(R.string.usenet_sources_needed), tone = SettingsNoteTone.Warning)
             }
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_phone_setup),
                 subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = { phoneEntry = phoneRow; setUpFromPhone(null) },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_PHONE_SETUP),
                 modifier = Modifier
-                    .focusRequester(phoneRow)
-                    .settingsSearchAnchor(SettingsSearchKeys.USENET_PHONE_SETUP))
+                    .focusRequester(phoneRow))
             UsenetSettingsSection(UsenetSettingsSection.PROVIDERS, expanded, onToggleSection,
                 description = sourcesSummary(configuration.providers.size, configuration.providers.count { it.enabled },
                     R.plurals.usenet_providers_count)) {
@@ -154,13 +154,14 @@ internal fun UsenetSourcesCard(
                     SettingsActionRow(title = item.name, subtitle = "${i + 1}. ${item.host}:${item.port} • ${item.connections} • " +
                         stringResource(R.string.usenet_priority_value, item.priority),
                         value = stringResource(if (item.enabled) R.string.usenet_source_enabled else R.string.usenet_source_disabled),
-                        onClick = { selectedId = item.id; picker = "provider" })
+                        onClick = { selectedId = item.id; picker = "provider" },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Dynamic configured Usenet source entry"))
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_add_provider),
                     subtitle = stringResource(R.string.usenet_provider_priority_hint), onClick = { provider = UsenetProvider() },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_ADD_PROVIDER),
                     modifier = Modifier
-                        .focusRequester(addProviderRow)
-                        .settingsSearchAnchor(SettingsSearchKeys.USENET_ADD_PROVIDER))
+                        .focusRequester(addProviderRow))
             }
             UsenetSettingsSection(UsenetSettingsSection.INDEXERS, expanded, onToggleSection,
                 description = sourcesSummary(configuration.indexers.size, configuration.indexers.count { it.enabled },
@@ -170,21 +171,22 @@ internal fun UsenetSourcesCard(
                         stringResource(R.string.usenet_priority_value, item.priority), indexerStatusLabel(indexerStatuses[item.id], now))
                         .joinToString(" • "),
                         value = stringResource(if (item.enabled) R.string.usenet_source_enabled else R.string.usenet_source_disabled),
-                        onClick = { selectedId = item.id; picker = "indexer" })
+                        onClick = { selectedId = item.id; picker = "indexer" },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Dynamic configured Usenet source entry"))
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_add_indexer),
                     subtitle = stringResource(R.string.usenet_indexer_hint), onClick = { indexer = UsenetIndexer(apiPath = DEFAULT_API_PATH) },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_ADD_INDEXER),
                     modifier = Modifier
-                        .focusRequester(addIndexerRow)
-                        .settingsSearchAnchor(SettingsSearchKeys.USENET_ADD_INDEXER))
+                        .focusRequester(addIndexerRow))
                 SettingsToggleRow(title = stringResource(R.string.usenet_indexer_fallback),
                     subtitle = stringResource(R.string.usenet_indexer_fallback_description), checked = configuration.indexerFallback,
                     onToggle = { update(configuration.copy(indexerFallback = !configuration.indexerFallback)) },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_INDEXER_FALLBACK))
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_INDEXER_FALLBACK))
                 SettingsToggleRow(title = stringResource(R.string.usenet_hide_duplicates),
                     subtitle = stringResource(R.string.usenet_hide_duplicates_description), checked = configuration.hideDuplicates,
                     onToggle = { update(configuration.copy(hideDuplicates = !configuration.hideDuplicates)) },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_HIDE_DUPLICATES))
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_HIDE_DUPLICATES))
             }
         }
         UsenetSettingsSection(UsenetSettingsSection.SEARCH, expanded, onToggleSection) {
@@ -193,54 +195,54 @@ internal fun UsenetSourcesCard(
                 subtitle = stringResource(R.string.usenet_custom_addon_name_hint),
                 value = configuration.customAddonName.takeIf { it.isNotBlank() },
                 onClick = { picker = "customAddonName" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_CUSTOM_ADDON_NAME)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_CUSTOM_ADDON_NAME)
             )
             SettingsActionRow(
                 title = stringResource(R.string.usenet_addon_name_format),
                 subtitle = configuration.addonNameFormat,
                 onClick = { picker = "addonNameFormat" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_ADDON_NAME_FORMAT)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_ADDON_NAME_FORMAT)
             )
             SettingsActionRow(title = stringResource(R.string.usenet_filters),
                 subtitle = stringResource(R.string.usenet_filters_hint), onClick = { picker = "filters" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_FILTERS))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_FILTERS))
             SettingsActionRow(title = stringResource(R.string.usenet_sort_priority),
                 subtitle = stringResource(R.string.usenet_sort_priority_hint), onClick = { picker = "priority" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SORT_PRIORITY))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_SORT_PRIORITY))
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_ranking_phone),
                 subtitle = stringResource(R.string.usenet_ranking_phone_desc),
                 onClick = { phoneEntry = rankingPhoneRow; setUpFromPhone(UsenetSourcesConfigServer.OPEN_RANKING) },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_RANKING_PHONE),
                 modifier = Modifier
-                    .focusRequester(rankingPhoneRow)
-                    .settingsSearchAnchor(SettingsSearchKeys.USENET_RANKING_PHONE))
+                    .focusRequester(rankingPhoneRow))
             SettingsActionRow(title = stringResource(R.string.usenet_result_limit),
                 subtitle = stringResource(R.string.usenet_result_limit_description),
                 value = if (configuration.maxResults == UsenetSourceConfiguration.UNLIMITED_RESULTS) unlimited
                     else configuration.maxResults.toString(), onClick = { picker = "limit" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_RESULT_LIMIT))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_RESULT_LIMIT))
             SettingsActionRow(title = stringResource(R.string.usenet_indexer_results),
                 subtitle = stringResource(R.string.usenet_indexer_results_description),
                 value = if (configuration.indexerResultsLimit == UsenetSourceConfiguration.AUTO_INDEXER_RESULTS)
                     stringResource(R.string.usenet_indexer_results_auto, configuration.indexerResults)
                     else configuration.indexerResultsLimit.toString(), onClick = { picker = "indexerResults" },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_INDEXER_LIMIT))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_INDEXER_LIMIT))
             SettingsToggleRow(title = stringResource(R.string.usenet_progressive_results),
                 subtitle = stringResource(R.string.usenet_progressive_results_description), checked = configuration.progressiveResults,
                 onToggle = { update(configuration.copy(progressiveResults = !configuration.progressiveResults)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_PROGRESSIVE_RESULTS))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_PROGRESSIVE_RESULTS))
             SettingsToggleRow(title = stringResource(R.string.usenet_available_first),
                 subtitle = stringResource(R.string.usenet_available_first_description), checked = configuration.availableFirst,
                 onToggle = { update(configuration.copy(availableFirst = !configuration.availableFirst)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_AVAILABLE_FIRST))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_AVAILABLE_FIRST))
             SettingsToggleRow(title = stringResource(R.string.usenet_stream_formatter),
                 subtitle = stringResource(R.string.usenet_stream_formatter_description), checked = configuration.useStreamFormatter,
                 onToggle = { update(configuration.copy(useStreamFormatter = !configuration.useStreamFormatter)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_STREAM_FORMATTER))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_STREAM_FORMATTER))
             // The formatter's templates decide whether a result shows its release name.
             if (!configuration.useStreamFormatter) SettingsToggleRow(title = stringResource(R.string.usenet_show_release_names),
                 subtitle = stringResource(R.string.usenet_show_release_names_description), checked = configuration.showReleaseNames,
                 onToggle = { update(configuration.copy(showReleaseNames = !configuration.showReleaseNames)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.USENET_SHOW_RELEASE_NAMES))
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_SHOW_RELEASE_NAMES))
         }
     }
     when (picker) {
@@ -296,30 +298,38 @@ internal fun UsenetSourcesCard(
         "filters" -> UsenetFiltersDialog(configuration, update, onDismiss = { picker = null }) {
             SettingsActionRow(title = stringResource(R.string.usenet_min_resolution), subtitle = null,
                 value = if (configuration.minResolution == 0) unlimited else "${configuration.minResolution}p",
-                onClick = { picker = "resolution" })
+                onClick = { picker = "resolution" },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             SettingsActionRow(title = stringResource(R.string.usenet_max_size), subtitle = null,
-                value = if (configuration.maxSizeGb == 0) unlimited else "${configuration.maxSizeGb} GB", onClick = { picker = "size" })
+                value = if (configuration.maxSizeGb == 0) unlimited else "${configuration.maxSizeGb} GB", onClick = { picker = "size" },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             SettingsActionRow(title = stringResource(R.string.usenet_max_age), subtitle = null,
-                value = if (configuration.maxAgeDays == 0) unlimited else "${configuration.maxAgeDays}d", onClick = { picker = "age" })
+                value = if (configuration.maxAgeDays == 0) unlimited else "${configuration.maxAgeDays}d", onClick = { picker = "age" },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             SettingsToggleRow(title = stringResource(R.string.usenet_exclude_low_quality), subtitle = null,
                 checked = configuration.excludeLowQuality,
-                onToggle = { update(configuration.copy(excludeLowQuality = !configuration.excludeLowQuality)) })
+                onToggle = { update(configuration.copy(excludeLowQuality = !configuration.excludeLowQuality)) },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             SettingsToggleRow(title = stringResource(R.string.usenet_exclude_full_disc),
                 subtitle = stringResource(R.string.usenet_exclude_full_disc_description), checked = configuration.excludeFullDisc,
-                onToggle = { update(configuration.copy(excludeFullDisc = !configuration.excludeFullDisc)) })
+                onToggle = { update(configuration.copy(excludeFullDisc = !configuration.excludeFullDisc)) },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
         }
         "priority" -> UsenetSortPriorityDialog(configuration, update, onDismiss = { picker = null }) {
             SettingsActionRow(title = stringResource(R.string.usenet_ranking_title), subtitle = stringResource(rankingDescription),
-                value = rankingOptions.first { it.value == configuration.ranking.preset }.title, onClick = { picker = "ranking" })
+                value = rankingOptions.first { it.value == configuration.ranking.preset }.title, onClick = { picker = "ranking" },
+                searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             if (configuration.ranking.preset !in listOf(StreamRankingPreset.ORIGINAL, StreamRankingPreset.CUSTOM)) {
                 SettingsActionRow(title = stringResource(R.string.usenet_ranking_language),
                     subtitle = stringResource(R.string.usenet_ranking_language_hint),
                     value = languageOptions.firstOrNull { it.value == configuration.ranking.preferredLanguage }?.title,
-                    onClick = { picker = "rankingLanguage" })
+                    onClick = { picker = "rankingLanguage" },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             }
             if (configuration.ranking.preset == StreamRankingPreset.ORIGINAL) {
                 SettingsActionRow(title = stringResource(R.string.usenet_sort_results), subtitle = null,
-                    value = sortOptions.first { it.value == configuration.sort }.title, onClick = { picker = "sort" })
+                    value = sortOptions.first { it.value == configuration.sort }.title, onClick = { picker = "sort" },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Control inside Usenet filters or priority dialog"))
             }
         }
         "resolution", "size", "age", "limit" -> {
@@ -366,17 +376,17 @@ internal fun UsenetSourcesCard(
                 SettingsActionRow(title = stringResource(R.string.usenet_source_edit), subtitle = null, onClick = {
                     if (isProvider) provider = providerItem else indexer = indexerItem
                     picker = null
-                })
+                }, searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 SettingsActionRow(title = stringResource(R.string.usenet_priority), subtitle = null,
                     value = priority?.let { priorityLabel(it) }, onClick = {
                         picker = if (isProvider) "providerPriority" else "indexerPriority"
-                    })
+                    }, searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 if (providerItem != null && tuneProvider != null) {
                     SettingsActionRow(title = stringResource(R.string.usenet_provider_tune),
                         subtitle = stringResource(R.string.usenet_provider_tune_description), onClick = {
                             tuneProvider(providerItem)
                             picker = null
-                        })
+                        }, searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 }
                 SettingsToggleRow(title = stringResource(R.string.usenet_source_enabled), subtitle = null, checked = enabled, onToggle = {
                     if (isProvider) update(configuration.copy(providers = configuration.providers.map {
@@ -385,7 +395,7 @@ internal fun UsenetSourcesCard(
                         if (it.id == selectedId) it.copy(enabled = !it.enabled) else it
                     }))
                     picker = null
-                })
+                }, searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 fun move(delta: Int) {
                     if (isProvider) update(configuration.copy(providers = configuration.providers.moved(position, delta)))
                     else update(configuration.copy(indexers = configuration.indexers.moved(position, delta)))
@@ -393,14 +403,16 @@ internal fun UsenetSourcesCard(
                 }
                 // Order only matters within a priority; the list stays sorted by priority.
                 if (priority != null && priorities.getOrNull(position - 1) == priority) {
-                    SettingsActionRow(title = stringResource(R.string.usenet_move_up), subtitle = null, onClick = { move(-1) })
+                    SettingsActionRow(title = stringResource(R.string.usenet_move_up), subtitle = null, onClick = { move(-1) },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 }
                 if (priority != null && priorities.getOrNull(position + 1) == priority) {
-                    SettingsActionRow(title = stringResource(R.string.usenet_move_down), subtitle = null, onClick = { move(1) })
+                    SettingsActionRow(title = stringResource(R.string.usenet_move_down), subtitle = null, onClick = { move(1) },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
                 }
                 SettingsActionRow(title = stringResource(R.string.usenet_source_delete), subtitle = null, onClick = {
                     picker = if (isProvider) "deleteProvider" else "deleteIndexer"
-                })
+                }, searchBinding = SettingsSearchBinding.Unsearchable("Per-source action inside Usenet source dialog"))
             }
         }
         "providerPriority", "indexerPriority" -> {
@@ -522,7 +534,7 @@ private fun ProviderEditor(item: UsenetProvider, isNew: Boolean, test: suspend (
             SettingsToggleRow(title = stringResource(R.string.usenet_provider_tls), subtitle = null, checked = tls, onToggle = {
                 tls = !tls
                 if (port == "119" || port == "563") port = if (tls) "563" else "119"
-            })
+            }, searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
             SourceField(stringResource(R.string.usenet_provider_username), username, { username = it })
             SourceField(stringResource(R.string.usenet_provider_password), password, { password = it }, secret = true)
             SourceField(stringResource(R.string.usenet_provider_connections), connections, { connections = it }, numeric = true)
@@ -661,18 +673,22 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
             SettingsActionRow(title = stringResource(R.string.usenet_fetch_limit),
                 subtitle = stringResource(R.string.usenet_fetch_limit_description),
                 value = fetchOptions.firstOrNull { it.value == (fetchLimit ?: -1) }?.title ?: fetchLimit.toString(),
-                onClick = { choosingFetchLimit = true })
+                onClick = { choosingFetchLimit = true },
+                searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
             SettingsActionRow(title = stringResource(R.string.usenet_search_mode), subtitle = null,
-                value = modes.first { it.value == searchMode }.title, onClick = { choosingMode = true })
+                value = modes.first { it.value == searchMode }.title, onClick = { choosingMode = true },
+                searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
             SettingsCollapsibleSection(title = stringResource(R.string.settings_advanced),
                 description = stringResource(R.string.usenet_indexer_advanced_description), expanded = advancedExpanded,
                 onToggle = { advancedExpanded = !advancedExpanded }) {
                 SettingsToggleRow(title = stringResource(R.string.usenet_reject_conflicting_ids),
                     subtitle = stringResource(R.string.usenet_reject_conflicting_ids_hint), checked = rejectConflictingIds,
-                    onToggle = { rejectConflictingIds = !rejectConflictingIds })
+                    onToggle = { rejectConflictingIds = !rejectConflictingIds },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
                 SettingsToggleRow(title = stringResource(R.string.usenet_strict_title_matching),
                     subtitle = stringResource(R.string.usenet_strict_title_matching_hint), checked = strictTitleMatching,
-                    onToggle = { strictTitleMatching = !strictTitleMatching })
+                    onToggle = { strictTitleMatching = !strictTitleMatching },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
                 SourceField(stringResource(R.string.usenet_indexer_movie_categories), movieCategories,
                     { movieCategories = it; error = null })
                 SourceField(stringResource(R.string.usenet_indexer_tv_categories), tvCategories, { tvCategories = it; error = null })
@@ -680,13 +696,16 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
                     UsenetIndexer.DEFAULT_TV_CATEGORIES), style = MaterialTheme.typography.bodySmall, color = NuvioTheme.colors.TextSecondary)
                 SettingsActionRow(title = stringResource(R.string.usenet_indexer_timeout),
                     subtitle = stringResource(R.string.usenet_indexer_timeout_description),
-                    value = timeoutOptions.first { it.value == (timeout ?: -1) }.title, onClick = { editing = "timeout" })
+                    value = timeoutOptions.first { it.value == (timeout ?: -1) }.title, onClick = { editing = "timeout" },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
                 SettingsActionRow(title = stringResource(R.string.usenet_search_user_agent),
                     subtitle = stringResource(R.string.usenet_indexer_search_user_agent_description),
-                    value = searchAgentLabel, onClick = { editing = "searchAgent" })
+                    value = searchAgentLabel, onClick = { editing = "searchAgent" },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
                 SettingsActionRow(title = stringResource(R.string.usenet_download_user_agent),
                     subtitle = stringResource(R.string.usenet_indexer_download_user_agent_description),
-                    value = downloadAgentLabel, onClick = { editing = "downloadAgent" })
+                    value = downloadAgentLabel, onClick = { editing = "downloadAgent" },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Field inside Usenet source editor dialog"))
             }
         }
         error?.let { Text(stringResource(it), color = NuvioTheme.colors.TextSecondary) }
@@ -771,7 +790,8 @@ private fun AddonNameFormatEditor(
 
 @Composable
 private fun PhoneSetupRow(onClick: () -> Unit) = SettingsActionRow(title = stringResource(R.string.usenet_phone_setup),
-    subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = onClick)
+    subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = onClick,
+    searchBinding = SettingsSearchBinding.Unsearchable("Phone setup action inside Usenet source dialog"))
 
 @Composable
 internal fun SourceField(label: String, value: String, changed: (String) -> Unit,

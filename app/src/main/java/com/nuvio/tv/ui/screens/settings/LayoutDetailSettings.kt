@@ -31,35 +31,35 @@ internal fun LayoutDetailPageSection(
         subtitle = stringResource(R.string.layout_episode_options_overlay_sub),
         value = episodeOptionsOverlayStyleLabel(uiState.episodeOptionsOverlayStyle),
         onClick = { showOverlayStyleDialog = true },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_OVERLAY_STYLE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_OVERLAY_STYLE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.random_episode_title),
         subtitle = stringResource(R.string.layout_random_episode_sub),
         checked = uiState.randomEpisodeEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetRandomEpisodeEnabled(!uiState.randomEpisodeEnabled)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_SHUFFLE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_SHUFFLE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_season_posters),
         subtitle = stringResource(R.string.layout_season_posters_sub),
         checked = uiState.detailSeasonPostersEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetDetailSeasonPostersEnabled(!uiState.detailSeasonPostersEnabled)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_SEASON_POSTERS)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_SEASON_POSTERS)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_blur_unwatched),
         subtitle = stringResource(R.string.layout_blur_unwatched_sub),
         checked = uiState.blurUnwatchedEpisodes,
         onToggle = { onEvent(LayoutSettingsEvent.SetBlurUnwatchedEpisodes(!uiState.blurUnwatchedEpisodes)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_BLUR_EPISODES)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_BLUR_EPISODES)
     )
     SettingsActionRow(
         title = stringResource(R.string.layout_episode_ratings),
         subtitle = stringResource(R.string.layout_episode_ratings_sub),
         value = episodeRatingsVisibilityLabel(uiState.detailImdbRatingsVisibility),
         onClick = { showRatingsDialog = true },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_EPISODE_RATINGS)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_EPISODE_RATINGS)
     )
 
     SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_trailers))
@@ -74,7 +74,7 @@ internal fun LayoutDetailPageSection(
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayEnabled(!uiState.detailPageTrailerAutoplayEnabled))
             },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_AUTOPLAY_TRAILERS)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_AUTOPLAY_TRAILERS)
         )
         if (uiState.detailPageTrailerAutoplayEnabled) {
             SettingsToggleRow(
@@ -84,7 +84,7 @@ internal fun LayoutDetailPageSection(
                 onToggle = {
                     onEvent(LayoutSettingsEvent.SetDetailPageTrailerPlayInBackground(!uiState.detailPageTrailerPlayInBackground))
                 },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_BG)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_BG)
             )
             if (uiState.detailPageTrailerPlayInBackground) {
                 SettingsToggleRow(
@@ -94,7 +94,7 @@ internal fun LayoutDetailPageSection(
                     onToggle = {
                         onEvent(LayoutSettingsEvent.SetDetailPageTrailerPauseOnScroll(!uiState.detailPageTrailerPauseOnScroll))
                     },
-                    modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_PAUSE_SCROLL)
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_PAUSE_SCROLL)
                 )
             }
             SliderSettingsItem(
@@ -107,10 +107,7 @@ internal fun LayoutDetailPageSection(
                 onValueChange = { seconds ->
                     onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayDelaySeconds(seconds))
                 },
-                modifier = Modifier.settingsSearchAnchor(
-                    SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_DELAY,
-                    shape = settingsTallRowShape()
-                )
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_DELAY)
             )
         }
         if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
@@ -119,14 +116,14 @@ internal fun LayoutDetailPageSection(
                 subtitle = stringResource(R.string.layout_trailer_4k_sub),
                 checked = uiState.trailer4kEnabled,
                 onToggle = { onEvent(LayoutSettingsEvent.SetTrailer4kEnabled(!uiState.trailer4kEnabled)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_4K)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_4K)
             )
             SettingsToggleRow(
                 title = stringResource(R.string.layout_trailer_subtitles),
                 subtitle = stringResource(R.string.layout_trailer_subtitles_sub),
                 checked = uiState.trailerSubtitlesEnabled,
                 onToggle = { onEvent(LayoutSettingsEvent.SetTrailerSubtitlesEnabled(!uiState.trailerSubtitlesEnabled)) },
-                modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_SUBTITLES)
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_SUBTITLES)
             )
         }
     }
@@ -137,7 +134,7 @@ internal fun LayoutDetailPageSection(
         onToggle = {
             onEvent(LayoutSettingsEvent.SetDetailPageTrailerButtonEnabled(!uiState.detailPageTrailerButtonEnabled))
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_BUTTON)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_BUTTON)
     )
 
     SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_metadata))
@@ -148,14 +145,14 @@ internal fun LayoutDetailPageSection(
         onToggle = {
             onEvent(LayoutSettingsEvent.SetPreferExternalMetaAddonDetail(!uiState.preferExternalMetaAddonDetail))
         },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_PREFER_EXTERNAL_META)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_PREFER_EXTERNAL_META)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_show_full_release_date),
         subtitle = stringResource(R.string.layout_show_full_release_date_sub),
         checked = uiState.showFullReleaseDate,
         onToggle = { onEvent(LayoutSettingsEvent.SetShowFullReleaseDate(!uiState.showFullReleaseDate)) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_DETAIL_FULL_RELEASE_DATE)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_DETAIL_FULL_RELEASE_DATE)
     )
 
     if (showOverlayStyleDialog) {
@@ -200,22 +197,22 @@ internal fun LayoutStreamsSection(
         subtitle = stringResource(R.string.settings_stream_size_badges_description),
         checked = streamBadgeUiState.showFileSizeBadges,
         onToggle = { onShowFileSizeBadgesChange(!streamBadgeUiState.showFileSizeBadges) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_STREAMS_SIZE_BADGES)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_SIZE_BADGES)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_stream_badge_position_title),
         subtitle = null,
         value = streamBadgePlacementLabel(streamBadgeUiState.badgePlacement),
         onClick = { showPositionDialog = true },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_STREAMS_BADGE_POSITION)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_BADGE_POSITION)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_stream_badge_urls_title),
         subtitle = streamBadgeRulesPreview(streamBadgeUiState),
         onClick = onConfigureBadges,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_FUSION_URLS),
         modifier = Modifier
             .focusRequester(configureBadgesFocusRequester)
-            .settingsSearchAnchor(SettingsSearchKeys.LAYOUT_STREAMS_FUSION_URLS)
     )
     SettingsToggleRow(
         title = stringResource(R.string.settings_stream_badges_in_player_title),
@@ -223,17 +220,14 @@ internal fun LayoutStreamsSection(
         checked = streamBadgeUiState.showInPlayer,
         enabled = streamBadgeUiState.rules.hasImport,
         onToggle = { onShowInPlayerChange(!streamBadgeUiState.showInPlayer) },
-        modifier = Modifier.settingsSearchAnchor(
-            SettingsSearchKeys.LAYOUT_STREAMS_BADGES_IN_PLAYER,
-            canFocus = streamBadgeUiState.rules.hasImport
-        )
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_BADGES_IN_PLAYER)
     )
     if (streamBadgeUiState.showInPlayer && streamBadgeUiState.rules.hasImport) {
         SettingsActionRow(
             title = stringResource(R.string.settings_stream_player_badges_title),
             subtitle = playerBadgesLabel(streamBadgeUiState),
             onClick = { showPlayerBadgesDialog = true },
-            modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_STREAMS_PLAYER_BADGES)
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_PLAYER_BADGES)
         )
     }
 
@@ -243,7 +237,7 @@ internal fun LayoutStreamsSection(
         subtitle = stringResource(R.string.settings_stream_addon_logo_description),
         checked = streamBadgeUiState.showAddonLogo,
         onToggle = { onShowAddonLogoChange(!streamBadgeUiState.showAddonLogo) },
-        modifier = Modifier.settingsSearchAnchor(SettingsSearchKeys.LAYOUT_STREAMS_ADDON_LOGO)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_STREAMS_ADDON_LOGO)
     )
 
     if (showPlayerBadgesDialog) {
