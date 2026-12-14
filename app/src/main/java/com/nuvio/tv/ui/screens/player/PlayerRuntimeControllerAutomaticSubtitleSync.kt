@@ -33,6 +33,7 @@ import com.nuvio.tv.ui.screens.player.autosync.prepareAutoSyncSidecar
 import com.nuvio.tv.ui.screens.player.autosync.searchAfterSelectedFailed
 import com.nuvio.tv.ui.screens.player.autosync.toAutoSyncDetails
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +103,7 @@ internal fun PlayerRuntimeController.invalidateAutomaticSubtitleSyncPlayback() {
     autoSyncPlaybackGeneration++
     autoSyncUserIntentGeneration++
     activeMpvAutoSyncTrackId = null
+    activeLibassAutoSyncTrackId = null
     cancelAutomaticSubtitleSync()
 }
 
@@ -166,13 +168,24 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     val sharedCandidateDeadlineMs = SystemClock.elapsedRealtime() + SHARED_PROVIDER_GRACE_BUDGET_MS
 
     // One download feeds both the sidecar renderer and the analysis. It completes with null
-    // on failure or cancellation so neither side can wait on it forever.
+    // on failure or cancellation so neither side can wait on it forever. If AutoSync is
+    // cancelled (e.g. user adjusts delay) before the download completes, the sidecar falls
+    // back to downloading directly instead of clearing the subtitle.
     val selectedBodyDeferred = CompletableDeferred<String?>()
+    val autoSyncCancelled = AtomicBoolean(false)
     val started = startSidecarAddonSubtitle(
         subtitle = selectedSubtitle,
         rawBodyLoader = {
-            selectedBodyDeferred.await()
-                ?: throw IllegalStateException("Subtitle body unavailable")
+            val shared = selectedBodyDeferred.await()
+            when {
+                shared != null -> shared
+                autoSyncCancelled.get() -> downloadSubtitleBody(
+                    url = selectedSubtitle.url,
+                    lang = selectedSubtitle.lang,
+                    headers = selectedSubtitle.headers,
+                )
+                else -> throw IllegalStateException("Subtitle body unavailable")
+            }
         },
     )
     if (!started) {
@@ -187,6 +200,15 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
     val audioFallback = AudioSyncFallback.of(this)
     audioFallback?.arm()
     val statusRun = AutoSyncSyncedSubtitle.start(selectedUrl)
+    val ui = AutoSyncRunUi(
+        controller = this,
+        selectedSubtitle = selectedSubtitle,
+        originalKey = originalKey,
+        candidateByKey = candidateByKey,
+        sourceUrl = sourceUrlAtStart,
+        audioFallback = audioFallback,
+        initialStatusRun = statusRun,
+    )
 
     automaticSubtitleSyncJob = scope.launch {
         // Original selection's on-screen timing, so the first switch can wait for a dialogue gap.
@@ -217,14 +239,6 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             }
         }
 
-        val ui = AutoSyncRunUi(
-            controller = this@maybeRunAutomaticSubtitleSync,
-            selectedSubtitle = selectedSubtitle,
-            originalKey = originalKey,
-            candidateByKey = candidateByKey,
-            sourceUrl = sourceUrlAtStart,
-            audioFallback = audioFallback,
-        )
         lateinit var session: AutoSyncProgressiveSession<PreparedAutoSyncSidecar>
 
         fun isOwnerValid(): Boolean =
@@ -324,11 +338,12 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                 search(withAlternatives = true)
             }
 
+            selectionJob?.join()
             val summary = session.finishAndDrain(
                 finalProposal = null,
                 terminalOutcome = analysisOutcome,
             )
-            if (!summary.ownerStillValid) return@launch
+            if (!summary.ownerStillValid || !isOwnerValid(requireSelectionSettled = true)) return@launch
 
             val finalApplied = summary.applied
             if (finalApplied == null) {
@@ -353,25 +368,32 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
                     "firstMs=${summary.metrics.timeToFirstAppliedMs} finalMs=${summary.metrics.timeToFinalAppliedMs}",
             )
         } catch (cancel: CancellationException) {
+            autoSyncCancelled.set(true)
             session.cancel()
             throw cancel
         } catch (error: Throwable) {
             session.cancel()
             Log.w(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 failed: ${error.message}")
-            if (session.currentApplied == null && isOwnerValid()) {
-                audioFallback?.disarm()
-                if (activeSidecarSubtitleKey == null) {
-                    startSidecarAddonSubtitle(selectedSubtitle)
+            val applied = session.currentApplied
+            if (isOwnerValid()) {
+                if (applied == null) {
+                    audioFallback?.disarm()
+                    if (activeSidecarSubtitleKey == null) {
+                        startSidecarAddonSubtitle(selectedSubtitle)
+                    }
+                    ui.markStatusIfChanged(selectedUrl, AutoSyncState.FAILED)
+                } else if (applied.partial) {
+                    ui.markStatusIfChanged(applied.subtitleUrl, AutoSyncState.PARTIAL)
                 }
-                AutoSyncSyncedSubtitle.mark(selectedUrl, AutoSyncState.FAILED)
             }
         } finally {
             if (!audioTookOver && isActive) audioFallback?.disarm()
         }
     }.also { job ->
-        job.invokeOnCompletion {
+        job.invokeOnCompletion { cause ->
+            if (cause is CancellationException) autoSyncCancelled.set(true)
             selectedBodyDeferred.complete(null)
-            AutoSyncSyncedSubtitle.end(statusRun)
+            ui.endActiveInProgress()
         }
     }
 }
@@ -407,24 +429,37 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
     val audioFallback = AudioSyncFallback.of(this)
     audioFallback?.arm()
     val statusRun = AutoSyncSyncedSubtitle.start(selectedUrl)
+    val selectionJob = mpvAddonSubtitleSelectionJob
+    val ui = AutoSyncRunUi(
+        controller = this,
+        selectedSubtitle = selectedSubtitle,
+        originalKey = originalKey,
+        candidateByKey = candidateByKey,
+        sourceUrl = sourceUrlAtStart,
+        audioFallback = audioFallback,
+        initialStatusRun = statusRun,
+    )
 
     automaticSubtitleSyncJob = scope.launch {
-        val ui = AutoSyncRunUi(
-            controller = this@runMpvAutomaticSubtitleSync,
-            selectedSubtitle = selectedSubtitle,
-            originalKey = originalKey,
-            candidateByKey = candidateByKey,
-            sourceUrl = sourceUrlAtStart,
-            audioFallback = audioFallback,
-        )
         lateinit var session: AutoSyncProgressiveSession<Pair<Subtitle, String>>
 
-        fun isOwnerValid(): Boolean =
-            autoSyncPlaybackGeneration == playbackGenAtStart &&
-                autoSyncUserIntentGeneration == intentGenAtStart &&
-                currentStreamUrl == sourceUrlAtStart &&
-                isUsingMpvEngine() &&
-                _uiState.value.selectedAddonSubtitle?.toSubtitleKey() == session.expectedActiveKey
+        fun isOwnerValid(requireSelectionSettled: Boolean = false): Boolean {
+            if (
+                autoSyncPlaybackGeneration != playbackGenAtStart ||
+                autoSyncUserIntentGeneration != intentGenAtStart ||
+                currentStreamUrl != sourceUrlAtStart ||
+                !isUsingMpvEngine()
+            ) {
+                return false
+            }
+            val currentSelectionKey = _uiState.value.selectedAddonSubtitle?.toSubtitleKey()
+            if (currentSelectionKey == session.expectedActiveKey) return true
+            // On mpv, selectAddonSubtitle() downloads the subtitle asynchronously before updating
+            // selectedAddonSubtitle; allow ownership while that initial selection job is in flight.
+            return !requireSelectionSettled &&
+                selectionJob?.isActive == true &&
+                session.currentApplied == null
+        }
 
         session = AutoSyncProgressiveSession(
             runId = runId,
@@ -432,7 +467,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             syncToleranceMs = toleranceMs,
             clockMs = { SystemClock.elapsedRealtime() },
             delayFn = { ms -> delay(ms) },
-            isOwnerValid = ::isOwnerValid,
+            isOwnerValid = { isOwnerValid(requireSelectionSettled = false) },
             currentPlaybackPositionMs = { mpvView?.currentPositionMs()?.coerceAtLeast(0L) ?: 0L },
             isPlaybackPaused = { !isPlaybackCurrentlyPlaying() },
             prepare = { proposal ->
@@ -443,8 +478,8 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             },
             commit = { _, prepared, _ ->
                 // Let the plain original selection finish first so it cannot overwrite the synced copy.
-                mpvAddonSubtitleSelectionJob?.join()
-                if (!isOwnerValid()) return@AutoSyncProgressiveSession false
+                selectionJob?.join()
+                if (!isOwnerValid(requireSelectionSettled = true)) return@AutoSyncProgressiveSession false
                 val (chosen, path) = prepared
                 val view = mpvView ?: return@AutoSyncProgressiveSession false
                 val wasPlaying = isPlaybackCurrentlyPlaying()
@@ -517,11 +552,12 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
                 search(withAlternatives = true)
             }
 
+            selectionJob?.join()
             val summary = session.finishAndDrain(
                 finalProposal = null,
                 terminalOutcome = analysisOutcome,
             )
-            if (!summary.ownerStillValid) return@launch
+            if (!summary.ownerStillValid || !isOwnerValid(requireSelectionSettled = true)) return@launch
 
             val finalApplied = summary.applied
             if (finalApplied == null) {
@@ -547,14 +583,19 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
         } catch (error: Throwable) {
             session.cancel()
             Log.w(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 mpv failed: ${error.message}")
-            if (session.currentApplied == null && isOwnerValid()) {
-                AutoSyncSyncedSubtitle.mark(selectedUrl, AutoSyncState.FAILED)
+            val applied = session.currentApplied
+            if (isOwnerValid()) {
+                if (applied == null) {
+                    ui.markStatusIfChanged(selectedUrl, AutoSyncState.FAILED)
+                } else if (applied.partial) {
+                    ui.markStatusIfChanged(applied.subtitleUrl, AutoSyncState.PARTIAL)
+                }
             }
         } finally {
             if (!audioTookOver && isActive) audioFallback?.disarm()
         }
     }.also { job ->
-        job.invokeOnCompletion { AutoSyncSyncedSubtitle.end(statusRun) }
+        job.invokeOnCompletion { ui.endActiveInProgress() }
     }
 }
 
@@ -596,19 +637,20 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
     val toleranceMs = AutoSyncPreferences.syncToleranceMs.value
     val sharedCandidateDeadlineMs = SystemClock.elapsedRealtime() + SHARED_PROVIDER_GRACE_BUDGET_MS
     val statusRun = AutoSyncSyncedSubtitle.start(selectedUrl)
+    val ui = AutoSyncRunUi(
+        controller = this,
+        selectedSubtitle = selectedSubtitle,
+        originalKey = originalKey,
+        candidateByKey = candidateByKey,
+        sourceUrl = sourceUrlAtStart,
+        audioFallback = null,
+        initialStatusRun = statusRun,
+    )
 
     automaticSubtitleSyncJob = scope.launch {
         var activeLibassTrackId = buildAddonSubtitleTrackId(selectedSubtitle)
+        activeLibassAutoSyncTrackId = activeLibassTrackId
         var switchedToSidecar = false
-
-        val ui = AutoSyncRunUi(
-            controller = this@runLibassAutomaticSubtitleSync,
-            selectedSubtitle = selectedSubtitle,
-            originalKey = originalKey,
-            candidateByKey = candidateByKey,
-            sourceUrl = sourceUrlAtStart,
-            audioFallback = null,
-        )
         lateinit var session: AutoSyncProgressiveSession<PreparedLibassCommit>
 
         fun isOwnerValid(): Boolean =
@@ -674,11 +716,13 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                             AutoSyncLibassSubtitles.apply(assHandler, targetTrackId, prepared.retimedText)
                             stopSidecarAddonSubtitle(clearView = true, clearAutoSync = false)
                             activeLibassTrackId = targetTrackId
+                            activeLibassAutoSyncTrackId = targetTrackId
                             switchedToSidecar = false
                             true
                         } else if (targetTrackId == activeLibassTrackId) {
                             AutoSyncLibassSubtitles.remember(assHandler, targetTrackId, prepared.retimedText)
                             AutoSyncLibassSubtitles.apply(assHandler, targetTrackId, prepared.retimedText)
+                            activeLibassAutoSyncTrackId = targetTrackId
                             true
                         } else {
                             // Pre-register retimed copy so plain loading cannot overwrite it.
@@ -686,11 +730,13 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                             if (applyAddonSubtitleOverride(targetTrackId)) {
                                 AutoSyncLibassSubtitles.apply(assHandler, targetTrackId, prepared.retimedText)
                                 activeLibassTrackId = targetTrackId
+                                activeLibassAutoSyncTrackId = targetTrackId
                             } else {
                                 // Replace the active libass track buffer in-place so ASS styles
                                 // remain intact without reloading ExoPlayer's MediaSource.
                                 AutoSyncLibassSubtitles.remember(assHandler, activeLibassTrackId, prepared.retimedText)
                                 AutoSyncLibassSubtitles.apply(assHandler, activeLibassTrackId, prepared.retimedText)
+                                activeLibassAutoSyncTrackId = activeLibassTrackId
                             }
                             true
                         }
@@ -796,11 +842,12 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                 search(ass = false)
             }
 
+            selectionJob?.join()
             val summary = session.finishAndDrain(
                 finalProposal = null,
                 terminalOutcome = analysisOutcome,
             )
-            if (!summary.ownerStillValid) return@launch
+            if (!summary.ownerStillValid || !isOwnerValid(requireSelectionSettled = true)) return@launch
 
             val finalApplied = summary.applied
             if (finalApplied == null) {
@@ -821,12 +868,17 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
         } catch (error: Throwable) {
             session.cancel()
             Log.w(PlayerRuntimeController.TAG, "AUTO_SYNC_V2 libass failed: ${error.message}")
-            if (session.currentApplied == null && isOwnerValid()) {
-                AutoSyncSyncedSubtitle.mark(selectedUrl, AutoSyncState.FAILED)
+            val applied = session.currentApplied
+            if (isOwnerValid()) {
+                if (applied == null) {
+                    ui.markStatusIfChanged(selectedUrl, AutoSyncState.FAILED)
+                } else if (applied.partial) {
+                    ui.markStatusIfChanged(applied.subtitleUrl, AutoSyncState.PARTIAL)
+                }
             }
         }
     }.also { job ->
-        job.invokeOnCompletion { AutoSyncSyncedSubtitle.end(statusRun) }
+        job.invokeOnCompletion { ui.endActiveInProgress() }
     }
 }
 
@@ -874,8 +926,12 @@ private class AutoSyncRunUi(
     private val candidateByKey: Map<AutoSyncSubtitleKey, Subtitle>,
     private val sourceUrl: String,
     private val audioFallback: AudioSyncFallback?,
+    initialStatusRun: AutoSyncSyncedSubtitle.Status,
 ) {
-    private var lastMarkedState: Pair<String, AutoSyncState>? = null
+    private var lastMarkedState: Pair<String, AutoSyncState>? =
+        selectedSubtitle.url to AutoSyncState.IN_PROGRESS
+    @Volatile
+    private var activeInProgressRun: AutoSyncSyncedSubtitle.Status? = initialStatusRun
     private var delayResetDone = false
 
     fun resolveSubtitle(proposal: AutoSyncProgressiveProposal): Subtitle? =
@@ -889,8 +945,14 @@ private class AutoSyncRunUi(
         val next = url to state
         if (lastMarkedState != next) {
             lastMarkedState = next
-            AutoSyncSyncedSubtitle.mark(url, state)
+            val marked = AutoSyncSyncedSubtitle.mark(url, state)
+            activeInProgressRun = if (state == AutoSyncState.IN_PROGRESS) marked else null
         }
+    }
+
+    fun endActiveInProgress() {
+        AutoSyncSyncedSubtitle.end(activeInProgressRun)
+        activeInProgressRun = null
     }
 
     fun onApplied(proposal: AutoSyncProgressiveProposal, keptOriginal: Boolean) {

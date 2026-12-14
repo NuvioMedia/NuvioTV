@@ -66,6 +66,8 @@ internal object AutomaticSubtitleSync {
     private const val MIN_FULL_DIALOGUE_CUES = 8
     private const val MIN_FULL_DIALOGUE_CLASSIFICATION_SPAN_MS = 30_000L
     private const val MIN_FULL_DIALOGUE_DENSITY_PER_MINUTE = 2.0
+    private const val MIN_LOW_DENSITY_DIALOGUE_CUES = 20
+    private const val MIN_LOW_DENSITY_DENSITY_PER_MINUTE = 0.4
     private const val MIN_FULL_DIALOGUE_TEXT_RATIO = 0.45
     private const val MIN_INDEXED_REFERENCE_SPAN_MS = 45_000L
 
@@ -119,7 +121,7 @@ internal object AutomaticSubtitleSync {
         sourceKey: String,
         proposal: AutoSyncProgressiveProposal,
     ) {
-        if (sourceKey.isBlank() || !proposal.timeline.confident) return
+        if (sourceKey.isBlank() || !proposal.isVerifiedFullLength) return
         val cacheKey = ResolvedCacheKey(
             sourceKey = sourceKey,
             subtitleKey = proposal.candidateKey,
@@ -491,23 +493,32 @@ internal object AutomaticSubtitleSync {
 
             if (indexedTimeline != null) {
                 val profiles = indexedTimeline.tracks.map(::buildReferenceProfile)
-                val eligibleProfiles = profiles.filter { profile ->
-                    profile.fullDialogueCandidate &&
-                        profile.cueCount >= MIN_FULL_DIALOGUE_CUES &&
-                        profile.spanMs >= MIN_INDEXED_REFERENCE_SPAN_MS
+                fun toTracks(list: List<ReferenceProfile>): List<ReferenceTrack> =
+                    orderReferenceProfiles(list).map { it.track.copy(cues = it.track.cues.toList()) }
+
+                val preferred = profiles.filter {
+                    it.fullDialogue && it.cueCount >= MIN_FULL_DIALOGUE_CUES && it.spanMs >= MIN_INDEXED_REFERENCE_SPAN_MS
                 }
-                val preferredProfiles =
-                    eligibleProfiles.filter { profile -> profile.fullDialogue }
-                val forcedProfiles =
-                    eligibleProfiles.filter { profile -> isForcedReferenceTrack(profile.track) }
-                if (preferredProfiles.isNotEmpty()) {
-                    referenceTracks = orderReferenceProfiles(preferredProfiles)
-                        .map { it.track.copy(cues = it.track.cues.toList()) }
-                    forcedFallbackTracks = orderReferenceProfiles(forcedProfiles)
-                        .map { it.track.copy(cues = it.track.cues.toList()) }
-                } else {
-                    referenceTracks = orderReferenceProfiles(forcedProfiles)
-                        .map { it.track.copy(cues = it.track.cues.toList()) }
+                val lowDensity = profiles.filter {
+                    it.lowDensityDialogueCandidate && it.spanMs >= MIN_INDEXED_REFERENCE_SPAN_MS
+                }
+                val sparse = profiles.filter {
+                    (it.forcedCandidate || it.unflaggedSparseCandidate) && it.spanMs >= MIN_INDEXED_REFERENCE_SPAN_MS
+                }.distinctBy { it.track.key }
+
+                when {
+                    preferred.isNotEmpty() -> {
+                        referenceTracks = toTracks(preferred)
+                        forcedFallbackTracks = toTracks(sparse)
+                    }
+                    lowDensity.isNotEmpty() -> {
+                        val keys = lowDensity.mapTo(hashSetOf()) { it.track.key }
+                        referenceTracks = toTracks(lowDensity)
+                        forcedFallbackTracks = toTracks(sparse.filterNot { it.track.key in keys })
+                    }
+                    else -> {
+                        referenceTracks = toTracks(sparse)
+                    }
                 }
             }
 
@@ -831,11 +842,21 @@ internal object AutomaticSubtitleSync {
                         ) != null
                 }
                 if (equivalent != null) {
+                    val previousPreferredIndex = equivalent.members.minOfOrNull { it.index } ?: Int.MAX_VALUE
                     equivalent.members += alternative
-                    // If this shift-equivalent member has a lower index on an already-winning
-                    // family, refresh the proposal only if needed; otherwise release immediately
-                    // if the family already lost.
-                    if (equivalent !== bestFamily && !hasPendingPairsFor(equivalent)) {
+                    if (
+                        equivalent === bestFamily &&
+                        bestMatch != null &&
+                        onProposal != null &&
+                        alternative.index < previousPreferredIndex
+                    ) {
+                        resolveWinningProposal(
+                            family = equivalent,
+                            match = bestMatch!!,
+                            revision = ++nextProposalRevision,
+                            runId = runId,
+                        )?.let(onProposal)
+                    } else if (equivalent !== bestFamily && !hasPendingPairsFor(equivalent)) {
                         releaseFamilyResourcesIfUnused(equivalent)
                     }
                     recordMemoryWatermark()
@@ -1215,6 +1236,9 @@ internal object AutomaticSubtitleSync {
                     drainCompletedPairs()
                     if (authoritativeStopFamily() != null) strongStop = true
                     if (strongStop) break
+                    // Re-launch queued pairs if draining freed every worker slot so select {}
+                    // is never entered with zero active clauses while queuedPairs is non-empty.
+                    startPairJobs()
 
                     if (
                         activeLoads.isEmpty() &&
@@ -1420,7 +1444,8 @@ internal object AutomaticSubtitleSync {
             )?.let { retry ->
                 val refined = validate(retry)
                 val postDpResidual = outputMedianGroupResidualMs(track.cues, refined)
-                val improvedScale = abs(refined.alignmentScale - 1.0) > 0.0005 &&
+                val improvedScale = refined.confident &&
+                    abs(refined.alignmentScale - 1.0) > 0.0005 &&
                     refined.medianGroupResidualMs + 60.0 < checked.medianGroupResidualMs
                 val improvedOutput = refined.confident &&
                     refined.targetCoverage >= checked.targetCoverage - 0.02 &&
@@ -1706,7 +1731,8 @@ internal object AutomaticSubtitleSync {
                         cancellationCheck = { parseContext.ensureActive() },
                     )
                     parseContext.ensureActive()
-                    AutoSyncTimelineRetimer.normalizeExternalTimeline(parsed)
+                    val normalized = AutoSyncTimelineRetimer.normalizeExternalTimeline(parsed)
+                    AutoSyncSdhCueFilter.dialogueCues(normalized)
                 }
             }
             if (parseSemaphore != null) {
@@ -1804,6 +1830,7 @@ internal object AutomaticSubtitleSync {
         val targetSpan = referenceSpanMs(target).coerceAtLeast(1L)
         val started = SystemClock.elapsedRealtime()
         var lastSignature = ""
+        var lowDensityFallback: List<ReferenceProfile> = emptyList()
         var forcedFallback: List<ReferenceProfile> = emptyList()
 
         while (true) {
@@ -1813,13 +1840,12 @@ internal object AutomaticSubtitleSync {
                 .map { track -> track.copy(cues = deduplicateReferenceCues(track.cues)) }
 
             val profiles = prepared.map(::buildReferenceProfile)
-            val eligibleProfiles = profiles.filter { profile ->
-                profile.fullDialogueCandidate &&
-                    profile.cueCount >= MIN_LIVE_REFERENCE_CUES &&
-                    profile.spanMs.toDouble() / targetSpan.toDouble() >= MIN_LIVE_REFERENCE_SPAN_RATIO
-            }
             val ready = orderReferenceProfiles(
-                eligibleProfiles.filter { profile -> profile.fullDialogue },
+                profiles.filter { profile ->
+                    profile.fullDialogue &&
+                        profile.cueCount >= MIN_LIVE_REFERENCE_CUES &&
+                        profile.spanMs.toDouble() / targetSpan.toDouble() >= MIN_LIVE_REFERENCE_SPAN_RATIO
+                },
             )
             val sparseReady = if (allowSparseLiveReference) {
                 orderReferenceProfiles(
@@ -1835,8 +1861,17 @@ internal object AutomaticSubtitleSync {
             } else {
                 emptyList()
             }
+            lowDensityFallback = orderReferenceProfiles(
+                profiles.filter { profile ->
+                    profile.lowDensityDialogueCandidate &&
+                        profile.spanMs.toDouble() / targetSpan.toDouble() >= MIN_LIVE_REFERENCE_SPAN_RATIO
+                },
+            )
             forcedFallback = orderReferenceProfiles(
-                eligibleProfiles.filter { profile -> isForcedReferenceTrack(profile.track) },
+                profiles.filter { profile ->
+                    (profile.forcedCandidate || profile.unflaggedSparseCandidate) &&
+                        profile.spanMs.toDouble() / targetSpan.toDouble() >= MIN_LIVE_REFERENCE_SPAN_RATIO
+                },
             )
 
             val signature = prepared.joinToString("|") { track ->
@@ -1865,6 +1900,16 @@ internal object AutomaticSubtitleSync {
             val elapsedMs = SystemClock.elapsedRealtime() - started
             if (elapsedMs >= waitMs) break
             delay(minOf(LIVE_REFERENCE_POLL_MS, waitMs - elapsedMs))
+        }
+
+        if (lowDensityFallback.isNotEmpty()) {
+            val keys = lowDensityFallback.mapTo(hashSetOf()) { it.track.key }
+            return ReferenceSelection(
+                primary = lowDensityFallback.map { it.track.copy(cues = it.track.cues.toList()) },
+                forcedFallback = forcedFallback
+                    .filterNot { it.track.key in keys }
+                    .map { it.track.copy(cues = it.track.cues.toList()) },
+            )
         }
 
         if (forcedFallback.isNotEmpty()) {
@@ -1944,15 +1989,30 @@ internal object AutomaticSubtitleSync {
         val dialogueRatio =
             if (textCueCount == 0) 0.5 else dialogueCueCount.toDouble() / textCueCount
 
-        val fullDialogueCandidate =
+        val baseEligible =
             cueCount >= MIN_FULL_DIALOGUE_CUES &&
                 spanMs >= MIN_FULL_DIALOGUE_CLASSIFICATION_SPAN_MS &&
                 !isCommentaryReferenceTrack(track) &&
                 !isDescriptiveReferenceTrack(track) &&
-                (track.sampled || density >= MIN_FULL_DIALOGUE_DENSITY_PER_MINUTE) &&
                 (textCueCount < 4 || dialogueRatio >= MIN_FULL_DIALOGUE_TEXT_RATIO)
+        val isForced = isForcedReferenceTrack(track)
+        val fullDialogueCandidate =
+            baseEligible &&
+                (track.sampled || density >= MIN_FULL_DIALOGUE_DENSITY_PER_MINUTE)
         val fullDialogue =
-            fullDialogueCandidate && !isForcedReferenceTrack(track)
+            fullDialogueCandidate && !isForced
+        val forcedCandidate =
+            baseEligible && isForced
+        val lowDensityDialogueCandidate =
+            baseEligible &&
+                !isForced &&
+                !fullDialogue &&
+                cueCount >= MIN_LOW_DENSITY_DIALOGUE_CUES &&
+                density >= MIN_LOW_DENSITY_DENSITY_PER_MINUTE
+        val unflaggedSparseCandidate =
+            baseEligible &&
+                !isForced &&
+                !fullDialogue
 
         val dialogueRoleBonus =
             if ((track.roleFlags and C.ROLE_FLAG_TRANSCRIBES_DIALOG) != 0) 8.0 else 0.0
@@ -1974,6 +2034,9 @@ internal object AutomaticSubtitleSync {
             densityPerMinute = density,
             fullDialogueCandidate = fullDialogueCandidate,
             fullDialogue = fullDialogue,
+            forcedCandidate = forcedCandidate,
+            lowDensityDialogueCandidate = lowDensityDialogueCandidate,
+            unflaggedSparseCandidate = unflaggedSparseCandidate,
             rankingScore = rankingScore,
         )
     }
@@ -2187,8 +2250,6 @@ internal object AutomaticSubtitleSync {
             .sortedBy { it.key.lowercase() }
             .map { (key, value) -> key.lowercase() to value }
 
-    private fun fmt(value: Double): String = "%.4f".format(value)
-
     private data class ResolvedCacheKey(
         val sourceKey: String,
         val subtitleKey: AutoSyncSubtitleKey,
@@ -2221,6 +2282,9 @@ internal object AutomaticSubtitleSync {
         val densityPerMinute: Double,
         val fullDialogueCandidate: Boolean,
         val fullDialogue: Boolean,
+        val forcedCandidate: Boolean,
+        val lowDensityDialogueCandidate: Boolean,
+        val unflaggedSparseCandidate: Boolean,
         val rankingScore: Double,
     )
     private data class RankedReferenceCandidate(
