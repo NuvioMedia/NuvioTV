@@ -1036,7 +1036,7 @@ private fun SettingsMenuSearchField(
                     contentDescription = null,
                     tint = if (isHorizon) {
                         horizonContentColor
-                    } else if (isSelected || isBoxFocused || isEditing || isInputFocused) {
+                    } else if (showSelected || isBoxFocused || isEditing || isInputFocused) {
                         NuvioTheme.colors.TextPrimary
                     } else {
                         NuvioTheme.colors.TextSecondary
@@ -1114,7 +1114,13 @@ private fun SettingsMenuSearchField(
                         if (isHorizon) MaterialTheme.typography.titleSmall
                         else MaterialTheme.typography.titleMedium
                         ).copy(
-                            color = if (isHorizon) horizonContentColor else NuvioTheme.colors.TextPrimary,
+                            color = if (isHorizon) {
+                                horizonContentColor
+                            } else if (showSelected || isBoxFocused || isEditing || isInputFocused) {
+                                NuvioTheme.colors.TextPrimary
+                            } else {
+                                NuvioTheme.colors.TextSecondary
+                            },
                             fontWeight = if (showSelected || isBoxFocused || isEditing) FontWeight.SemiBold else FontWeight.Medium,
                             textDirection = TextDirection.Content
                         ),
@@ -1134,7 +1140,7 @@ private fun SettingsMenuSearchField(
                                     ),
                                 color = if (isHorizon) {
                                     horizonContentColor.copy(alpha = if (isBoxFocused) 0.9f else 0.78f)
-                                } else if (isSelected || isBoxFocused || isEditing) {
+                                } else if (showSelected || isBoxFocused || isEditing) {
                                     NuvioTheme.colors.TextSecondary
                                 } else {
                                     NuvioTheme.colors.TextTertiary
@@ -1284,10 +1290,7 @@ private fun menuSearchCardBorder(
             border = NuvioTheme.focusRing.border(NuvioTheme.spacing.hairline),
             shape = shape
         )
-        else -> Border(
-            border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-            shape = shape
-        )
+        else -> Border.None
     }
     val focusedBorder = when {
         isActive -> Border(border = activeBorder, shape = shape)
