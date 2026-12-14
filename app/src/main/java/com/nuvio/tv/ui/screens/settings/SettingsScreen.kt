@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
@@ -91,6 +90,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -101,6 +101,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.domain.model.ExperienceMode
 import com.nuvio.tv.domain.model.SettingsUiStyle
+import com.nuvio.tv.ui.util.ImeTeardownKeyBypass
+import com.nuvio.tv.ui.util.imeTeardownKeyBypass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -232,21 +234,28 @@ fun SettingsScreen(
 
     val isRtl = isRtlLayout()
     val isHorizonStyle = NuvioTheme.settingsUiStyle == SettingsUiStyle.HORIZON
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val imeTeardownKeyBypass = remember { ImeTeardownKeyBypass() }
     val deepLinkController = remember { SettingsSearchDeepLinkController() }
     var isSearchSelected by rememberSaveable { mutableStateOf(false) }
     var railFocusOnSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchEditing by remember { mutableStateOf(false) }
+    var pendingReturnFocusToSearchBox by remember { mutableStateOf(false) }
+    var isSearchVoiceFocusedInMenu by remember { mutableStateOf(false) }
+    var isSearchBoxFocusedInMenu by remember { mutableStateOf(false) }
     var returnToSearchEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSearchResultFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSearchResultFocusRequestId by remember { mutableLongStateOf(0L) }
-    var pendingSearchInputFocusRequestId by remember { mutableLongStateOf(0L) }
+    var pendingSearchFirstResultFocusRequestId by remember { mutableLongStateOf(0L) }
     var selectedCategory by rememberSaveable {
         mutableStateOf(
             visibleSections.firstOrNull()?.category ?: SettingsCategory.APPEARANCE
         )
     }
-    val searchRailFocusRequester = remember { FocusRequester() }
-    val searchContentFocusRequester = remember { FocusRequester() }
+    val searchVoiceFocusRequester = remember { FocusRequester() }
+    val searchBoxFocusRequester = remember { FocusRequester() }
+    val searchTextInputFocusRequester = remember { FocusRequester() }
     val railFocusRequesters = remember(visibleSections) {
         visibleSections.associate { it.category to FocusRequester() }
     }
@@ -361,8 +370,25 @@ fun SettingsScreen(
             }
         }
     }
+    val moveToSearchResults: () -> Unit = {
+        isSearchEditing = false
+        pendingReturnFocusToSearchBox = false
+        keyboardController?.hide()
+        returnToSearchEntryKey = null
+        deepLinkController.clearAll()
+        isSearchSelected = true
+        railFocusOnSearch = true
+        allowDetailAutofocus = true
+        pendingSearchFirstResultFocusRequestId += 1L
+    }
+    val voiceSearch = rememberSettingsVoiceSearch(
+        onQueryRecognized = { recognized ->
+            searchQuery = recognized
+            moveToSearchResults()
+        }
+    )
     val focusRailSearch: () -> Unit = {
-        focusRailItem(SettingsPaneSelection.Search, searchRailFocusRequester, 0)
+        focusRailItem(SettingsPaneSelection.Search, searchBoxFocusRequester, 0)
     }
     val focusRailCategory: (SettingsCategory) -> Unit = { category ->
         val categoryIndex = visibleSections.indexOfFirst { it.category == category }
@@ -396,6 +422,37 @@ fun SettingsScreen(
         }
     }
 
+    BackHandler(enabled = isSearchEditing) {
+        isSearchEditing = false
+        keyboardController?.hide()
+        pendingReturnFocusToSearchBox = true
+    }
+
+    LaunchedEffect(isSearchEditing) {
+        if (isSearchEditing) {
+            pendingReturnFocusToSearchBox = false
+            val deadline = System.nanoTime() + 350_000_000L
+            var focused = false
+            while (!focused && System.nanoTime() < deadline) {
+                withFrameNanos { }
+                focused = runCatching { searchTextInputFocusRequester.requestFocus() }.getOrDefault(false)
+            }
+            if (focused) {
+                keyboardController?.show()
+            } else {
+                isSearchEditing = false
+            }
+        } else if (pendingReturnFocusToSearchBox) {
+            pendingReturnFocusToSearchBox = false
+            val deadline = System.nanoTime() + 350_000_000L
+            var focused = false
+            while (!focused && System.nanoTime() < deadline) {
+                withFrameNanos { }
+                focused = runCatching { searchBoxFocusRequester.requestFocus() }.getOrDefault(false)
+            }
+        }
+    }
+
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(visibleSections) {
@@ -415,7 +472,7 @@ fun SettingsScreen(
                 if (pendingSearchResultFocusKey != null) {
                     pendingSearchResultFocusRequestId += 1L
                 } else {
-                    pendingSearchInputFocusRequestId += 1L
+                    pendingSearchFirstResultFocusRequestId += 1L
                 }
             } else {
                 pendingContentFocusCategory = selectedCategory
@@ -590,18 +647,22 @@ fun SettingsScreen(
     }
 
     val openSearchViaShortcut: () -> Unit = {
+        isSearchEditing = false
+        pendingReturnFocusToSearchBox = false
+        keyboardController?.hide()
         returnToSearchEntryKey = null
         deepLinkController.clearAll()
         isSearchSelected = true
         railFocusOnSearch = true
-        allowDetailAutofocus = true
-        pendingSearchInputFocusRequestId += 1L
+        allowDetailAutofocus = false
+        focusRailItem(SettingsPaneSelection.Search, searchBoxFocusRequester, 0)
     }
 
     CompositionLocalProvider(LocalSettingsDeepLinkController provides deepLinkController) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .imeTeardownKeyBypass(imeTeardownKeyBypass)
             .background(NuvioTheme.colors.Background)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
@@ -624,16 +685,53 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
         ) {
-            val onSearchRailClick: () -> Unit = {
+            val startSearchEditing: () -> Unit = {
                 returnToSearchEntryKey = null
                 deepLinkController.clearAll()
                 isSearchSelected = true
                 railFocusOnSearch = true
-                allowDetailAutofocus = true
-                pendingSearchInputFocusRequestId += 1L
+                allowDetailAutofocus = false
+                pendingReturnFocusToSearchBox = false
+                isSearchEditing = true
+            }
+
+            val stopSearchEditing: (moveToResults: Boolean, returnFocusToBox: Boolean) -> Unit = { moveToResults, returnFocusToBox ->
+                isSearchEditing = false
+                keyboardController?.hide()
+                if (moveToResults) {
+                    pendingReturnFocusToSearchBox = false
+                    moveToSearchResults()
+                } else {
+                    pendingReturnFocusToSearchBox = returnFocusToBox
+                }
+            }
+
+            val launchMenuVoiceSearch: () -> Unit = {
+                isSearchEditing = false
+                pendingReturnFocusToSearchBox = false
+                keyboardController?.hide()
+                returnToSearchEntryKey = null
+                deepLinkController.clearAll()
+                isSearchSelected = true
+                railFocusOnSearch = true
+                allowDetailAutofocus = false
+                voiceSearch.launch()
+            }
+
+            val clearSearchQueryAndFocusInput: () -> Unit = {
+                searchQuery = ""
+                isSearchEditing = false
+                pendingReturnFocusToSearchBox = false
+                keyboardController?.hide()
+                allowDetailAutofocus = false
+                detailHasFocus = false
+                focusRailItem(SettingsPaneSelection.Search, searchBoxFocusRequester, 0)
             }
 
             val onSectionClick: (SettingsSectionSpec) -> Unit = { section ->
+                isSearchEditing = false
+                pendingReturnFocusToSearchBox = false
+                keyboardController?.hide()
                 returnToSearchEntryKey = null
                 deepLinkController.clearAll()
                 isSearchSelected = false
@@ -661,6 +759,16 @@ fun SettingsScreen(
             }
 
             var focusedRailPane by remember { mutableStateOf<SettingsPaneSelection?>(null) }
+            val onSearchMenuItemFocused: () -> Unit = {
+                val restoringTo = railRestoringTarget
+                if (restoringTo is SettingsPaneSelection.Search) {
+                    railRestoringTarget = null
+                    railFocusOnSearch = true
+                } else if (restoringTo == null) {
+                    railFocusOnSearch = true
+                }
+                focusedRailPane = SettingsPaneSelection.Search
+            }
             var lastRailFocusChangeMs by remember { mutableLongStateOf(0L) }
             val selectFocusedPane: (SettingsPaneSelection) -> Unit = { pane ->
                 when (pane) {
@@ -673,6 +781,9 @@ fun SettingsScreen(
                         }
                     }
                     is SettingsPaneSelection.Category -> {
+                        isSearchEditing = false
+                        pendingReturnFocusToSearchBox = false
+                        keyboardController?.hide()
                         val category = pane.category
                         if (isSearchSelected || selectedCategory != category) {
                             if (category == SettingsCategory.INTEGRATION) {
@@ -705,7 +816,6 @@ fun SettingsScreen(
             val currentPaneSelection: SettingsPaneSelection =
                 if (isSearchSelected) SettingsPaneSelection.Search
                 else SettingsPaneSelection.Category(selectedCategory)
-            val searchTitle = stringResource(R.string.settings_search_title)
 
             if (isHorizonStyle) {
                 var topBarCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -728,7 +838,7 @@ fun SettingsScreen(
                             val pillWidth by animateFloatAsState(bounds.width, glideSpec, label = "pillWidth")
                             val pillHeight by animateFloatAsState(bounds.height, glideSpec, label = "pillHeight")
                             val pillAlpha by animateFloatAsState(
-                                targetValue = if (railHadFocus) 1f else 0f,
+                                targetValue = if (railHadFocus && !isSearchEditing) 1f else 0f,
                                 animationSpec = tween(durationMillis = 200),
                                 label = "pillAlpha"
                             )
@@ -754,7 +864,7 @@ fun SettingsScreen(
                                 .onFocusChanged { state ->
                                     val justGainedFocus = !railHadFocus && state.hasFocus
                                     railHadFocus = state.hasFocus
-                                    if (justGainedFocus) {
+                                    if (justGainedFocus && !isSearchEditing) {
                                         if (railFallbackAttempt == railFocusAttempt) {
                                             railFallbackAttempt = NO_RAIL_FALLBACK
                                         } else if (railFocusOnSearch) {
@@ -765,6 +875,9 @@ fun SettingsScreen(
                                     }
                                 }
                                 .onPreviewKeyEvent { event ->
+                                    if (isSearchEditing) {
+                                        return@onPreviewKeyEvent false
+                                    }
                                     if (event.type == KeyEventType.KeyDown && event.key.isDirection()) {
                                         railFocusAttempt += 1L
                                         railFocusJob?.cancel()
@@ -773,13 +886,16 @@ fun SettingsScreen(
                                     }
                                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                                         val pane = focusedRailPane
-                                        val enteringSearch = pane is SettingsPaneSelection.Search || (pane == null && isSearchSelected)
-                                        pane?.let(selectFocusedPane)
-                                        allowDetailAutofocus = true
+                                        val enteringSearch = pane is SettingsPaneSelection.Search ||
+                                            isSearchVoiceFocusedInMenu ||
+                                            isSearchBoxFocusedInMenu ||
+                                            (pane == null && isSearchSelected)
                                         if (enteringSearch) {
-                                            pendingSearchInputFocusRequestId += 1L
+                                            moveToSearchResults()
                                             true
                                         } else {
+                                            pane?.let(selectFocusedPane)
+                                            allowDetailAutofocus = true
                                             false
                                         }
                                     } else {
@@ -790,30 +906,40 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
                         ) {
                             item(key = "settings_search_rail_item") {
-                                SettingsTopBarTab(
-                                    title = searchTitle,
-                                    icon = Icons.Default.Search,
+                                SettingsTopBarSearchItem(
+                                    query = searchQuery,
+                                    isEditing = isSearchEditing,
                                     isSelected = isSearchSelected,
-                                    focusRequester = searchRailFocusRequester,
-                                    onClick = onSearchRailClick,
-                                    onFocused = {
-                                        val restoringTo = railRestoringTarget
-                                        if (restoringTo is SettingsPaneSelection.Search) {
-                                            railRestoringTarget = null
-                                            railFocusOnSearch = true
-                                        } else if (restoringTo == null) {
-                                            railFocusOnSearch = true
-                                        }
-                                        focusedRailPane = SettingsPaneSelection.Search
+                                    suppressSelectedVisual = railHadFocus
+                                        && focusedRailPane != null
+                                        && focusedRailPane !is SettingsPaneSelection.Search,
+                                    voiceSearch = voiceSearch,
+                                    voiceFocusRequester = searchVoiceFocusRequester,
+                                    searchBoxFocusRequester = searchBoxFocusRequester,
+                                    textInputFocusRequester = searchTextInputFocusRequester,
+                                    onVoiceFocused = onSearchMenuItemFocused,
+                                    onVoiceFocusChanged = { focused ->
+                                        isSearchVoiceFocusedInMenu = focused
                                     },
+                                    onSearchBoxFocused = onSearchMenuItemFocused,
+                                    onSearchBoxFocusChanged = { focused ->
+                                        isSearchBoxFocusedInMenu = focused
+                                    },
+                                    onVoiceClick = launchMenuVoiceSearch,
+                                    onStartEditing = startSearchEditing,
+                                    onStopEditing = stopSearchEditing,
+                                    onQueryChange = { newQuery ->
+                                        searchQuery = newQuery
+                                        if (!isSearchSelected) {
+                                            selectFocusedPane(SettingsPaneSelection.Search)
+                                        }
+                                    },
+                                    onTextFieldFocusChanged = imeTeardownKeyBypass::onTextFieldFocusChanged,
                                     onFocusedTabPositioned = { tabCoordinates ->
                                         topBarCoordinates?.let { container ->
                                             focusedTabBounds = container.localBoundingBoxOf(tabCoordinates, clipBounds = false)
                                         }
-                                    },
-                                    suppressSelectedVisual = railHadFocus
-                                        && focusedRailPane != null
-                                        && focusedRailPane !is SettingsPaneSelection.Search
+                                    }
                                 )
                             }
                             itemsIndexed(
@@ -904,16 +1030,16 @@ fun SettingsScreen(
                             SettingsMainPane(
                                 pane = animatedPane,
                                 searchQuery = searchQuery,
-                                onSearchQueryChange = { searchQuery = it },
+                                isVoiceListening = voiceSearch.isListening,
+                                onClearSearchQuery = clearSearchQueryAndFocusInput,
                                 onOpenSearchResult = openSearchResult,
                                 isPrimaryProfile = isPrimaryProfileActive,
                                 isEssentialMode = isEssentialMode,
                                 isDebugBuild = BuildConfig.IS_DEBUG_BUILD,
                                 isWatchPartyAvailable = isWatchPartyAvailable,
                                 isAddonManagementReadOnly = isAddonManagementReadOnly,
-                                searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
-                                searchInputFocusRequestId = pendingSearchInputFocusRequestId,
-                                onSearchInputFocusConsumed = { pendingSearchInputFocusRequestId = 0L },
+                                focusFirstSearchResultRequestId = pendingSearchFirstResultFocusRequestId,
+                                onFocusFirstSearchResultConsumed = { pendingSearchFirstResultFocusRequestId = 0L },
                                 restoreSearchResultKey = pendingSearchResultFocusKey,
                                 restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                                 onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
@@ -967,7 +1093,7 @@ fun SettingsScreen(
                             .onFocusChanged { state ->
                                 val justGainedFocus = !railHadFocus && state.hasFocus
                                 railHadFocus = state.hasFocus
-                                if (justGainedFocus) {
+                                if (justGainedFocus && !isSearchEditing) {
                                     if (railFallbackAttempt == railFocusAttempt) {
                                         railFallbackAttempt = NO_RAIL_FALLBACK
                                     } else if (railFocusOnSearch) {
@@ -978,6 +1104,9 @@ fun SettingsScreen(
                                 }
                             }
                             .onPreviewKeyEvent { event ->
+                                if (isSearchEditing) {
+                                    return@onPreviewKeyEvent false
+                                }
                                 if (event.type == KeyEventType.KeyDown && event.key.isDirection()) {
                                     railFocusAttempt += 1L
                                     railFocusJob?.cancel()
@@ -987,13 +1116,16 @@ fun SettingsScreen(
                                 val toDetailKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
                                 if (event.type == KeyEventType.KeyDown && event.key == toDetailKey) {
                                     val pendingPane = focusedRailPane
-                                    if (pendingPane is SettingsPaneSelection.Search) {
-                                        if (!isSearchSelected || !allowDetailAutofocus) {
-                                            onSearchRailClick()
-                                            true
-                                        } else {
-                                            allowDetailAutofocus = true
+                                    val onSearchItem = pendingPane is SettingsPaneSelection.Search ||
+                                        isSearchVoiceFocusedInMenu ||
+                                        isSearchBoxFocusedInMenu
+                                    if (onSearchItem) {
+                                        if (isSearchVoiceFocusedInMenu) {
+                                            // Move from Mic -> Search text field inside the rail first
                                             false
+                                        } else {
+                                            moveToSearchResults()
+                                            true
                                         }
                                     } else {
                                         val pendingCategory = (pendingPane as? SettingsPaneSelection.Category)?.category
@@ -1015,25 +1147,35 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                     ) {
                         item(key = "settings_search_rail_item") {
-                            SettingsRailButton(
-                                onFocused = {
-                                    val restoringTo = railRestoringTarget
-                                    if (restoringTo is SettingsPaneSelection.Search) {
-                                        railRestoringTarget = null
-                                        railFocusOnSearch = true
-                                    } else if (restoringTo == null) {
-                                        railFocusOnSearch = true
-                                    }
-                                    focusedRailPane = SettingsPaneSelection.Search
-                                },
-                                title = searchTitle,
-                                icon = Icons.Default.Search,
+                            SettingsRailSearchItem(
+                                query = searchQuery,
+                                isEditing = isSearchEditing,
                                 isSelected = isSearchSelected,
-                                focusRequester = searchRailFocusRequester,
-                                onClick = onSearchRailClick,
                                 suppressSelectedVisual = railHadFocus
                                     && focusedRailPane != null
-                                    && focusedRailPane !is SettingsPaneSelection.Search
+                                    && focusedRailPane !is SettingsPaneSelection.Search,
+                                voiceSearch = voiceSearch,
+                                voiceFocusRequester = searchVoiceFocusRequester,
+                                searchBoxFocusRequester = searchBoxFocusRequester,
+                                textInputFocusRequester = searchTextInputFocusRequester,
+                                onVoiceFocused = onSearchMenuItemFocused,
+                                onVoiceFocusChanged = { focused ->
+                                    isSearchVoiceFocusedInMenu = focused
+                                },
+                                onSearchBoxFocused = onSearchMenuItemFocused,
+                                onSearchBoxFocusChanged = { focused ->
+                                    isSearchBoxFocusedInMenu = focused
+                                },
+                                onVoiceClick = launchMenuVoiceSearch,
+                                onStartEditing = startSearchEditing,
+                                onStopEditing = stopSearchEditing,
+                                onQueryChange = { newQuery ->
+                                    searchQuery = newQuery
+                                    if (!isSearchSelected) {
+                                        selectFocusedPane(SettingsPaneSelection.Search)
+                                    }
+                                },
+                                onTextFieldFocusChanged = imeTeardownKeyBypass::onTextFieldFocusChanged
                             )
                         }
                         itemsIndexed(
@@ -1106,16 +1248,16 @@ fun SettingsScreen(
                     SettingsMainPane(
                         pane = currentPaneSelection,
                         searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
+                        isVoiceListening = voiceSearch.isListening,
+                        onClearSearchQuery = clearSearchQueryAndFocusInput,
                         onOpenSearchResult = openSearchResult,
                         isPrimaryProfile = isPrimaryProfileActive,
                         isEssentialMode = isEssentialMode,
                         isDebugBuild = BuildConfig.IS_DEBUG_BUILD,
                         isWatchPartyAvailable = isWatchPartyAvailable,
                         isAddonManagementReadOnly = isAddonManagementReadOnly,
-                        searchInitialFocusRequester = if (allowDetailAutofocus) searchContentFocusRequester else null,
-                        searchInputFocusRequestId = pendingSearchInputFocusRequestId,
-                        onSearchInputFocusConsumed = { pendingSearchInputFocusRequestId = 0L },
+                        focusFirstSearchResultRequestId = pendingSearchFirstResultFocusRequestId,
+                        onFocusFirstSearchResultConsumed = { pendingSearchFirstResultFocusRequestId = 0L },
                         restoreSearchResultKey = pendingSearchResultFocusKey,
                         restoreSearchResultRequestId = pendingSearchResultFocusRequestId,
                         onRestoreSearchResultFocusConsumed = { pendingSearchResultFocusKey = null },
@@ -1159,16 +1301,16 @@ fun SettingsScreen(
 private fun SettingsMainPane(
     pane: SettingsPaneSelection,
     searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
+    isVoiceListening: Boolean,
+    onClearSearchQuery: () -> Unit,
     onOpenSearchResult: (SettingsSearchEntry) -> Unit,
     isPrimaryProfile: Boolean,
     isEssentialMode: Boolean,
     isDebugBuild: Boolean,
     isWatchPartyAvailable: Boolean,
     isAddonManagementReadOnly: Boolean,
-    searchInitialFocusRequester: FocusRequester?,
-    searchInputFocusRequestId: Long,
-    onSearchInputFocusConsumed: () -> Unit,
+    focusFirstSearchResultRequestId: Long,
+    onFocusFirstSearchResultConsumed: () -> Unit,
     restoreSearchResultKey: String?,
     restoreSearchResultRequestId: Long,
     onRestoreSearchResultFocusConsumed: () -> Unit,
@@ -1198,16 +1340,16 @@ private fun SettingsMainPane(
     when (pane) {
         SettingsPaneSelection.Search -> SettingsSearchContent(
             query = searchQuery,
-            onQueryChange = onSearchQueryChange,
+            isVoiceListening = isVoiceListening,
+            onClearQuery = onClearSearchQuery,
             onOpenResult = onOpenSearchResult,
             isPrimaryProfile = isPrimaryProfile,
             isEssentialMode = isEssentialMode,
             isDebugBuild = isDebugBuild,
             isWatchPartyAvailable = isWatchPartyAvailable,
             isAddonManagementReadOnly = isAddonManagementReadOnly,
-            initialFocusRequester = searchInitialFocusRequester,
-            focusInputRequestId = searchInputFocusRequestId,
-            onFocusInputConsumed = onSearchInputFocusConsumed,
+            focusFirstResultRequestId = focusFirstSearchResultRequestId,
+            onFocusFirstResultConsumed = onFocusFirstSearchResultConsumed,
             restoreResultKey = restoreSearchResultKey,
             restoreResultRequestId = restoreSearchResultRequestId,
             onRestoreResultFocusConsumed = onRestoreSearchResultFocusConsumed
@@ -1429,7 +1571,6 @@ private fun EssentialAdvancedSettingsContent(
                 value = stringResource(R.string.experience_mode_essential),
                 onClick = { showConfirmation = true },
                 modifier = Modifier
-                    .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED)
                     .then(
                         if (initialFocusRequester != null) {
                             Modifier.focusRequester(initialFocusRequester)
@@ -1437,6 +1578,7 @@ private fun EssentialAdvancedSettingsContent(
                             Modifier
                         }
                     )
+                    .settingsSearchAnchor(SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED)
             )
         }
     }
