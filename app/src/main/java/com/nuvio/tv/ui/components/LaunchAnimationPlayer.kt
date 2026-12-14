@@ -185,8 +185,9 @@ internal class LaunchAnimationPlayer(
                 null
             } ?: return false
             try {
-                canvas.drawColor(0, PorterDuff.Mode.CLEAR)
                 val alpha = (opacity * 255).roundToInt()
+                // The opaque background replaces every pixel, so the surface only needs clearing while fading.
+                if (alpha < 255) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
                 if (alpha <= 0) return true
                 val layered = alpha < 255
                 if (layered) canvas.saveLayerAlpha(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), alpha)
