@@ -1547,12 +1547,6 @@ internal fun buildSettingsSearchEntries(
                     title = str(R.string.autosync_tolerance_title),
                     visibleSubtitle = str(R.string.autosync_tolerance_description)
                 )
-                addPlaybackEntry(
-                    key = SettingsSearchKeys.PLAYBACK_SUB_AUTO_SYNC_THOROUGH,
-                    section = PlaybackSection.SUBTITLES,
-                    title = str(R.string.autosync_thorough_title),
-                    visibleSubtitle = str(R.string.autosync_thorough_description)
-                )
             }
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC,

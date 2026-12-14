@@ -214,7 +214,6 @@ internal object SettingsSearchKeys {
     const val PLAYBACK_SUB_SECONDARY = "playback_sub_secondary"
     const val PLAYBACK_SUB_AUTO_SYNC = "playback_sub_auto_sync"
     const val PLAYBACK_SUB_AUTO_SYNC_TOLERANCE = "playback_sub_auto_sync_tolerance"
-    const val PLAYBACK_SUB_AUTO_SYNC_THOROUGH = "playback_sub_auto_sync_thorough"
     const val PLAYBACK_SUB_AUDIO_SYNC = "playback_sub_audio_sync"
     const val PLAYBACK_SUB_AUDIO_SYNC_MODEL = "playback_sub_audio_sync_model"
     const val PLAYBACK_SUB_AUDIO_SYNC_SAMPLING = "playback_sub_audio_sync_sampling"

@@ -489,6 +489,9 @@
     <string name="settings_layout">Disposition</string>
     <string name="settings_content_discovery">Contenu et découverte</string>
     <string name="settings_content_discovery_subtitle">Addons, plugins, catalogues et sources de découverte</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Installer, supprimer et ordonner vos addons.</string>
+    <string name="settings_content_discovery_section_sources">Sources</string>
+    <string name="settings_content_discovery_section_home">Accueil</string>
     <string name="settings_content_discovery_plugins_subtitle">Gérer les dépôts et les fournisseurs de flux.</string>
     <string name="settings_plugins">Plugins</string>
     <string name="settings_plugins_subtitle">Dépôts et fournisseurs</string>
