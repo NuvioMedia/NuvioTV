@@ -721,7 +721,6 @@
     <string name="subtitle_dialog_title">Subtitrai</string>
     <string name="subtitle_no_builtin">Integruotų subtitrų nėra</string>
     <string name="subtitle_loading_addon">Įkeliami subtitrai iš priedų…</string>
-    <string name="subtitle_no_addon">Priedų subtitrų nėra</string>
     <string name="subtitle_text_color">Teksto spalva</string>
     <string name="subtitle_outline_color">Kontūro spalva</string>
     <string name="subtitle_reset_defaults">Atkurti numatytuosius</string>
@@ -1282,7 +1281,6 @@
     <string name="settings_experience">Naudojimo režimas</string>
     <string name="settings_content_discovery">Turinys ir atradimas</string>
     <string name="settings_content_discovery_subtitle">Priedai, įskiepiai, katalogai ir atradimo šaltiniai</string>
-    <string name="settings_content_discovery_addons_subtitle">Tvarkyti priedus, katalogų tvarką ir kolekcijas</string>
     <string name="settings_content_discovery_plugins_subtitle">Tvarkyti repozitorijas ir srautų teikėjus</string>
     <string name="settings_tracking_title">Stebėjimas</string>
     <string name="settings_tracking_description">Prijunkite stebėjimo paslaugas ir pasirinkite, kuri naudojama bibliotekai ir „Tęsti žiūrėjimą“.</string>

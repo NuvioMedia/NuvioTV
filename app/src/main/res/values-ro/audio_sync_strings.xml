@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_sync_setting_title">Sincronizează subtitrările cu sunetul</string>
+    <string name="audio_sync_setting_description">Potrivește subtitrările după voce când sincronizarea automată nu reușește singură.</string>
+    <string name="audio_sync_model_title">Recunoaștere vocală în engleză (%1$d MB)</string>
+    <string name="audio_sync_model_description">Opțional. Recunoaște vorbirea în engleză și o potrivește cu subtitrările în engleză, pentru o sincronizare mai rapidă și mai precisă. Folosește mai mult procesor și memorie.</string>
+    <string name="audio_sync_model_downloading">Se descarcă… %1$d%%</string>
+    <string name="audio_sync_model_ready">Descărcat. Dacă redarea sacadează, șterge-l pentru a sincroniza doar cu detecția de voce.</string>
+    <string name="audio_sync_model_failed">Descărcarea a eșuat. Selectează pentru a reîncerca. Detecția de voce funcționează în continuare.</string>
+    <string name="audio_sync_model_download">Descarcă</string>
+    <string name="audio_sync_model_delete">Șterge</string>
+    <string name="audio_sync_sampling_title">Analiză audio în avans</string>
+    <string name="audio_sync_sampling_description">Ascultă puțin din dialog în avans, ca să găsească sincronizarea mai repede.</string>
+    <string name="audio_sync_sampling_off">Oprit</string>
+    <string name="audio_sync_sampling_low">Scăzut</string>
+    <string name="audio_sync_sampling_high">Ridicat</string>
+    <string name="audio_sync_sampling_off_description">Ascultă doar ce se redă acum, așa că sincronizarea durează mai mult. Nu funcționează cu playerul mpv.</string>
+    <string name="audio_sync_sampling_low_description">Ascultă în avans câteva scene de dialog printr-o conexiune în plus (până la 75 MB per film/episod). Se folosește automat și în locul nivelului Ridicat pe rețele cu trafic limitat.</string>
+    <string name="audio_sync_sampling_high_description">Cea mai rapidă sincronizare. Ascultă în avans mai multe scene prin mai multe conexiuni (de obicei până la 150 MB per film/episod) și folosește mai mult procesor. Unele servere limitează numărul de conexiuni permise.</string>
+    <string name="licenses_attributions_audio_sync_title">Sincronizare audio a subtitrărilor</string>
+    <string name="licenses_attributions_audio_sync_body">Detecția de voce folosește ponderi Silero VAD v5 (MIT, Silero Team). Recunoașterea vocală opțională folosește sherpa-onnx (Apache-2.0, k2-fsa) și modelul său Zipformer GigaSpeech pentru engleză (Apache-2.0). Notificările complete sunt incluse în aplicație, în licenses/audio_sync_NOTICE.md.</string>
+</resources>

@@ -471,7 +471,6 @@
     <string name="settings_layout">レイアウト</string>
     <string name="settings_content_discovery">コンテンツ &amp; ディスカバー</string>
     <string name="settings_content_discovery_subtitle">アドオン、プラグイン、カタログ、発見ソース</string>
-    <string name="settings_content_discovery_addons_subtitle">アドオン、カタログ順序、コレクションを管理</string>
     <string name="settings_content_discovery_plugins_subtitle">リポジトリとストリームプロバイダーを管理</string>
     <string name="settings_plugins">プラグイン</string>
     <string name="settings_plugins_subtitle">リポジトリとプロバイダー</string>
@@ -1974,7 +1973,6 @@
     <string name="subtitle_dialog_title">字幕</string>
     <string name="subtitle_no_builtin">内蔵字幕はありません</string>
     <string name="subtitle_loading_addon">アドオンの字幕を読み込み中\u2026</string>
-    <string name="subtitle_no_addon">アドオン字幕はありません</string>
     <string name="subtitle_text_color">文字色</string>
     <string name="subtitle_outline_color">アウトラインの色</string>
     <string name="subtitle_reset_defaults">デフォルトにリセット</string>

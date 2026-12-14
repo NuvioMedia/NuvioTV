@@ -41,6 +41,7 @@ class UpdatePreferences @Inject constructor(
     private val autoInstalledTagKey = stringPreferencesKey("auto_installed_release_tag")
     private val autoInstallNoticeEnabledKey = booleanPreferencesKey("auto_install_notice_enabled")
     private val optimizeDuringInstallKey = booleanPreferencesKey("optimize_during_install")
+    private val optimizedInstallNoticeShownKey = booleanPreferencesKey("optimized_install_notice_shown")
 
     val ignoredTag: Flow<String?> = dataStore.data.map { prefs ->
         prefs[ignoredTagKey]
@@ -79,14 +80,30 @@ class UpdatePreferences @Inject constructor(
         prefs[autoInstallNoticeEnabledKey] ?: true
     }
 
-    /** Whether updates the user installs carry dex metadata, or go through the system installer screen instead. */
+    /**
+     * Whether updates the user installs carry dex metadata, or go through the system installer screen instead. Off by
+     * default: an optimized install closes the app with nothing on screen for up to a minute, which reads as a crash.
+     */
     val optimizeDuringInstall: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[optimizeDuringInstallKey] ?: true
+        prefs[optimizeDuringInstallKey] ?: false
+    }
+
+    /** Whether the user confirmed the notice before an optimized install since the setting was last turned on. */
+    val optimizedInstallNoticeShown: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[optimizedInstallNoticeShownKey] ?: false
     }
 
     suspend fun setOptimizeDuringInstall(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[optimizeDuringInstallKey] = enabled
+            // Turning it on again brings the notice back for the next optimized install.
+            if (enabled) prefs.remove(optimizedInstallNoticeShownKey)
+        }
+    }
+
+    suspend fun setOptimizedInstallNoticeShown() {
+        dataStore.edit { prefs ->
+            prefs[optimizedInstallNoticeShownKey] = true
         }
     }
 

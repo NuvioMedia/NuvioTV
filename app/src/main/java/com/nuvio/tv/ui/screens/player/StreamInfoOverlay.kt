@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -194,13 +195,21 @@ private fun StreamInfoContent(data: StreamInfoData) {
     }
 
     // VIDEO section
-    val hasVideoInfo = data.videoCodec != null || data.videoWidth != null ||
-        data.videoFrameRate != null || data.videoBitrate != null || data.fileBitrate != null
+    val hasVideoInfo = data.videoCodec != null || data.videoDolbyVisionInfo != null ||
+        data.videoWidth != null || data.videoFrameRate != null ||
+        data.videoBitrate != null || data.fileBitrate != null
     if (hasVideoInfo) {
         SectionLabel(stringResource(R.string.stream_info_section_video))
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
-        Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+        ) {
             InfoItem(label = stringResource(R.string.stream_info_codec), value = data.videoCodec)
+            InfoItem(
+                label = stringResource(R.string.stream_info_dolby_vision),
+                value = data.videoDolbyVisionInfo
+            )
             InfoItem(
                 label = stringResource(R.string.stream_info_resolution),
                 value = if (data.videoWidth != null && data.videoHeight != null) {

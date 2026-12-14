@@ -966,7 +966,6 @@
     <string name="subtitle_dialog_title">Titlovi</string>
     <string name="subtitle_no_builtin">Nema ugrađenih titlova</string>
     <string name="subtitle_loading_addon">Učitavanje titlova sa addona…</string>
-    <string name="subtitle_no_addon">Nema dostupnih addon titlova</string>
     <string name="subtitle_text_color">Boja Teksta</string>
     <string name="subtitle_outline_color">Boja Outline-a</string>
     <string name="subtitle_reset_defaults">Vrati na Zadano</string>

@@ -3,7 +3,6 @@ package com.nuvio.tv.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -31,7 +30,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.nuvio.tv.core.player.BackgroundTrailerController
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
-import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlin.math.max
 
 private const val BOUNDS_ANIMATION_MS = 450
@@ -85,7 +83,6 @@ fun BackgroundTrailerLayer(
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
                 if (layerRect != rect) layerRect = rect
             }
-            .background(NuvioTheme.colors.Background)
     ) {
         Box(
             modifier = Modifier

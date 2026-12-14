@@ -16,4 +16,5 @@
     <string name="tracking_ratings_off_description">أخفِ زر التقييم.</string>
     <string name="tracking_ratings_simkl_description">قيّم الأفلام والمسلسلات. تقييم عنوان غير موجود في قوائم Simkl يضيفه إليها.</string>
     <string name="tracking_ratings_mdblist_description">قيّم الأفلام والمسلسلات والحلقات.</string>
+    <string name="tracking_ratings_trakt_description">قيّم الأفلام والمسلسلات والحلقات.</string>
 </resources>

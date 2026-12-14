@@ -41,7 +41,7 @@ class BaselineProfileGenerator {
     fun generate() {
         val device = uiDevice()
         val packageName = resolveTargetPackage(device, DEFAULT_TARGET_PACKAGE)
-        device.withEnglishLocale {
+        device.withEnglishLocale(packageName) {
             collectStartup(device, packageName)
             collectJourneys(device, packageName)
         }
@@ -141,7 +141,7 @@ class BaselineProfileGenerator {
     private fun collectJourney(journey: Journey) {
         val device = uiDevice()
         val packageName = resolveTargetPackage(device, DEFAULT_TARGET_PACKAGE)
-        device.withEnglishLocale {
+        device.withEnglishLocale(packageName) {
             rule.collect(
                 packageName = packageName,
                 includeInStartupProfile = false,

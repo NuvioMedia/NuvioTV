@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.screens.party.PartySettingsContent
 import com.nuvio.tv.ui.screens.party.PartyViewModel
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -176,6 +177,8 @@ fun SettingsScreen(
     showBuiltInHeader: Boolean = true,
     onNavigateToAddons: () -> Unit = {},
     onNavigateToPlugins: () -> Unit = {},
+    onNavigateToCatalogOrder: () -> Unit = {},
+    onNavigateToCollections: () -> Unit = {},
     onNavigateToAuthQrSignIn: () -> Unit = {},
     onNavigateToManageProfiles: () -> Unit = {},
     onNavigateToSupportersContributors: () -> Unit = {},
@@ -186,6 +189,7 @@ fun SettingsScreen(
     partyViewModel: PartyViewModel = hiltViewModel()
 ) {
     val isPrimaryProfileActive by profileViewModel.isPrimaryProfileActive.collectAsStateWithLifecycle()
+    val isAddonManagementReadOnly by profileViewModel.isAddonManagementReadOnly.collectAsStateWithLifecycle()
     val isWatchPartyAvailable by partyViewModel.party.available.collectAsStateWithLifecycle()
     val experienceModeState by remember(experienceModeViewModel) {
         experienceModeViewModel.mode.map<ExperienceMode?, ExperienceModeLoadState> {
@@ -216,7 +220,7 @@ fun SettingsScreen(
     }
     val visibleSections = visibleCategories.map { category -> settingsSectionSpec(category) }
 
-    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val isRtl = isRtlLayout()
     val isHorizonStyle = NuvioTheme.settingsUiStyle == SettingsUiStyle.HORIZON
     var selectedCategory by rememberSaveable {
         mutableStateOf(
@@ -404,7 +408,14 @@ fun SettingsScreen(
             if (!requested) withFrameNanos { }
         }
         if (!requested) {
-            focusManager.moveFocus(if (isHorizonStyle) FocusDirection.Down else FocusDirection.Right)
+            // The detail pane sits at the END of the rail: to its right in LTR, to its left in RTL.
+            focusManager.moveFocus(
+                when {
+                    isHorizonStyle -> FocusDirection.Down
+                    isRtl -> FocusDirection.Left
+                    else -> FocusDirection.Right
+                }
+            )
         }
         pendingContentFocusCategory = null
     }
@@ -642,6 +653,7 @@ fun SettingsScreen(
                             SettingsDetailPane(
                                 selectedCategory = animatedCategory,
                                 isEssentialMode = isEssentialMode,
+                                isAddonManagementReadOnly = isAddonManagementReadOnly,
                                 allowDetailAutofocus = allowDetailAutofocus,
                                 contentFocusRequesters = contentFocusRequesters,
                                 experienceModeViewModel = experienceModeViewModel,
@@ -662,6 +674,8 @@ fun SettingsScreen(
                                 onNavigateToManageProfiles = onNavigateToManageProfiles,
                                 onNavigateToAddons = onNavigateToAddons,
                                 onNavigateToPlugins = onNavigateToPlugins,
+                                onNavigateToCatalogOrder = onNavigateToCatalogOrder,
+                                onNavigateToCollections = onNavigateToCollections,
                                 onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
                                 onNavigateToSupportersContributors = onNavigateToSupportersContributors,
                                 onNavigateToLicensesAttributions = onNavigateToLicensesAttributions,
@@ -803,6 +817,7 @@ fun SettingsScreen(
                     SettingsDetailPane(
                         selectedCategory = selectedCategory,
                         isEssentialMode = isEssentialMode,
+                        isAddonManagementReadOnly = isAddonManagementReadOnly,
                         allowDetailAutofocus = allowDetailAutofocus,
                         contentFocusRequesters = contentFocusRequesters,
                         experienceModeViewModel = experienceModeViewModel,
@@ -823,6 +838,8 @@ fun SettingsScreen(
                         onNavigateToManageProfiles = onNavigateToManageProfiles,
                         onNavigateToAddons = onNavigateToAddons,
                         onNavigateToPlugins = onNavigateToPlugins,
+                        onNavigateToCatalogOrder = onNavigateToCatalogOrder,
+                        onNavigateToCollections = onNavigateToCollections,
                         onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
                         onNavigateToSupportersContributors = onNavigateToSupportersContributors,
                         onNavigateToLicensesAttributions = onNavigateToLicensesAttributions,
@@ -839,6 +856,7 @@ fun SettingsScreen(
 private fun SettingsDetailPane(
     selectedCategory: SettingsCategory,
     isEssentialMode: Boolean,
+    isAddonManagementReadOnly: Boolean,
     allowDetailAutofocus: Boolean,
     contentFocusRequesters: Map<SettingsCategory, FocusRequester>,
     experienceModeViewModel: ExperienceModeSettingsViewModel,
@@ -854,6 +872,8 @@ private fun SettingsDetailPane(
     onNavigateToManageProfiles: () -> Unit,
     onNavigateToAddons: () -> Unit,
     onNavigateToPlugins: () -> Unit,
+    onNavigateToCatalogOrder: () -> Unit,
+    onNavigateToCollections: () -> Unit,
     onNavigateToAuthQrSignIn: () -> Unit,
     onNavigateToSupportersContributors: () -> Unit,
     onNavigateToLicensesAttributions: () -> Unit,
@@ -964,7 +984,11 @@ private fun SettingsDetailPane(
         SettingsCategory.CONTENT_DISCOVERY -> ContentDiscoverySettingsContent(
             onNavigateToAddons = onNavigateToAddons,
             onNavigateToPlugins = onNavigateToPlugins,
+            onNavigateToCatalogOrder = onNavigateToCatalogOrder,
+            onNavigateToCollections = onNavigateToCollections,
             showPlugins = AppFeaturePolicy.pluginsEnabled && !isEssentialMode,
+            showCatalogOrder = !isAddonManagementReadOnly && !isEssentialMode,
+            showCollections = !isEssentialMode,
             initialFocusRequester = if (allowDetailAutofocus) {
                 contentFocusRequesters[SettingsCategory.CONTENT_DISCOVERY]
             } else {

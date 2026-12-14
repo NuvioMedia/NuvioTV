@@ -76,7 +76,7 @@
     <string name="plex_reach_remote">Internet</string>
     <string name="plex_reach_relay">Plex Relay</string>
     <string name="plex_reach_offline">Hors ligne</string>
-    <string name="plex_reach_relay_detail">Plex Relay limite la qualité vidéo</string>
+    <string name="plex_reach_relay_detail">Plex Relay limite la qualité vidéo.</string>
     <string name="plex_reach_offline_detail">Inaccessible depuis cette TV</string>
     <string name="plex_users_title">Choisir un utilisateur Plex Home</string>
     <string name="plex_users_subtitle">Qui regarde sur %1$s&#160;?</string>

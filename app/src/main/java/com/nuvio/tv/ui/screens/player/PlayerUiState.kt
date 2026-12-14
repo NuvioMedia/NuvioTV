@@ -66,6 +66,7 @@ sealed interface PostPlayMode {
 data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
+    val isExoBufferingWithPlayIntent: Boolean = false,
     val playbackEnded: Boolean = false,
     val pendingExitReason: PlayerExitReason? = null,
     val title: String = "",
@@ -125,6 +126,7 @@ data class PlayerUiState(
     val showAudioOverlay: Boolean = false,
     val showSubtitleOverlay: Boolean = false,
     val showSubtitleStylePanel: Boolean = false,
+    val subtitleSyncPanel: SubtitleSyncPanelState? = null,
     val showSubtitleTimingDialog: Boolean = false,
     val showSubtitleDelayOverlay: Boolean = false,
     val subtitleDelayMs: Int = 0,
@@ -197,6 +199,7 @@ data class PlayerUiState(
     val streamBadgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
     val playerBadgeFilters: List<CompiledStreamBadgeFilter> = emptyList(),
     val error: String? = null,
+    val canPlayWithoutAudio: Boolean = false,
     val showSwitchToMpvErrorAction: Boolean = false,
     val playbackIssueReportStatus: PlaybackIssueReportStatus = PlaybackIssueReportStatus.Idle,
     val playbackIssueReportId: String? = null,
@@ -356,6 +359,7 @@ data class SubtitleSyncCue(
 
 sealed class PlayerEvent {
     data object OnPlayPause : PlayerEvent()
+    data class OnSetPlaybackPaused(val paused: Boolean) : PlayerEvent()
     data object OnSeekForward : PlayerEvent()
     data object OnSeekBackward : PlayerEvent()
     data class OnSeekBy(val deltaMs: Long) : PlayerEvent()
@@ -374,6 +378,10 @@ sealed class PlayerEvent {
     data class OnSetNightMode(val mode: NightMode) : PlayerEvent()
     data class OnSelectSubtitleTrack(val index: Int) : PlayerEvent()
     data object OnDisableSubtitles : PlayerEvent()
+    data object OnToggleSubtitles : PlayerEvent()
+    data object OnOpenSubtitleSyncPanel : PlayerEvent()
+    data object OnDismissSubtitleSyncPanel : PlayerEvent()
+    data class OnApplySubtitleSyncAction(val action: SubtitleSyncAction) : PlayerEvent()
     data class OnSelectAddonSubtitle(val subtitle: Subtitle) : PlayerEvent()
     data class OnSetPlaybackSpeed(val speed: Float) : PlayerEvent()
     data object OnToggleControls : PlayerEvent()
@@ -443,6 +451,7 @@ sealed class PlayerEvent {
     data object OnToggleAspectRatio : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()
+    data object OnPlayWithoutAudio : PlayerEvent()
     data object OnShowStreamInfo : PlayerEvent()
     data object OnDismissStreamInfo : PlayerEvent()
     data object OnTogglePlayerStatsHud : PlayerEvent()
@@ -479,6 +488,7 @@ data class StreamInfoData(
     val fileSize: Long? = null,
     // Video
     val videoCodec: String? = null,
+    val videoDolbyVisionInfo: String? = null,
     val videoWidth: Int? = null,
     val videoHeight: Int? = null,
     val videoFrameRate: Float? = null,

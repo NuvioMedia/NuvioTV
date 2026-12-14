@@ -116,18 +116,24 @@ internal fun LayoutContinueWatchingSection(
         }
 
         val episodeThumbnailsApply = uiState.continueWatchingCardStyle != ContinueWatchingCardStyle.POSTER
-        if (episodeThumbnailsApply) {
+        SettingsToggleRow(
+            title = stringResource(
+                if (episodeThumbnailsApply) R.string.layout_use_episode_thumbnails_cw else R.string.layout_use_episode_thumbnails_calendar
+            ),
+            subtitle = stringResource(
+                if (episodeThumbnailsApply) R.string.layout_use_episode_thumbnails_cw_sub else R.string.layout_use_episode_thumbnails_calendar_sub
+            ),
+            checked = uiState.useEpisodeThumbnailsInCw,
+            onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) }
+        )
+        if (uiState.useEpisodeThumbnailsInCw) {
             SettingsToggleRow(
-                title = stringResource(R.string.layout_use_episode_thumbnails_cw),
-                subtitle = stringResource(R.string.layout_use_episode_thumbnails_cw_sub),
-                checked = uiState.useEpisodeThumbnailsInCw,
-                onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) }
-            )
-        }
-        if (episodeThumbnailsApply && uiState.useEpisodeThumbnailsInCw) {
-            SettingsToggleRow(
-                title = stringResource(R.string.layout_blur_cw_next_up),
-                subtitle = stringResource(R.string.layout_blur_cw_next_up_sub),
+                title = stringResource(
+                    if (episodeThumbnailsApply) R.string.layout_blur_cw_next_up else R.string.layout_blur_calendar
+                ),
+                subtitle = stringResource(
+                    if (episodeThumbnailsApply) R.string.layout_blur_cw_next_up_sub else R.string.layout_blur_calendar_sub
+                ),
                 checked = uiState.blurContinueWatchingNextUp,
                 onToggle = { onEvent(LayoutSettingsEvent.SetBlurContinueWatchingNextUp(!uiState.blurContinueWatchingNextUp)) }
             )
@@ -143,6 +149,12 @@ internal fun LayoutContinueWatchingSection(
             subtitle = stringResource(R.string.layout_show_unaired_next_up_sub),
             checked = uiState.showUnairedNextUp,
             onToggle = { onEvent(LayoutSettingsEvent.SetShowUnairedNextUp(!uiState.showUnairedNextUp)) }
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_show_premieres_in_cw),
+            subtitle = stringResource(R.string.layout_show_premieres_in_cw_sub),
+            checked = uiState.showPremieresInCw,
+            onToggle = { onEvent(LayoutSettingsEvent.SetShowPremieresInCw(!uiState.showPremieresInCw)) }
         )
         SettingsActionRow(
             title = stringResource(R.string.layout_cw_click_action),
@@ -236,7 +248,12 @@ internal fun LayoutFocusedPosterSection(
                 if (isModern) R.string.layout_autoplay_trailer else R.string.layout_autoplay_trailer_expanded
             ),
             subtitle = stringResource(
-                if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                when {
+                    AppFeaturePolicy.youTubeTrailerPlaybackEnabled ->
+                        if (isModern) R.string.layout_autoplay_trailer_sub else R.string.layout_autoplay_trailer_expanded_sub
+                    isModern -> R.string.layout_autoplay_trailer_sub_direct_only
+                    else -> R.string.layout_autoplay_trailer_expanded_sub_direct_only
+                }
             ),
             checked = uiState.focusedPosterBackdropTrailerEnabled,
             onToggle = {
@@ -320,6 +337,12 @@ internal fun LayoutPosterCardSection(
         subtitle = stringResource(R.string.layout_always_show_landscape_clearlogo_sub),
         checked = uiState.alwaysShowLandscapeClearlogo,
         onToggle = { onEvent(LayoutSettingsEvent.SetAlwaysShowLandscapeClearlogo(!uiState.alwaysShowLandscapeClearlogo)) }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_show_library_badge),
+        subtitle = stringResource(R.string.layout_show_library_badge_sub),
+        checked = uiState.showLibraryBadge,
+        onToggle = { onEvent(LayoutSettingsEvent.SetShowLibraryBadge(!uiState.showLibraryBadge)) }
     )
     SettingsResetButton(
         text = stringResource(R.string.layout_reset_default),

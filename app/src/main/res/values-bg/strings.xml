@@ -470,7 +470,6 @@
     <string name="settings_layout">Оформление</string>
     <string name="settings_content_discovery">Съдържание и откриване</string>
     <string name="settings_content_discovery_subtitle">Добавки, плъгини, каталози и източници за откриване</string>
-    <string name="settings_content_discovery_addons_subtitle">Управление на добавки, подреждане в каталога и колекции</string>
     <string name="settings_content_discovery_plugins_subtitle">Управление на хранилища и доставчици на стрийминг</string>
     <string name="settings_plugins">Плъгини</string>
     <string name="settings_plugins_subtitle">Хранилища и доставчици</string>
@@ -1945,7 +1944,6 @@
     <string name="subtitle_dialog_title">Субтитри</string>
     <string name="subtitle_no_builtin">Няма вградени субтитри</string>
     <string name="subtitle_loading_addon">Зареждане на субтитри от добавки\u2026</string>
-    <string name="subtitle_no_addon">Няма налични субтитри за добавката</string>
     <string name="subtitle_text_color">Цвят на текста</string>
     <string name="subtitle_outline_color">Цвят на контура</string>
     <string name="subtitle_reset_defaults">Нулиране на настройките по подразбиране</string>

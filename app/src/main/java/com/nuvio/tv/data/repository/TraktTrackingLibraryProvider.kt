@@ -56,6 +56,8 @@ class TraktTrackingLibraryProvider @Inject constructor(
     override fun observeMembership(itemId: String, itemType: String) =
         service.observeMembership(itemId, itemType)
 
+    override fun observeMembershipLookup() = service.observeMembershipLookup()
+
     override fun toggledDefaultMembership(
         currentMembership: Map<String, Boolean>
     ): Map<String, Boolean> {

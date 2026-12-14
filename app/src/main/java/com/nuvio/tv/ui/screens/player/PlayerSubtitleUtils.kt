@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap
 import com.nuvio.tv.ui.util.LANGUAGE_OVERRIDES
 import com.nuvio.tv.ui.util.resolveLanguageNameAlias
 
-internal object PlayerSubtitleUtils {
+private val UNKNOWN_LANGUAGE_CODES = setOf("", "und", "unk", "unknown")
+
+object PlayerSubtitleUtils {
     private val WHITESPACE = Regex("\\s+")
     private const val NORMALIZED_LANGUAGE_CACHE_LIMIT = 2_000
     private val normalizedLanguageCache = ConcurrentHashMap<String, String>()
@@ -77,6 +79,11 @@ internal object PlayerSubtitleUtils {
     private fun stripPrefixAndNormalizeLanguageCode(language: String, prefix: String): String? {
         val stripped = language.replace(prefix,"").trim()
         return LANGUAGE_OVERRIDES[stripped]?.lowercase()
+    }
+
+    fun isUnknownLanguage(language: String?): Boolean {
+        if (language.isNullOrBlank()) return true
+        return normalizeLanguageCode(language) in UNKNOWN_LANGUAGE_CODES
     }
 
     fun matchesLanguageCode(language: String?, target: String): Boolean {

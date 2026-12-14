@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelManager
 import com.nuvio.tv.core.profile.ProfileScopedCredentialStore
+import com.nuvio.tv.data.local.CalendarStore
 import com.nuvio.tv.data.local.ProfileDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.ProfileLockStateDataStore
@@ -51,6 +52,7 @@ class AccountLocalDataResetService @Inject constructor(
 
     private fun isAccountFile(file: File): Boolean {
         return file.name == "cw_enrichment" ||
+            file.name == CalendarStore.DIRECTORY ||
             file.name == "plugin_code" ||
             file.name.startsWith("plugin_code_p")
     }

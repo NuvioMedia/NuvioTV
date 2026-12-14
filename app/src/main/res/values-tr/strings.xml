@@ -476,7 +476,6 @@
     <string name="settings_layout">Düzen</string>
     <string name="settings_content_discovery">İçerik ve Keşif</string>
     <string name="settings_content_discovery_subtitle">Eklentiler, eklenti paketleri, kataloglar ve içerik bulma kaynakları</string>
-    <string name="settings_content_discovery_addons_subtitle">Eklentileri, katalog sırasını ve koleksiyonları yönetin</string>
     <string name="settings_content_discovery_plugins_subtitle">Depoları ve yayın sağlayıcılarını yönetin</string>
     <string name="settings_plugins">Uzantılar</string>
     <string name="settings_plugins_subtitle">Depolar ve sağlayıcılar</string>
@@ -2051,7 +2050,6 @@
     <string name="subtitle_dialog_title">Altyazılar</string>
     <string name="subtitle_no_builtin">Dosyaya gömülü altyazı yok</string>
     <string name="subtitle_loading_addon">Altyazılar eklentilerden yükleniyor\u2026</string>
-    <string name="subtitle_no_addon">Eklentiler aracılığıyla altyazı bulunamadı</string>
     <string name="subtitle_text_color">Metin Rengi</string>
     <string name="subtitle_outline_color">Dış Çizgi Rengi</string>
     <string name="subtitle_reset_defaults">Varsayılanlara Sıfırla</string>

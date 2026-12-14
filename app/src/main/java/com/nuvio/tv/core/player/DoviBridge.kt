@@ -24,6 +24,15 @@ object DoviBridge {
     )
 
     private val nativeLoaded: Boolean by lazy { loadNativeLibrary() }
+    private val realLibdoviReady: Boolean by lazy {
+        if (!isAvailable()) {
+            false
+        } else {
+            runCatching { nativeIsConversionPathReady() }
+                .onFailure { Log.w(TAG, "Failed to query native conversion readiness: ${it.message}") }
+                .getOrDefault(false)
+        }
+    }
     private var cachedSelfTestResult: SelfTestResult? = null
     private val conversionCallCount = AtomicLong(0L)
     private val conversionSuccessCount = AtomicLong(0L)
@@ -38,6 +47,12 @@ object DoviBridge {
         get() = nativeLoaded
 
     fun isAvailable(): Boolean = isNativeEnabledInBuild && nativeLoaded
+
+    /**
+     * True only when the native library is loaded AND linked against real libdovi
+     * (false in stub builds where `DOVI_REAL_LINKED=0`).
+     */
+    fun isInspectionAvailable(): Boolean = realLibdoviReady
 
     fun getBridgeVersionOrNull(): String? {
         if (!isAvailable()) return null
@@ -344,6 +359,45 @@ object DoviBridge {
         return written
     }
 
+    /**
+     * Inspects a single Dolby Vision RPU NAL (or raw RPU payload) via libdovi and returns
+     * its parsed profile, Profile 7 enhancement layer type (MEL/FEL), and CM version.
+     * Does not modify the payload or increment conversion counters.
+     */
+    fun inspectRpu(
+        sample: ByteArray,
+        offset: Int = 0,
+        len: Int = sample.size - offset
+    ): DolbyVisionRpuMetadata? {
+        if (!isInspectionAvailable() || offset < 0 || len <= 0 || offset > sample.size || len > sample.size - offset) {
+            return null
+        }
+        val packed = runCatching {
+            nativeInspectRpu(sample, offset, len)
+        }.onFailure { Log.w(TAG, "nativeInspectRpu failed: ${it.message}") }
+            .getOrDefault(-1)
+        return DolbyVisionRpuMetadata.fromPackedNativeResult(packed)
+    }
+
+    /**
+     * Scans a length-delimited or Annex-B HEVC video sample for its first Dolby Vision RPU
+     * NAL (type 62) and inspects it via libdovi without modifying the sample or incrementing
+     * conversion counters.
+     */
+    fun inspectRpuInVideoSample(
+        sample: ByteArray,
+        sampleLen: Int,
+        nalFormat: Int,
+        nalLengthFieldLength: Int
+    ): DolbyVisionRpuMetadata? {
+        if (!isInspectionAvailable() || sampleLen <= 0 || sampleLen > sample.size) return null
+        val packed = runCatching {
+            nativeInspectRpuInVideoSample(sample, sampleLen, nalFormat, nalLengthFieldLength)
+        }.onFailure { Log.w(TAG, "nativeInspectRpuInVideoSample failed: ${it.message}") }
+            .getOrDefault(-1)
+        return DolbyVisionRpuMetadata.fromPackedNativeResult(packed)
+    }
+
     private fun loadNativeLibrary(): Boolean {
         if (!isNativeEnabledInBuild) {
             return false
@@ -407,5 +461,20 @@ object DoviBridge {
         stripHdr10Plus: Boolean,
         zeroDoviLevel5: Boolean
     ): Long
+
+    @JvmStatic
+    private external fun nativeInspectRpu(
+        sample: ByteArray,
+        offset: Int,
+        len: Int
+    ): Int
+
+    @JvmStatic
+    private external fun nativeInspectRpuInVideoSample(
+        sample: ByteArray,
+        sampleLen: Int,
+        nalFormat: Int,
+        nalLengthFieldLength: Int
+    ): Int
 }
 

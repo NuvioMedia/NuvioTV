@@ -147,6 +147,17 @@
     <string name="cw_new_episode">حلقة جديدة</string>
     <string name="cw_new_episode_short">جديد</string>
     <string name="cw_new_season">موسم جديد</string>
+    <string name="cw_premiere">العرض الأول</string>
+    <string name="cw_premiere_date">يُعرض لأول مرة %1$s</string>
+    <string name="cw_premiere_today">يُعرض لأول مرة اليوم</string>
+    <string name="cw_premiere_tomorrow">يُعرض لأول مرة غدًا</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">يُعرض لأول مرة بعد يوم</item>
+        <item quantity="two">يُعرض لأول مرة بعد يومين</item>
+        <item quantity="few">يُعرض لأول مرة بعد %d أيام</item>
+        <item quantity="many">يُعرض لأول مرة بعد %d يومًا</item>
+        <item quantity="other">يُعرض لأول مرة بعد %d يوم</item>
+    </plurals>
     <string name="cw_resume">استئناف</string>
     <string name="cw_percent_watched">تمت مشاهدة %1$d%%</string>
     <string name="cw_hours_min_left">متبقي %1$d س %2$d د</string>
@@ -157,6 +168,9 @@
     <string name="cw_airs_tomorrow">يُعرض غدًا</string>
     <plurals name="cw_airs_in_days">
         <item quantity="one">يُعرض بعد يوم</item>
+        <item quantity="two">يُعرض بعد يومين</item>
+        <item quantity="few">يُعرض بعد %d أيام</item>
+        <item quantity="many">يُعرض بعد %d يومًا</item>
         <item quantity="other">يُعرض بعد %d يوم</item>
     </plurals>
     <!-- Short versions for compact card styles (wide/poster) -->
@@ -165,6 +179,9 @@
     <string name="cw_airs_tomorrow_short">غدًا</string>
     <plurals name="cw_airs_in_days_short">
         <item quantity="one">بعد يوم</item>
+        <item quantity="two">بعد يومين</item>
+        <item quantity="few">بعد %d أيام</item>
+        <item quantity="many">بعد %d يومًا</item>
         <item quantity="other">بعد %d يوم</item>
     </plurals>
     <string name="cw_action_go_to_details">التفاصيل</string>
@@ -214,6 +231,7 @@
 
     <!-- MetaDetailsViewModel -->
     <string name="detail_added_to_library">تمت الإضافة للمكتبة</string>
+    <string name="cd_in_library">في المكتبة</string>
     <string name="detail_removed_from_library">تمت الإزالة من المكتبة</string>
     <string name="detail_episode_marked_watched">تم تعليم الحلقة كمشاهَدة</string>
     <string name="detail_episode_marked_unwatched">تم تعليم الحلقة كغير مشاهَدة</string>
@@ -532,7 +550,7 @@
     <string name="advanced_compose_highlighter">مؤشر إعادة البناء (Compose)</string>
     <string name="advanced_compose_highlighter_subtitle">إظهار حدود وامضة حول عناصر الواجهة التي يُعاد بناؤها، لتصحيح أخطاء الأداء.</string>
     <string name="advanced_clear_cw_cache">مسح ذاكرة التخزين المؤقت لقائمة متابعة المشاهدة</string>
-    <string name="advanced_clear_cw_cache_subtitle">إزالة الصور المصغّرة والعناوين وبيانات الإثراء المخزّنة مؤقتًا لقائمة متابعة المشاهدة</string>
+    <string name="advanced_clear_cw_cache_subtitle">إزالة الصور المصغّرة والعناوين وبيانات الإثراء المخزّنة مؤقتًا لقائمة متابعة المشاهدة، وإعادة التحقق من مواعيد العرض في التقويم</string>
     <string name="advanced_clear_cw_cache_done">تم مسح الذاكرة المؤقتة</string>
     <string name="advanced_remember_last_profile">تذكر آخر ملف شخصي</string>
     <string name="advanced_remember_last_profile_subtitle">تذكر آخر ملف شخصي تم اختياره عند بدء التشغيل</string>
@@ -717,6 +735,7 @@
     <string name="audio_trailer_section">الإعلان</string>
     <string name="audio_autoplay_trailers">تشغيل الإعلانات تلقائيًا</string>
     <string name="audio_autoplay_trailers_sub">تشغيل الإعلانات تلقائيًا في شاشتي التفاصيل وما بعد التشغيل.</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">تشغيل الإعلانات تلقائيًا في شاشتي التفاصيل وما بعد التشغيل. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="audio_trailer_delay">تأخير بدء الإعلان</string>
     <string name="audio_section">الصوت</string>
     <string name="audio_lang_default">الافتراضي (من ملف الوسائط)</string>
@@ -810,6 +829,7 @@
     <string name="sub_use_forced_subtitles_desc">فضّل الترجمات الإجبارية عندما تطابق لغة الصوت لغة الترجمة؛ إذا لم تتوفر، لا تحدد شيئًا</string>
     <string name="sub_show_only_preferred_languages">إظهار اللغات المفضلة فقط</string>
     <string name="sub_show_only_preferred_languages_desc">إخفاء جميع لغات الترجمة الأخرى من قائمة الاختيار</string>
+    <string name="sub_show_only_preferred_languages_needs_language">اختر أولًا لغة الترجمة المفضلة أو الثانوية</string>
     <string name="sub_organization">تنظيم الترجمة</string>
     <string name="sub_size">الحجم</string>
     <string name="sub_vertical_offset">الإزاحة العمودية</string>
@@ -953,6 +973,8 @@
     <string name="layout_section_custom_poster_desc">استخدام صور من خدمة ملصقات خارجية.</string>
     <string name="layout_collapse_sidebar">طي الشريط الجانبي</string>
     <string name="layout_collapse_sidebar_sub">إخفاء الشريط الجانبي تلقائيًا؛ وإظهاره عند التركيز.</string>
+    <string name="layout_hide_calendar_sub">إزالة التقويم من الشريط الجانبي.</string>
+    <string name="layout_hide_calendar">إخفاء التقويم</string>
     <string name="layout_hide_floating_pill">إخفاء مؤشر التنقل العائم</string>
     <string name="layout_hide_floating_pill_sub">إخفاء مؤشر التنقل العائم على الشاشة الرئيسية.</string>
     <string name="layout_modern_sidebar">شريط جانبي حديث</string>
@@ -990,6 +1012,8 @@
     <string name="layout_section_continue_watching_desc">إعدادات قسم متابعة المشاهدة.</string>
     <string name="layout_use_episode_thumbnails_cw">استخدام صور الحلقات المصغرة في متابعة المشاهدة</string>
     <string name="layout_use_episode_thumbnails_cw_sub">استخدام صور الحلقات المصغرة كصورة افتراضية، وعند تعطيله تُستخدم صورة الخلفية.</string>
+    <string name="layout_use_episode_thumbnails_calendar">استخدام صور الحلقات المصغرة في التقويم</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">لا تعرض بطاقات الملصقات صور الحلقات المصغرة، لذا يقتصر هذا الإعداد على تقويم الحلقات. وعند تعطيله، تُستخدم صورة الخلفية.</string>
     <string name="layout_season_posters">ملصقات المواسم</string>
     <string name="layout_season_posters_sub">اعرض المواسم كملصقات بدل تبويبات نصية عند توفرها.</string>
     <string name="layout_blur_unwatched">تمويه الحلقات غير المشاهدة</string>
@@ -1004,10 +1028,14 @@
     <string name="layout_episode_options_overlay_blur_desc">استخدام تنسيق ملء الشاشة مع صورة حلقة مموهة.</string>
     <string name="layout_blur_cw_next_up">تمويه الحلقات غير المشاهدة في متابعة المشاهدة</string>
     <string name="layout_blur_cw_next_up_sub">تمويه صور الحلقات غير المشاهدة في متابعة المشاهدة لتجنب حرق الأحداث.</string>
+    <string name="layout_blur_calendar">تمويه الحلقات غير المشاهدة في التقويم</string>
+    <string name="layout_blur_calendar_sub">لا تعرض بطاقات الملصقات صور الحلقات المصغرة، لذا يقتصر هذا الإعداد على تقويم الحلقات.</string>
     <string name="layout_next_up_furthest_episode">التالي من أبعد حلقة شاهدتها</string>
     <string name="layout_next_up_furthest_episode_sub">يحدد الحلقة التالية بناءً على أبعد حلقة شاهدتها. أوقف هذا الخيار عند إعادة مشاهدة المسلسل ليعتمد على آخر حلقة شاهدتها.</string>
     <string name="layout_show_unaired_next_up">إظهار الحلقات غير المعروضة بعد</string>
     <string name="layout_show_unaired_next_up_sub">إظهار الحلقات القادمة في متابعة المشاهدة قبل موعد عرضها.</string>
+    <string name="layout_show_premieres_in_cw_sub">إظهار الحلقة الأولى من المسلسلات الجديدة في مكتبتك ضمن متابعة المشاهدة.</string>
+    <string name="layout_show_premieres_in_cw">إظهار العروض الأولى في متابعة المشاهدة</string>
     <string name="layout_cw_sort_mode">طريقة الترتيب</string>
     <string name="layout_cw_sort_mode_sub">كيفية ترتيب عناصر متابعة المشاهدة</string>
     <string name="layout_cw_sort_default">الافتراضي</string>
@@ -1040,7 +1068,9 @@
     <string name="layout_autoplay_trailer">تشغيل الإعلان تلقائيًا</string>
     <string name="layout_autoplay_trailer_expanded">تشغيل الإعلان تلقائيًا في البطاقة الممتدة</string>
     <string name="layout_autoplay_trailer_sub">تشغيل الإعلان تلقائيًا للمحتوى المُركَّز عليه عند توفره.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">تشغيل معاينة الإعلان للمحتوى المُركَّز عليه عند توفره. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="layout_autoplay_trailer_expanded_sub">تشغيل الإعلان داخل البطاقة الممتدة عند توفره.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">تشغيل الإعلان داخل البطاقة الممتدة عند توفره. يتطلب استخدام إضافة للبيانات الوصفية توفّر بثًا مباشرًا للإعلانات، ولا يمكن تشغيل إعلانات YouTube في هذه النسخة.</string>
     <string name="layout_trailer_muted">تشغيل الإعلان بدون صوت</string>
     <string name="layout_trailer_muted_sub_preview">كتم صوت الإعلان أثناء المعاينة التلقائية.</string>
     <string name="layout_trailer_muted_sub_expanded">كتم صوت الإعلان في البطاقات الممتدة.</string>
@@ -1087,6 +1117,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">توصيات التلفاز</string>
     <string name="layout_always_show_landscape_clearlogo">إظهار الخلفية مع الشعار دائمًا للملصقات الأفقية</string>
     <string name="layout_always_show_landscape_clearlogo_sub">تجاهل الملصق الأفقي من الإضافة واستخدام الخلفية مع الشعار الشفاف بدلًا منه.</string>
+    <string name="layout_show_library_badge_sub">وضع شارة على شكل إشارة مرجعية على ملصقات العناوين الموجودة في مكتبتك.</string>
+    <string name="layout_show_library_badge">إظهار شارة \"في المكتبة\"</string>
     <string name="layout_hero_description_auto_scroll">التمرير التلقائي للأوصاف</string>
     <string name="layout_hero_description_auto_scroll_sub">تمرير الأوصاف الطويلة ببطء في الشاشة الرئيسية بدلًا من قصّها.</string>
     <string name="web_custom_poster_title">مصدر الملصقات المخصصة</string>
@@ -1298,6 +1330,8 @@
     <string name="debrid_formatter_configure">فتح محرر الويب</string>
     <string name="debrid_formatter_reset_title">إعادة تعيين التنسيق</string>
     <string name="debrid_formatter_reset_subtitle">استعادة التنسيق الافتراضي للمصدر.</string>
+    <string name="debrid_format_server_results">استخدامها مع خوادم الوسائط</string>
+    <string name="debrid_format_server_results_description">عرض نتائج خوادم الوسائط بهذه القوالب بدلًا من تفاصيلها المعتادة.</string>
     <string name="debrid_formatter_qr_instruction">امسح رمز QR بهاتفك لضبط إعدادات مصادر ديبريد.</string>
     <string name="settings_stream_badges_section">شارات Fusion</string>
     <string name="settings_stream_size_badges_title">شارات الحجم</string>
@@ -1760,6 +1794,8 @@
     <string name="player_error_title">خطأ في التشغيل</string>
     <string name="player_go_back">رجوع</string>
     <string name="player_switch_to_mpv">التبديل إلى مشغّل MPV</string>
+    <string name="player_play_without_audio">تشغيل الفيديو بلا صوت</string>
+    <string name="player_audio_unavailable_hint">تعذّر فك تشفير المسار الصوتي لهذا البث لأن مفتاح DRM مفقود. ما زال بإمكانك مشاهدة الفيديو بلا صوت.</string>
     <string name="player_speed_title">سرعة التشغيل</string>
     <string name="player_more_actions_title">إجراءات إضافية</string>
     <string name="player_more_speed">سرعة التشغيل</string>
@@ -1776,6 +1812,7 @@
     <string name="stream_info_filename">اسم الملف</string>
     <string name="stream_info_size">الحجم</string>
     <string name="stream_info_codec">الترميز</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">الدقة</string>
     <string name="stream_info_frame_rate">معدل الإطارات</string>
     <string name="stream_info_bitrate">معدل البت</string>
@@ -1845,7 +1882,7 @@
     <string name="subtitle_dialog_title">الترجمات</string>
     <string name="subtitle_no_builtin">لا توجد ترجمات مدمجة متاحة</string>
     <string name="subtitle_loading_addon">جارٍ تحميل الترجمات من الإضافات\u2026</string>
-    <string name="subtitle_no_addon">لا توجد ترجمات متاحة من الإضافات</string>
+    <string name="subtitle_no_subtitles_found">لا توجد ترجمات</string>
     <string name="subtitle_text_color">لون النص</string>
     <string name="subtitle_outline_color">لون الإطار</string>
     <string name="subtitle_reset_defaults">استعادة الافتراضيات</string>
@@ -1948,6 +1985,29 @@
     <!-- LibraryScreen -->
     <string name="library_syncing">جارٍ مزامنة مكتبة Trakt…</string>
     <string name="library_title">المكتبة</string>
+    <string name="calendar_title">التقويم</string>
+    <string name="calendar_today">اليوم</string>
+    <string name="calendar_tomorrow">غدًا</string>
+    <string name="calendar_yesterday">أمس</string>
+    <string name="calendar_updating">جارٍ التحديث…</string>
+    <string name="calendar_empty_title">لا حلقات قادمة</string>
+    <string name="calendar_empty_subtitle">ستظهر هنا الحلقات الجديدة من المسلسلات الموجودة في مكتبتك والمسلسلات التي تتابعها</string>
+    <string name="calendar_view_month">الشهر</string>
+    <string name="calendar_view_agenda">الجدول</string>
+    <string name="calendar_previous_month">الشهر السابق</string>
+    <string name="calendar_next_month">الشهر التالي</string>
+    <string name="calendar_day_empty">لا حلقات مجدولة</string>
+    <string name="calendar_aired">عُرضت</string>
+    <string name="calendar_upcoming">القادمة</string>
+    <string name="calendar_premiere">العرض الأول</string>
+    <string name="calendar_next_airing">العرض القادم: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">حلقة واحدة</item>
+        <item quantity="two">حلقتان</item>
+        <item quantity="few">%d حلقات</item>
+        <item quantity="many">%d حلقة</item>
+        <item quantity="other">%d حلقة</item>
+    </plurals>
     <string name="library_filter_list">القائمة</string>
     <string name="library_filter_type">النوع</string>
     <string name="library_filter_sort">الترتيب</string>
@@ -2263,6 +2323,7 @@
     <string name="nav_discover">استكشاف</string>
     <string name="nav_search">البحث</string>
     <string name="nav_library">المكتبة</string>
+    <string name="nav_calendar">التقويم</string>
     <string name="nav_addons">الإضافات</string>
     <string name="nav_movies">أفلام</string>
     <string name="nav_series">مسلسلات</string>
@@ -2281,6 +2342,10 @@
     <string name="update_close">إغلاق</string>
     <string name="update_open_settings">فتح الإعدادات</string>
     <string name="update_install">تثبيت</string>
+    <string name="update_optimized_install_title">سيُغلق التطبيق أثناء هذا التحديث</string>
+    <string name="update_optimized_install_message">عند تفعيل التثبيت المحسّن، يُغلق التطبيق أثناء تثبيت نظام Android للتحديث وتحسينه، ولا يمكن فتحه حتى تكتمل العملية. قد يستغرق ذلك نحو دقيقة، وهذا أمر طبيعي. انتظر ثم أعد فتح التطبيق.</string>
+    <string name="update_optimized_install_message_reopens">عند تفعيل التثبيت المحسّن، يُغلق التطبيق أثناء تثبيت نظام Android للتحديث وتحسينه، ولا يمكن فتحه حتى تكتمل العملية. قد يستغرق ذلك نحو دقيقة، وهذا أمر طبيعي. سيُفتح التطبيق تلقائيًا عند الانتهاء.</string>
+    <string name="update_use_system_installer">استخدام مثبّت Android دون تحسين</string>
     <string name="update_ignore">تجاهل</string>
 
     <!-- Update flow errors -->
@@ -2973,8 +3038,11 @@
     <!-- Debrid: selection count + size range labels -->
     <string name="debrid_selection_count_any">أي عدد</string>
     <plurals name="debrid_selection_count_value">
-        <item quantity="one">%d محددة</item>
-        <item quantity="other">%d محددة</item>
+        <item quantity="one">عنصر واحد محدد</item>
+        <item quantity="two">عنصران محددان</item>
+        <item quantity="few">%d عناصر محددة</item>
+        <item quantity="many">%d عنصرًا محددًا</item>
+        <item quantity="other">%d عنصر محدد</item>
     </plurals>
     <string name="debrid_size_range_any">أي حجم</string>
     <string name="debrid_size_range_up_to">حتى %1$d جيجابايت</string>
@@ -3022,7 +3090,10 @@
     <string name="ambient_mode_timeout_subtitle">مدة الانتظار قبل بدء الوضع المحيطي</string>
     <plurals name="ambient_mode_timeout_minutes">
         <item quantity="one">دقيقة واحدة</item>
-        <item quantity="other">%1$d دقائق</item>
+        <item quantity="two">دقيقتان</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
     </plurals>
     <string name="ambient_mode_catalogs">القوائم</string>
     <string name="ambient_mode_catalogs_subtitle">اختر حتى 3 قوائم لعرض صورها</string>
@@ -3297,7 +3368,10 @@
     <string name="player_report_loading_issue">الإبلاغ عن مشكلة تحميل</string>
     <plurals name="player_report_loading_issue_prompt">
         <item quantity="one">ما زال التحميل جاريًا بعد ثانية واحدة</item>
-        <item quantity="other">ما زال التحميل جاريًا بعد %1$d ثوانٍ</item>
+        <item quantity="two">ما زال التحميل جاريًا بعد ثانيتين</item>
+        <item quantity="few">ما زال التحميل جاريًا بعد %1$d ثوانٍ</item>
+        <item quantity="many">ما زال التحميل جاريًا بعد %1$d ثانية</item>
+        <item quantity="other">ما زال التحميل جاريًا بعد %1$d ثانية</item>
     </plurals>
     <string name="profile_avatar_category_supporter">داعم</string>
     <string name="profile_background_custom">مخصص</string>
@@ -3352,7 +3426,6 @@
     <string name="settings_card_depth_surface_trailers">الإعلانات</string>
     <string name="settings_card_depth_title">تأثير عمق البطاقات</string>
     <string name="settings_content_discovery">المحتوى والاكتشاف</string>
-    <string name="settings_content_discovery_addons_subtitle">إدارة الإضافات وترتيب القوائم والمجموعات</string>
     <string name="settings_content_discovery_plugins_subtitle">إدارة المستودعات ومزوّدي البث</string>
     <string name="settings_content_discovery_subtitle">الإضافات والملحقات والقوائم ومصادر الاكتشاف</string>
     <string name="settings_stream_addon_logo_description">إظهار شعار الإضافة واسمها بجانب مصادر البث.</string>
@@ -3466,8 +3539,11 @@
     <string name="player_disc_title_subtitles">ترجمة %1$s</string>
     <string name="player_disc_title_failed">تعذّر تشغيل هذا العنوان</string>
     <plurals name="player_disc_title_clips">
-        <item quantity="one">%d مقطع</item>
-        <item quantity="other">%d مقاطع</item>
+        <item quantity="one">مقطع واحد</item>
+        <item quantity="two">مقطعان</item>
+        <item quantity="few">%d مقاطع</item>
+        <item quantity="many">%d مقطعًا</item>
+        <item quantity="other">%d مقطع</item>
     </plurals>
     <string name="stream_test_error_prefix">خطأ: %1$s</string>
     <string name="stream_test_label_baseline">اتصال مفرد قياسي (خط الأساس)</string>
@@ -3570,6 +3646,7 @@
     <string name="web_debrid_per_quality">حسب الجودة</string>
     <string name="web_debrid_per_resolution">حسب الدقة</string>
     <string name="web_debrid_restore_default">استعادة الإعدادات الافتراضية</string>
+    <string name="web_debrid_preset_detailed">الإعداد المسبق المفصّل</string>
     <string name="web_debrid_save_settings">حفظ الإعدادات</string>
     <string name="web_debrid_status_load_error">تعذر تحميل إعدادات الديبريد</string>
     <string name="web_debrid_stream_rules">قواعد المصادر</string>

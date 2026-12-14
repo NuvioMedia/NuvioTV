@@ -85,6 +85,8 @@ import java.net.URL
 @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
 private interface ClearCwCacheEntryPoint {
     fun cwEnrichmentCache(): com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+    fun calendarRepository(): com.nuvio.tv.core.calendar.CalendarRepository
+    fun profileManager(): com.nuvio.tv.core.profile.ProfileManager
 }
 
 @dagger.hilt.EntryPoint
@@ -785,13 +787,16 @@ fun AdvancedSettingsContent(
                     },
                     onClick = {
                         if (!cleared) {
+                            val entryPoint = dagger.hilt.android.EntryPointAccessors
+                                .fromApplication(
+                                    context.applicationContext,
+                                    ClearCwCacheEntryPoint::class.java
+                                )
+                            // The profile the user cleared from, before any switch can land.
+                            val profileId = entryPoint.profileManager().activeProfileId.value
                             scope.launch {
-                                val entryPoint = dagger.hilt.android.EntryPointAccessors
-                                    .fromApplication(
-                                        context.applicationContext,
-                                        ClearCwCacheEntryPoint::class.java
-                                    )
-                                entryPoint.cwEnrichmentCache().clearAll()
+                                entryPoint.cwEnrichmentCache().clearAll(profileId)
+                                entryPoint.calendarRepository().expireAll()
                                 cleared = true
                             }
                         }

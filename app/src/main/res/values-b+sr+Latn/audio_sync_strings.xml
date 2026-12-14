@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_sync_setting_title">Sinhronizuj titlove sa zvukom</string>
+    <string name="audio_sync_setting_description">Usklađuje titlove sa dijalogom kada automatska sinhronizacija ne može da pronađe pouzdano poklapanje.</string>
+    <string name="audio_sync_model_title">Model engleskog govora (%1$d MB)</string>
+    <string name="audio_sync_model_description">Opciono. Prepoznaje engleski govor i poklapa ga sa spoljnim engleskim titlovima, za bržu i precizniju sinhronizaciju. Koristi više procesora i memorije.</string>
+    <string name="audio_sync_model_downloading">Preuzimanje… %1$d%%</string>
+    <string name="audio_sync_model_ready">Preuzeto. Ako reprodukcija zapinje, obrišite ga da biste sinhronizovali samo pomoću detekcije govora.</string>
+    <string name="audio_sync_model_failed">Preuzimanje nije uspelo. Izaberite da biste pokušali ponovo. Detekcija govora i dalje radi.</string>
+    <string name="audio_sync_model_download">Preuzmi</string>
+    <string name="audio_sync_model_delete">Obriši</string>
+    <string name="audio_sync_sampling_title">Uzorkovanje zvuka</string>
+    <string name="audio_sync_sampling_description">Sluša dijalog unapred, ispred reprodukcije, pa se sinhronizacija pronalazi ranije.</string>
+    <string name="audio_sync_sampling_off">Isključeno</string>
+    <string name="audio_sync_sampling_low">Nisko</string>
+    <string name="audio_sync_sampling_high">Visoko</string>
+    <string name="audio_sync_sampling_off_description">Sluša samo ono što se reprodukuje, pa sinhronizacija traje duže. Ne radi sa mpv plejerom.</string>
+    <string name="audio_sync_sampling_low_description">Unapred sluša nekoliko scena sa dijalogom preko jedne dodatne veze, do 75 MB po naslovu. Koristi se i umesto opcije Visoko na mrežama sa ograničenim protokom.</string>
+    <string name="audio_sync_sampling_high_description">Najbrža sinhronizacija. Unapred sluša više scena preko nekoliko veza, obično do 150 MB po naslovu, i koristi više procesora. Neki serveri ograničavaju broj dozvoljenih veza.</string>
+    <string name="licenses_attributions_audio_sync_title">Sinhronizacija titlova sa zvukom</string>
+    <string name="licenses_attributions_audio_sync_body">Detekcija govora koristi Silero VAD v5 težine (MIT, Silero Team). Opciono prepoznavanje govora koristi sherpa-onnx (Apache-2.0, k2-fsa) i njegov Zipformer GigaSpeech model engleskog jezika (Apache-2.0). Kompletna obaveštenja se isporučuju uz aplikaciju u licenses/audio_sync_NOTICE.md.</string>
+</resources>

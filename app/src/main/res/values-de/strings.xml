@@ -1281,7 +1281,6 @@
     <string name="subtitle_dialog_title">Untertitel</string>
     <string name="subtitle_no_builtin">Keine integrierten Untertitel verfügbar</string>
     <string name="subtitle_loading_addon">Untertitel werden aus Add-ons geladen ...</string>
-    <string name="subtitle_no_addon">Keine Untertitel aus Add-ons verfügbar</string>
     <string name="subtitle_text_color">Textfarbe</string>
     <string name="subtitle_outline_color">Umrissfarbe</string>
     <string name="subtitle_reset_defaults">Standardeinstellungen zurücksetzen</string>

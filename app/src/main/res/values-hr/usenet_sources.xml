@@ -67,6 +67,8 @@
     <string name="usenet_hide_duplicates">Sakrij ponovljena izdanja</string>
     <string name="usenet_show_release_names">Prikaži nazive izdanja</string>
     <string name="usenet_show_release_names_description">Prikaži naziv izdanja svakog rezultata iznad njegovih detalja. Kada je skriveno, grupa izdanja završava detalje.</string>
+    <string name="usenet_stream_formatter">Koristi Debrid oblikovanje</string>
+    <string name="usenet_stream_formatter_description">Prikaži svaki rezultat s predlošcima iz Povezane usluge → Oblikovanje, kao Debrid izvore, umjesto njegovih uobičajenih detalja.</string>
     <string name="usenet_hide_duplicates_description">Prikaži izdanje koje je pronašlo više indeksera samo jednom, iz indeksera s najvišim prioritetom.</string>
     <string name="usenet_provider_test">Testiraj pružatelja</string>
     <string name="usenet_provider_test_running">Povezivanje s pružateljem…</string>

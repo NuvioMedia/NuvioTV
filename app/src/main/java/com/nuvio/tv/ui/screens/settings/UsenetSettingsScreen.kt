@@ -97,6 +97,8 @@ internal fun UsenetSettingsContent(
                         setUpFromPhone = sourcesViewModel::startPhoneSetup,
                         phoneSetupOpen = phoneSetup != null,
                         indexerStatuses = indexerStatuses,
+                        globalSearchAgent = uiState.usenet.searchAgent,
+                        globalDownloadAgent = uiState.usenet.downloadAgent,
                         initialFocusRequester = initialFocusRequester,
                         expanded = expanded,
                         onToggleSection = toggle,

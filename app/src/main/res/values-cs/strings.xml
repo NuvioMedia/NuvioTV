@@ -393,7 +393,6 @@
     <string name="settings_layout">Rozvržení</string>
     <string name="settings_content_discovery">Obsah a objevování</string>
     <string name="settings_content_discovery_subtitle">Doplňky, pluginy, katalogy a zdroje objevování</string>
-    <string name="settings_content_discovery_addons_subtitle">Spravovat doplňky, pořadí katalogů a kolekce</string>
     <string name="settings_content_discovery_plugins_subtitle">Spravovat repozitáře a poskytovatele streamů</string>
     <string name="settings_plugins">Pluginy</string>
     <string name="settings_plugins_subtitle">Repozitáře a poskytovatelé</string>
@@ -1578,7 +1577,6 @@
     <string name="subtitle_dialog_title">Titulky</string>
     <string name="subtitle_no_builtin">Žádné vestavěné titulky nejsou k dispozici</string>
     <string name="subtitle_loading_addon">Načítání titulků z doplňků…</string>
-    <string name="subtitle_no_addon">Žádné titulky z doplňků nejsou k dispozici</string>
     <string name="subtitle_text_color">Barva textu</string>
     <string name="subtitle_outline_color">Barva obrysu</string>
     <string name="subtitle_reset_defaults">Obnovit výchozí</string>

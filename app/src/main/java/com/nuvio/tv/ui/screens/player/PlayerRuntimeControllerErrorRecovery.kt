@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -146,6 +147,21 @@ internal fun isAudioTrackFailure(errorCode: Int, combinedMessage: String): Boole
     if (errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) return true
     return combinedMessage.contains("audiotrack init failed", ignoreCase = true) ||
         combinedMessage.contains("audiotrack write failed", ignoreCase = true)
+}
+
+/**
+ * True when a DRM failure comes from the audio renderer, so playing the video
+ * track alone can still succeed (for example a ClearKey stream whose audio key
+ * is missing from the add-on). Video DRM failures are left to the normal error
+ * path because disabling audio cannot recover them.
+ */
+internal fun isAudioDrmFailure(errorCode: Int, failingMimeType: String?, details: String): Boolean {
+    if (errorCode != PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR) return false
+    if (failingMimeType != null) return MimeTypes.isAudio(failingMimeType)
+    val message = details.lowercase()
+    return message.contains("mediacodecaudiorenderer") ||
+        message.contains("media codec audio renderer") ||
+        message.contains("audiotrack")
 }
 
 internal fun httpStatusExplanation(context: android.content.Context, code: Int): String {
