@@ -4,7 +4,9 @@ import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.core.tracking.parseTrackingExternalIds
+import com.nuvio.tv.data.floppy.floppyCompletionThresholdPercent
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import javax.inject.Inject
@@ -12,6 +14,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -21,17 +24,28 @@ import kotlinx.coroutines.flow.onStart
 class FloppyTrackingProgressProvider internal constructor(
     private val sync: FloppyProgressSyncRepository,
     session: FloppyProgressSession,
-    layout: LayoutPreferenceDataStore
+    layout: LayoutPreferenceDataStore,
+    private val settingsDataStore: TraktSettingsDataStore? = null
 ) : TrackingProgressProvider {
     @Inject
     constructor(
         sync: FloppyProgressSyncRepositoryHolder,
         session: FloppyProgressSession,
-        layout: LayoutPreferenceDataStore
-    ) : this(sync.repository, session, layout)
+        layout: LayoutPreferenceDataStore,
+        settingsDataStore: TraktSettingsDataStore
+    ) : this(sync.repository, session, layout, settingsDataStore)
 
     override val providerId = TrackingProviderId.FLOPPY
     override val isAuthenticated: Flow<Boolean> = session.connection.map { it.isConnected }.distinctUntilChanged()
+
+    /** The bar Floppy's stop is sent with, so a pause on the server stays resumable here too. */
+    override suspend fun completionThresholdPercent(contentEndPercent: Double?): Double? =
+        settingsDataStore?.let { store ->
+            floppyCompletionThresholdPercent(
+                userThresholdPercent = store.floppyWatchedThresholdPercent.first(),
+                contentEndPercent = contentEndPercent
+            )
+        }
 
     private val projection = sync.state.map { it.projection }.distinctUntilChanged()
 

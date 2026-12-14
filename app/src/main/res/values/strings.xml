@@ -508,6 +508,8 @@
     <string name="tracking_trakt_features_subtitle">Trakt-specific history, reviews, and recommendations</string>
     <string name="tracking_simkl_features_title">Simkl features</string>
     <string name="tracking_simkl_features_subtitle">Simkl-specific settings</string>
+    <string name="tracking_floppy_features_title">Floppy features</string>
+    <string name="tracking_floppy_features_subtitle">Floppy-specific settings</string>
     <string name="tracking_simkl_anime_id_title">Anime ID preference</string>
     <string name="tracking_simkl_anime_id_subtitle">Controls how anime series are identified. Choosing MAL or Kitsu gives each season its own entry instead of grouping under one IMDB ID.</string>
     <string name="tracking_simkl_anime_id_imdb">Prefer IMDB</string>

@@ -30,6 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingProviderId
+import com.nuvio.tv.data.floppy.FLOPPY_WATCHED_THRESHOLD_MAX_PERCENT
+import com.nuvio.tv.data.floppy.FLOPPY_WATCHED_THRESHOLD_MIN_PERCENT
 import com.nuvio.tv.data.local.MoreLikeThisSourcePreference
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressSource
@@ -243,6 +245,7 @@ fun TrackingSettingsContent(
             showAnimeIdDialog = true
         },
         onWatchedThresholdChange = trackingViewModel::setSimklWatchedThresholdPercent,
+        onFloppyWatchedThresholdChange = trackingViewModel::setFloppyWatchedThresholdPercent,
         onRewatchModeClick = {
             showRewatchModeDialog = true
         },
@@ -598,6 +601,7 @@ internal fun TrackingSettingsOverview(
     floppyFocusRequester: FocusRequester = FocusRequester(),
     onFloppyClick: () -> Unit = {},
     onWatchedThresholdChange: (Int) -> Unit = {},
+    onFloppyWatchedThresholdChange: (Int) -> Unit = {},
     onRewatchModeClick: () -> Unit = {},
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
     onMdbListLibraryListsClick: () -> Unit = {},
@@ -808,6 +812,30 @@ internal fun TrackingSettingsOverview(
                                 value = simklRewatchModeLabel(trackingState.simklRewatchMode),
                                 onClick = onRewatchModeClick,
                                 modifier = Modifier.testTag(TrackingSettingsTestTags.REWATCH_MODE)
+                            )
+                        }
+                    }
+                }
+                if (floppyState.isConnected) {
+                    item(key = "tracking_floppy_features") {
+                        SettingsGroupCard(
+                            title = stringResource(R.string.tracking_floppy_features_title),
+                            subtitle = stringResource(R.string.tracking_floppy_features_subtitle)
+                        ) {
+                            SliderSettingsItem(
+                                title = stringResource(R.string.settings_tracking_completion_title),
+                                subtitle = stringResource(R.string.settings_tracking_completion_subtitle),
+                                value = trackingState.floppyWatchedThresholdPercent,
+                                valueText = stringResource(
+                                    R.string.settings_tracking_completion_value,
+                                    trackingState.floppyWatchedThresholdPercent.toString()
+                                ),
+                                minValue = FLOPPY_WATCHED_THRESHOLD_MIN_PERCENT,
+                                maxValue = FLOPPY_WATCHED_THRESHOLD_MAX_PERCENT,
+                                step = 1,
+                                showStepper = false,
+                                onValueChange = onFloppyWatchedThresholdChange,
+                                modifier = Modifier.testTag(TrackingSettingsTestTags.FLOPPY_WATCHED_THRESHOLD)
                             )
                         }
                     }
@@ -1050,6 +1078,7 @@ internal object TrackingSettingsTestTags {
     const val COMMENTS = "tracking_trakt_comments"
     const val MORE_LIKE_THIS = "tracking_trakt_more_like_this"
     const val WATCHED_THRESHOLD = "tracking_simkl_watched_threshold"
+    const val FLOPPY_WATCHED_THRESHOLD = "tracking_floppy_watched_threshold"
     const val REWATCH_MODE = "tracking_simkl_rewatch_mode"
     const val RATINGS = "tracking_source_ratings"
 }

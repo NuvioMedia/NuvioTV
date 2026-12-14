@@ -26,12 +26,38 @@ import org.junit.Test
 
 class FloppyScrobbleBodyTest {
     @Test
-    fun `completion agrees with the app's own watched mark`() {
-        assertEquals(WatchProgress.COMPLETED_THRESHOLD * 100.0, FLOPPY_COMPLETED_PERCENT, 0.001)
+    fun `the default threshold agrees with the app's own watched mark`() {
+        assertEquals(
+            WatchProgress.COMPLETED_THRESHOLD * 100.0,
+            FLOPPY_DEFAULT_WATCHED_THRESHOLD_PERCENT.toDouble(),
+            0.001
+        )
     }
 
     @Test
-    fun `a stop at or above ninety percent is completed`() {
+    fun `a stop below the supplied threshold stays in progress`() {
+        val body = floppyScrobbleBody(
+            TrackingScrobbleAction.STOP,
+            TrackingScrobbleEvent(movie(), 92.0),
+            completionThresholdPercent = 95.0
+        )!!
+
+        assertFalse(body["completed"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `a stop at the supplied threshold completes`() {
+        val body = floppyScrobbleBody(
+            TrackingScrobbleAction.STOP,
+            TrackingScrobbleEvent(movie(), 95.0),
+            completionThresholdPercent = 95.0
+        )!!
+
+        assertTrue(body["completed"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `a stop at or above the default threshold is completed`() {
         val body = body(TrackingScrobbleAction.STOP, movie(), 90.0)!!
 
         assertEquals("stop", body.text("action"))
@@ -159,7 +185,8 @@ class FloppyScrobbleBodyTest {
             TrackingSeekScrobblePolicy.STOP_AND_RESTART,
             FloppyTrackingScrobbler(
                 auth = io.mockk.mockk(relaxed = true),
-                api = io.mockk.mockk(relaxed = true)
+                api = io.mockk.mockk(relaxed = true),
+                settingsDataStore = io.mockk.mockk(relaxed = true)
             ).seekScrobblePolicy
         )
     }

@@ -26,7 +26,8 @@ class FloppyHttpRequest(
     val path: String,
     val accessToken: String? = null,
     val form: Map<String, String>? = null,
-    val json: String? = null
+    val json: String? = null,
+    val query: Map<String, String> = emptyMap()
 ) {
     override fun toString(): String = "FloppyHttpRequest($method $path)"
 }
@@ -86,10 +87,16 @@ internal fun isPrivateFloppyHost(host: String): Boolean {
     return '.' !in name
 }
 
-internal fun floppyUrl(serverUrl: String, path: String): HttpUrl {
+internal fun floppyUrl(
+    serverUrl: String,
+    path: String,
+    query: Map<String, String> = emptyMap()
+): HttpUrl {
     require(path.startsWith('/') && !path.startsWith("//") && path.none { it == '?' || it == '#' })
     val base = requireNotNull(serverUrl.toHttpUrlOrNull())
-    return base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path).query(null).fragment(null).build()
+    val builder = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + path).query(null).fragment(null)
+    query.forEach { (key, value) -> builder.addQueryParameter(key, value) }
+    return builder.build()
 }
 
 class OkHttpFloppyEngine(
@@ -126,7 +133,7 @@ class OkHttpFloppyEngine(
 
     internal fun buildRequest(request: FloppyHttpRequest): Request =
         Request.Builder()
-            .url(floppyUrl(request.serverUrl, request.path))
+            .url(floppyUrl(request.serverUrl, request.path, request.query))
             .header("Accept", "application/json")
             .header("User-Agent", "NuvioTV/$appVersion")
             .apply {

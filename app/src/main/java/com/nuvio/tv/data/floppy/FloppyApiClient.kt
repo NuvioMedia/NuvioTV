@@ -30,8 +30,12 @@ class FloppyApiClient(
         scrobble(store.scope(), body)
     }
 
-    suspend fun scrobble(scope: FloppyAuthScope, body: JsonObject): FloppyHttpResponse =
-        send(scope, FloppyHttpMethod.POST, "/api/v1/scrobble/", body.toString())
+    suspend fun scrobble(
+        scope: FloppyAuthScope,
+        body: JsonObject,
+        query: Map<String, String> = emptyMap()
+    ): FloppyHttpResponse =
+        send(scope, FloppyHttpMethod.POST, "/api/v1/scrobble/", body.toString(), query = query)
 
     /**
      * Sends an authenticated request for [scope] (default: the active profile) and returns the 2xx
@@ -44,12 +48,22 @@ class FloppyApiClient(
         scope: FloppyAuthScope = store.scope(),
         method: FloppyHttpMethod,
         path: String,
-        json: String? = null
+        json: String? = null,
+        query: Map<String, String> = emptyMap()
     ): FloppyHttpResponse {
         var authorization = auth.authorization(scope)
         for (attempt in 0..1) {
             val credentials = authorization.credentials
-            val response = execute(FloppyHttpRequest(credentials.serverUrl, method, path, credentials.accessToken, json = json))
+            val response = execute(
+                FloppyHttpRequest(
+                    credentials.serverUrl,
+                    method,
+                    path,
+                    credentials.accessToken,
+                    json = json,
+                    query = query
+                )
+            )
             store.checkScope(scope)
             if (response.status in 200..299) return response
             if (response.status != 401 && response.status != 403) throw FloppyApiException(response.status, serverErrorCode(response.body))

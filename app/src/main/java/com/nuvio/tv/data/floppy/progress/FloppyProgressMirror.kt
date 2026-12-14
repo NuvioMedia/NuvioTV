@@ -220,12 +220,13 @@ internal class FloppyProgressProjection(mirror: FloppyMirror) {
         source = source,
         trackingProviderId = PROVIDER,
         trackingProviderItemId = itemId?.let { "floppy:$it" },
-        completionThresholdOverride = COMPLETION_PERCENT / 100f
+        // Floppy sends only unfinished rows here; a completed watch arrives through watched state.
+        // Never let a local percentage bar finish an open provider position on its own.
+        isProviderPlaybackPosition = true
     )
 
     companion object {
         const val PROVIDER = "floppy"
-        const val COMPLETION_PERCENT = 80f
         val Empty = FloppyProgressProjection(FloppyMirror())
     }
 }

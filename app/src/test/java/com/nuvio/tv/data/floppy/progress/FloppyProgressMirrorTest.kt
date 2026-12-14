@@ -38,6 +38,16 @@ class FloppyProgressMirrorTest {
     }
 
     @Test
+    fun `an open resume row is never completed by a local percentage bar`() {
+        val item = FloppyProgressProjection(
+            FloppyMirror().applyProgress(progress(position = 7_000), 1_000)
+        ).progress.single()
+
+        assertFalse(item.isCompleted())
+        assertTrue(item.isInProgress())
+    }
+
+    @Test
     fun `episodes of one show stay distinct and use their coordinates`() {
         val mirror = FloppyMirror()
             .applyProgress(progress(show, "episode", 1, 2), 1)

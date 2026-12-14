@@ -48,6 +48,10 @@ class FloppyAuthRepositoryTest {
     fun `api paths keep a reverse proxy prefix`() {
         assertEquals("https://example.com/floppy/oauth/token", floppyUrl("https://example.com/floppy", "/oauth/token").toString())
         assertEquals("http://h:8000/oauth/token", floppyUrl("http://h:8000", "/oauth/token").toString())
+        assertEquals(
+            "http://h:8000/api/v1/scrobble/?min_progress=95",
+            floppyUrl("http://h:8000", "/api/v1/scrobble/", mapOf("min_progress" to "95")).toString()
+        )
     }
 
     @Test

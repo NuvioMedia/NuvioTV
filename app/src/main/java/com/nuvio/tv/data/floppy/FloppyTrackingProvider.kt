@@ -13,6 +13,7 @@ import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import com.nuvio.tv.core.tracking.TrackingScrobbler
 import com.nuvio.tv.core.tracking.TrackingSeekScrobblePolicy
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import android.util.Log
 import java.io.IOException
 import java.time.Instant
@@ -27,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
@@ -68,7 +70,8 @@ class FloppyTrackingProvider @Inject constructor(
 @Singleton
 class FloppyTrackingScrobbler @Inject constructor(
     private val auth: FloppyAuthStore,
-    private val api: FloppyApiClient
+    private val api: FloppyApiClient,
+    private val settingsDataStore: TraktSettingsDataStore
 ) : TrackingScrobbler {
     override val providerId = TrackingProviderId.FLOPPY
 
@@ -81,9 +84,22 @@ class FloppyTrackingScrobbler @Inject constructor(
         val scope = auth.scope()
         if (!auth.state.value.isAuthenticated) return
         if (action == TrackingScrobbleAction.START) eventIds.opened(event.media)
-        val body = floppyScrobbleBody(action, event) { completed -> eventIds.forStop(event.media, completed) }
-            ?: return
-        api.scrobble(scope, body)
+        val completionThresholdPercent = floppyCompletionThresholdPercent(
+            userThresholdPercent = settingsDataStore.floppyWatchedThresholdPercent.first(),
+            contentEndPercent = event.contentEndPercent
+        )
+        val body = floppyScrobbleBody(
+            action = action,
+            event = event,
+            eventId = { completed -> eventIds.forStop(event.media, completed) },
+            completionThresholdPercent = completionThresholdPercent
+        ) ?: return
+        val query = if (body["action"]?.jsonPrimitive?.content == TrackingScrobbleAction.STOP.wireValue) {
+            floppyScrobbleQuery(completionThresholdPercent)
+        } else {
+            emptyMap()
+        }
+        api.scrobble(scope, body, query)
     }
 }
 
@@ -189,13 +205,6 @@ class FloppyBatchException(
 ) : IOException("Floppy rejected ${failures.size} of $attempted manual changes", failures.firstOrNull())
 
 /**
- * NuvioTV's own watched mark (`WatchProgress.COMPLETED_THRESHOLD`, 90%). A stop below it stays In
- * Progress in Floppy, so the app's Continue Watching and Floppy agree and finishing later is not a
- * second play. Written as a literal because 0.90f widened to a Double falls just short of 90.
- */
-internal const val FLOPPY_COMPLETED_PERCENT = 90.0
-
-/**
  * Floppy tracks any stop as In Progress, and a skim is not worth an entry. Below 1% (also
  * NuvioTV's own cut-off for a seek) a stop is sent as a pause: it keeps the Now Playing card
  * honest and its expiry clears it, without creating an entry or a watch.
@@ -208,12 +217,14 @@ internal const val FLOPPY_MIN_STOP_PERCENT = 1.0
  *
  * Every event carries `progress_percent`, plus the absolute position and duration when the
  * player knew them, so Floppy places Now Playing and the resume point at the right spot after a
- * seek. A stop also carries an explicit `completed` flag, and [eventId] when it is a stop.
+ * seek. A stop also carries an explicit `completed` flag computed from the same threshold sent
+ * as `min_progress`, and [eventId] when it is a stop.
  */
 internal fun floppyScrobbleBody(
     action: TrackingScrobbleAction,
     event: TrackingScrobbleEvent,
-    eventId: ((completed: Boolean) -> String)? = null
+    eventId: ((completed: Boolean) -> String)? = null,
+    completionThresholdPercent: Double = FLOPPY_DEFAULT_WATCHED_THRESHOLD_PERCENT.toDouble()
 ): JsonObject? {
     val percent = event.progressPercent.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0) ?: return null
     val effective = if (action == TrackingScrobbleAction.STOP && percent < FLOPPY_MIN_STOP_PERCENT) {
@@ -225,7 +236,8 @@ internal fun floppyScrobbleBody(
     return buildJsonObject {
         put("action", effective.wireValue)
         if (!putMedia(event.media)) return null
-        put("progress_percent", (percent * 100.0).roundToLong() / 100.0)
+        val sentPercent = (percent * 100.0).roundToLong() / 100.0
+        put("progress_percent", sentPercent)
         val duration = event.durationSeconds?.takeIf { it > 0L }
         val position = event.positionSeconds?.takeIf { it >= 0L }
         if (duration != null && position != null) {
@@ -233,7 +245,7 @@ internal fun floppyScrobbleBody(
             put("position_seconds", position.coerceAtMost(duration))
         }
         if (effective == TrackingScrobbleAction.STOP) {
-            val completed = percent >= FLOPPY_COMPLETED_PERCENT
+            val completed = sentPercent >= completionThresholdPercent
             put("completed", completed)
             eventId?.let { put("client_event_id", it(completed)) }
         }

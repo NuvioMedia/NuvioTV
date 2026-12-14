@@ -7,13 +7,21 @@ import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingProviderRegistry
+import com.nuvio.tv.TestPreferencesStore
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
+import com.nuvio.tv.data.local.ProfileDataStoreFactory
+import com.nuvio.tv.data.local.TraktSettingsDataStore
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,9 +67,75 @@ class FloppyTrackingProviderTest {
 
         val sent = harness.core.engine.requests.single()
         assertEquals("/api/v1/scrobble/", sent.path)
+        assertEquals(mapOf("min_progress" to "90"), sent.query)
         val text = sent.json.orEmpty()
         assertTrue(text, text.contains(""""completed":true"""))
         assertTrue(text, text.contains(""""tmdb":"603""""))
+    }
+
+    @Test
+    fun `a stop uses the stored threshold and sends it as min_progress`() = runTest {
+        val harness = Harness()
+        harness.core.signIn()
+        harness.settings.setFloppyWatchedThresholdPercent(95)
+
+        harness.provider.scrobbler.scrobble(TrackingScrobbleAction.STOP, event(percent = 92.0))
+
+        val sent = harness.core.engine.requests.single()
+        assertEquals("/api/v1/scrobble/", sent.path)
+        assertEquals(mapOf("min_progress" to "95"), sent.query)
+        assertTrue(sent.json.orEmpty().contains(""""completed":false"""))
+    }
+
+    @Test
+    fun `a credits marker overrides the stored threshold for the request and body`() = runTest {
+        val harness = Harness()
+        harness.core.signIn()
+        harness.settings.setFloppyWatchedThresholdPercent(95)
+        val credits = TrackingScrobbleEvent(
+            TrackingMediaReference(TrackingMediaKind.MOVIE, title = "The Matrix", ids = TrackingExternalIds(tmdb = 603L)),
+            progressPercent = 92.0,
+            contentEndPercent = 92.4
+        )
+
+        harness.provider.scrobbler.scrobble(TrackingScrobbleAction.STOP, credits)
+
+        val sent = harness.core.engine.requests.single()
+        assertEquals(mapOf("min_progress" to "92"), sent.query)
+        assertTrue(sent.json.orEmpty().contains(""""completed":true"""))
+    }
+
+    @Test
+    fun `start and pause carry no threshold query`() = runTest {
+        val harness = Harness()
+        harness.core.signIn()
+
+        harness.provider.scrobbler.scrobble(TrackingScrobbleAction.START, event(percent = 10.0))
+        harness.provider.scrobbler.scrobble(TrackingScrobbleAction.PAUSE, event(percent = 40.0))
+
+        assertEquals(2, harness.core.engine.requests.size)
+        assertTrue(harness.core.engine.requests.all { it.query.isEmpty() })
+    }
+
+    @Test
+    fun `a stop below the threshold keeps the session open for the finishing stop`() = runTest {
+        val harness = Harness()
+        harness.core.signIn()
+        harness.settings.setFloppyWatchedThresholdPercent(95)
+        val media = TrackingMediaReference(TrackingMediaKind.MOVIE, title = "The Matrix", ids = TrackingExternalIds(tmdb = 603L))
+        val scrobbler = harness.provider.scrobbler
+
+        scrobbler.scrobble(TrackingScrobbleAction.START, TrackingScrobbleEvent(media, 1.0))
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, TrackingScrobbleEvent(media, 92.0))
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, TrackingScrobbleEvent(media, 95.0))
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, TrackingScrobbleEvent(media, 95.0))
+
+        val stops = scrobbles(harness).filter { it.contains(""""action":"stop"""") }
+        val ids = stops.map { Regex(""""client_event_id":"([^"]+)"""").find(it)!!.groupValues[1] }
+        val firstSession = ids[0].substringBeforeLast('-')
+        assertEquals(firstSession, ids[1].substringBeforeLast('-'))
+        assertNotEquals(firstSession, ids[2].substringBeforeLast('-'))
+        assertEquals(listOf(false, true, true), stops.map { it.contains(""""completed":true""") })
     }
 
     @Test
@@ -208,7 +282,19 @@ class FloppyTrackingProviderTest {
 
     private class Harness {
         val core = FloppyTestHarness()
-        val provider = FloppyTrackingProvider(core.store, FloppyTrackingScrobbler(core.store, core.api))
+        val settingsPreferences = TestPreferencesStore()
+        val settings = TraktSettingsDataStore(
+            mockk<ProfileDataStoreFactory>().also { factory ->
+                every { factory.get(any(), any()) } returns settingsPreferences
+            },
+            mockk<ProfileManager>().also { manager ->
+                every { manager.activeProfileId } returns MutableStateFlow(1)
+            }
+        )
+        val provider = FloppyTrackingProvider(
+            core.store,
+            FloppyTrackingScrobbler(core.store, core.api, settings)
+        )
         val history = FloppyTrackingHistoryWriter(core.store, core.api)
     }
 }

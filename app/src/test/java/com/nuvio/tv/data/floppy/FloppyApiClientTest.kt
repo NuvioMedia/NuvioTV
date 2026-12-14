@@ -27,6 +27,18 @@ class FloppyApiClientTest {
     }
 
     @Test
+    fun `a scrobble query carries the completion threshold`() = runTest {
+        val h = FloppyTestHarness()
+        h.signIn()
+
+        h.api.scrobble(h.store.scope(), body, mapOf("min_progress" to "95"))
+
+        val sent = h.engine.requests.single()
+        assertEquals("/api/v1/scrobble/", sent.path)
+        assertEquals(mapOf("min_progress" to "95"), sent.query)
+    }
+
+    @Test
     fun `other Floppy calls use the same authenticated path`() = runTest {
         val h = FloppyTestHarness()
         h.signIn()

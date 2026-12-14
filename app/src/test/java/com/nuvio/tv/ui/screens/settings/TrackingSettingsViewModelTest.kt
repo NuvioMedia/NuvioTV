@@ -68,6 +68,9 @@ class TrackingSettingsViewModelTest {
             every { simklWatchedThresholdPercent } returns MutableStateFlow(
                 TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT
             )
+            every { floppyWatchedThresholdPercent } returns MutableStateFlow(
+                TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT
+            )
         }
         val trakt = mockk<TraktAuthDataStore> { every { state } returns flowOf(TraktAuthState()) }
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
@@ -110,6 +113,9 @@ class TrackingSettingsViewModelTest {
             every { simklWatchedThresholdPercent } returns MutableStateFlow(
                 TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT
             )
+            every { floppyWatchedThresholdPercent } returns MutableStateFlow(
+                TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT
+            )
         }
         val trakt = mockk<TraktAuthDataStore> { every { state } returns flowOf(TraktAuthState()) }
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
@@ -141,13 +147,15 @@ class TrackingSettingsViewModelTest {
             simklPreferences = SimklTrackingPreferences(
                 animeIdPreference = SimklAnimeIdPreference.MAL,
                 rewatchMode = SimklRewatchMode.SEMI_AUTOMATIC,
-                watchedThresholdPercent = 92
+                watchedThresholdPercent = 92,
+                floppyWatchedThresholdPercent = 95
             )
         )
 
         assertEquals(SimklAnimeIdPreference.MAL, state.simklAnimeIdPreference)
         assertEquals(SimklRewatchMode.SEMI_AUTOMATIC, state.simklRewatchMode)
         assertEquals(92, state.simklWatchedThresholdPercent)
+        assertEquals(95, state.floppyWatchedThresholdPercent)
         assertTrue(state.isReady)
     }
 
@@ -166,6 +174,10 @@ class TrackingSettingsViewModelTest {
         assertEquals(
             TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
             state.simklWatchedThresholdPercent
+        )
+        assertEquals(
+            TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT,
+            state.floppyWatchedThresholdPercent
         )
     }
 
