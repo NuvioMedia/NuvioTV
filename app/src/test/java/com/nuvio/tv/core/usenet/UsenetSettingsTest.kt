@@ -14,6 +14,52 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsenetSettingsTest {
+    private fun preferencesContext(values: MutableMap<String, Any>): Context {
+        val context = mockk<Context>()
+        val preferences = mockk<SharedPreferences>()
+        val editor = mockk<SharedPreferences.Editor>()
+        every { context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE) } returns preferences
+        every { preferences.getString(any(), any()) } answers { values[firstArg()] as? String ?: secondArg() }
+        every { preferences.getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
+        every { preferences.getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }
+        every { preferences.edit() } returns editor
+        every { editor.putString(any(), any()) } answers { values[firstArg()] = secondArg<String>(); editor }
+        every { editor.putBoolean(any(), any()) } answers { values[firstArg()] = secondArg<Boolean>(); editor }
+        every { editor.apply() } returns Unit
+        return context
+    }
+
+    @Test fun `profile defaults to low memory on low ram devices and balanced elsewhere`() {
+        assertEquals("low-memory", UsenetSettings.read(preferencesContext(mutableMapOf()), lowRamTier = true).profile)
+        assertEquals("balanced", UsenetSettings.read(preferencesContext(mutableMapOf()), lowRamTier = false).profile)
+    }
+
+    @Test fun `a saved balanced profile moves to low memory once on low ram devices`() {
+        val values = mutableMapOf<String, Any>("profile" to "balanced")
+        val context = preferencesContext(values)
+        assertEquals("low-memory", UsenetSettings.read(context, lowRamTier = true).profile)
+        assertEquals("low-memory", values["profile"])
+        assertEquals(true, values["lowRamProfileMigrated"])
+        values["profile"] = "balanced"
+        assertEquals("balanced", UsenetSettings.read(context, lowRamTier = true).profile)
+    }
+
+    @Test fun `a saved balanced profile stays on other devices`() {
+        val values = mutableMapOf<String, Any>("profile" to "balanced")
+        assertEquals("balanced", UsenetSettings.read(preferencesContext(values), lowRamTier = false).profile)
+        assertFalse(values.containsKey("lowRamProfileMigrated"))
+    }
+
+    @Test fun `other saved profiles are kept`() {
+        assertEquals("throughput", UsenetSettings.read(preferencesContext(mutableMapOf("profile" to "throughput")), lowRamTier = true).profile)
+        assertEquals("low-memory", UsenetSettings.read(preferencesContext(mutableMapOf("profile" to "low-memory")), lowRamTier = false).profile)
+    }
+
+    @Test fun `an unknown saved profile falls back to the device default`() {
+        assertEquals("low-memory", UsenetSettings.read(preferencesContext(mutableMapOf("profile" to "turbo")), lowRamTier = true).profile)
+        assertEquals("balanced", UsenetSettings.read(preferencesContext(mutableMapOf("profile" to "turbo")), lowRamTier = false).profile)
+    }
+
     @Test fun `fallback defaults off and toggle persists across settings instances`() {
         val values = mutableMapOf<String, Any>()
         val context = mockk<Context>()
