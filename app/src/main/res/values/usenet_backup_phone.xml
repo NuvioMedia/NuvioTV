@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_phone_download">Download backup</string>
+    <string name="usenet_backup_phone_upload">Send backup to TV</string>
+    <string name="usenet_backup_phone_download_help">Save the Usenet backup file from your TV to this device.</string>
+    <string name="usenet_backup_phone_upload_help">Select your Usenet backup file. Review the import and enter any passphrase on your TV, not here.</string>
+    <string name="usenet_backup_phone_file">Usenet backup file</string>
+    <string name="usenet_backup_phone_download_done">Download started. You can close this page.</string>
+    <string name="usenet_backup_phone_upload_done">File sent. Continue on your TV.</string>
+    <string name="usenet_backup_phone_failed">Could not transfer the file. Open a new link on your TV and try again.</string>
+    <string name="usenet_backup_phone_size">Choose a non-empty backup file no larger than 768 KiB.</string>
+</resources>

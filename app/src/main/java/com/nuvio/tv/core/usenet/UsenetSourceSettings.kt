@@ -26,7 +26,7 @@ class UsenetSourceSettings @Inject constructor(
     @ApplicationContext context: Context,
     private val profiles: Lazy<ProfileManager>
 ) : ProfileScopedCredentialStore {
-    private val preferences = context.getSharedPreferences("usenet_sources", Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences(UsenetSettings.SOURCE_STORE, Context.MODE_PRIVATE)
     /** Told every provider list read or saved, so a provider's statistics follow it through edits. */
     private val stats = UsenetSourceStats.get(context)
     private val revision = MutableStateFlow(0)
@@ -56,14 +56,69 @@ class UsenetSourceSettings @Inject constructor(
 
     @Synchronized
     fun update(value: UsenetSourceConfiguration, profileId: Int = profiles.get().activeProfileId.value) {
+        check(preferences.edit().putString("profile_$profileId", encrypt(value, profileId)).commit()) {
+            "Could not save Usenet sources"
+        }
+        publish(value, profileId)
+    }
+
+    /**
+     * Commit both parts together, after validation, re-encryption and a final check that the
+     * destination has not changed since preview. No plaintext credentials enter preferences.
+     */
+    @Synchronized
+    internal fun restore(
+        plan: UsenetBackup.Plan,
+        profileId: Int,
+        playback: UsenetSettings,
+        allowNewPrivateAccess: Boolean = false,
+        isCurrent: () -> Boolean
+    ) = synchronized(playback) {
+        // A file cannot grant new access to private network addresses without a separate opt-in.
+        val tuning = plan.playback.copy(
+            allowPrivateNetwork = plan.playback.allowPrivateNetwork &&
+                (plan.previousPlayback.allowPrivateNetwork || allowNewPrivateAccess)
+        ).validated()
+        val key = "profile_$profileId"
+        val encrypted = encrypt(plan.sources, profileId)
+        check(isCurrent() && read(profileId) == plan.previousSources && playback.settings.value == plan.previousPlayback)
+        val before = preferences.all
+        val editor = preferences.edit().putString(key, encrypted).withPlayback(tuning)
+            .putBoolean(UsenetSettings.LOW_RAM_PROFILE_MIGRATED, true)
+        if (!editor.commit()) {
+            // Android may update its in-memory map even when persisting fails. Restore only
+            // this profile's ciphertext and playback fields, never any other profile's data.
+            val undo = preferences.edit()
+            for (name in preferences.all.keys + before.keys) {
+                if (name.startsWith("profile_") && name != key) continue
+                when (val value = before[name]) {
+                    is Int -> undo.putInt(name, value)
+                    is String -> undo.putString(name, value)
+                    is Boolean -> undo.putBoolean(name, value)
+                    null -> undo.remove(name)
+                }
+            }
+            undo.commit()
+            error("Could not save Usenet settings")
+        }
+        publish(plan.sources, profileId)
+        playback.publish(tuning)
+    }
+
+    private fun encrypt(value: UsenetSourceConfiguration, profileId: Int): String {
         value.validate()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD("profile_$profileId".toByteArray())
-        val bytes = cipher.iv + cipher.doFinal(json.encodeToString(value).toByteArray())
-        check(preferences.edit().putString("profile_$profileId", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit()) {
-            "Could not save Usenet sources"
+        val plain = json.encodeToString(value).toByteArray()
+        return try {
+            Base64.encodeToString(cipher.iv + cipher.doFinal(plain), Base64.NO_WRAP)
+        } finally {
+            plain.fill(0)
         }
+    }
+
+    private fun publish(value: UsenetSourceConfiguration, profileId: Int) {
         decrypted[profileId] = value
         stats.knowProviders(value.providers)
         revision.value += 1
@@ -80,7 +135,10 @@ class UsenetSourceSettings @Inject constructor(
     @Synchronized
     override fun clearAllProfiles() {
         decrypted.clear()
-        check(preferences.edit().clear().commit())
+        // Device-wide playback settings survive a profile or account reset.
+        val editor = preferences.edit()
+        preferences.all.keys.filter { it.startsWith("profile_") }.forEach { editor.remove(it) }
+        check(editor.commit())
         revision.value += 1
     }
 

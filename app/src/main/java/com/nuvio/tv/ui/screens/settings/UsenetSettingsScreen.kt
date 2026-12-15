@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.tv.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.addon.QrCodeOverlay
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 
 internal enum class UsenetSettingsSection(
     @param:StringRes val title: Int,
@@ -60,6 +62,14 @@ internal fun UsenetSettingsContent(
     val phoneSetup by sourcesViewModel.phoneSetup.collectAsStateWithLifecycle()
     val providerTune by sourcesViewModel.providerTune.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    var exporting by remember(sources.profileId, sources.loaded) { mutableStateOf<Boolean?>(null) }
+    val exportFocus = remember { FocusRequester() }
+    val importFocus = remember { FocusRequester() }
+    var returnFocus by remember(sources.profileId) { mutableStateOf<FocusRequester?>(null) }
+    LaunchedEffect(returnFocus) {
+        returnFocus?.requestFocusAfterFrames()
+        returnFocus = null
+    }
     // Opens what still has to be set up; everything else starts closed.
     var expandedNames by rememberSaveable(sources.profileId, sources.loaded) {
         mutableStateOf(buildList {
@@ -122,6 +132,9 @@ internal fun UsenetSettingsContent(
                     modifier = Modifier.onFocusChanged { playbackHasFocus = it.hasFocus }
                 )
             }
+            if (sources.loaded) item(key = "usenet_backup") {
+                UsenetBackupActions(exportFocus, importFocus, onExport = { exporting = true }, onImport = { exporting = false })
+            }
             item(key = "usenet_diagnostics") {
                 // Only the header: the reports stay separate lazy items so the remote can reach each one.
                 val open = UsenetSettingsSection.DIAGNOSTICS in expanded
@@ -144,6 +157,14 @@ internal fun UsenetSettingsContent(
             }
         }
         SettingsVerticalScrollIndicators(state = listState)
+        exporting?.let { export ->
+            key(sources.profileId, export) {
+                UsenetBackupFlow(export, sources.profileId, sourcesViewModel) {
+                    exporting = null
+                    returnFocus = if (export) exportFocus else importFocus
+                }
+            }
+        }
         phoneSetup?.let { setup ->
             QrCodeOverlay(
                 qrBitmap = setup.qrCode,

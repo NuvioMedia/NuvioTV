@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_title">Import and export</string>
+    <string name="usenet_backup_export_hint">Save settings only or protect a full backup with a passphrase.</string>
+    <string name="usenet_backup_import">Import Usenet settings</string>
+    <string name="usenet_backup_import_hint">Choose a backup on this TV or your phone. Review it before applying.</string>
+    <string name="usenet_backup_save_to">Save Usenet backup</string>
+    <string name="usenet_backup_open_from">Open Usenet backup</string>
+    <string name="usenet_backup_files">Files on this TV</string>
+    <string name="usenet_backup_files_hint">Use the Android file picker, including connected USB drives.</string>
+    <string name="usenet_backup_phone">Use a phone</string>
+    <string name="usenet_backup_phone_hint">Scan once on trusted Wi-Fi. Enter the passphrase only on your TV.</string>
+    <string name="usenet_backup_no_picker">This TV has no compatible file picker. Use a phone instead.</string>
+    <string name="usenet_backup_scan_download">Scan to save the backup on your phone.</string>
+    <string name="usenet_backup_scan_upload">Scan to send a backup from your phone.</string>
+    <string name="usenet_backup_once">One transfer on your local network. Expires in 3 minutes.</string>
+    <string name="usenet_backup_expired">The QR code expired. Start a new transfer to try again.</string>
+    <string name="usenet_backup_phone_error">Couldn’t start a phone transfer. Check your network and try again.</string>
+    <string name="usenet_backup_working">Preparing Usenet settings…</string>
+    <string name="usenet_backup_export_error">Couldn’t create a backup. Check your Usenet settings and try again.</string>
+    <string name="usenet_backup_write_error">Couldn’t save the backup. Try a different location.</string>
+    <string name="usenet_backup_read_error">Couldn’t read this file. Choose a valid NuvioTV Usenet backup up to 768 KiB.</string>
+    <string name="usenet_backup_restore_error">Couldn’t import the backup. Check the active profile and try again.</string>
+    <string name="usenet_backup_sent">Backup sent. Check the downloads on your phone.</string>
+    <string name="usenet_backup_exported">Usenet backup saved.</string>
+    <string name="usenet_backup_imported">Usenet settings imported.</string>
+</resources>

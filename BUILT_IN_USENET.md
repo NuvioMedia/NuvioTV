@@ -42,6 +42,44 @@ higher ones cannot use.
 For a private/local NNTP server, enable **Allow self-hosted servers** in the
 performance settings.
 
+## Import and export
+
+Open **Settings → Integrations → Usenet → Import and export**. Choose
+**Export Usenet settings** and select a backup type:
+
+- **Settings only** saves a readable JSON file with search, filters, ranking
+  (including custom rules) and playback settings. It omits providers, indexers,
+  source-specific filters, custom labels and User-Agent overrides. Importing
+  this file leaves those local values and the on/off switch alone. Check any
+  free text you wrote in custom rules before sharing the file.
+- **Include credentials** also saves the current profile's providers and
+  indexers, including usernames, passwords, API keys, complete URLs, ordering,
+  overrides and custom labels. The entire payload is encrypted. Enter and
+  confirm a passphrase of 12–256 characters on the TV. Store it separately:
+  a forgotten passphrase cannot be recovered.
+
+Save or open the file with the TV's Android file picker, or choose **Use a
+phone**. The QR code is for one transfer on the same trusted local network.
+The TV serves the file directly over HTTP for up to three minutes; closing the
+QR screen ends the session. A protected file stays encrypted in transit.
+Enter the backup passphrase only on the TV, never on a web page.
+
+**Import Usenet settings** checks the file and shows what will change. After
+unlocking an encrypted file you can still choose **Settings only**. A full
+import **replaces** the current profile's sources and credentials, not those
+of other profiles. Playback settings apply to the whole device. Access to
+self-hosted servers needs separate approval if not already allowed. The
+first-use notice still applies on a new profile. Cancel before confirming to
+keep the current settings. Wrong passphrases, damaged or oversized files
+(over 768 KiB) and unsupported versions are rejected without applying changes.
+
+Neither backup includes Nuvio sign-in details, other profiles, addon URLs,
+statistics or cache contents. The destination keeps its local addon order.
+For version 1 the protected payload uses AES-256-GCM (random 12-byte nonce,
+128-bit tag), with a key derived using PBKDF2-HMAC-SHA256 (600,000 iterations,
+random 16-byte salt). On import the TV re-encrypts sources with its own
+Android Keystore key before committing them together with playback settings.
+
 ## Set up from phone
 
 **Set up from phone** shows a QR code. Scanning it with a phone on the same

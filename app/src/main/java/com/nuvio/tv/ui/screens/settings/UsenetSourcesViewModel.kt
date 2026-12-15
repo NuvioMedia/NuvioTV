@@ -24,6 +24,7 @@ import com.nuvio.tv.core.usenet.NntpProviderTuner
 import com.nuvio.tv.core.usenet.TuneOutcome
 import com.nuvio.tv.core.usenet.TuneProgress
 import com.nuvio.tv.core.usenet.ProviderTestResult
+import com.nuvio.tv.core.usenet.UsenetBackup
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSettings
@@ -154,6 +155,26 @@ class UsenetSourcesViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    private fun canTransfer(profileId: Int): Boolean =
+        phone.value == null && state.value.loaded && state.value.profileId == profileId && profiles.activeProfileReady.value &&
+            profiles.activeProfileId.value == profileId && !profiles.isProfileDeleted(profileId)
+
+    internal fun exportBackup(profileId: Int, passphrase: CharArray?): ByteArray {
+        check(canTransfer(profileId))
+        val bytes = UsenetBackup.export(usenetSettings.settings.value, settings.read(profileId), passphrase)
+        check(canTransfer(profileId))
+        return bytes
+    }
+
+    internal fun previewBackup(profileId: Int, bytes: ByteArray, passphrase: CharArray?): UsenetBackup.Plan {
+        check(canTransfer(profileId))
+        return UsenetBackup.prepare(bytes, passphrase, usenetSettings.settings.value, settings.read(profileId))
+    }
+
+    internal fun restoreBackup(profileId: Int, plan: UsenetBackup.Plan, allowNewPrivateAccess: Boolean) {
+        settings.restore(plan, profileId, usenetSettings, allowNewPrivateAccess) { canTransfer(profileId) }
     }
 
     fun update(configuration: UsenetSourceConfiguration, profileId: Int) {
