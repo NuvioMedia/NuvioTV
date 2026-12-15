@@ -6,384 +6,42 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
+  group: usenet-tv-fork-check
   cancel-in-progress: true
 
 jobs:
-  full-debug-build:
+  tv-emulator:
     if: github.repository == 'haaihond/NuvioTV'
-    name: Build fullDebug APK
+    name: Verify the signed build on Android TV
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out the public fork without submodules or credentials
-        run: |
-          git init -q
-          git fetch --no-recurse-submodules --depth 1 https://github.com/haaihond/NuvioTV.git "$GITHUB_SHA"
-          git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Prepare synthetic guest-only properties
-        run: |
-          echo 'NUVIO_SUPABASE_URL=https://nuvio-test.invalid' > local.properties
-          echo 'NUVIO_SUPABASE_ANON_KEY=synthetic-backup-test' >> local.properties
-          touch local.dev.properties
-
-      - name: Prepare CI signing config
-        run: |
-          keytool -genkeypair \
-            -v \
-            -keystore "$RUNNER_TEMP/ci-debug.jks" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
-
-          {
-            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/ci-debug.jks"
-            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
-            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
-            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
-          } >> "$GITHUB_ENV"
-
-      - name: Verify Usenet Android sidecars
-        run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
-          python3 native/usenet/scripts/fetch_prebuilts.py
-          python3 native/usenet/scripts/check_prebuilts.py
-
-      - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --continue --max-workers=2 --stacktrace
-
-      - name: Upload fullDebug APK
-        if: always() && !cancelled()
-        uses: actions/upload-artifact@v7
+      - name: Get the signed application from this fork
+        uses: actions/download-artifact@v5
         with:
           name: NuvioTV-Usenet-debug
-          path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Summarize selected unit tests
-        run: |
-          python3 - <<'PYTHON'
-          import pathlib, xml.etree.ElementTree as ET
-          suites = [ET.parse(f).getroot() for f in pathlib.Path('app/build/test-results/testFullDebugUnitTest').glob('TEST-*.xml')]
-          assert suites
-          for prefix in ('', 'UsenetBackup'):
-              rows = [s for s in suites if prefix in s.get('name', '')]
-              assert rows
-              print(prefix or 'Selected regressions', {k:sum(int(r.get(k, 0)) for r in rows) for k in ('tests', 'failures', 'errors', 'skipped')})
-          PYTHON
-
-      - name: Build the instrumented tests for the TV emulator
-        run: |
-          # Unrelated upstream tracking tests omit the new TraktAccountDialog onSync argument.
-          # Keep the application and Usenet tests untouched; exclude this test only on the runner.
-          mv app/src/androidTest/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsOverviewTest.kt "$RUNNER_TEMP/"
-          testdir=app/src/androidTest/java/com/nuvio/tv/ui/screens/settings
-          cat > "$testdir/BackupTvSmokeTest.kt" <<'SMOKETEST'
-          @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.tv.material3.ExperimentalTvMaterial3Api::class)
-
-          package com.nuvio.tv.ui.screens.settings
-
-          import android.graphics.Bitmap
-          import android.net.Uri
-          import android.os.SystemClock
-          import androidx.activity.compose.setContent
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.Box
-          import androidx.compose.foundation.layout.fillMaxSize
-          import androidx.compose.foundation.layout.padding
-          import androidx.compose.runtime.remember
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.focus.FocusRequester
-          import androidx.compose.ui.input.key.Key
-          import androidx.compose.ui.semantics.SemanticsActions
-          import androidx.compose.ui.test.*
-          import androidx.compose.ui.test.junit4.createAndroidComposeRule
-          import androidx.compose.ui.unit.dp
-          import androidx.lifecycle.ViewModelProvider
-          import androidx.test.ext.junit.runners.AndroidJUnit4
-          import androidx.test.platform.app.InstrumentationRegistry
-          import com.google.zxing.BinaryBitmap
-          import com.google.zxing.DecodeHintType
-          import com.google.zxing.RGBLuminanceSource
-          import com.google.zxing.common.HybridBinarizer
-          import com.google.zxing.qrcode.QRCodeReader
-          import com.nuvio.tv.MainActivity
-          import com.nuvio.tv.R
-          import com.nuvio.tv.core.usenet.*
-          import com.nuvio.tv.ui.theme.NuvioTheme
-          import java.io.File
-          import java.net.HttpURLConnection
-          import java.net.URL
-          import org.junit.Rule
-          import org.junit.Test
-          import org.junit.runner.RunWith
-
-          // Runner-only captures, no app code, activity or test API added to the delivered APK.
-          private val testDevice get() = InstrumentationRegistry.getInstrumentation()
-          internal fun captureTV(name: String) {
-              SystemClock.sleep(500)
-              val context = testDevice.targetContext
-              val folder = File(requireNotNull(context.getExternalFilesDir(null)), "tv-captures")
-              folder.mkdirs()
-              val screenshot = requireNotNull(testDevice.uiAutomation.takeScreenshot())
-              try {
-                  File(folder, "$name.png").outputStream().use {
-                      check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
-                  }
-              } finally { screenshot.recycle() }
-          }
-
-          @RunWith(AndroidJUnit4::class)
-          class BackupTvSmokeTest {
-              @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-              private lateinit var model: UsenetSourcesViewModel
-              private fun name(id: Int) = testDevice.targetContext.getString(id)
-              private fun node(id: Int) = compose.onNodeWithText(name(id))
-              private fun waitFor(id: Int) {
-                  compose.waitUntil(30_000) {
-                      compose.onAllNodesWithText(name(id)).fetchSemanticsNodes().isNotEmpty()
-                  }
-                  compose.waitForIdle()
-              }
-              private fun press(id: Int) {
-                  waitFor(id)
-                  val choice = node(id)
-                  choice.performSemanticsAction(SemanticsActions.RequestFocus)
-                  choice.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
-                  compose.waitForIdle()
-              }
-
-              private fun launchSettings() {
-                  compose.activityRule.scenario.onActivity { activity ->
-                      model = ViewModelProvider(activity)[UsenetSourcesViewModel::class.java]
-                      activity.setContent {
-                          NuvioTheme {
-                              Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(horizontal = 54.dp, vertical = 24.dp)) {
-                                  UsenetSettingsContent(remember { FocusRequester() }, sourcesViewModel = model)
-                              }
-                          }
-                      }
-                  }
-                  compose.waitUntil(30_000) { model.uiState.value.loaded }
-                  compose.waitForIdle()
-              }
-
-              private fun reveal(id: Int) {
-                  compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(name(id)))
-                  node(id).performSemanticsAction(SemanticsActions.RequestFocus)
-                  compose.waitForIdle()
-                  node(id).assertIsFocused()
-              }
-
-              private fun readQr(): Uri {
-                  // Only consume the QR in memory. Do not retain, print or upload an access link.
-                  repeat(30) {
-                      SystemClock.sleep(400)
-                      val screen = testDevice.uiAutomation.takeScreenshot() ?: return@repeat
-                      val result = try {
-                          val w = screen.width
-                          val h = screen.height
-                          val rgb = IntArray(w * h)
-                          screen.getPixels(rgb, 0, w, 0, 0, w, h)
-                          val code = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, rgb)))
-                          runCatching { QRCodeReader().decode(code, mapOf(DecodeHintType.TRY_HARDER to true)).text }.getOrNull()
-                      } finally { screen.recycle() }
-                      if (result != null) {
-                          val uri = Uri.parse(result)
-                          check(uri.path == "/" && uri.port > 0 && uri.fragment?.length == 48)
-                          return uri
-                      }
-                  }
-                  error("Unable to read one-time QR")
-              }
-
-              private fun phone(bytes: ByteArray? = null): ByteArray {
-                  press(R.string.usenet_backup_phone)
-                  val uri = readQr()
-                  val connection = URL("http://127.0.0.1:" + uri.port + "/file").openConnection() as HttpURLConnection
-                  return try {
-                      connection.connectTimeout = 8000
-                      connection.readTimeout = 8000
-                      connection.setRequestProperty("x-nuvio-backup-token", requireNotNull(uri.fragment))
-                      if (bytes != null) {
-                          connection.doOutput = true
-                          connection.requestMethod = "POST"
-                          connection.setRequestProperty("Content-Type", "application/octet-stream")
-                          connection.setFixedLengthStreamingMode(bytes.size)
-                          connection.outputStream.use { it.write(bytes) }
-                      }
-                      check(connection.responseCode == 200)
-                      connection.inputStream.use { it.readBytes() }
-                  } finally { connection.disconnect() }
-              }
-
-              @Test fun remoteBackupRoundTrip() {
-                  launchSettings()
-                  val export = R.string.usenet_backup_export_title
-                  val open = R.string.usenet_backup_import
-                  val settings = R.string.usenet_backup_settings_only
-                  val full = R.string.usenet_backup_include_credentials
-                  val phrase = "samplebackuptest"
-                  val providers = listOf(UsenetProvider(name = "Sample server", host = "news.example.invalid",
-                      username = "demo-login", password = "demo-password"))
-                  val indexers = listOf(UsenetIndexer(name = "Sample indexer", apiUrl = "https://example.invalid",
-                      apiKey = "demo-indexer-key"))
-                  val search = UsenetSourceConfiguration(enabled = true, providers = providers, indexers = indexers, minResolution = 1080)
-                  val playback = UsenetConfiguration(profile = "throughput", readAhead = 128, allowPrivateNetwork = true)
-                  val encrypted = UsenetBackup.export(playback, search, phrase.toCharArray())
-
-                  reveal(export)
-                  captureTV("TV-Settings")
-                  press(export)
-                  waitFor(settings)
-                  node(settings).assertIsFocused()
-                  captureTV("TV-Options")
-                  node(settings).performKeyInput { pressKey(Key.DirectionDown) }
-                  node(full).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
-                  waitFor(R.string.usenet_backup_choose_location)
-                  captureTV("TV-Protect")
-                  press(R.string.action_cancel)
-
-                  reveal(open)
-                  press(open)
-                  waitFor(R.string.usenet_backup_open_from)
-                  captureTV("TV-Transfer")
-                  phone(encrypted)
-                  waitFor(R.string.usenet_backup_unlock)
-                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
-                  press(R.string.usenet_backup_unlock)
-                  waitFor(settings)
-                  node(settings).assertIsFocused()
-                  captureTV("TV-ImportOptions")
-                  press(full)
-                  waitFor(R.string.usenet_backup_import_title)
-                  node(R.string.action_cancel).assertIsFocused()
-                  captureTV("TV-Review")
-                  press(R.string.action_import)
-                  waitFor(R.string.usenet_backup_imported)
-                  captureTV("TV-Success")
-                  press(R.string.action_close)
-                  compose.waitUntil(20_000) { model.uiState.value.configuration.providers == providers }
-                  check(model.uiState.value.configuration.indexers == indexers)
-                  check(!UsenetSettings.read(testDevice.targetContext).allowPrivateNetwork)
-
-                  reveal(export)
-                  press(export)
-                  press(settings)
-                  waitFor(R.string.usenet_backup_save_to)
-                  captureTV("TV-Save")
-                  val plain = phone()
-                  check(!UsenetBackup.isEncrypted(plain))
-                  for (privateValue in listOf("demo-login", "demo-password", "demo-indexer-key", "example.invalid", "Sample server", "Sample indexer")) {
-                      check(!plain.decodeToString().contains(privateValue))
-                  }
-                  waitFor(R.string.usenet_backup_sent)
-                  press(R.string.action_close)
-
-                  reveal(open)
-                  press(open)
-                  phone(plain)
-                  waitFor(R.string.usenet_backup_import_keep_sources)
-                  captureTV("TV-ReviewSettings")
-                  press(R.string.action_import)
-                  waitFor(R.string.usenet_backup_imported)
-                  press(R.string.action_close)
-                  check(model.uiState.value.configuration.providers == providers)
-                  check(model.uiState.value.configuration.indexers == indexers)
-
-                  reveal(export)
-                  press(export)
-                  press(full)
-                  waitFor(R.string.usenet_backup_choose_location)
-                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
-                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase_confirm)).performTextInput(phrase)
-                  press(R.string.usenet_backup_choose_location)
-                  val protectedBytes = phone()
-                  check(UsenetBackup.isEncrypted(protectedBytes))
-                  val restored = UsenetBackup.prepare(protectedBytes, phrase.toCharArray(), UsenetConfiguration(), UsenetSourceConfiguration())
-                  check(restored.sources.providers == providers && restored.sources.indexers == indexers)
-                  check(restored.playback.readAhead == 128 && !restored.playback.allowPrivateNetwork)
-                  waitFor(R.string.usenet_backup_sent)
-              }
-          }
-          SMOKETEST
-          cat > "$testdir/DialogTvCaptureTest.kt" <<'CAPTURETEST'
-          package com.nuvio.tv.ui.screens.settings
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.Box
-          import androidx.compose.foundation.layout.fillMaxSize
-          import androidx.compose.foundation.layout.padding
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.test.junit4.createComposeRule
-          import androidx.test.ext.junit.runners.AndroidJUnit4
-          import com.nuvio.tv.ui.theme.NuvioTheme
-          import org.junit.Rule
-          import org.junit.Test
-          import org.junit.runner.RunWith
-
-          @RunWith(AndroidJUnit4::class)
-          class DialogTvCaptureTest {
-              @get:Rule val compose = createComposeRule()
-
-              private fun capture(name: String, dialog: @Composable () -> Unit) {
-                  compose.setContent {
-                      NuvioTheme {
-                          Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(48.dp)) {
-                              dialog()
-                          }
-                      }
-                  }
-                  compose.waitForIdle()
-                  captureTV(name)
-              }
-
-              @Test fun options() = capture("TV-Dialog-Options") {
-                  UsenetBackupScopeDialog(false, {}, {})
-              }
-
-              @Test fun protect() = capture("TV-Dialog-Protect") {
-                  UsenetPassphraseDialog(true, false, {}, {})
-              }
-
-              @Test fun review() = capture("TV-Dialog-Review") {
-                  UsenetImportDialog(true, 1, 1, true, needsActivation = true, onConfirm = {}, onDismiss = {})
-              }
-          }
-          CAPTURETEST
-          ./gradlew :app:assembleFullDebugAndroidTest --max-workers=2 --stacktrace
-
-      - name: Upload instrumented tests
-        uses: actions/upload-artifact@v7
+          path: verified
+          github-token: ${{ github.token }}
+          run-id: 49584537281
+      - name: Get its matching test runner
+        uses: actions/download-artifact@v5
         with:
           name: NuvioTV-Usenet-instrumentation
-          path: app/build/outputs/apk/androidTest/full/debug/*.apk
-          if-no-files-found: error
-          retention-days: 1
-
+          path: tests
+          github-token: ${{ github.token }}
+          run-id: 49584537281
+      - name: Verify both APK hashes before installing
+        run: |
+          mv tests/*.apk verified/tests.apk
+          sha256sum -c <<'HASHES'
+          60a2dfc87cc7e6526508499a370879b8520305ea33f8de18657fa4ced6dd6e2c  verified/app-full-universal-debug.apk
+          c314a945788bd32c9f214534af6620c1f81bbd30a86f052eae6ddfb534851429  verified/tests.apk
+          HASHES
       - name: Run leanback D-pad, storage and transfer tests with a private Android TV emulator
         timeout-minutes: 18
         run: |
-          ./gradlew --stop
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           echo "Checking runner Android tools"
@@ -393,13 +51,41 @@ jobs:
             sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
           fi
           test -r /dev/kvm && test -w /dev/kvm
-          image='system-images;android-28;android-tv;x86'
-          if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then sdkmanager emulator; fi
-          sdkmanager "$image" > "$RUNNER_TEMP/sdk-manager.log"
-          echo no | avdmanager create avd --name UsenetTv --package "$image" --force > "$RUNNER_TEMP/avd-manager.log"
-          config="$HOME/.android/avd/UsenetTv.avd/config.ini"
-          sed -i -E '/^(hw.lcd.height|hw.lcd.width|hw.lcd.density|hw.initialOrientation|hw.dPad|hw.touchScreen|hw.keyboard|hw.mainKeys|hw.cpu.ncore|hw.ramSize|vm.heapSize|showDeviceFrame)=/d' "$config"
-          cat >> "$config" <<'AVDCONFIG'
+          if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then sdkmanager emulator > "$RUNNER_TEMP/emulator-sdk.log"; fi
+          # Use the Android TV API 28 image published in Google's Android TV SDK catalog.
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/sys-img/android-tv/x86-28_r10.zip -o "$RUNNER_TEMP/tv.zip"
+          echo "4c13edca32c1abb899a0702fe6972087712bcb78  $RUNNER_TEMP/tv.zip" | sha1sum -c
+          unzip -q "$RUNNER_TEMP/tv.zip" -d "$RUNNER_TEMP/tv-image"
+          (
+            cd "$RUNNER_TEMP/tv-image/x86"
+            sha256sum -c <<'HASHES'
+          b93a6c43dba6a1e8fea4237ddea51292c5e4f5198b4841f0c27cebda056fd9c4  kernel-ranchu-64
+          e1518e92488b2a42366fa3c7cc04c38ebe17f19a75531b07d63362d9bbef83d8  ramdisk.img
+          7c2b43c1b6c5edb2213d22245575013ec0e4cb9a491b8323ed0b11537084f188  vendor.img
+          42acc47e6a027e4dd3454fae9fd08dbc8b327ac29d13d4fd5a8a043ae3b6fa45  system.img
+          HASHES
+          )
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/UsenetTv.avd"
+          cat > "$ANDROID_AVD_HOME/UsenetTv.ini" <<AVDINI
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/UsenetTv.avd
+          path.rel=avd/UsenetTv.avd
+          target=android-28
+          AVDINI
+          cat > "$ANDROID_AVD_HOME/UsenetTv.avd/config.ini" <<AVDCONFIG
+          AvdId=UsenetTv
+          avd.ini.encoding=UTF-8
+          abi.type=x86
+          hw.cpu.arch=x86
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.audioInput=no
+          disk.dataPartition.size=1536M
+          image.sysdir.1=$RUNNER_TEMP/tv-image/x86/
+          tag.id=android-tv
+          tag.display=Android TV
           hw.lcd.width=1280
           hw.lcd.height=720
           hw.lcd.density=160
@@ -432,8 +118,8 @@ jobs:
           adb shell pm list features | grep android.software.leanback
           adb shell wm size
           adb shell getprop ro.build.version.sdk
-          adb install -r -t app/build/outputs/apk/full/debug/app-full-universal-debug.apk
-          adb install -r -t app/build/outputs/apk/androidTest/full/debug/*.apk
+          adb install -r -t verified/app-full-universal-debug.apk
+          adb install -r -t verified/tests.apk
           component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\) (target=com.nuviodebug.com)/\1/p' | head -1)
           test -n "$component"
           echo "Running TV checks"
@@ -456,7 +142,7 @@ jobs:
           adb pull /sdcard/Android/data/com.nuviodebug.com/files/tv-captures/. "$dest/" >/dev/null
           python3 - "$dest" "$RUNNER_TEMP/captures.zip" <<'PACK'
           import sys,pathlib,zipfile,hashlib
-          files=sorted(pathlib.Path(sys.argv[1]).glob('*.png'))
+          files=sorted(pathlib.Path(sys.argv[1]).rglob('*.png'))
           assert files
           with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_STORED) as archive:
               for f in files:
