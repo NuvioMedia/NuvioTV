@@ -32,8 +32,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Hard ceiling for next-episode stream search to prevent hanging forever. */
 private const val NEXT_EPISODE_HARD_TIMEOUT_MS = 120_000L
-// Extra time, past the auto-play timeout, for the addon being watched to answer.
-private const val NEXT_EPISODE_CURRENT_ADDON_WAIT_MS = 10_000L
 private const val CLOUD_LIBRARY_AUTO_NEXT_TIMEOUT_MS = 65_000L
 
 /**
@@ -2186,7 +2184,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 watchedAddonName in sourceOrder &&
                 playerSettings.streamAutoPlayTimeoutSeconds != 0 &&
                 (watchedPassesFilters || currentStreamBingeGroup != null)
-            val watchedAddonAnswered = CompletableDeferred<Unit>()
 
             fun watchedAddonOnly(data: List<AddonStreams>): List<AddonStreams> =
                 if (watchedAddonName == null) {
@@ -2318,12 +2315,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 lastSuccessData?.let { data -> tryFinalSelect(data)?.let { recordSelection(it) } }
             }
 
-            suspend fun waitForWatchedAddon() {
-                if (autoSelectTriggered || !holdForWatchedAddon) return
-                withTimeoutOrNull(NEXT_EPISODE_CURRENT_ADDON_WAIT_MS) { watchedAddonAnswered.await() }
-                holdForWatchedAddon = false
-            }
-
             val timeoutSeconds = playerSettings.streamAutoPlayTimeoutSeconds
 
             val continuingPlugin = scraperIdFromPluginBingeGroup(currentStreamBingeGroup) != null
@@ -2343,7 +2334,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                             lastSuccessData = result.data
                             if (watchedAddonOnly(result.data).isNotEmpty()) {
                                 holdForWatchedAddon = false
-                                watchedAddonAnswered.complete(Unit)
                             }
                             if (!autoSelectTriggered && !holdForWatchedAddon) {
                                 val candidate = when {
@@ -2362,7 +2352,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 // Every addon has responded: take whatever matched, then settle so
                 // the waiting code below resumes even if nothing was selected.
                 holdForWatchedAddon = false
-                watchedAddonAnswered.complete(Unit)
                 if (!autoSelectTriggered) {
                     lastSuccessData?.let { data ->
                         (tryWatchedAddon(data) ?: trySelectStream(data))?.let { recordSelection(it) }
@@ -2376,7 +2365,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 // Wait for the timeout, resuming as soon as a stream is settled.
                 withTimeoutOrNull(timeoutMs) { searchSettled.await() }
                 timeoutElapsed = true
-                waitForWatchedAddon()
+                holdForWatchedAddon = false
                 // Filename match before full select — same release, any binge group.
                 selectFromResults()
                 if (!autoSelectTriggered && lastSuccessData == null) {
