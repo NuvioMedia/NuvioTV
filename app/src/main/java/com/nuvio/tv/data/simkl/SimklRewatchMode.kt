@@ -1,7 +1,12 @@
 package com.nuvio.tv.data.simkl
 
 import com.nuvio.tv.core.tracking.TRACKING_COMPLETION_BAR_PERCENT
+import com.nuvio.tv.core.tracking.TRACKING_MIN_PROGRESS_MAX_PERCENT
+import com.nuvio.tv.core.tracking.TRACKING_MIN_PROGRESS_MIN_PERCENT
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
+import com.nuvio.tv.core.tracking.completionThresholdPercent
+import com.nuvio.tv.core.tracking.minProgressPercent
+import com.nuvio.tv.core.tracking.resolvedCompletionPercent
 
 /**
  * How Nuvio records rewatches on Simkl.
@@ -71,15 +76,11 @@ internal fun coerceSimklWatchedThresholdPercent(percent: Int): Int = percent.coe
 internal fun resolvedSimklCompletionPercent(
     userThresholdPercent: Double,
     contentEndPercent: Double?,
-): Double {
-    val userThreshold = userThresholdPercent
-        .takeIf { value -> value.isFinite() }
-        ?.coerceAtLeast(SIMKL_REWATCH_MIN_PROGRESS_PERCENT)
-        ?: SIMKL_REWATCH_MIN_PROGRESS_PERCENT
-    val marker = contentEndPercent?.takeIf { value -> value.isFinite() } ?: return userThreshold
-    if (marker < SIMKL_REWATCH_MIN_PROGRESS_PERCENT) return userThreshold
-    return marker
-}
+): Double = resolvedCompletionPercent(
+    userThresholdPercent = userThresholdPercent,
+    contentEndPercent = contentEndPercent,
+    minimumPercent = SIMKL_REWATCH_MIN_PROGRESS_PERCENT,
+)
 
 /** Simkl merges two watches of the same item this close together, so asking would be pointless. */
 internal const val SIMKL_REWATCH_MIN_GAP_MS = 48L * 60L * 60L * 1_000L
@@ -113,11 +114,11 @@ internal val SIMKL_ALLOW_REWATCH_QUERY: Map<String, String> = mapOf("allow_rewat
  * threshold this app can send.
  */
 internal fun simklMinProgressPercent(completionThresholdPercent: Double): Int =
-    completionThresholdPercent
-        .takeIf { value -> value.isFinite() }
-        ?.toInt()
-        ?.coerceIn(SIMKL_MIN_PROGRESS_MIN_PERCENT, SIMKL_MIN_PROGRESS_MAX_PERCENT)
-        ?: SIMKL_REWATCH_MIN_PROGRESS_PERCENT.toInt()
+    minProgressPercent(
+        completionThresholdPercent = completionThresholdPercent,
+        minimumPercent = SIMKL_MIN_PROGRESS_MIN_PERCENT,
+        fallbackPercent = SIMKL_REWATCH_MIN_PROGRESS_PERCENT.toInt(),
+    )
 
 /**
  * Where Simkl counts a playback as watched, as the whole number a stop carries as `min_progress`.
@@ -126,16 +127,16 @@ internal fun simklMinProgressPercent(completionThresholdPercent: Double): Int =
  * and this device agree on whether a stop was a watch or a pause.
  */
 internal fun simklCompletionThresholdPercent(userThresholdPercent: Int, contentEndPercent: Double?): Double =
-    simklMinProgressPercent(
-        resolvedSimklCompletionPercent(
-            userThresholdPercent = userThresholdPercent.toDouble(),
-            contentEndPercent = contentEndPercent
-        )
-    ).toDouble()
+    completionThresholdPercent(
+        userThresholdPercent = userThresholdPercent,
+        contentEndPercent = contentEndPercent,
+        minimumPercent = SIMKL_REWATCH_MIN_PROGRESS_PERCENT,
+        fallbackPercent = SIMKL_REWATCH_MIN_PROGRESS_PERCENT.toInt(),
+    )
 
 /** The bounds Simkl accepts for `min_progress`. */
-internal const val SIMKL_MIN_PROGRESS_MIN_PERCENT = 50
-internal const val SIMKL_MIN_PROGRESS_MAX_PERCENT = 100
+internal const val SIMKL_MIN_PROGRESS_MIN_PERCENT = TRACKING_MIN_PROGRESS_MIN_PERCENT
+internal const val SIMKL_MIN_PROGRESS_MAX_PERCENT = TRACKING_MIN_PROGRESS_MAX_PERCENT
 
 /** The query key Simkl reads the completion threshold from. It only works in the URL. */
 internal const val SIMKL_MIN_PROGRESS_QUERY_KEY = "min_progress"

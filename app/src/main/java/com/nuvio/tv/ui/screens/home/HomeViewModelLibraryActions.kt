@@ -438,7 +438,7 @@ private suspend fun HomeViewModel.markSeriesWatched(item: MetaPreview, profileId
 private suspend fun HomeViewModel.unmarkSeriesWatched(item: MetaPreview, profileId: Int) {
     val episodes = fetchSeriesEpisodes(item)
     if (episodes.isEmpty()) {
-        watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId)
+        watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId, contentType = "series")
         return
     }
 
