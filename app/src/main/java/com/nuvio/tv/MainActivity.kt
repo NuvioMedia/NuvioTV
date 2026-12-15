@@ -2690,7 +2690,7 @@ internal fun StartupSplashOverlay(
         }
         val initialLaunch = remember { intro?.playing == true }
         if (initialLaunch && intro != null) {
-            LaunchAnimation(intro, modifier)
+            LaunchAnimation(intro, fadingOut = !showSplash, modifier = modifier)
             return
         }
         com.nuvio.tv.ui.components.StartupSplashScreen(

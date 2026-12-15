@@ -28,7 +28,6 @@ import com.nuvio.tv.MainActivity
 import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.*
 import com.nuvio.tv.ui.theme.NuvioTheme
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
@@ -77,21 +76,15 @@ class UsenetPhoneEditorBackupTvTest {
         compose.waitUntil(30_000) { model.uiState.value.loaded }
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(label(R.string.usenet_phone_setup)))
         press(R.string.usenet_phone_setup)
-        repeat(30) {
-            SystemClock.sleep(350)
-            val bitmap = device.uiAutomation.takeScreenshot() ?: return@repeat
-            val code = try { decodeQr(bitmap) } finally { bitmap.recycle() }
-            if (code != null) {
-                val url = Uri.parse(code)
-                val token = url.fragment?.let { Uri.parse("?$it").getQueryParameter("t") }
-                check(url.scheme == "http" && url.path == "/" && url.port in 8100..8109 && url.query == null &&
-                    token != null && token.matches(Regex("[0-9a-f]{32}"))) { "Expected paired editor link with a fragment-only token" }
-                val editor = Editor(url.port, token)
-                if (InstrumentationRegistry.getArguments().getString("phoneBrowser") == "true") editor.connectBrowser()
-                return editor
-            }
-        }
-        error("Unable to read the paired editor QR")
+        compose.waitUntil(15_000) { model.phoneSetup.value != null }
+        compose.onNodeWithContentDescription(label(R.string.cd_qr_code)).assertIsDisplayed()
+        // Check the QR visible to the user, and decode its actual bitmap without saving a screenshot.
+        val bitmap = requireNotNull(model.phoneSetup.value?.qrCode)
+        val url = Uri.parse(requireNotNull(decodeQr(bitmap)) { "Unable to decode the paired editor QR" })
+        val token = url.fragment?.let { Uri.parse("?$it").getQueryParameter("t") }
+        check(url.scheme == "http" && url.path == "/" && url.port in 8100..8109 && url.query == null &&
+            token != null && token.matches(Regex("[0-9a-f]{32}"))) { "Expected paired editor link with a fragment-only token" }
+        return Editor(url.port, token)
     }
 
     private fun decodeQr(bitmap: Bitmap): String? {
@@ -103,42 +96,14 @@ class UsenetPhoneEditorBackupTvTest {
         return runCatching { QRCodeReader().decode(image, mapOf(DecodeHintType.TRY_HARDER to true)).text }.getOrNull()
     }
 
-    private fun captureModal(name: String) {
-        if (InstrumentationRegistry.getArguments().getString("capturePhoneModals") != "true") return
-        if (compose.onAllNodesWithText(label(R.string.usenet_phone_editor_qr_hint)).fetchSemanticsNodes().isNotEmpty()) {
-            error("Refusing to capture the paired editor QR")
-        }
-        val bitmap = requireNotNull(device.uiAutomation.takeScreenshot())
-        try {
-            check(decodeQr(bitmap) == null) { "Refusing to save a QR capture" }
-            val folder = File(requireNotNull(device.targetContext.getExternalFilesDir(null)), "tv-captures")
-            folder.mkdirs()
-            File(folder, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        } finally { bitmap.recycle() }
-    }
-
     private class Editor(private val port: Int, private val token: String) {
-        private var browser = false
-
-        fun connectBrowser() {
-            broker("/connect", "$port\n$token".encodeToByteArray())
-            browser = true
-        }
-
-        private fun broker(path: String, payload: ByteArray? = null): ByteArray =
-            http(18141, path, payload, 200, null, null)
-
         fun call(path: String, expect: Int = 200, requestId: String? = null, post: ByteArray? = null): ByteArray {
-            return http(port, path, post, expect, requestId, token)
-        }
-
-        private fun http(port: Int, path: String, post: ByteArray?, expect: Int, requestId: String?, auth: String?): ByteArray {
             // Never print or attach the authenticated link or response body to failures.
             val conn = URL("http://127.0.0.1:$port$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
             return try {
                 conn.connectTimeout = 8_000
-                conn.readTimeout = if (auth == null) 35_000 else 8_000
-                auth?.let { conn.setRequestProperty("x-setup-token", it) }
+                conn.readTimeout = 8_000
+                conn.setRequestProperty("x-setup-token", token)
                 requestId?.let { conn.setRequestProperty("x-backup-request", it) }
                 if (post != null) {
                     conn.requestMethod = "POST"
@@ -154,30 +119,19 @@ class UsenetPhoneEditorBackupTvTest {
         }
 
         fun request(operation: String, payload: ByteArray = byteArrayOf()): String {
-            if (browser) {
-                broker(if (operation == "import") "/upload" else "/$operation", payload)
-                // The broker drives the phone UI; the request ID stays in that browser.
-                return ""
-            }
             return JSONObject(call("/api/backup/$operation", 202, post = payload).decodeToString())
                 .getString("requestId")
         }
 
         fun assertWaiting(id: String) {
-            if (!browser) {
-                check(status(id) == "waiting")
-                call("/api/backup/download", expect = 404, requestId = id)
-            }
+            check(status(id) == "waiting")
+            call("/api/backup/download", expect = 404, requestId = id)
         }
 
         private fun status(id: String): String =
             JSONObject(call("/api/backup/status", requestId = id).decodeToString()).getString("status")
 
         fun waitStatus(id: String, expected: String) {
-            if (browser) {
-                broker("/$expected")
-                return
-            }
             repeat(100) {
                 if (status(id) == expected) return
                 SystemClock.sleep(150)
@@ -186,7 +140,6 @@ class UsenetPhoneEditorBackupTvTest {
         }
 
         fun download(id: String): ByteArray {
-            if (browser) return broker("/download")
             waitStatus(id, "ready")
             val file = call("/api/backup/download", requestId = id)
             call("/api/backup/download", expect = 404, requestId = id)
@@ -213,7 +166,6 @@ class UsenetPhoneEditorBackupTvTest {
         val canceled = editor.request("export/settings")
         editor.assertWaiting(canceled)
         waitFor(R.string.usenet_backup_editor_tv_allow)
-        captureModal("TV-Paired-Export-Approval")
         press(R.string.action_cancel, alreadyFocused = true)
         editor.waitStatus(canceled, "canceled")
         editor.assertAvailable()
@@ -230,7 +182,6 @@ class UsenetPhoneEditorBackupTvTest {
         node(R.string.usenet_backup_settings_only).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
         press(R.string.usenet_backup_include_credentials, alreadyFocused = true)
         waitFor(R.string.usenet_backup_import_title)
-        captureModal("TV-Paired-Import-Review")
         node(R.string.action_cancel).assertIsFocused()
         press(R.string.action_import)
         editor.waitStatus(fullImport, "imported")
@@ -250,7 +201,6 @@ class UsenetPhoneEditorBackupTvTest {
 
         val fullExport = editor.request("export/credentials")
         waitFor(R.string.usenet_backup_editor_tv_prepare)
-        captureModal("TV-Paired-Protect")
         typePassphrase(R.string.usenet_backup_passphrase, phrase)
         typePassphrase(R.string.usenet_backup_passphrase_confirm, phrase)
         press(R.string.usenet_backup_editor_tv_prepare)
@@ -281,5 +231,13 @@ class UsenetPhoneEditorBackupTvTest {
         check(model.uiState.value.configuration.providers == providers)
         check(model.uiState.value.configuration.indexers == indexers)
         editor.assertAvailable()
+
+        val plainImport = editor.request("import", plain)
+        waitFor(R.string.usenet_backup_import_keep_sources)
+        press(R.string.action_import)
+        editor.waitStatus(plainImport, "imported")
+        compose.waitUntil(20_000) { model.uiState.value.configuration.minResolution == 1080 }
+        check(model.uiState.value.configuration.providers == providers)
+        check(model.uiState.value.configuration.indexers == indexers)
     }
 }
