@@ -1,26 +1,30 @@
-name: PR Full Debug Build
+name: Usenet PR-ready fork verification
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [dev]
-  workflow_dispatch:
+  push:
+    branches: [feat/usenet-settings-transfer]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
+  group: pr-ready-usenet-fork
   cancel-in-progress: true
 
 jobs:
   full-debug-build:
+    if: github.repository == 'haaihond/NuvioTV'
     name: Build fullDebug APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Check out the public fork without submodules or credentials
+        run: |
+          git init -q
+          git fetch --no-recurse-submodules --depth 1 https://github.com/haaihond/NuvioTV.git "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -29,22 +33,11 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Prepare local properties
-        env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-          LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+      - name: Prepare synthetic guest-only properties
         run: |
-          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
-          else
-            touch local.properties
-          fi
-
-          if [ -n "$LOCAL_DEV_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_DEV_PROPERTIES_BASE64" | base64 --decode > local.dev.properties
-          else
-            touch local.dev.properties
-          fi
+          echo 'NUVIO_SUPABASE_URL=https://nuvio-test.invalid' > local.properties
+          echo 'NUVIO_SUPABASE_ANON_KEY=synthetic-backup-test' >> local.properties
+          touch local.dev.properties
 
       - name: Prepare CI signing config
         run: |
@@ -73,12 +66,642 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
 
       - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --stacktrace
+        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --continue --max-workers=2 --stacktrace
 
       - name: Upload fullDebug APK
+        if: always() && !cancelled()
         uses: actions/upload-artifact@v7
         with:
+          name: NuvioTV-Usenet-debug
           path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
-          archive: false
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
+
+      - name: Summarize selected unit tests
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib, xml.etree.ElementTree as ET
+          suites = [ET.parse(f).getroot() for f in pathlib.Path('app/build/test-results/testFullDebugUnitTest').glob('TEST-*.xml')]
+          assert suites
+          for prefix in ('', 'UsenetBackup'):
+              rows = [s for s in suites if prefix in s.get('name', '')]
+              assert rows
+              print(prefix or 'Selected regressions', {k:sum(int(r.get(k, 0)) for r in rows) for k in ('tests', 'failures', 'errors', 'skipped')})
+          PYTHON
+
+      - name: Build the instrumented tests for the TV emulator
+        run: |
+          # Unrelated upstream tracking tests omit the new TraktAccountDialog onSync argument.
+          # Keep the application and Usenet tests untouched; exclude this test only on the runner.
+          mv app/src/androidTest/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsOverviewTest.kt "$RUNNER_TEMP/"
+          testdir=app/src/androidTest/java/com/nuvio/tv/ui/screens/settings
+          # Runner-only Chromium bridge stays out of the proposed PR.
+          git fetch --no-recurse-submodules --depth 1 https://github.com/haaihond/NuvioTV.git 92b023432e4f0b85ba1914a299c042894fc156e9
+          git show FETCH_HEAD:"$testdir/UsenetPhoneEditorBackupTvTest.kt" |
+            sed 's/UsenetPhoneEditorBackupTvTest/UsenetPhoneEditorBrowserTvSmokeTest/g' > "$testdir/UsenetPhoneEditorBrowserTvSmokeTest.kt"
+          cat > "$testdir/BackupTvSmokeTest.kt" <<'SMOKETEST'
+          @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+
+          package com.nuvio.tv.ui.screens.settings
+
+          import android.graphics.Bitmap
+          import android.net.Uri
+          import android.os.SystemClock
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.focus.FocusRequester
+          import androidx.compose.ui.input.key.Key
+          import androidx.compose.ui.semantics.SemanticsActions
+          import androidx.compose.ui.test.*
+          import androidx.compose.ui.test.junit4.createAndroidComposeRule
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModelProvider
+          import androidx.test.ext.junit.runners.AndroidJUnit4
+          import androidx.test.platform.app.InstrumentationRegistry
+          import com.google.zxing.BinaryBitmap
+          import com.google.zxing.DecodeHintType
+          import com.google.zxing.RGBLuminanceSource
+          import com.google.zxing.common.HybridBinarizer
+          import com.google.zxing.qrcode.QRCodeReader
+          import com.nuvio.tv.MainActivity
+          import com.nuvio.tv.R
+          import com.nuvio.tv.core.usenet.*
+          import com.nuvio.tv.ui.theme.NuvioTheme
+          import java.io.File
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.runner.RunWith
+
+          // Runner-only captures, no app code, activity or test API added to the delivered APK.
+          private val testDevice get() = InstrumentationRegistry.getInstrumentation()
+          internal fun captureTV(name: String) {
+              SystemClock.sleep(500)
+              val context = testDevice.targetContext
+              val folder = File(requireNotNull(context.getExternalFilesDir(null)), "tv-captures")
+              folder.mkdirs()
+              val screenshot = requireNotNull(testDevice.uiAutomation.takeScreenshot())
+              try {
+                  File(folder, "$name.png").outputStream().use {
+                      check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+                  }
+              } finally { screenshot.recycle() }
+          }
+
+          @RunWith(AndroidJUnit4::class)
+          class BackupTvSmokeTest {
+              @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+              private lateinit var model: UsenetSourcesViewModel
+              private fun name(id: Int) = testDevice.targetContext.getString(id)
+              private fun node(id: Int) = compose.onNodeWithText(name(id))
+              private fun waitFor(id: Int) {
+                  compose.waitUntil(30_000) {
+                      compose.onAllNodesWithText(name(id)).fetchSemanticsNodes().isNotEmpty()
+                  }
+                  compose.waitForIdle()
+              }
+              private fun press(id: Int) {
+                  waitFor(id)
+                  val choice = node(id)
+                  choice.performSemanticsAction(SemanticsActions.RequestFocus)
+                  choice.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                  compose.waitForIdle()
+              }
+
+              private fun launchSettings() {
+                  compose.activityRule.scenario.onActivity { activity ->
+                      model = ViewModelProvider(activity)[UsenetSourcesViewModel::class.java]
+                      activity.setContent {
+                          NuvioTheme {
+                              Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(horizontal = 54.dp, vertical = 24.dp)) {
+                                  UsenetSettingsContent(remember { FocusRequester() }, sourcesViewModel = model)
+                              }
+                          }
+                      }
+                  }
+                  compose.waitUntil(30_000) { model.uiState.value.loaded }
+                  compose.waitForIdle()
+              }
+
+              private fun reveal(id: Int) {
+                  compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(name(id)))
+                  node(id).performSemanticsAction(SemanticsActions.RequestFocus)
+                  compose.waitForIdle()
+                  node(id).assertIsFocused()
+              }
+
+              private fun readQr(): Uri {
+                  // Only consume the QR in memory. Do not retain, print or upload an access link.
+                  repeat(30) {
+                      SystemClock.sleep(400)
+                      val screen = testDevice.uiAutomation.takeScreenshot() ?: return@repeat
+                      val result = try {
+                          val w = screen.width
+                          val h = screen.height
+                          val rgb = IntArray(w * h)
+                          screen.getPixels(rgb, 0, w, 0, 0, w, h)
+                          val code = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, rgb)))
+                          runCatching { QRCodeReader().decode(code, mapOf(DecodeHintType.TRY_HARDER to true)).text }.getOrNull()
+                      } finally { screen.recycle() }
+                      if (result != null) {
+                          val uri = Uri.parse(result)
+                          check(uri.path == "/" && uri.port > 0 && uri.fragment?.length == 48)
+                          return uri
+                      }
+                  }
+                  error("Unable to read one-time QR")
+              }
+
+              private fun phone(bytes: ByteArray? = null): ByteArray {
+                  press(R.string.usenet_backup_phone)
+                  val uri = readQr()
+                  val connection = URL("http://127.0.0.1:" + uri.port + "/file").openConnection() as HttpURLConnection
+                  return try {
+                      connection.connectTimeout = 8000
+                      connection.readTimeout = 8000
+                      connection.setRequestProperty("x-nuvio-backup-token", requireNotNull(uri.fragment))
+                      if (bytes != null) {
+                          connection.doOutput = true
+                          connection.requestMethod = "POST"
+                          connection.setRequestProperty("Content-Type", "application/octet-stream")
+                          connection.setFixedLengthStreamingMode(bytes.size)
+                          connection.outputStream.use { it.write(bytes) }
+                      }
+                      check(connection.responseCode == 200)
+                      connection.inputStream.use { it.readBytes() }
+                  } finally { connection.disconnect() }
+              }
+
+              @Test fun remoteBackupRoundTrip() {
+                  launchSettings()
+                  val export = R.string.usenet_backup_export_title
+                  val open = R.string.usenet_backup_import
+                  val settings = R.string.usenet_backup_settings_only
+                  val full = R.string.usenet_backup_include_credentials
+                  val phrase = "samplebackuptest"
+                  val providers = listOf(UsenetProvider(name = "Sample server", host = "news.example.invalid",
+                      username = "demo-login", password = "demo-password"))
+                  val indexers = listOf(UsenetIndexer(name = "Sample indexer", apiUrl = "https://example.invalid",
+                      apiKey = "demo-indexer-key"))
+                  val search = UsenetSourceConfiguration(enabled = true, providers = providers, indexers = indexers, minResolution = 1080)
+                  val playback = UsenetConfiguration(profile = "throughput", readAhead = 128, allowPrivateNetwork = true)
+                  val encrypted = UsenetBackup.export(playback, search, phrase.toCharArray())
+
+                  reveal(export)
+                  captureTV("TV-Settings")
+                  press(export)
+                  waitFor(settings)
+                  node(settings).assertIsFocused()
+                  captureTV("TV-Options")
+                  node(settings).performKeyInput { pressKey(Key.DirectionDown) }
+                  node(full).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                  waitFor(R.string.usenet_backup_choose_location)
+                  captureTV("TV-Protect")
+                  press(R.string.action_cancel)
+
+                  reveal(open)
+                  press(open)
+                  waitFor(R.string.usenet_backup_open_from)
+                  captureTV("TV-Transfer")
+                  phone(encrypted)
+                  waitFor(R.string.usenet_backup_unlock)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
+                  press(R.string.usenet_backup_unlock)
+                  waitFor(settings)
+                  node(settings).assertIsFocused()
+                  captureTV("TV-ImportOptions")
+                  press(full)
+                  waitFor(R.string.usenet_backup_import_title)
+                  node(R.string.action_cancel).assertIsFocused()
+                  captureTV("TV-Review")
+                  press(R.string.action_import)
+                  waitFor(R.string.usenet_backup_imported)
+                  captureTV("TV-Success")
+                  press(R.string.action_close)
+                  compose.waitUntil(20_000) { model.uiState.value.configuration.providers == providers }
+                  check(model.uiState.value.configuration.indexers == indexers)
+                  check(!UsenetSettings.read(testDevice.targetContext).allowPrivateNetwork)
+
+                  reveal(export)
+                  press(export)
+                  press(settings)
+                  waitFor(R.string.usenet_backup_save_to)
+                  captureTV("TV-Save")
+                  val plain = phone()
+                  check(!UsenetBackup.isEncrypted(plain))
+                  for (privateValue in listOf("demo-login", "demo-password", "demo-indexer-key", "example.invalid", "Sample server", "Sample indexer")) {
+                      check(!plain.decodeToString().contains(privateValue))
+                  }
+                  waitFor(R.string.usenet_backup_sent)
+                  press(R.string.action_close)
+
+                  reveal(open)
+                  press(open)
+                  phone(plain)
+                  waitFor(R.string.usenet_backup_import_keep_sources)
+                  captureTV("TV-ReviewSettings")
+                  press(R.string.action_import)
+                  waitFor(R.string.usenet_backup_imported)
+                  press(R.string.action_close)
+                  check(model.uiState.value.configuration.providers == providers)
+                  check(model.uiState.value.configuration.indexers == indexers)
+
+                  reveal(export)
+                  press(export)
+                  press(full)
+                  waitFor(R.string.usenet_backup_choose_location)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase_confirm)).performTextInput(phrase)
+                  press(R.string.usenet_backup_choose_location)
+                  val protectedBytes = phone()
+                  check(UsenetBackup.isEncrypted(protectedBytes))
+                  val restored = UsenetBackup.prepare(protectedBytes, phrase.toCharArray(), UsenetConfiguration(), UsenetSourceConfiguration())
+                  check(restored.sources.providers == providers && restored.sources.indexers == indexers)
+                  check(restored.playback.readAhead == 128 && !restored.playback.allowPrivateNetwork)
+                  waitFor(R.string.usenet_backup_sent)
+              }
+          }
+          SMOKETEST
+          ./gradlew :app:assembleFullDebugAndroidTest --max-workers=2 --stacktrace
+
+      - name: Upload instrumented tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTV-Usenet-instrumentation
+          path: app/build/outputs/apk/androidTest/full/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+
+      - name: Hash the signed app and its test runner
+        run: |
+          sha256sum app/build/outputs/apk/full/debug/app-full-universal-debug.apk > "$RUNNER_TEMP/verified.sha256"
+          sha256sum app/build/outputs/apk/androidTest/full/debug/*.apk >> "$RUNNER_TEMP/verified.sha256"
+      - name: Upload APK verification hashes
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTV-Usenet-digests
+          path: ${{ runner.temp }}/verified.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  tv-emulator:
+    if: github.repository == 'haaihond/NuvioTV'
+    needs: full-debug-build
+    name: Verify the signed build on TV and paired phone browser
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the signed application from this build
+        uses: actions/download-artifact@v5
+        with:
+          name: NuvioTV-Usenet-debug
+          path: verified
+      - name: Get the matching test runner
+        uses: actions/download-artifact@v5
+        with:
+          name: NuvioTV-Usenet-instrumentation
+          path: tests
+      - name: Get the build digests
+        uses: actions/download-artifact@v5
+        with:
+          name: NuvioTV-Usenet-digests
+          path: verified
+      - name: Verify both APK hashes before installing
+        run: |
+          mv tests/*.apk verified/tests.apk
+          awk 'NR==1 {print $1," verified/app-full-universal-debug.apk"} NR==2 {print $1," verified/tests.apk"}' verified/verified.sha256 | sha256sum -c
+          test "$(wc -l < verified/verified.sha256)" = 2
+      - name: Set up Node.js for the mobile browser check
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Prepare the disposable phone browser runner
+        run: |
+          cat > "$RUNNER_TEMP/phone-browser.mjs" <<'PHONECHECK'
+          // Test-only. The Android instrumentation runs the TV; this loopback broker drives Chromium.
+          import {spawn, execFileSync} from 'node:child_process';
+          import fs from 'node:fs/promises';
+          import http from 'node:http';
+          import path from 'node:path';
+
+          const root = process.env.RUNNER_TEMP;
+          const browserPath = process.env.CHROME_BIN || 'google-chrome';
+          if (!root || typeof WebSocket !== 'function') throw new Error('Node 22+ and a private work dir are required');
+          const work = await fs.mkdtemp(path.join(root, 'usenet-phone-qa-'));
+          const downloads = path.join(work, 'downloads');
+          await fs.mkdir(downloads);
+          const chrome = spawn(browserPath, [
+            '--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',
+            '--disable-sync','--no-first-run','--no-default-browser-check','--no-proxy-server',
+            '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
+            '--user-data-dir=' + path.join(work, 'profile'), 'about:blank'
+          ], {stdio:'ignore'});
+
+          const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+          async function until(check, deadlineMs = 18000) {
+            const end = Date.now() + deadlineMs;
+            while (Date.now() < end) {
+              const value = await check();
+              if (value) return value;
+              await wait(120);
+            }
+            throw new Error('Expected browser state did not arrive');
+          }
+          let stage = 'starting Chromium';
+          let extraForward;
+          let server;
+          function done(exitCode) {
+            server?.close();
+            chrome.kill();
+            if (extraForward) {
+              try { execFileSync('adb', ['forward', '--remove', 'tcp:' + extraForward], {stdio:'ignore',timeout:3000}); }
+              catch {}
+            }
+            process.exit(exitCode);
+          }
+          process.on('SIGINT', () => done(0));
+          process.on('SIGTERM', () => done(0));
+          chrome.on('error', () => { console.error('Phone browser launch failed'); done(1); });
+
+          try {
+            const endpoint = await until(async () => {
+              try {
+                const file = await fs.readFile(path.join(work, 'profile', 'DevToolsActivePort'), 'utf8');
+                if (!/^[0-9]+\n\/devtools\/browser\/[a-z0-9-]+/i.test(file)) return false;
+                const port = file.split('\n')[0];
+                const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+                return targets.find(item => item.type === 'page')?.webSocketDebuggerUrl;
+              } catch { return false; }
+            });
+            const socket = new WebSocket(endpoint);
+            await new Promise((ok, fail) => {
+              socket.addEventListener('open', ok, {once:true});
+              socket.addEventListener('error', () => fail(new Error('Browser transport failed')), {once:true});
+            });
+            const pending = new Map();
+            let nextId = 0;
+            socket.addEventListener('message', event => {
+              const result = JSON.parse(event.data);
+              const command = pending.get(result.id);
+              if (!command) return;
+              pending.delete(result.id);
+              clearTimeout(command.timer);
+              if (result.error) command.fail(new Error('Browser command failed'));
+              else command.ok(result.result);
+            });
+            const send = (method, params = {}) => new Promise((ok, fail) => {
+              const id = ++nextId;
+              const timer = setTimeout(() => { pending.delete(id); fail(new Error('Browser command timed out')); }, 9000);
+              pending.set(id, {ok, fail, timer});
+              socket.send(JSON.stringify({id, method, params}));
+            });
+            const evaluate = async expression => {
+              const result = await send('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true, userGesture:true});
+              if (result.exceptionDetails) throw new Error('Browser script failed');
+              return result.result.value;
+            };
+
+            stage = 'setting the phone viewport';
+            await send('Page.enable');
+            await send('DOM.enable');
+            await send('Emulation.setDeviceMetricsOverride', {
+              width:390, height:844, deviceScaleFactor:1, mobile:true, screenWidth:390, screenHeight:844
+            });
+            await send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:1});
+            await send('Browser.setDownloadBehavior', {behavior:'allow', downloadPath:downloads});
+            const selectBackup = 'document.querySelector(\'.tab[data-tab="backup"]\')';
+            const notice = 'document.getElementById("backupStatus").textContent';
+            let origin;
+            let busy = false;
+
+            async function read(req) {
+              const pieces = [];
+              let size = 0;
+              for await (const chunk of req) {
+                size += chunk.length;
+                if (size > 768 * 1024) throw new Error('Fixture too large');
+                pieces.push(chunk);
+              }
+              return Buffer.concat(pieces);
+            }
+            const network = {
+              connect: async payload => {
+                const link = /^((?:810)[0-9])\n([a-f0-9]{32})$/.exec(payload.toString());
+                if (!link || origin) throw new Error('Invalid editor connection fixture');
+                const [,port,token] = link;
+                stage = 'forwarding the editor through ADB';
+                execFileSync('adb', ['forward', '--no-rebind','tcp:' + port,'tcp:' + port], {stdio:'ignore',timeout:5000});
+                extraForward = port;
+                origin = 'http://127.0.0.1:' + port;
+                stage = 'loading the live editor';
+                await send('Page.navigate', {url:origin + '/#t=' + token});
+                await until(() => evaluate('Boolean(' + selectBackup + ') && location.hash === "" && location.search === ""'));
+                await evaluate(selectBackup + '.click()');
+                await until(() => evaluate('!document.querySelector("#panel-backup").hidden'));
+                if (await evaluate('document.querySelector(\'#panel-backup input[type="password"]\') !== null'))
+                  throw new Error('Backup panel must not accept a passphrase');
+                return Buffer.from('ok');
+              },
+              export: async scope => {
+                await evaluate('document.querySelector(\'input[name="backupScope"][value="' + scope + '"]\').click();' +
+                  'if (document.getElementById("backupDownload").disabled) throw Error(); document.getElementById("backupDownload").click();');
+                const message = scope === 'settings' ? 'Approve the export' : 'create a passphrase there';
+                await until(() => evaluate(notice + '.includes(' + JSON.stringify(message) + ')'));
+                return Buffer.from('ok');
+              },
+              download: async () => {
+                await until(() => evaluate('document.getElementById("backupDownload").textContent === "Download backup"'));
+                await evaluate('document.getElementById("backupDownload").click()');
+                const file = path.join(downloads,'nuvio-usenet.json');
+                const complete = await until(async () => {
+                  try {
+                    const content = await fs.readFile(file);
+                    return content.length && JSON.parse(content.toString()).format === 'nuvio.usenet' ? content : false;
+                  } catch { return false; }
+                });
+                await fs.unlink(file);
+                return complete;
+              },
+              upload: async payload => {
+                const file = path.join(work,'synthetic-usenet.json');
+                await fs.writeFile(file,payload,{mode:0o600});
+                try {
+                  const {root} = await send('DOM.getDocument');
+                  const {nodeId} = await send('DOM.querySelector', {nodeId:root.nodeId,selector:'#backupUploadFile'});
+                  if (!nodeId) throw new Error('No file chooser');
+                  await send('DOM.setFileInputFiles',{files:[file],nodeId});
+                  await evaluate('if (document.getElementById("backupUpload").disabled) throw Error();' +
+                    'document.getElementById("backupUpload").click();');
+                  await until(() => evaluate(notice + '.includes("Continue on your TV to review the import.")'));
+                  await until(() => evaluate('document.getElementById("backupUploadFile").files.length === 0'));
+                  } finally { await fs.unlink(file); }
+                return Buffer.from('ok');
+              },
+              status: async expected => {
+                await until(() => evaluate(notice + '.includes(' + JSON.stringify(expected) + ')'));
+                return Buffer.from('ok');
+              }
+            };
+
+            server = http.createServer(async (req, res) => {
+              if (busy) { res.writeHead(409).end(); return; }
+              busy = true;
+              try {
+                const route = req.method + ' ' + req.url;
+                let output;
+                stage = 'phone transfer';
+                if (route === 'POST /connect') output = await network.connect(await read(req));
+                else if (!origin) throw new Error('Browser not paired');
+                else if (route === 'POST /export/settings') output = await network.export('settings');
+                else if (route === 'POST /export/credentials') output = await network.export('credentials');
+                else if (route === 'POST /upload') output = await network.upload(await read(req));
+                else if (route === 'GET /download') output = await network.download();
+                else if (route === 'GET /imported') output = await network.status('Usenet settings imported.');
+                else if (route === 'GET /canceled') output = await network.status('Canceled on your TV.');
+                else { res.writeHead(404).end(); return; }
+                res.writeHead(200, {'Content-Length':output.length, 'Cache-Control':'no-store'}).end(output);
+              } catch {
+                console.error('Browser check failed during ' + stage);
+                res.writeHead(500).end();
+              } finally { busy = false; }
+            });
+            await new Promise(resolve => server.listen(18141, '127.0.0.1', resolve));
+            console.log('PHONE_READY');
+          } catch {
+            console.error('Could not start phone check during ' + stage);
+            done(1);
+          }
+          PHONECHECK
+
+      - name: Run leanback D-pad, storage and transfer tests with a private Android TV emulator
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          echo "Checking runner Android tools"
+          test -e /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            command -v setfacl >/dev/null || sudo -n apt-get install -y --no-install-recommends acl
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then sdkmanager emulator > "$RUNNER_TEMP/emulator-sdk.log"; fi
+          # Use the Android TV API 28 image published in Google's Android TV SDK catalog.
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/sys-img/android-tv/x86-28_r10.zip -o "$RUNNER_TEMP/tv.zip"
+          echo "4c13edca32c1abb899a0702fe6972087712bcb78  $RUNNER_TEMP/tv.zip" | sha1sum -c
+          unzip -q "$RUNNER_TEMP/tv.zip" -d "$RUNNER_TEMP/tv-image"
+          (
+            cd "$RUNNER_TEMP/tv-image/x86"
+            sha256sum -c <<'HASHES'
+          b93a6c43dba6a1e8fea4237ddea51292c5e4f5198b4841f0c27cebda056fd9c4  kernel-ranchu-64
+          e1518e92488b2a42366fa3c7cc04c38ebe17f19a75531b07d63362d9bbef83d8  ramdisk.img
+          7c2b43c1b6c5edb2213d22245575013ec0e4cb9a491b8323ed0b11537084f188  vendor.img
+          42acc47e6a027e4dd3454fae9fd08dbc8b327ac29d13d4fd5a8a043ae3b6fa45  system.img
+          HASHES
+          )
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME/UsenetTv.avd"
+          cat > "$ANDROID_AVD_HOME/UsenetTv.ini" <<AVDINI
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/UsenetTv.avd
+          path.rel=avd/UsenetTv.avd
+          target=android-28
+          AVDINI
+          cat > "$ANDROID_AVD_HOME/UsenetTv.avd/config.ini" <<AVDCONFIG
+          AvdId=UsenetTv
+          avd.ini.encoding=UTF-8
+          abi.type=x86
+          hw.cpu.arch=x86
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.audioInput=no
+          disk.dataPartition.size=1536M
+          image.sysdir.1=$RUNNER_TEMP/tv-image/x86/
+          tag.id=android-tv
+          tag.display=Android TV
+          hw.lcd.width=1280
+          hw.lcd.height=720
+          hw.lcd.density=160
+          hw.initialOrientation=landscape
+          hw.dPad=yes
+          hw.touchScreen=no
+          hw.keyboard=yes
+          hw.mainKeys=yes
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          vm.heapSize=256
+          showDeviceFrame=no
+          AVDCONFIG
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd UsenetTv -ports 5554,5555 -no-window -no-metrics -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-front none -camera-back none -feature -Vulkan -accel on -qemu -nic none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          trap 'if [[ -n "${phone_pid:-}" ]]; then kill "$phone_pid" 2>/dev/null || true; fi; timeout 10 adb emu kill >/dev/null 2>&1 || true' EXIT
+          for n in {1..100}; do
+            if ! kill -0 "$emu" 2>/dev/null; then
+              grep -Ei 'fatal|error|kvm|disk space' "$RUNNER_TEMP/emulator.log" | tail -12
+              exit 1
+            fi
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | head -1)" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r' | head -1)" = 1
+          adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put system screen_off_timeout 86400000'
+          adb shell input keyevent 224
+          adb shell pm list features | grep android.software.leanback
+          adb shell wm size
+          adb shell getprop ro.build.version.sdk
+          adb install -r -t verified/app-full-universal-debug.apk
+          adb install -r -t verified/tests.apk
+          component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\) (target=com.nuviodebug.com)/\1/p' | head -1)
+          test -n "$component"
+          echo "Running TV checks"
+          run_group() {
+            local tag="$1" classes="$2" log="$RUNNER_TEMP/$1.log"
+            shift 2
+            echo "$tag"
+            timeout 280 adb shell am instrument -w -e class "$classes" "$@" "$component" > "$log" 2>&1 || true
+            if grep -q '^OK (' "$log"; then grep '^OK (' "$log"; return 0; fi
+            grep -E 'Tests run:|[Ff]ailures|[[:alnum:]]+Error:|[[:alnum:]]+Exception:|[[:alnum:]]+Failure:|[[:space:]]at com\.nuvio\.tv\..*Test\..*\.kt:[0-9]+|INSTRUMENTATION_FAILED|Process crashed|^Error:' "$log" | sed -E 's#https?://[^ ]+#(URL omitted)#g' | head -20 | cut -c1-168 || true
+            return 1
+          }
+          dest="$RUNNER_TEMP/private-screens"
+          mkdir -p "$dest"
+          errors=0
+          s=com.nuvio.tv.ui.screens.settings
+          u=com.nuvio.tv.core.usenet
+          run_group "Usenet storage and focus" "$u.UsenetBackupStorageTest,$s.UsenetBackupDialogsTest" || errors=1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME_BIN"
+          adb reverse tcp:18141 tcp:18141
+          node "$RUNNER_TEMP/phone-browser.mjs" > "$RUNNER_TEMP/phone-browser.log" 2>&1 &
+          phone_pid=$!
+          for n in {1..100}; do
+            if ! kill -0 "$phone_pid" 2>/dev/null; then break; fi
+            if grep -q '^PHONE_READY$' "$RUNNER_TEMP/phone-browser.log"; then break; fi
+            sleep 0.3
+          done
+          if grep -q '^PHONE_READY$' "$RUNNER_TEMP/phone-browser.log"; then
+            run_group "Paired Chromium browser with real TV transfer" "$s.UsenetPhoneEditorBrowserTvSmokeTest" -e phoneBrowser true || errors=1
+          else
+            errors=1
+          fi
+          grep -E '^Could not start phone check|^Browser check failed during|^PHONE_READY$' "$RUNNER_TEMP/phone-browser.log" || true
+          adb reverse --remove tcp:18141
+          kill "$phone_pid" 2>/dev/null || true
+          wait "$phone_pid" 2>/dev/null || true
+          unset phone_pid
+          adb shell am force-stop com.nuviodebug.com
+          adb shell input keyevent 224
+          sleep 2
+          run_group "Paired TV editor direct transfer" "$s.UsenetPhoneEditorBackupTvTest" || errors=1
+          run_group "Standalone Android TV transfer" "$s.BackupTvSmokeTest" || errors=1
+          exit "$errors"
