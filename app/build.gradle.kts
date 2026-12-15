@@ -489,7 +489,7 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.core.ktx)
     implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation("io.github.alexzhirkevich:compottie-lite:2.2.4")
+    implementation("com.airbnb.android:lottie:6.7.1")
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.profileinstaller)
     implementation("androidx.recyclerview:recyclerview:1.4.0")
