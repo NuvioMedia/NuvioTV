@@ -14,9 +14,15 @@ object StreamAutoPlaySelector {
     fun orderAddonStreams(
         streams: List<AddonStreams>,
         installedOrder: List<String>,
-        preferredNames: Set<String> = emptySet()
+        preferredNames: Set<String> = emptySet(),
+        firstAddonName: String? = null
     ): List<AddonStreams> {
         if (streams.isEmpty()) return streams
+        // The addon being watched goes ahead of every other source, servers and debrid included.
+        if (!firstAddonName.isNullOrBlank()) {
+            val (first, rest) = streams.partition { isFromAddon(it, firstAddonName) }
+            if (first.isNotEmpty()) return first + orderAddonStreams(rest, installedOrder, preferredNames)
+        }
         if (preferredNames.isNotEmpty()) {
             val (preferred, rest) = streams.partition { it.addonName in preferredNames }
             return preferred + orderAddonStreams(rest, installedOrder)
@@ -41,6 +47,9 @@ object StreamAutoPlaySelector {
         val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(orderName(it)) }
         return directDebridEntries + orderedAddons + pluginEntries
     }
+
+    fun isFromAddon(group: AddonStreams, name: String): Boolean =
+        group.addonName == name || group.streams.any { it.addonName == name }
 
     private fun isPlayable(stream: Stream): Boolean {
         // External URL streams (e.g. error pages, web links) are not playable,

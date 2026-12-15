@@ -73,7 +73,9 @@ internal object AutoSyncLibassSubtitles {
             .setId(libassTrackId)
             .setSampleMimeType(MimeTypes.TEXT_SSA)
             .build()
-        withContext(AutomaticSubtitleSync.autoSyncDispatcher) { assHandler.replaceTrack(format, bytes) }
+        withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+            if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+        }
     }
 
     /**
@@ -93,7 +95,9 @@ internal object AutoSyncLibassSubtitles {
             .setSampleMimeType(MimeTypes.TEXT_SSA)
             .build()
         val bytes = originalText.toByteArray(Charsets.UTF_8)
-        withContext(AutomaticSubtitleSync.autoSyncDispatcher) { assHandler.replaceTrack(format, bytes) }
+        withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+            if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+        }
     }
 
     fun clear(assHandler: AssHandler?) {

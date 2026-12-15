@@ -10,11 +10,13 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
-data class SubtitleFont(val id: String, val name: String)
+data class SubtitleFont(val id: String, val name: String, val legacyIds: List<String> = emptyList())
 
 object SubtitleFonts {
     const val DEFAULT = "default"
@@ -25,14 +27,28 @@ object SubtitleFonts {
     private val customId = Regex("custom-[a-f0-9-]{36}")
 
     fun isCustom(id: String): Boolean = customId.matches(id)
+
+    /** Same file, same id on every device: a UUIDv8 built from the file's SHA-256. */
+    fun contentId(bytes: ByteArray): String {
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+        hash[6] = ((hash[6].toInt() and 0x0f) or 0x80).toByte()
+        hash[8] = ((hash[8].toInt() and 0x3f) or 0x80).toByte()
+        val buffer = ByteBuffer.wrap(hash)
+        return "custom-${UUID(buffer.long, buffer.long)}"
+    }
+
+    fun isContentId(id: String): Boolean = id.getOrNull("custom-".length + 14) == '8'
 }
 
 class SubtitleFontStore private constructor(private val dir: File) {
     private val json = Json { ignoreUnknownKeys = true }
     private val typefaces = ConcurrentHashMap<String, Typeface>()
     private val lineHeights = ConcurrentHashMap<String, Float>()
-    private val mutableFonts = MutableStateFlow(readIndex())
+    private val mutableFonts = MutableStateFlow(migrateLegacyIds(readIndex()))
     val fonts: StateFlow<List<SubtitleFont>> = mutableFonts.asStateFlow()
+
+    /** Maps an id saved before ids were derived from the file to the id the same font has now. */
+    fun currentId(id: String): String = mutableFonts.value.firstOrNull { id in it.legacyIds }?.id ?: id
 
     fun cachedTypeface(id: String): Typeface? = when (id) {
         SubtitleFonts.SERIF -> Typeface.SERIF
@@ -55,10 +71,10 @@ class SubtitleFontStore private constructor(private val dir: File) {
     fun import(fileName: String, bytes: ByteArray): SubtitleFont {
         require(isSupportedSubtitleFont(fileName, bytes))
         val current = mutableFonts.value
-        current.firstOrNull { file(it.id).takeIf(File::isFile)?.readBytes()?.contentEquals(bytes) == true }
-            ?.let { return it }
+        val id = SubtitleFonts.contentId(bytes)
+        current.firstOrNull { it.id == id }?.let { return it }
         val name = fileName.substringBeforeLast('.').trim().take(80).ifBlank { fileName }
-        val font = SubtitleFont("custom-${UUID.randomUUID()}", name)
+        val font = SubtitleFont(id, name)
         write(file(font.id), bytes)
         try {
             requireNotNull(load(font.id))
@@ -79,6 +95,23 @@ class SubtitleFontStore private constructor(private val dir: File) {
         typefaces.remove(id)
         file(id).delete()
         mutableFonts.value = remaining
+    }
+
+    // Random ids made the synced font choice point to a file missing on every other device.
+    private fun migrateLegacyIds(fonts: List<SubtitleFont>): List<SubtitleFont> {
+        if (fonts.all { SubtitleFonts.isContentId(it.id) }) return fonts
+        val migrated = runCatching {
+            fonts.map { font ->
+                if (SubtitleFonts.isContentId(font.id)) return@map font
+                val bytes = file(font.id).readBytes()
+                val id = SubtitleFonts.contentId(bytes)
+                write(file(id), bytes)
+                file(font.id).delete()
+                SubtitleFont(id, font.name, font.legacyIds + font.id)
+            }.distinctBy { it.id }
+        }.getOrElse { return fonts }
+        writeIndex(migrated)
+        return migrated
     }
 
     private fun load(id: String): Typeface? = file(id).takeIf { it.isFile }

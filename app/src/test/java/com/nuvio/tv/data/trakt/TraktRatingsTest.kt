@@ -14,6 +14,7 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktRatingsRequestDto
 import com.nuvio.tv.data.repository.EpisodeMappingEntry
 import com.nuvio.tv.data.repository.TraktAuthService
 import com.nuvio.tv.data.repository.TraktEpisodeMappingService
+import com.nuvio.tv.data.repository.TraktEpisodeResolution
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -102,7 +103,7 @@ class TraktRatingsTest {
 
     @Test
     fun `an anime episode rating is read in addon numbering`() = runBlocking {
-        coEvery { mapping.resolveEpisodeMapping(any(), any(), any(), 2, 1, any()) } returns EpisodeMappingEntry(1, 25)
+        coEvery { mapping.resolveTraktEpisode(any(), any(), any(), 2, 1, any()) } returns TraktEpisodeResolution.Mapped(EpisodeMappingEntry(1, 25))
         val (ratings, repository) = ratings(snapshot(jjkEpisodeRating))
         repository.ensureLoaded()
 
@@ -115,7 +116,7 @@ class TraktRatingsTest {
 
     @Test
     fun `rating an anime episode writes Trakt numbering and applies locally`() = runBlocking {
-        coEvery { mapping.resolveEpisodeMapping(any(), any(), any(), 2, 1, any()) } returns EpisodeMappingEntry(1, 25)
+        coEvery { mapping.resolveTraktEpisode(any(), any(), any(), 2, 1, any()) } returns TraktEpisodeResolution.Mapped(EpisodeMappingEntry(1, 25))
         val body = slot<TraktRatingsRequestDto>()
         coEvery { api.addRatings(any(), capture(body)) } returns Response.success(
             TraktHistoryAddResponseDto(added = TraktHistoryRemoveCountDto(episodes = 1))
@@ -131,6 +132,18 @@ class TraktRatingsTest {
         assertEquals(25, season.episodes.single().number)
         assertEquals(7, season.episodes.single().rating)
         assertEquals(7.0, ratings.rating(jjkEpisode()))
+    }
+
+    @Test
+    fun `an episode whose Trakt numbering is unknown is not rated`() = runBlocking {
+        coEvery { mapping.resolveTraktEpisode(any(), any(), any(), 2, 1, any()) } returns TraktEpisodeResolution.Unavailable
+        val (ratings, repository) = ratings(snapshot())
+        repository.ensureLoaded()
+
+        val result = ratings.rate(1, jjkEpisode(), 7)
+
+        assertFalse(result.isComplete)
+        io.mockk.coVerify(exactly = 0) { api.addRatings(any(), any()) }
     }
 
     @Test
