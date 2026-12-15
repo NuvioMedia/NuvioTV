@@ -94,6 +94,282 @@ jobs:
           # Unrelated upstream tracking tests omit the new TraktAccountDialog onSync argument.
           # Keep the application and Usenet tests untouched; exclude this test only on the runner.
           mv app/src/androidTest/java/com/nuvio/tv/ui/screens/settings/TrackingSettingsOverviewTest.kt "$RUNNER_TEMP/"
+          testdir=app/src/androidTest/java/com/nuvio/tv/ui/screens/settings
+          cat > "$testdir/BackupTvSmokeTest.kt" <<'SMOKETEST'
+          @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class, androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+
+          package com.nuvio.tv.ui.screens.settings
+
+          import android.graphics.Bitmap
+          import android.net.Uri
+          import android.os.SystemClock
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.runtime.remember
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.focus.FocusRequester
+          import androidx.compose.ui.input.key.Key
+          import androidx.compose.ui.semantics.SemanticsActions
+          import androidx.compose.ui.test.*
+          import androidx.compose.ui.test.junit4.createAndroidComposeRule
+          import androidx.compose.ui.unit.dp
+          import androidx.lifecycle.ViewModelProvider
+          import androidx.test.ext.junit.runners.AndroidJUnit4
+          import androidx.test.platform.app.InstrumentationRegistry
+          import com.google.zxing.BinaryBitmap
+          import com.google.zxing.DecodeHintType
+          import com.google.zxing.RGBLuminanceSource
+          import com.google.zxing.common.HybridBinarizer
+          import com.google.zxing.qrcode.QRCodeReader
+          import com.nuvio.tv.MainActivity
+          import com.nuvio.tv.R
+          import com.nuvio.tv.core.usenet.*
+          import com.nuvio.tv.ui.theme.NuvioTheme
+          import java.io.File
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.runner.RunWith
+
+          // Runner-only captures, no app code, activity or test API added to the delivered APK.
+          private val testDevice get() = InstrumentationRegistry.getInstrumentation()
+          internal fun captureTV(name: String) {
+              SystemClock.sleep(500)
+              val context = testDevice.targetContext
+              val folder = File(requireNotNull(context.getExternalFilesDir(null)), "tv-captures")
+              folder.mkdirs()
+              val screenshot = requireNotNull(testDevice.uiAutomation.takeScreenshot())
+              try {
+                  File(folder, "$name.png").outputStream().use {
+                      check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+                  }
+              } finally { screenshot.recycle() }
+          }
+
+          @RunWith(AndroidJUnit4::class)
+          class BackupTvSmokeTest {
+              @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+              private lateinit var model: UsenetSourcesViewModel
+              private fun name(id: Int) = testDevice.targetContext.getString(id)
+              private fun node(id: Int) = compose.onNodeWithText(name(id))
+              private fun waitFor(id: Int) {
+                  compose.waitUntil(30_000) {
+                      compose.onAllNodesWithText(name(id)).fetchSemanticsNodes().isNotEmpty()
+                  }
+                  compose.waitForIdle()
+              }
+              private fun press(id: Int) {
+                  waitFor(id)
+                  val choice = node(id)
+                  choice.performSemanticsAction(SemanticsActions.RequestFocus)
+                  choice.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                  compose.waitForIdle()
+              }
+
+              private fun launchSettings() {
+                  compose.activityRule.scenario.onActivity { activity ->
+                      model = ViewModelProvider(activity)[UsenetSourcesViewModel::class.java]
+                      activity.setContent {
+                          NuvioTheme {
+                              Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(horizontal = 54.dp, vertical = 24.dp)) {
+                                  UsenetSettingsContent(remember { FocusRequester() }, sourcesViewModel = model)
+                              }
+                          }
+                      }
+                  }
+                  compose.waitUntil(30_000) { model.uiState.value.loaded }
+                  compose.waitForIdle()
+              }
+
+              private fun reveal(id: Int) {
+                  compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(name(id)))
+                  node(id).performSemanticsAction(SemanticsActions.RequestFocus)
+                  compose.waitForIdle()
+                  node(id).assertIsFocused()
+              }
+
+              private fun readQr(): Uri {
+                  // Only consume the QR in memory. Do not retain, print or upload an access link.
+                  repeat(30) {
+                      SystemClock.sleep(400)
+                      val screen = testDevice.uiAutomation.takeScreenshot() ?: return@repeat
+                      val result = try {
+                          val w = screen.width
+                          val h = screen.height
+                          val rgb = IntArray(w * h)
+                          screen.getPixels(rgb, 0, w, 0, 0, w, h)
+                          val code = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w, h, rgb)))
+                          runCatching { QRCodeReader().decode(code, mapOf(DecodeHintType.TRY_HARDER to true)).text }.getOrNull()
+                      } finally { screen.recycle() }
+                      if (result != null) {
+                          val uri = Uri.parse(result)
+                          check(uri.path == "/" && uri.port > 0 && uri.fragment?.length == 48)
+                          return uri
+                      }
+                  }
+                  error("Unable to read one-time QR")
+              }
+
+              private fun phone(bytes: ByteArray? = null): ByteArray {
+                  press(R.string.usenet_backup_phone)
+                  val uri = readQr()
+                  val connection = URL("http://127.0.0.1:" + uri.port + "/file").openConnection() as HttpURLConnection
+                  return try {
+                      connection.connectTimeout = 8000
+                      connection.readTimeout = 8000
+                      connection.setRequestProperty("x-nuvio-backup-token", requireNotNull(uri.fragment))
+                      if (bytes != null) {
+                          connection.doOutput = true
+                          connection.requestMethod = "POST"
+                          connection.setRequestProperty("Content-Type", "application/octet-stream")
+                          connection.setFixedLengthStreamingMode(bytes.size)
+                          connection.outputStream.use { it.write(bytes) }
+                      }
+                      check(connection.responseCode == 200)
+                      connection.inputStream.use { it.readBytes() }
+                  } finally { connection.disconnect() }
+              }
+
+              @Test fun remoteBackupRoundTrip() {
+                  launchSettings()
+                  val export = R.string.usenet_backup_export_title
+                  val open = R.string.usenet_backup_import
+                  val settings = R.string.usenet_backup_settings_only
+                  val full = R.string.usenet_backup_include_credentials
+                  val phrase = "samplebackuptest"
+                  val providers = listOf(UsenetProvider(name = "Sample server", host = "news.example.invalid",
+                      username = "demo-login", password = "demo-password"))
+                  val indexers = listOf(UsenetIndexer(name = "Sample indexer", apiUrl = "https://example.invalid",
+                      apiKey = "demo-indexer-key"))
+                  val search = UsenetSourceConfiguration(enabled = true, providers = providers, indexers = indexers, minResolution = 1080)
+                  val playback = UsenetConfiguration(profile = "throughput", readAhead = 128, allowPrivateNetwork = true)
+                  val encrypted = UsenetBackup.export(playback, search, phrase.toCharArray())
+
+                  reveal(export)
+                  captureTV("TV-Settings")
+                  press(export)
+                  waitFor(settings)
+                  node(settings).assertIsFocused()
+                  captureTV("TV-Options")
+                  node(settings).performKeyInput { pressKey(Key.DirectionDown) }
+                  node(full).assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+                  waitFor(R.string.usenet_backup_choose_location)
+                  captureTV("TV-Protect")
+                  press(R.string.action_cancel)
+
+                  reveal(open)
+                  press(open)
+                  waitFor(R.string.usenet_backup_open_from)
+                  captureTV("TV-Transfer")
+                  phone(encrypted)
+                  waitFor(R.string.usenet_backup_unlock)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
+                  press(R.string.usenet_backup_unlock)
+                  waitFor(settings)
+                  node(settings).assertIsFocused()
+                  captureTV("TV-ImportOptions")
+                  press(full)
+                  waitFor(R.string.usenet_backup_import_title)
+                  node(R.string.action_cancel).assertIsFocused()
+                  captureTV("TV-Review")
+                  press(R.string.action_import)
+                  waitFor(R.string.usenet_backup_imported)
+                  captureTV("TV-Success")
+                  press(R.string.action_close)
+                  compose.waitUntil(20_000) { model.uiState.value.configuration.providers == providers }
+                  check(model.uiState.value.configuration.indexers == indexers)
+                  check(!UsenetSettings.read(testDevice.targetContext).allowPrivateNetwork)
+
+                  reveal(export)
+                  press(export)
+                  press(settings)
+                  waitFor(R.string.usenet_backup_save_to)
+                  captureTV("TV-Save")
+                  val plain = phone()
+                  check(!UsenetBackup.isEncrypted(plain))
+                  for (privateValue in listOf("demo-login", "demo-password", "demo-indexer-key", "example.invalid", "Sample server", "Sample indexer")) {
+                      check(!plain.decodeToString().contains(privateValue))
+                  }
+                  waitFor(R.string.usenet_backup_sent)
+                  press(R.string.action_close)
+
+                  reveal(open)
+                  press(open)
+                  phone(plain)
+                  waitFor(R.string.usenet_backup_import_keep_sources)
+                  captureTV("TV-ReviewSettings")
+                  press(R.string.action_import)
+                  waitFor(R.string.usenet_backup_imported)
+                  press(R.string.action_close)
+                  check(model.uiState.value.configuration.providers == providers)
+                  check(model.uiState.value.configuration.indexers == indexers)
+
+                  reveal(export)
+                  press(export)
+                  press(full)
+                  waitFor(R.string.usenet_backup_choose_location)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase)).performTextInput(phrase)
+                  compose.onNodeWithTag(name(R.string.usenet_backup_passphrase_confirm)).performTextInput(phrase)
+                  press(R.string.usenet_backup_choose_location)
+                  val protectedBytes = phone()
+                  check(UsenetBackup.isEncrypted(protectedBytes))
+                  val restored = UsenetBackup.prepare(protectedBytes, phrase.toCharArray(), UsenetConfiguration(), UsenetSourceConfiguration())
+                  check(restored.sources.providers == providers && restored.sources.indexers == indexers)
+                  check(restored.playback.readAhead == 128 && !restored.playback.allowPrivateNetwork)
+                  waitFor(R.string.usenet_backup_sent)
+              }
+          }
+          SMOKETEST
+          cat > "$testdir/DialogTvCaptureTest.kt" <<'CAPTURETEST'
+          package com.nuvio.tv.ui.screens.settings
+
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.runtime.Composable
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.test.junit4.createComposeRule
+          import androidx.test.ext.junit.runners.AndroidJUnit4
+          import com.nuvio.tv.ui.theme.NuvioTheme
+          import org.junit.Rule
+          import org.junit.Test
+          import org.junit.runner.RunWith
+
+          @RunWith(AndroidJUnit4::class)
+          class DialogTvCaptureTest {
+              @get:Rule val compose = createComposeRule()
+
+              private fun capture(name: String, dialog: @Composable () -> Unit) {
+                  compose.setContent {
+                      NuvioTheme {
+                          Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(48.dp)) {
+                              dialog()
+                          }
+                      }
+                  }
+                  compose.waitForIdle()
+                  captureTV(name)
+              }
+
+              @Test fun options() = capture("TV-Dialog-Options") {
+                  UsenetBackupScopeDialog(false, {}, {})
+              }
+
+              @Test fun protect() = capture("TV-Dialog-Protect") {
+                  UsenetPassphraseDialog(true, false, {}, {})
+              }
+
+              @Test fun review() = capture("TV-Dialog-Review") {
+                  UsenetImportDialog(true, 1, 1, true, needsActivation = true, onConfirm = {}, onDismiss = {})
+              }
+          }
+          CAPTURETEST
           ./gradlew :app:assembleFullDebugAndroidTest --max-workers=2 --stacktrace
 
       - name: Upload instrumented tests
@@ -101,5 +377,129 @@ jobs:
         with:
           name: NuvioTV-Usenet-instrumentation
           path: app/build/outputs/apk/androidTest/full/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Run leanback D-pad, storage and transfer tests with a private Android TV emulator
+        timeout-minutes: 18
+        run: |
+          ./gradlew --stop
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          echo "Checking runner Android tools"
+          test -e /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            command -v setfacl >/dev/null || sudo -n apt-get install -y --no-install-recommends acl
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          image='system-images;android-28;android-tv;x86'
+          if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then sdkmanager emulator; fi
+          sdkmanager "$image" > "$RUNNER_TEMP/sdk-manager.log"
+          echo no | avdmanager create avd --name UsenetTv --package "$image" --force > "$RUNNER_TEMP/avd-manager.log"
+          config="$HOME/.android/avd/UsenetTv.avd/config.ini"
+          sed -i -E '/^(hw.lcd.height|hw.lcd.width|hw.lcd.density|hw.initialOrientation|hw.dPad|hw.touchScreen|hw.keyboard|hw.mainKeys|hw.cpu.ncore|hw.ramSize|vm.heapSize|showDeviceFrame)=/d' "$config"
+          cat >> "$config" <<'AVDCONFIG'
+          hw.lcd.width=1280
+          hw.lcd.height=720
+          hw.lcd.density=160
+          hw.initialOrientation=landscape
+          hw.dPad=yes
+          hw.touchScreen=no
+          hw.keyboard=yes
+          hw.mainKeys=yes
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          vm.heapSize=256
+          showDeviceFrame=no
+          AVDCONFIG
+          adb start-server
+          export ANDROID_SERIAL=emulator-5554
+          emulator -avd UsenetTv -ports 5554,5555 -no-window -no-metrics -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-front none -camera-back none -feature -Vulkan -accel on -qemu -nic none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu=$!
+          trap 'timeout 10 adb emu kill >/dev/null 2>&1 || true' EXIT
+          for n in {1..100}; do
+            if ! kill -0 "$emu" 2>/dev/null; then
+              grep -Ei 'fatal|error|kvm|disk space' "$RUNNER_TEMP/emulator.log" | tail -12
+              exit 1
+            fi
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | head -1)" == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r' | head -1)" = 1
+          adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put system screen_off_timeout 86400000'
+          adb shell input keyevent 224
+          adb shell pm list features | grep android.software.leanback
+          adb shell wm size
+          adb shell getprop ro.build.version.sdk
+          adb install -r -t app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          adb install -r -t app/build/outputs/apk/androidTest/full/debug/*.apk
+          component=$(adb shell pm list instrumentation | tr -d '\r' | sed -n 's/^instrumentation:\([^ ]*\) (target=com.nuviodebug.com)/\1/p' | head -1)
+          test -n "$component"
+          echo "Running TV checks"
+          run_group() {
+            local tag="$1" classes="$2" log="$RUNNER_TEMP/$1.log"
+            echo "$tag"
+            timeout 280 adb shell am instrument -w -e class "$classes" "$component" > "$log" 2>&1 || true
+            if grep -q '^OK (' "$log"; then grep '^OK (' "$log"; return 0; fi
+            grep -E 'Tests run:|[Ff]ailures|[[:alnum:]]+Error:|[[:alnum:]]+Exception:|[[:alnum:]]+Failure:|[[:space:]]at com\.nuvio\.tv\..*Test\..*\.kt:[0-9]+|INSTRUMENTATION_FAILED|Process crashed|^Error:' "$log" | sed -E 's#https?://[^ ]+#(URL omitted)#g' | head -20 | cut -c1-168 || true
+            return 1
+          }
+          dest="$RUNNER_TEMP/private-screens"
+          mkdir -p "$dest"
+          errors=0
+          s=com.nuvio.tv.ui.screens.settings
+          u=com.nuvio.tv.core.usenet
+          run_group "Usenet storage and focus" "$u.UsenetBackupStorageTest,$s.UsenetBackupDialogsTest" || errors=1
+          run_group "Real Android TV transfer" "$s.BackupTvSmokeTest" || errors=1
+          run_group "Dialog screenshots" "$s.DialogTvCaptureTest" || errors=1
+          adb pull /sdcard/Android/data/com.nuviodebug.com/files/tv-captures/. "$dest/" >/dev/null
+          python3 - "$dest" "$RUNNER_TEMP/captures.zip" <<'PACK'
+          import sys,pathlib,zipfile,hashlib
+          files=sorted(pathlib.Path(sys.argv[1]).glob('*.png'))
+          assert files
+          with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_STORED) as archive:
+              for f in files:
+                  assert f.name.startswith('TV-') and 0 < f.stat().st_size < 8*1024*1024
+                  archive.write(f, f.name)
+                  print(f.name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
+          PACK
+          cat > "$RUNNER_TEMP/public.crt" <<'PUBLICCERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEIzCCAougAwIBAgIUIiTB7YbDdBK2iAo+fOa7RZGBneIwDQYJKoZIhvcNAQEL
+          BQAwITEfMB0GA1UEAwwWTnV2aW8gVFYgVGVzdCBDYXB0dXJlczAeFw0yNjEyMTUx
+          NjAwNTlaFw0yNjEyMTcxNjAwNTlaMCExHzAdBgNVBAMMFk51dmlvIFRWIFRlc3Qg
+          Q2FwdHVyZXMwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDm4u0vTrBX
+          GDGuHPoGAywakSBjvg4CE8JlXKQ2KHAss/iL2WQPE18S18mLzXXethAaJ71VRjOo
+          Z+P2Fh8bAosoVxNlECaG7zAiUI42CNPmDTUUe+TXKhez33leYMseVrDj18QxEb/V
+          2nXUxfzl4K1WD4jw+jfbSJBODxRIezI87lP+4icmm4CYEJoRgP4wAeL6/cjsxnOn
+          BDiHzI0d4wt189UJacYqpm62D6VgRkMmZGyFN993dsgmo1VJzXtR80vUehOgfZKK
+          NuMeqFVp4hwiiBELyU5VXsb2lZc2b+FOjDoP4UK6pIweiOM1yUmuuQVH2G9IXMsT
+          tW9ELX3W1Tsd6c1Z8cyDx4pSd2TDT4nRlegazEzWW7F5RO9P/k8l6GyF0jFcHI2j
+          4cY2y1nLfurcNRfKW9MsQ8W9qjxkhC+0VRMPQ6fDsPrqAyUmCZFVwSLbuQ3O36D0
+          GNhfSYjbX12B0nowvIam2oHW5OJG1SusYRy/Awzen1PaycBf4CWZ1JMCAwEAAaNT
+          MFEwHQYDVR0OBBYEFG13sdbRAfOKaJT16Fne0rz5zvPXMB8GA1UdIwQYMBaAFG13
+          sdbRAfOKaJT16Fne0rz5zvPXMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQEL
+          BQADggGBAOBTiYJbhYF13PuYhieLE9VyPgIBlSCy1wIktVcWnYsf8kCYH0ghUZjk
+          2wST9VciwjcEeffZqw8v0tVmQcmonbIBopG3xWGe0/ef8b1iUaLeOOLnobKY91Ut
+          ui7/qzc1PNLRcXUAP22QP00ZcMV3CAogE9UpIlzPpSbO+XxysOt9UBI8/qE2qLrx
+          351sGtmNTUSCjv/sudZwhq3l0PODukOnD8aE7L6qH9f5VbLtlL9FKfMOYypDH/3h
+          NBK/w2AVNQtU079GfWMijR1e6p9HOxfPAIiS9Z4i6X9KwVU+jU7GD00RlaAt2vPN
+          sOEHS1dclESlLfpbhVC0Rb0uHI8uNS6xjzCla0UsdzAZaPM9jYxCMB//VBRfr7Sg
+          9ivtFluUBt6IIRFn8dgOYcevndimoatuhQ3nYAG7RCetd42bwirH40KUhynYzTCU
+          pmFn13Ork8b1e2S2mmPGN8R6zEALzt1k8PknPLyGnmuhNCaLRpBKystVthk2pPY5
+          Yhd6rbw8zw==
+          -----END CERTIFICATE-----
+          PUBLICCERT
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/captures.zip" -out "$RUNNER_TEMP/tv-screens.cms" "$RUNNER_TEMP/public.crt"
+          exit "$errors"
+
+      - name: Upload encrypted TV screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTV-Usenet-screens
+          path: ${{ runner.temp }}/tv-screens.cms
+          compression-level: 0
           if-no-files-found: error
           retention-days: 1
