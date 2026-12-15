@@ -6,6 +6,7 @@ import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.LibrarySyncService
+import com.nuvio.tv.core.tracking.LibraryMembershipLookup
 import com.nuvio.tv.core.tracking.TrackingListManager
 import com.nuvio.tv.core.tracking.TrackingLibraryProviderRegistry
 import com.nuvio.tv.core.tracking.TrackingMembershipApplyResult
@@ -61,6 +62,7 @@ class LibraryRepositoryImpl @Inject constructor(
     private val metaRepository: MetaRepository,
     private val trackingProviders: TrackingLibraryProviderRegistry,
     private val profileManager: ProfileManager,
+    private val addonEventDispatcher: AddonEventDispatcher,
 ) : LibraryRepository {
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -153,6 +155,16 @@ class LibraryRepositoryImpl @Inject constructor(
     ) { tabs -> tabs.flatMap { it } }
         .distinctUntilChanged()
 
+    override val membershipLookup: Flow<LibraryMembershipLookup> = sourceMode
+        .flatMapLatest { mode ->
+            val provider = mode.providerId?.let(trackingProviders::provider)
+            provider?.observeMembershipLookup()
+                ?: libraryPreferences.libraryItems.map { items ->
+                    val keys = items.mapTo(HashSet()) { item -> item.type.lowercase() to item.id }
+                    LibraryMembershipLookup { itemId, itemType -> (itemType.lowercase() to itemId) in keys }
+                }
+        }
+
     override fun isInLibrary(itemId: String, itemType: String): Flow<Boolean> {
         return sourceMode.flatMapLatest { mode ->
             val provider = mode.providerId?.let(trackingProviders::provider)
@@ -184,6 +196,13 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun toggleDefault(
+        item: LibraryEntryInput,
+        confirmedRemovalProviders: Set<TrackingProviderId>
+    ): TrackingMembershipApplyResult = withAddonLibraryEvent(item) {
+        toggleDefaultInternal(item, confirmedRemovalProviders)
+    }
+
+    private suspend fun toggleDefaultInternal(
         item: LibraryEntryInput,
         confirmedRemovalProviders: Set<TrackingProviderId>
     ): TrackingMembershipApplyResult {
@@ -254,6 +273,33 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun applyMembershipChanges(
+        item: LibraryEntryInput,
+        changes: ListMembershipChanges,
+        confirmedRemovalProviders: Set<TrackingProviderId>
+    ): TrackingMembershipApplyResult = withAddonLibraryEvent(item) {
+        applyMembershipChangesInternal(item, changes, confirmedRemovalProviders)
+    }
+
+    private suspend inline fun withAddonLibraryEvent(
+        item: LibraryEntryInput,
+        mutation: () -> TrackingMembershipApplyResult
+    ): TrackingMembershipApplyResult {
+        if (!addonEventDispatcher.hasEnabledAddonFor(ADDON_LIBRARY_RESOURCE)) return mutation()
+        val wasInLibrary = isInLibrary(item.itemId, item.itemType).first()
+        val result = mutation()
+        if (result.requiresRemovalConfirmation) return result
+        val isInLibraryNow = isInLibrary(item.itemId, item.itemType).first()
+        if (wasInLibrary != isInLibraryNow) {
+            addonEventDispatcher.library(
+                type = item.itemType,
+                id = item.itemId,
+                action = if (isInLibraryNow) AddonLibraryAction.LIBRARY_ADD else AddonLibraryAction.LIBRARY_REMOVE
+            )
+        }
+        return result
+    }
+
+    private suspend fun applyMembershipChangesInternal(
         item: LibraryEntryInput,
         changes: ListMembershipChanges,
         confirmedRemovalProviders: Set<TrackingProviderId>

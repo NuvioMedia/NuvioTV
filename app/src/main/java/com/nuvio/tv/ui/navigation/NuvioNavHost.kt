@@ -7,6 +7,17 @@ import com.nuvio.tv.ui.components.canStream
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.R
+import com.nuvio.tv.LocalRootContentInset
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
+import com.nuvio.tv.ui.components.BackgroundTrailerLayer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterTransition
@@ -35,6 +46,7 @@ import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
 import com.nuvio.tv.ui.screens.home.HomeScreen
 import com.nuvio.tv.ui.screens.addon.AddonManagerScreen
 import com.nuvio.tv.ui.screens.addon.CatalogOrderScreen
+import com.nuvio.tv.ui.screens.calendar.CalendarScreen
 import com.nuvio.tv.ui.screens.library.LibraryScreen
 import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
@@ -55,6 +67,8 @@ import com.nuvio.tv.ui.screens.settings.TrackingSettingsScreen
 import com.nuvio.tv.ui.screens.settings.TmdbSettingsScreen
 import com.nuvio.tv.ui.screens.stream.StreamScreen
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
+import com.nuvio.tv.ui.screens.home.contentId
+import com.nuvio.tv.ui.screens.home.contentType
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
@@ -66,7 +80,8 @@ import com.nuvio.tv.ui.screens.home.HeroBackdropState
 fun NuvioNavHost(
     navController: NavHostController,
     startDestination: String = Screen.Home.route,
-    hideBuiltInHeaders: Boolean = false
+    hideBuiltInHeaders: Boolean = false,
+    discoverIsRoot: Boolean = false
 ) {
     PlaybackAvailabilityProvider {
         // The NavController keeps its back stack ViewModels in the store of the owner it is
@@ -74,7 +89,27 @@ fun NuvioNavHost(
         val navViewModelStoreOwner = LocalNavViewModelStoreOwner.current
             ?: checkNotNull(LocalViewModelStoreOwner.current)
         CompositionLocalProvider(LocalViewModelStoreOwner provides navViewModelStoreOwner) {
-            PlaybackNavHost(navController, startDestination, hideBuiltInHeaders)
+            Box(modifier = Modifier.fillMaxSize()) {
+                LocalBackgroundTrailerController.current?.let { controller ->
+                    BackgroundTrailerLayer(controller = controller)
+                }
+                PlaybackNavHost(navController, startDestination, hideBuiltInHeaders, discoverIsRoot)
+            }
+        }
+    }
+}
+
+// Root destinations carry the legacy sidebar inset themselves so the NavHost container
+// keeps a constant width while navigating between root and non-root routes.
+private fun NavGraphBuilder.rootComposable(
+    route: String,
+    withInset: Boolean = true,
+    content: @Composable (NavBackStackEntry) -> Unit
+) {
+    composable(route) { backStackEntry ->
+        val inset = if (withInset) LocalRootContentInset.current else 0.dp
+        Box(modifier = Modifier.padding(start = inset)) {
+            content(backStackEntry)
         }
     }
 }
@@ -83,10 +118,19 @@ fun NuvioNavHost(
 private fun PlaybackNavHost(
     navController: NavHostController,
     startDestination: String,
-    hideBuiltInHeaders: Boolean
+    hideBuiltInHeaders: Boolean,
+    discoverIsRoot: Boolean
 ) {
     val playbackAvailability = LocalPlaybackAvailability.current
     val context = LocalContext.current
+    val backgroundTrailerController = LocalBackgroundTrailerController.current
+    fun isLeavingFramedHeroTrailer(): Boolean {
+        val controller = backgroundTrailerController ?: return false
+        return controller.activeRequest?.bounds != null &&
+            controller.isRenderingFor(HOME_HERO_TRAILER_OWNER) &&
+            !controller.isPinned(HOME_HERO_TRAILER_OWNER)
+    }
+
     fun isStreamToPlayer(from: String, to: String): Boolean {
         return from.startsWith("stream/") && to.startsWith("player/")
     }
@@ -138,6 +182,8 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav) {
                 ExitTransition.None
+            } else if (isLeavingFramedHeroTrailer()) {
+                fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium), targetAlpha = 1f)
             } else {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
             }
@@ -192,7 +238,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.Home.route) {
+        rootComposable(Screen.Home.route) {
             fun createContinueWatchingRoute(
                 item: ContinueWatchingItem,
                 manualSelection: Boolean = false,
@@ -256,6 +302,17 @@ private fun PlaybackNavHost(
                         )
                     )
                 },
+                onContinueWatchingDetails = { item ->
+                    val episode = (item as? ContinueWatchingItem.NextUp)?.info
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = item.contentId(),
+                            itemType = item.contentType(),
+                            heroBackdropUrl = HeroBackdropState.consumeAndClear(),
+                            entryEpisodeFocus = episode?.let { DetailEntryEpisodeFocus(it.videoId, it.season, it.episode) }
+                        )
+                    )
+                },
                 onContinueWatchingClick = onContinueWatchingClick@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
@@ -310,12 +367,31 @@ private fun PlaybackNavHost(
                     nullable = true
                     defaultValue = null
                 },
+                navArgument("returnFocusAllowSeasonAdvance") {
+                    type = NavType.BoolType
+                    defaultValue = true
+                },
                 navArgument("returnToHomeOnBack") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = "false"
                 },
                 navArgument("heroBackdropUrl") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("entryVideoId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("entrySeason") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("entryEpisode") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -347,16 +423,27 @@ private fun PlaybackNavHost(
             val returnFocusEpisode by savedState.getStateFlow(
                 "returnFocusEpisode", detailArgs?.getString("returnFocusEpisode")?.toIntOrNull()
             ).collectAsState()
+            val returnFocusAllowSeasonAdvance by savedState.getStateFlow(
+                "returnFocusAllowSeasonAdvance",
+                detailArgs?.getBoolean("returnFocusAllowSeasonAdvance", true) ?: true
+            ).collectAsState()
             val heroRestoreToken by savedState.getStateFlow(
                 "heroRestoreToken", 0
             ).collectAsState()
             val heroBackdropUrl = detailArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() }
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
+            val entryEpisodeFocus = DetailEntryEpisodeFocus.fromRouteArgs(
+                videoId = detailArgs?.getString("entryVideoId"),
+                season = detailArgs?.getString("entrySeason"),
+                episode = detailArgs?.getString("entryEpisode")
+            )
             DetailChildHost(parentNavController = navController) { childNav ->
             MetaDetailsScreen(
+                entryEpisodeFocus = entryEpisodeFocus,
                 returnFocusSeason = returnFocusSeason,
                 returnFocusEpisode = returnFocusEpisode,
+                returnFocusAllowSeasonAdvance = returnFocusAllowSeasonAdvance,
                 heroRestoreToken = heroRestoreToken,
                 heroBackdropUrl = heroBackdropUrl,
                 playOnLoad = playOnLoad,
@@ -364,6 +451,7 @@ private fun PlaybackNavHost(
                 onReturnFocusConsumed = {
                     savedState["returnFocusSeason"] = null
                     savedState["returnFocusEpisode"] = null
+                    savedState["returnFocusAllowSeasonAdvance"] = true
                 },
                 onBackPress = {
                     if (returnToHomeOnBack) {
@@ -470,7 +558,10 @@ private fun PlaybackNavHost(
             arguments = listOf(
                 navArgument("videoId") { type = NavType.StringType },
                 navArgument("contentType") { type = NavType.StringType },
-                navArgument("title") { type = NavType.StringType },
+                navArgument("title") {
+                    type = NavType.StringType
+                    nullable = true
+                },
                 navArgument("poster") {
                     type = NavType.StringType
                     nullable = true
@@ -588,6 +679,7 @@ private fun PlaybackNavHost(
                         if (detailEntry != null) {
                             detailEntry.savedStateHandle["returnFocusSeason"] = season
                             detailEntry.savedStateHandle["returnFocusEpisode"] = episode
+                            detailEntry.savedStateHandle["returnFocusAllowSeasonAdvance"] = false
                             navController.popBackStack(Screen.Detail.route, inclusive = false)
                         } else {
                             navController.navigate(
@@ -597,6 +689,7 @@ private fun PlaybackNavHost(
                                     addonBaseUrl = null,
                                     returnFocusSeason = season,
                                     returnFocusEpisode = episode,
+                                    returnFocusAllowSeasonAdvance = false,
                                     returnToHomeOnBack = returnToHomeOnBack,
                                     heroBackdropUrl = streamArgs?.getString("backdrop")
                                 )
@@ -646,7 +739,10 @@ private fun PlaybackNavHost(
                                 sources = playbackInfo.sources,
                                 contentLanguage = playbackInfo.contentLanguage,
                                 profileId = playbackInfo.profileId,
-                                audioDelayMs = playbackInfo.audioDelayMs
+                                audioDelayMs = playbackInfo.audioDelayMs,
+                                audioDelayLanguage = playbackInfo.audioDelayLanguage,
+                                clearKeys = playbackInfo.clearKeys,
+                                streamType = playbackInfo.streamType
                             )
                         )
                     }
@@ -688,7 +784,11 @@ private fun PlaybackNavHost(
                                 sources = playbackInfo.sources,
                                 contentLanguage = playbackInfo.contentLanguage,
                                 profileId = playbackInfo.profileId,
-                                audioDelayMs = playbackInfo.audioDelayMs
+                                audioDelayMs = playbackInfo.audioDelayMs,
+                                audioDelayLanguage = playbackInfo.audioDelayLanguage,
+                                clearKeys = playbackInfo.clearKeys,
+                                fromLinkCache = playbackInfo.fromLinkCache,
+                                streamType = playbackInfo.streamType
                             )
                         ) {
                             popUpTo(Screen.Stream.route) { inclusive = true }
@@ -702,7 +802,10 @@ private fun PlaybackNavHost(
             route = Screen.Player.route,
             arguments = listOf(
                 navArgument("streamUrl") { type = NavType.StringType },
-                navArgument("title") { type = NavType.StringType },
+                navArgument("title") {
+                    type = NavType.StringType
+                    nullable = true
+                },
                 navArgument("streamName") {
                     type = NavType.StringType
                     nullable = true
@@ -778,6 +881,16 @@ private fun PlaybackNavHost(
                     nullable = true
                     defaultValue = "false"
                 },
+                navArgument("fromLinkCache") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "false"
+                },
+                navArgument("streamType") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
                 navArgument("returnToDetailOnBack") {
                     type = NavType.StringType
                     nullable = true
@@ -844,6 +957,16 @@ private fun PlaybackNavHost(
                     defaultValue = null
                 },
                 navArgument("audioDelayMs") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("audioDelayLanguage") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("clearKeys") {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
@@ -920,6 +1043,7 @@ private fun PlaybackNavHost(
                         if (detailEntry != null) {
                             detailEntry.savedStateHandle["returnFocusSeason"] = focusSeason
                             detailEntry.savedStateHandle["returnFocusEpisode"] = focusEpisode
+                            detailEntry.savedStateHandle["returnFocusAllowSeasonAdvance"] = playbackCompleted
                             navController.popBackStack(Screen.Detail.route, inclusive = false)
                         } else {
                             navController.navigate(
@@ -929,6 +1053,7 @@ private fun PlaybackNavHost(
                                     addonBaseUrl = null,
                                     returnFocusSeason = focusSeason,
                                     returnFocusEpisode = focusEpisode,
+                                    returnFocusAllowSeasonAdvance = playbackCompleted,
                                     returnToHomeOnBack = returnToHomeOnBack,
                                     heroBackdropUrl = args?.getString("backdrop")
                                 )
@@ -947,6 +1072,21 @@ private fun PlaybackNavHost(
                             // autoplay moved to next episode — skip Stream, go to detail
                             if (returnToDetailOnBack && contentType.equals("series", ignoreCase = true) && contentId.isNotBlank()) {
                                 returnToDetail()
+                            } else if (
+                                navController.previousBackStackEntry?.destination?.route
+                                    ?.startsWith("stream/") == true
+                            ) {
+                                // Binge group reuse keeps the first episode's manual Stream screen
+                                // below the player; drop it like the autoplay path does
+                                navController.popBackStack(Screen.Stream.route, inclusive = true)
+                                navController.currentBackStackEntry
+                                    ?.takeIf { it.destination.route?.startsWith("detail/") == true }
+                                    ?.savedStateHandle
+                                    ?.let { state ->
+                                        state["returnFocusSeason"] = focusSeason
+                                        state["returnFocusEpisode"] = focusEpisode
+                                        state["returnFocusAllowSeasonAdvance"] = playbackCompleted
+                                    }
                             } else {
                                 navController.popBackStack()
                             }
@@ -1031,6 +1171,7 @@ private fun PlaybackNavHost(
                             if (detailEntry != null) {
                                 detailEntry.savedStateHandle["returnFocusSeason"] = null
                                 detailEntry.savedStateHandle["returnFocusEpisode"] = null
+                                detailEntry.savedStateHandle["returnFocusAllowSeasonAdvance"] = true
                                 val token = (detailEntry.savedStateHandle.get<Int>("heroRestoreToken") ?: 0) + 1
                                 detailEntry.savedStateHandle["heroRestoreToken"] = token
                                 navController.popBackStack(Screen.Detail.route, inclusive = false)
@@ -1078,6 +1219,7 @@ private fun PlaybackNavHost(
                                 if (detailEntry != null) {
                                     detailEntry.savedStateHandle["returnFocusSeason"] = focusSeason
                                     detailEntry.savedStateHandle["returnFocusEpisode"] = focusEpisode
+                                    detailEntry.savedStateHandle["returnFocusAllowSeasonAdvance"] = true
                                     navController.popBackStack(Screen.Detail.route, inclusive = false)
                                 } else {
                                     navController.navigate(
@@ -1162,7 +1304,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.Search.route) { backStackEntry ->
+        rootComposable(Screen.Search.route) { backStackEntry ->
             val searchViewModel: com.nuvio.tv.ui.screens.search.SearchViewModel =
                 androidx.hilt.navigation.compose.hiltViewModel(backStackEntry)
             SearchScreen(
@@ -1187,7 +1329,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.Discover.route) {
+        rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
             DiscoverScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
@@ -1204,7 +1346,24 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.Library.route) {
+        rootComposable(Screen.Calendar.route) {
+            CalendarScreen(
+                showBuiltInHeader = !hideBuiltInHeaders,
+                onEpisodeClick = { info ->
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = info.contentId,
+                            itemType = info.contentType,
+                            returnFocusSeason = info.season,
+                            returnFocusEpisode = info.episode,
+                            returnFocusAllowSeasonAdvance = false
+                        )
+                    )
+                }
+            )
+        }
+
+        rootComposable(Screen.Library.route) {
             LibraryScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
@@ -1237,11 +1396,13 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.Settings.route) {
+        rootComposable(Screen.Settings.route) {
             SettingsScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
                 onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
+                onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
+                onNavigateToCollections = { navController.navigate(Screen.Collections.route) },
                 onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
                 onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
                 onNavigateToSupportersContributors = {
@@ -1331,9 +1492,7 @@ private fun PlaybackNavHost(
         composable(Screen.AddonManager.route) {
             AddonManagerScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
-                onBackPress = { navController.popBackStack() },
-                onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
-                onNavigateToCollections = { navController.navigate(Screen.Collections.route) }
+                onBackPress = { navController.popBackStack() }
             )
         }
 

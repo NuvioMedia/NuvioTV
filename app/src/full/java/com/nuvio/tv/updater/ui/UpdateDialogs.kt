@@ -2,11 +2,15 @@
 
 package com.nuvio.tv.updater.ui
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -35,6 +40,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
@@ -48,6 +54,7 @@ import com.mikepenz.markdown.m3.markdownTypography
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.screens.settings.SettingsDialogActionButton
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.updater.model.AppUpdate
 import kotlinx.coroutines.launch
@@ -136,6 +143,90 @@ internal fun UpdateReleaseNotesDialog(
                     h3 = MaterialTheme.typography.bodyLarge.copy(color = NuvioTheme.colors.TextPrimary)
                 )
             )
+        }
+    }
+}
+
+// Shown before the first optimized install since the setting was turned on: the app closes and can't be opened until
+// the install finishes, which looks like a crash to anyone who did not expect it.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun UpdateOptimizedInstallDialog(
+    onInstall: () -> Unit,
+    onUseSystemInstaller: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val installFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        installFocusRequester.requestFocusAfterFrames()
+    }
+
+    // Android 9 lets the new version open itself after the install; later versions block it.
+    val message = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        R.string.update_optimized_install_message_reopens
+    } else {
+        R.string.update_optimized_install_message
+    }
+
+    // Wider than the platform default so the text needs fewer lines, but never wider than the screen.
+    val width = minOf(600.dp, LocalConfiguration.current.screenWidthDp.dp - NuvioTheme.spacing.xxxl)
+
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.update_optimized_install_title),
+        width = width,
+        usePlatformDefaultWidth = false
+    ) {
+        val scroll = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        // The dialog is capped to the screen height. With a large system text size on a small screen the text can be
+        // taller than that: it then scrolls in its own area, so the buttons always stay on screen. The focus stays on
+        // the buttons and up and down scroll the text while there is more to read; a focusable text would open
+        // scrolled away from its start (TV scrolls a focused item to a pivot).
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val step = scroll.viewportSize * 0.6f
+                    val delta = when (event.key) {
+                        Key.DirectionDown -> if (scroll.canScrollForward) step else return@onPreviewKeyEvent false
+                        Key.DirectionUp -> if (scroll.canScrollBackward) -step else return@onPreviewKeyEvent false
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    scope.launch { scroll.animateScrollBy(delta) }
+                    true
+                },
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+        ) {
+            Text(
+                text = stringResource(message),
+                style = MaterialTheme.typography.bodyLarge,
+                color = NuvioTheme.colors.TextPrimary,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(scroll)
+            )
+
+            // The settings dialog buttons, in their order and alignment. The first label is long, so on a narrow dialog
+            // it moves above the other instead of being cut off.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+            ) {
+                SettingsDialogActionButton(
+                    text = stringResource(R.string.update_use_system_installer),
+                    onClick = onUseSystemInstaller
+                )
+                SettingsDialogActionButton(
+                    text = stringResource(R.string.update_install),
+                    onClick = onInstall,
+                    primary = true,
+                    modifier = Modifier.focusRequester(installFocusRequester)
+                )
+            }
         }
     }
 }

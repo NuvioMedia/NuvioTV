@@ -51,6 +51,7 @@
 - [ ] This PR does not bundle unrelated refactors, cleanups, formatting, or drive-by changes.
 - [ ] This PR includes a linked issue, reproduction steps, and testing notes if it is a bug fix.
 - [ ] I listed the testing performed below.
+- [ ] If this PR changes playback, a device-specific fix is gated to the affected devices, or a change for all devices was tested on at least two devices with different SoCs.
 
 > Feature work and larger changes require a linked, approved feature request. Cosmetic-only UI changes and unrelated work will be closed without review.
 
@@ -61,6 +62,15 @@
 ## Testing
 
 <!-- What you tested and how. Include relevant devices/emulators, commands, and manual flows. For docs or localization-only changes, describe the content checks performed. -->
+
+## Playback devices
+
+<!-- Required if this PR changes playback: decoders, renderers, video surfaces, audio output, buffering, player threads, startup, frame rate matching, tunneling, or passthrough. Otherwise write: Not a playback change. -->
+<!-- Device-specific fix: name the gate (decoder, SoC, or model). Change for all devices: list at least two devices with different SoCs. See CONTRIBUTING.md. -->
+<!-- List each device in a table:
+| Device | SoC | Android | Decoder | Result |
+| --- | --- | --- | --- | --- |
+-->
 
 ## Screenshots / Video
 

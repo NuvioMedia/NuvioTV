@@ -12,7 +12,8 @@ data class SeriesGraphEpisodeRatingDto(
     @field:Json(name = "episode_number") val episodeNumber: Int? = null,
     @field:Json(name = "vote_average") val voteAverage: Double? = null,
     @field:Json(name = "name") val name: String? = null,
-    @field:Json(name = "tconst") val tconst: String? = null
+    @field:Json(name = "tconst") val tconst: String? = null,
+    @field:Json(name = "air_date") val airDate: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -24,12 +25,5 @@ interface SeriesGraphApi {
     @GET("api/shows/{tmdbId}/season-ratings")
     suspend fun getSeasonRatings(
         @Path("tmdbId") tmdbId: Int
-    ): Response<List<SeriesGraphSeasonRatingsDto>>
-}
-
-interface ImdbTapframeApi {
-    @GET("api/shows/{imdbId}/season-ratings")
-    suspend fun getSeasonRatings(
-        @Path("imdbId") imdbId: String
     ): Response<List<SeriesGraphSeasonRatingsDto>>
 }

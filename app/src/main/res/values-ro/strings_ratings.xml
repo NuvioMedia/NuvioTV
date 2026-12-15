@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rating_rate">Acordă o notă</string>
+    <string name="rating_your_rating">Nota ta</string>
+    <string name="rating_rate_episode">Notează episodul</string>
+    <string name="rating_rated">Notat %1$s/10</string>
+    <string name="rating_value">%1$s din 10</string>
+    <string name="rating_syncs_to">Se sincronizează cu %1$s</string>
+    <string name="rating_saved">Notă salvată</string>
+    <string name="rating_removed">Notă eliminată</string>
+    <string name="rating_failed">Nu s-a putut actualiza nota pe %1$s</string>
+    <string name="rating_remove">Elimină</string>
+    <string name="tracking_ratings_title">Note</string>
+    <string name="tracking_ratings_subtitle">Unde sunt salvate și de unde sunt afișate notele tale</string>
+    <string name="tracking_ratings_dialog_subtitle">Acordă note titlurilor direct din pagina de detalii. Notele tale sunt salvate și afișate din serviciul ales.</string>
+    <string name="tracking_ratings_off_description">Ascunde butonul de notare.</string>
+    <string name="tracking_ratings_simkl_description">Acordă note filmelor și serialelor. Dacă notezi un titlu care nu este în listele tale Simkl, acesta va fi adăugat automat.</string>
+    <string name="tracking_ratings_mdblist_description">Acordă note filmelor, serialelor și episoadelor.</string>
+</resources>

@@ -1,11 +1,14 @@
 package com.nuvio.tv.core.player
 
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.core.usenet.BuiltInUsenetService
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamDebridCacheState
+import com.nuvio.tv.domain.model.indexOfPluginBingeMatch
+import com.nuvio.tv.domain.model.scraperIdFromPluginBingeGroup
 
 object StreamAutoPlaySelector {
     fun orderAddonStreams(
@@ -30,14 +33,19 @@ object StreamAutoPlaySelector {
             it.streams.any { stream -> stream.isDirectDebrid() }
         }
         if (installedOrder.isEmpty()) return directDebridEntries + remainingEntries
-        val (addonEntries, pluginEntries) = remainingEntries.partition { it.addonName in addonRankByName }
-        val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(it.addonName) }
+        fun orderName(group: AddonStreams): String =
+            if (group.streams.isNotEmpty() && group.streams.all { it.builtInUsenetRank != null }) {
+                BuiltInUsenetService.GROUP_NAME
+            } else group.addonName
+        val (addonEntries, pluginEntries) = remainingEntries.partition { orderName(it) in addonRankByName }
+        val orderedAddons = addonEntries.sortedBy { addonRankByName.getValue(orderName(it)) }
         return directDebridEntries + orderedAddons + pluginEntries
     }
 
     private fun isPlayable(stream: Stream): Boolean {
-        // External URL streams (e.g. error pages, web links) are not playable.
-        if (stream.isExternal()) return false
+        // External URL streams (e.g. error pages, web links) are not playable,
+        // except nuvio:// links, which open a page inside Nuvio.
+        if (stream.isExternal()) return stream.externalUrl?.startsWith("nuvio://", ignoreCase = true) == true
         if (stream.serverTarget != null) return true
         // Streams with a direct URL are always playable regardless of debrid cache status.
         if (stream.getStreamUrl() != null) return true
@@ -50,12 +58,47 @@ object StreamAutoPlaySelector {
         }
         return stream.isTorrent() ||
             stream.isDirectDebrid() ||
+            stream.isUsenet() ||
             // A YouTube id is resolved to a playable URL on the device when the stream is played.
             // Builds without in-app YouTube playback open the watch page instead, an external link.
-            (AppFeaturePolicy.inAppTrailerPlaybackEnabled && stream.youTubeIdToResolve() != null)
+            (AppFeaturePolicy.youTubeTrailerPlaybackEnabled && stream.youTubeIdToResolve() != null)
     }
 
+    /**
+     * Exact binge group for addons. For a local plugin, the stream whose identity tokens
+     * still match after the next episode's own shared words are removed.
+     * Only playable streams are considered, matching the autoplay selector.
+     */
+    fun selectBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+        if (targetBingeGroup.isBlank()) return null
+        val playableStreams = streams.filter { !it.isExternal() && isPlayable(it) }
+        if (playableStreams.isEmpty()) return null
 
+        val exact = playableStreams.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
+        if (exact != null) return exact
+        if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
+
+        val index = indexOfPluginBingeMatch(
+            targetBingeGroup,
+            playableStreams.map { it.behaviorHints?.bingeGroup }
+        )
+        return index?.let { playableStreams[it] }
+    }
+
+    /**
+     * Filename and info-hash binge matches run as soon as a stream arrives, before a
+     * torrent's debrid check finishes. Addon groups stay an exact string and are not
+     * required to be playable yet. Plugin groups fall back to identity tokens, and
+     * that fallback only considers streams that are already playable.
+     */
+    fun selectEarlyBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
+        if (targetBingeGroup.isBlank()) return null
+        val visible = streams.filter { !it.isExternal() }
+        val exact = visible.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
+        if (exact != null) return exact
+        if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
+        return selectBingeGroupMatch(visible, targetBingeGroup)
+    }
 
     fun selectAutoPlayStream(
         streams: List<Stream>,
@@ -77,34 +120,33 @@ object StreamAutoPlaySelector {
             source
         }
 
+        // Built-in Usenet is a source the user set up like an addon, not a plugin.
+        fun sourceName(stream: Stream) =
+            if (stream.builtInUsenetRank != null) BuiltInUsenetService.GROUP_NAME else stream.addonName
+        fun isAddonStream(stream: Stream) =
+            sourceName(stream) in installedAddonNames || sourceName(stream) == BuiltInUsenetService.GROUP_NAME
         val sourceScopedStreams = when (effectiveSource) {
             StreamAutoPlaySource.ALL_SOURCES -> streams
-            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || it.addonName in installedAddonNames }
-            StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { it.addonName !in installedAddonNames }
+            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
+            StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
         }
         val candidateStreams = sourceScopedStreams.filter { stream ->
-            val isAddonStream = stream.addonName in installedAddonNames
             if (stream.serverTarget != null) {
                 true
-            } else if (isAddonStream) {
-                selectedAddons.isEmpty() || stream.addonName in selectedAddons
+            } else if (isAddonStream(stream)) {
+                selectedAddons.isEmpty() || sourceName(stream) in selectedAddons
             } else {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
             }
         }
-        if (candidateStreams.isEmpty()) return null
-
         // Binge group matching takes priority over mode and source filters — even in MANUAL mode,
         // a persisted binge group should auto-play without showing the picker.
         // Search ALL streams, not just candidateStreams, since binge group reuse should
-        // not be limited by autoplay source/addon selection filters.
+        // not be limited by autoplay source/addon selection filters. An installed-addons-only
+        // filter would otherwise drop a plugin result set and open the sidebar.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = streams.firstOrNull { stream ->
-                !stream.isExternal() &&
-                    stream.behaviorHints?.bingeGroup == targetBingeGroup &&
-                    isPlayable(stream)
-            }
+            val bingeGroupMatch = selectBingeGroupMatch(streams, targetBingeGroup)
             if (bingeGroupMatch != null) return bingeGroupMatch
             // When bingeGroupOnly is set (MANUAL mode with only binge-group
             // preference enabled), don't fall back to a non-matching stream —
@@ -114,6 +156,8 @@ object StreamAutoPlaySelector {
 
         if (bingeGroupOnly) return null
 
+        if (candidateStreams.isEmpty()) return null
+
         if (mode == StreamAutoPlayMode.MANUAL) return null
 
         return when (mode) {
@@ -121,7 +165,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
- 
+
                 // Try to compile the user regex
                 val userRegex = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
                 if (userRegex == null) return null
@@ -136,7 +180,9 @@ object StreamAutoPlaySelector {
                     .toList()
 
                 val excludeRegex = if (exclusionWords.isNotEmpty()) {
-                    Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
+                    runCatching {
+                        Regex("\\b(${exclusionWords.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
+                    }.getOrNull()
                 } else null
 
                 // 1. Build list of ALL regex‑matching streams

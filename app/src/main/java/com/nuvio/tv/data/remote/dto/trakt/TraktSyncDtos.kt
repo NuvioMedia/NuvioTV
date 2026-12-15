@@ -7,13 +7,64 @@ import com.squareup.moshi.JsonClass
 data class TraktLastActivitiesResponseDto(
     @Json(name = "all") val all: String? = null,
     @Json(name = "movies") val movies: TraktLastActivitiesMediaDto? = null,
-    @Json(name = "episodes") val episodes: TraktLastActivitiesMediaDto? = null
+    @Json(name = "episodes") val episodes: TraktLastActivitiesMediaDto? = null,
+    @Json(name = "shows") val shows: TraktLastActivitiesShowsDto? = null,
+    @Json(name = "watchlist") val watchlist: TraktLastActivitiesUpdatedDto? = null,
+    @Json(name = "lists") val lists: TraktLastActivitiesUpdatedDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktLastActivitiesUpdatedDto(
+    @Json(name = "updated_at") val updatedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktLastActivitiesShowsDto(
+    @Json(name = "rated_at") val ratedAt: String? = null,
+    @Json(name = "hidden_at") val hiddenAt: String? = null,
+    @Json(name = "dropped_at") val droppedAt: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class TraktLastActivitiesMediaDto(
     @Json(name = "watched_at") val watchedAt: String? = null,
-    @Json(name = "paused_at") val pausedAt: String? = null
+    @Json(name = "paused_at") val pausedAt: String? = null,
+    @Json(name = "rated_at") val ratedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktRatingItemDto(
+    @Json(name = "rated_at") val ratedAt: String? = null,
+    @Json(name = "rating") val rating: Int? = null,
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "movie") val movie: TraktMovieDto? = null,
+    @Json(name = "show") val show: TraktShowDto? = null,
+    @Json(name = "episode") val episode: TraktEpisodeDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktRatingsRequestDto(
+    @Json(name = "movies") val movies: List<TraktRatingMediaDto>? = null,
+    @Json(name = "shows") val shows: List<TraktRatingMediaDto>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktRatingMediaDto(
+    @Json(name = "ids") val ids: TraktIdsDto,
+    @Json(name = "rating") val rating: Int? = null,
+    @Json(name = "seasons") val seasons: List<TraktRatingSeasonDto>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktRatingSeasonDto(
+    @Json(name = "number") val number: Int,
+    @Json(name = "episodes") val episodes: List<TraktRatingEpisodeDto>
+)
+
+@JsonClass(generateAdapter = true)
+data class TraktRatingEpisodeDto(
+    @Json(name = "number") val number: Int,
+    @Json(name = "rating") val rating: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -40,6 +91,7 @@ data class TraktWatchedShowItemDto(
     @Json(name = "plays") val plays: Int? = null,
     @Json(name = "last_watched_at") val lastWatchedAt: String? = null,
     @Json(name = "last_updated_at") val lastUpdatedAt: String? = null,
+    @Json(name = "reset_at") val resetAt: String? = null,
     @Json(name = "show") val show: TraktShowDto? = null,
     @Json(name = "seasons") val seasons: List<TraktWatchedShowSeasonDto>? = null
 )

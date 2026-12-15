@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.trailer
 
 import android.util.Log
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.player.TrailerVideoPolicy
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
@@ -88,6 +89,7 @@ class TrailerService(
         type: String? = null,
         ignoreUseTrailersGate: Boolean = false
     ): TrailerPlaybackSource? = withContext(Dispatchers.IO) {
+        if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return@withContext null
         // Read the TMDB settings once and reuse for both the "Disable Trailers"
         // gate and the trailer language lookup below. The gate respects the
         // user's "Disable Trailers in TMDB Enrichment" toggle: the TMDB path
@@ -262,6 +264,7 @@ class TrailerService(
         title: String? = null,
         year: String? = null
     ): TrailerPlaybackSource? = withContext(Dispatchers.IO) {
+        if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return@withContext null
         try {
             val maxHeight = maxTrailerVideoHeight()
             val youtubeKey = extractYouTubeVideoId(youtubeUrl)
@@ -271,14 +274,14 @@ class TrailerService(
 
             getValidCachedYoutubeSource(sourceCacheKey)?.let { cached ->
                 Log.d(TAG, "YouTube cache hit for key=${obfuscateYoutubeKey(youtubeKey.orEmpty())}")
-                return@withContext cached
+                return@withContext cached.copy(youtubeKey = youtubeKey)
             }
 
             resolveYouTubeSourceOnce(sourceCacheKey) {
                 // Re-check: another caller may have just finished this video.
                 getValidCachedYoutubeSource(sourceCacheKey)
                     ?: resolveYouTubeSource(youtubeUrl, sourceCacheKey, maxHeight, title, year)
-            }
+            }?.copy(youtubeKey = youtubeKey)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

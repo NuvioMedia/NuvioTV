@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.mapper
 
+import com.nuvio.tv.data.remote.dto.AppExtrasDto
 import com.nuvio.tv.data.remote.dto.MetaDto
 import com.nuvio.tv.data.remote.dto.MetaLinkDto
 import com.nuvio.tv.data.remote.dto.VideoDto
@@ -18,6 +19,7 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         .ifEmpty { writerMembers.map { it.name } }
     val castList = coerceStringList(cast).ifEmpty { castMembers.map { it.name } }
     val trailersList = mapTrailers(trailers, trailerStreams)
+    val videoList = videos?.map { it.toDomain(episodeLabel) } ?: emptyList()
 
     return Meta(
         id = id,
@@ -42,7 +44,7 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         writer = writersList,
         cast = castList,
         castMembers = directorMembers + writerMembers + castMembers,
-        videos = videos?.map { it.toDomain(episodeLabel) } ?: emptyList(),
+        videos = videoList,
         productionCompanies = emptyList(),
         networks = emptyList(),
         ageRating = listOf(
@@ -56,6 +58,7 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         language = language,
         links = links?.mapNotNull { it.toDomain() } ?: emptyList(),
         trailerYtIds = trailersList.mapNotNull { it.ytId }.distinct(),
+        trailerUrls = trailersList.mapNotNull { it.url }.distinct(),
         rawPosterUrl = rawPosterUrl,
         behaviorHints = mapBehaviorHints(behaviorHints),
         trailers = trailersList,
@@ -65,7 +68,8 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         hasLandscapePoster = hasLandscapePoster,
         hasLogo = hasLogo,
         hasLinks = hasLinks,
-        hasVideos = hasVideos
+        hasVideos = hasVideos,
+        seasonPosters = mapSeasonPosters(appExtras, videoList)
     )
 }
 
@@ -81,8 +85,23 @@ fun VideoDto.toDomain(episodeLabel: String = "Episode"): Video {
         overview = overview ?: description,
         runtime = parseEpisodeRuntimeMinutes(runtime),
         rating = rating?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
-        available = available
+        available = available,
+        seasonPoster = (seasonPoster ?: seasonPosterPath)?.trim()?.takeIf { it.isNotBlank() },
+        imdbId = (imdbId as? String)?.trim()?.takeIf { IMDB_ID.matches(it) },
+        imdbSeason = jsonInt(imdbSeason),
+        imdbEpisode = jsonInt(imdbEpisode)
     )
+}
+
+private val IMDB_ID = Regex("tt\\d+")
+private val RUNTIME_HOURS = Regex("(\\d+)\\s*h")
+private val RUNTIME_MINUTES = Regex("(\\d+)\\s*m(?:in)?")
+
+/** A whole number sent as a number or as text; null otherwise. */
+private fun jsonInt(value: Any?): Int? = when (value) {
+    is Number -> value.toDouble().takeIf { it % 1.0 == 0.0 && it >= 0.0 && it <= Int.MAX_VALUE }?.toInt()
+    is String -> value.trim().toIntOrNull()?.takeIf { it >= 0 }
+    else -> null
 }
 
 fun MetaLinkDto.toDomain(): MetaLink? {
@@ -95,10 +114,49 @@ fun MetaLinkDto.toDomain(): MetaLink? {
     }
 }
 
+private fun mapSeasonPosters(appExtras: AppExtrasDto?, videos: List<Video>): Map<Int, String> {
+    val keyed = parseKeyedSeasonPosters(appExtras?.seasonPosters)
+        .ifEmpty { parseKeyedSeasonPosters(appExtras?.seasonPosterByNumber) }
+    if (keyed.isNotEmpty()) return keyed
+
+    val posters = appExtras?.seasonPosters as? List<*> ?: return emptyMap()
+    val seasons = videos
+        .mapNotNull { it.season }
+        .filter { it >= 0 }
+        .distinct()
+        .sorted()
+    val positiveSeasons = seasons.filter { it > 0 }
+    val posterSeasons = when {
+        seasons.size == posters.size -> seasons
+        positiveSeasons.size == posters.size -> positiveSeasons
+        positiveSeasons.isNotEmpty() &&
+            posters.size == positiveSeasons.size + 1 &&
+            posters.first() == null -> listOf(0) + positiveSeasons
+        else -> List(posters.size) { index -> index + 1 }
+    }
+    return posters.mapIndexedNotNull { index, element ->
+        (element as? String)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { posterSeasons[index] to it }
+    }.toMap()
+}
+
+private fun parseKeyedSeasonPosters(value: Any?): Map<Int, String> {
+    val posters = value as? Map<*, *> ?: return emptyMap()
+    return posters.entries.mapNotNull { (key, poster) ->
+        val season = key?.toString()?.trim()?.toIntOrNull() ?: return@mapNotNull null
+        (poster as? String)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { season to it }
+    }.toMap()
+}
+
 private fun parseEpisodeRuntimeMinutes(runtime: String?): Int? {
     val normalized = runtime?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
-    val hourMatch = "(\\d+)\\s*h".toRegex().find(normalized)
-    val minuteMatch = "(\\d+)\\s*m(?:in)?".toRegex().find(normalized)
+    val hourMatch = RUNTIME_HOURS.find(normalized)
+    val minuteMatch = RUNTIME_MINUTES.find(normalized)
     val hours = hourMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
     val minutes = minuteMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
     if (hours != null || minutes != null) {

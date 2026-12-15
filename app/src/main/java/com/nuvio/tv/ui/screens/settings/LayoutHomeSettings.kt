@@ -30,6 +30,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -141,6 +145,14 @@ internal fun LayoutHomeContentSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
+    if (uiState.selectedLayout == HomeLayout.MODERN) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_poster_labels),
+            subtitle = stringResource(R.string.layout_modern_poster_labels_sub),
+            checked = uiState.modernPosterLabelsEnabled,
+            onToggle = { onEvent(LayoutSettingsEvent.SetModernPosterLabelsEnabled(!uiState.modernPosterLabelsEnabled)) }
+        )
+    }
     if (uiState.selectedLayout != HomeLayout.MODERN) {
         SettingsToggleRow(
             title = stringResource(R.string.layout_poster_labels),
@@ -186,6 +198,21 @@ internal fun LayoutHomeContentSection(
             onEvent(LayoutSettingsEvent.SetHomeImdbRatingsVisibility(visibility))
         }
     )
+    // Grid only shows descriptions in the hero carousel, Classic also in expanded cards.
+    if (
+        uiState.selectedLayout == HomeLayout.MODERN ||
+        uiState.heroSectionEnabled ||
+        (uiState.selectedLayout == HomeLayout.CLASSIC && uiState.focusedPosterBackdropExpandEnabled)
+    ) {
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_hero_description_auto_scroll),
+            subtitle = stringResource(R.string.layout_hero_description_auto_scroll_sub),
+            checked = uiState.heroDescriptionAutoScrollEnabled,
+            onToggle = {
+                onEvent(LayoutSettingsEvent.SetHeroDescriptionAutoScrollEnabled(!uiState.heroDescriptionAutoScrollEnabled))
+            }
+        )
+    }
 }
 
 @Composable
@@ -227,6 +254,12 @@ internal fun LayoutSidebarSection(
         rememberedLocation = uiState.lastNonOffDiscoverLocation,
         onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
     )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_hide_calendar),
+        subtitle = stringResource(R.string.layout_hide_calendar_sub),
+        checked = uiState.hideCalendar,
+        onToggle = { onEvent(LayoutSettingsEvent.SetHideCalendar(!uiState.hideCalendar)) }
+    )
 }
 
 @Composable
@@ -241,12 +274,17 @@ private fun LayoutCard(
 
     Card(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { state ->
-            val nowFocused = state.isFocused
-            if (isFocused != nowFocused) {
-                isFocused = nowFocused
+        modifier = modifier
+            .onFocusChanged { state ->
+                val nowFocused = state.isFocused
+                if (isFocused != nowFocused) {
+                    isFocused = nowFocused
+                }
             }
-        },
+            .semantics {
+                role = Role.RadioButton
+                this.selected = isSelected
+            },
         colors = CardDefaults.colors(
             containerColor = NuvioTheme.colors.Background,
             focusedContainerColor = NuvioTheme.colors.Background
@@ -300,7 +338,7 @@ private fun LayoutCard(
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.cd_selected),
+                        contentDescription = null,
                         tint = NuvioTheme.colors.FocusRing,
                         modifier = Modifier
                             .size(NuvioTheme.spacing.lg)
@@ -332,7 +370,8 @@ private fun CatalogChip(
         modifier = modifier,
         label = catalogInfo.name,
         selected = isSelected,
-        onClick = onClick
+        onClick = onClick,
+        multiSelect = true
     )
 }
 

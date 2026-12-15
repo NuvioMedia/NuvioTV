@@ -92,6 +92,12 @@ jobs:
               }
             }
 
+            // Not in `required` so PRs opened with the older template still pass.
+            const playbackDevices = cleanedContent("Playback devices");
+            if (playbackDevices !== null && playbackDevices.length < 4) {
+              empty.push("Playback devices");
+            }
+
             const prTypeContent = sectionContent("PR type") || "";
             const prTypeChecked = checkedLines(prTypeContent);
             if (sectionContent("PR type") !== null && prTypeChecked.length !== 1) {

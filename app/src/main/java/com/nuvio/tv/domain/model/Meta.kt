@@ -32,6 +32,7 @@ data class Meta(
     val language: String?,
     val links: List<MetaLink>,
     val trailerYtIds: List<String> = emptyList(),
+    val trailerUrls: List<String> = emptyList(),
     val imdbId: String? = null,
     val slug: String? = null,
     val released: String? = null,
@@ -45,7 +46,8 @@ data class Meta(
     val hasLandscapePoster: Boolean? = null,
     val hasLogo: Boolean? = null,
     val hasLinks: Boolean? = null,
-    val hasVideos: Boolean? = null
+    val hasVideos: Boolean? = null,
+    val seasonPosters: Map<Int, String> = emptyMap()
 ) {
     val apiType: String
         get() = type.toApiString(rawType)
@@ -60,6 +62,18 @@ data class Meta(
      */
     fun watchableEpisodes(): List<Video> = videos.watchableEpisodes()
 }
+
+/**
+ * Whether this title is marked watched as a whole, like a movie, instead of per episode: movies
+ * always are, and so is any other type that is not a show (an add-on's "youtube", say) when it
+ * has no episode list.
+ */
+fun Meta.isWatchedAsOneItem(): Boolean =
+    apiType.equals("movie", ignoreCase = true) || (!isSeriesLikeType(apiType) && videos.isEmpty())
+
+fun Meta.isSeriesWithWatchableEpisodes(): Boolean =
+    isSeriesLikeType(apiType) &&
+        watchableEpisodes().isNotEmpty()
 
 fun List<Video>.watchableEpisodes(): List<Video> {
     val candidates = filter {
@@ -198,7 +212,15 @@ data class Video(
     val runtime: Int? = null, // episode runtime in minutes
     /** Per-episode rating supplied by the addon, when it provides one. */
     val rating: Double? = null,
-    val available: Boolean? = null
+    val available: Boolean? = null,
+    val seasonPoster: String? = null,
+    /**
+     * The episode on IMDb, when the addon numbers it its own way (anime catalogs restart each
+     * season or count on past a thousand): its IMDb id, season and episode.
+     */
+    val imdbId: String? = null,
+    val imdbSeason: Int? = null,
+    val imdbEpisode: Int? = null
 )
 
 @Immutable
@@ -220,8 +242,13 @@ data class MetaTrailer(
     val type: String? = null,
     val name: String? = null,
     val ytId: String? = null,
-    val lang: String? = null
-)
+    val lang: String? = null,
+    val url: String? = null,
+    val thumbnail: String? = null
+) {
+    val playbackKey: String?
+        get() = ytId?.trim()?.takeIf(String::isNotBlank) ?: url?.trim()?.takeIf(String::isNotBlank)
+}
 
 @Immutable
 data class MetaReleaseDateCountry(

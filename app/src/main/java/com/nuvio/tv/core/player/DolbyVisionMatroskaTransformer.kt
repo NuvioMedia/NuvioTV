@@ -30,9 +30,23 @@ internal class DolbyVisionMatroskaTransformer(
     private val config: DolbyVisionConversionConfig,
     private val stripRpuOnly: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
+    private val zeroDoviLevel5: Boolean = false,
+    private val zeroLevel5Rpu: (sample: ByteArray, offset: Int, len: Int) -> Int = DoviBridge::zeroDoviLevel5NonAllocating,
+    private val rpuOutputBuffer: () -> ByteArray = { DoviBridge.rpuOutBuffer },
+    private val canInspectRpu: () -> Boolean = DoviBridge::isInspectionAvailable,
+    private val inspectRpu: (sample: ByteArray, offset: Int, len: Int) -> DolbyVisionRpuMetadata? = DoviBridge::inspectRpu,
+    private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = DolbyVisionConversionStats::recordRpuMetadata,
+    private val onBlSignalCompatibilityDetected: (Int) -> Unit = DolbyVisionConversionStats::recordBlSignalCompatibilityId,
+    private val statsGeneration: Long? = null,
 ) : MatroskaExtractor.DolbyVisionSampleTransformer {
 
     private var lastTransformedLength = 0
+    private var rpuInspectionFinalized = false
+    private var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
+    private var rpuInspectAttempts = 0
+    private var melSamplesSeen = 0
+    private var blSignalCompatibilityRecorded = false
+    private var rpuInspectSamplesChecked = 0
 
     // Reused across samples; grows to the largest frame once.
     private val scratch = ExposedByteArrayOutputStream(64 * 1024)
@@ -75,20 +89,51 @@ internal class DolbyVisionMatroskaTransformer(
         dolbyVisionConfigBytes: ByteArray?
     ): ByteArray? {
         if (blockAdditionalData == null) return null
+        // Inspect the source RPU before any conversion or stripping mutates/drops it.
+        inspectRpuNalOnce(blockAdditionalData, 0, blockAdditionalData.size, dolbyVisionConfigBytes)
         if (stripRpuOnly) return ByteArray(0)
         val profile = resolveProfile(null, dolbyVisionConfigBytes)
-        if (!config.shouldConvert(profile)) return null
-        // Single conversion site for BlockAdditional RPUs; transformHevcSample appends as-is.
-        return convertRpuNal(blockAdditionalData, config.conversionMode(profile))
+        if (config.shouldConvert(profile)) {
+            // Single conversion site for BlockAdditional RPUs; transformHevcSample appends as-is.
+            return convertRpuNal(blockAdditionalData, config.conversionMode(profile))
+        }
+        if (zeroDoviLevel5) {
+            return zeroRpuLevel5Nal(blockAdditionalData)
+        }
+        return null
     }
+
+    override fun needsDolbyVisionRpuInspection(): Boolean =
+        !rpuInspectionFinalized && rpuInspectAttempts < RPU_INSPECT_SAMPLE_LIMIT && canInspectRpu()
+
+    override fun onDolbyVisionRpuNal(
+        rpuNalData: ByteArray,
+        dolbyVisionConfigBytes: ByteArray?
+    ): Boolean = inspectRpuNalOnce(rpuNalData, 0, rpuNalData.size, dolbyVisionConfigBytes)
 
     override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?): Boolean {
         if (stripHdr10PlusSei) return true
-        val isDv = codecs?.startsWith("dv", ignoreCase = true) == true ||
-                (dolbyVisionConfigBytes != null && dolbyVisionConfigBytes.isNotEmpty())
+        val isDv = isHevcDolbyVision(codecs, dolbyVisionConfigBytes)
         if (stripRpuOnly) return isDv
+        if (zeroDoviLevel5 && isDv) return true
         val profile = resolveProfile(codecs, dolbyVisionConfigBytes)
         return config.shouldConvert(profile)
+    }
+
+    private fun isHevcDolbyVision(codecs: String?, dolbyVisionConfigBytes: ByteArray?): Boolean {
+        val lower = codecs?.trim()?.lowercase()
+        if (lower != null && (
+                lower.startsWith("dav1.") ||
+                lower.startsWith("av01.") ||
+                lower.startsWith("dvav.") ||
+                lower.startsWith("dva1.")
+            )
+        ) {
+            return false
+        }
+        return lower?.startsWith("dvhe.") == true ||
+            lower?.startsWith("dvh1.") == true ||
+            (dolbyVisionConfigBytes != null && dolbyVisionConfigBytes.isNotEmpty())
     }
 
     override fun onHevcSample(
@@ -113,9 +158,22 @@ internal class DolbyVisionMatroskaTransformer(
 
         lastTransformedLength = sampleLength
 
+        if (!rpuInspectionFinalized && rpuInspectAttempts < RPU_INSPECT_SAMPLE_LIMIT && canInspectRpu()) {
+            inspectFirstRpuInLengthDelimitedSample(
+                sample = sample,
+                sampleLength = sampleLength,
+                nalUnitLengthFieldLength = nalUnitLengthFieldLength,
+                configBytes = dolbyVisionConfigBytes
+            )
+        }
+
         if (stripRpuOnly) {
             if (profile == 5) {
                 if (!shouldStripDv5Rpu(sample, sampleLength, nalUnitLengthFieldLength)) {
+                    if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {
+                        val sanitized = finishScratch()
+                        return stripHdr10PlusIfEnabled(sanitized, lastTransformedLength, nalUnitLengthFieldLength) ?: sanitized
+                    }
                     return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
                 }
             }
@@ -130,11 +188,12 @@ internal class DolbyVisionMatroskaTransformer(
             return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
         }
 
-        if (!config.shouldConvert(profile)) {
-            return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
-        }
-
-        if (profile == 5 && !config.convertDv5Rpu) {
+        val shouldConvertSample = config.shouldConvert(profile) && !(profile == 5 && !config.convertDv5Rpu)
+        if (!shouldConvertSample) {
+            if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {
+                val sanitized = finishScratch()
+                return stripHdr10PlusIfEnabled(sanitized, lastTransformedLength, nalUnitLengthFieldLength) ?: sanitized
+            }
             return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
         }
 
@@ -166,19 +225,32 @@ internal class DolbyVisionMatroskaTransformer(
         return scratch.backingArray()
     }
 
+    private val av1StripOut = ExposedByteArrayOutputStream(256 * 1024)
+
+    override fun transformAv1Sample(sample: ByteArray, sampleLength: Int): ByteArray? {
+        if (!stripHdr10PlusSei) return null
+        av1StripOut.reset()
+        val written = Av1Hdr10PlusStripper.stripHdr10PlusObus(sample, sampleLength, av1StripOut)
+        if (written < 0) return null
+        lastTransformedLength = written
+        return av1StripOut.backingArray()
+    }
+
     override fun onDolbyVisionCodecString(
         codecs: String?,
         dolbyVisionConfigBytes: ByteArray?
     ): String? {
+        recordBlSignalCompatibilityOnce(dolbyVisionConfigBytes)
         if (stripRpuOnly) {
             return null
         }
         val profile = resolveProfile(codecs, dolbyVisionConfigBytes)
         if (!config.shouldConvert(profile)) return null
-        DolbyVisionConversionStats.recordSourceProfile(profile)
+        DolbyVisionConversionStats.recordSourceProfile(profile, statsGeneration)
+        DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile), statsGeneration)
         val normalized = normalizeDolbyVisionCodecString(codecs)
         return if (normalized != null && normalized != codecs) {
-            DolbyVisionConversionStats.recordCodecStringRewrite()
+            DolbyVisionConversionStats.recordCodecStringRewrite(statsGeneration)
             normalized
         } else {
             null
@@ -206,20 +278,143 @@ internal class DolbyVisionMatroskaTransformer(
 
     // ── Conversion + NAL helpers ──
 
+    private fun recordBlSignalCompatibilityOnce(configBytes: ByteArray?) {
+        if (blSignalCompatibilityRecorded) return
+        val id = DolbyVisionRpuMetadata.parseBlSignalCompatibilityId(configBytes) ?: return
+        blSignalCompatibilityRecorded = true
+        onBlSignalCompatibilityDetected(id)
+    }
+
+    private fun inspectRpuNalOnce(
+        data: ByteArray,
+        offset: Int,
+        len: Int,
+        configBytes: ByteArray?
+    ): Boolean {
+        recordBlSignalCompatibilityOnce(configBytes)
+        if (rpuInspectionFinalized) return true
+        if (rpuInspectAttempts >= RPU_INSPECT_SAMPLE_LIMIT || !canInspectRpu()) return false
+        rpuInspectAttempts++
+        val metadata = inspectRpu(data, offset, len) ?: return false
+
+        val previous = detectedRpuMetadata
+        val upgraded = previous == null ||
+            (previous.enhancementLayer != DolbyVisionEnhancementLayer.FEL &&
+                metadata.enhancementLayer == DolbyVisionEnhancementLayer.FEL) ||
+            (previous.cmVersion == null && metadata.cmVersion != null)
+        if (upgraded) {
+            detectedRpuMetadata = metadata
+            onRpuMetadataDetected(metadata)
+        }
+
+        val isMelCandidate = metadata.profile == 7 &&
+            metadata.enhancementLayer == DolbyVisionEnhancementLayer.MEL
+        if (isMelCandidate) {
+            melSamplesSeen++
+            if (melSamplesSeen >= MEL_CONFIRM_SAMPLE_LIMIT) {
+                rpuInspectionFinalized = true
+                return true
+            }
+            return false
+        }
+
+        rpuInspectionFinalized = true
+        return true
+    }
+
+    private fun inspectFirstRpuInLengthDelimitedSample(
+        sample: ByteArray,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int,
+        configBytes: ByteArray?
+    ) {
+        if (rpuInspectionFinalized || rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) return
+        if (nalUnitLengthFieldLength !in 1..4) return
+        rpuInspectSamplesChecked++
+        var offset = 0
+        while (offset + nalUnitLengthFieldLength <= sampleLength) {
+            val nalSize = readLengthField(sample, offset, nalUnitLengthFieldLength)
+            if (nalSize < 0) return
+            offset += nalUnitLengthFieldLength
+            if (nalSize > sampleLength - offset) return
+            if (nalSize >= 2 && nalUnitTypeAt(sample, offset) == NAL_TYPE_UNSPEC62) {
+                inspectRpuNalOnce(sample, offset, nalSize, configBytes)
+                return
+            }
+            offset += nalSize
+        }
+    }
+
     private fun convertRpuNal(nal: ByteArray, primaryMode: Int): ByteArray? {
-        val outLen = DoviBridge.convertDv7RpuToDv81NonAllocating(nal, 0, nal.size, primaryMode)
+        val outLen = DoviBridge.convertDv7RpuToDv81NonAllocating(
+            nal, 0, nal.size, primaryMode, zeroLevel5 = zeroDoviLevel5
+        )
         if (outLen > 0) {
-            DolbyVisionConversionStats.recordConversionMode(primaryMode)
+            DolbyVisionConversionStats.recordConversionMode(primaryMode, statsGeneration)
             return DoviBridge.rpuOutBuffer.copyOfRange(0, outLen)
         }
         if (config.allowMode2Fallback && primaryMode == 2) {
-            val fallbackLen = DoviBridge.convertDv7RpuToDv81NonAllocating(nal, 0, nal.size, 1)
+            val fallbackLen = DoviBridge.convertDv7RpuToDv81NonAllocating(
+                nal, 0, nal.size, 1, zeroLevel5 = zeroDoviLevel5
+            )
             if (fallbackLen > 0) {
-                DolbyVisionConversionStats.recordConversionMode(1)
+                DolbyVisionConversionStats.recordConversionMode(1, statsGeneration)
                 return DoviBridge.rpuOutBuffer.copyOfRange(0, fallbackLen)
             }
         }
         return null
+    }
+
+    private fun zeroRpuLevel5Nal(nal: ByteArray): ByteArray? {
+        val outLen = zeroLevel5Rpu(nal, 0, nal.size)
+        return if (outLen > 0) rpuOutputBuffer().copyOfRange(0, outLen) else null
+    }
+
+    /**
+     * Rewrites only UNSPEC 62 RPU NALs that carry non-zero Dolby Vision Level 5 offsets,
+     * leaving all other NALs (including enhancement layer NALs on native DV7) untouched.
+     * Avoids copying into [scratch] unless at least one RPU NAL is actually modified.
+     */
+    private fun zeroLevel5InMp4HevcSampleInto(
+        sample: ByteArray,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int
+    ): Boolean {
+        if (nalUnitLengthFieldLength !in 1..4) return false
+        var offset = 0
+        var changed = false
+        val out = scratch
+        while (offset + nalUnitLengthFieldLength <= sampleLength) {
+            val nalFieldStart = offset
+            val nalSize = readLengthField(sample, offset, nalUnitLengthFieldLength)
+            if (nalSize < 0) return false
+            offset += nalUnitLengthFieldLength
+            if (offset + nalSize > sampleLength) return false
+            val nalType = if (nalSize >= 1) nalUnitTypeAt(sample, offset) else -1
+            if (nalType == NAL_TYPE_UNSPEC62) {
+                val outLen = zeroLevel5Rpu(sample, offset, nalSize)
+                if (outLen > 0) {
+                    if (!changed) {
+                        out.reset()
+                        if (nalFieldStart > 0) {
+                            out.write(sample, 0, nalFieldStart)
+                        }
+                        changed = true
+                    }
+                    if (!writeLengthField(out, outLen, nalUnitLengthFieldLength)) return false
+                    out.write(rpuOutputBuffer(), 0, outLen)
+                } else if (changed) {
+                    if (!writeLengthField(out, nalSize, nalUnitLengthFieldLength)) return false
+                    out.write(sample, offset, nalSize)
+                }
+            } else if (changed) {
+                if (!writeLengthField(out, nalSize, nalUnitLengthFieldLength)) return false
+                out.write(sample, offset, nalSize)
+            }
+            offset += nalSize
+        }
+        if (offset != sampleLength || !changed) return false
+        return out.size() > 0
     }
 
     private fun rewriteMp4HevcSampleInto(
@@ -247,7 +442,9 @@ internal class DolbyVisionMatroskaTransformer(
                 nalType == NAL_TYPE_UNSPEC63 -> changed = true
                 // RPU NAL: convert directly from sample buffer without JVM allocations
                 nalType == NAL_TYPE_UNSPEC62 -> {
-                    val outLen = DoviBridge.convertDv7RpuToDv81NonAllocating(sample, offset, nalSize, mode)
+                    val outLen = DoviBridge.convertDv7RpuToDv81NonAllocating(
+                        sample, offset, nalSize, mode, zeroLevel5 = zeroDoviLevel5
+                    )
                     if (outLen > 0) {
                         changed = true
                         if (!writeLengthField(out, outLen, nalUnitLengthFieldLength)) return false
@@ -396,5 +593,9 @@ internal class DolbyVisionMatroskaTransformer(
         const val NAL_TYPE_UNSPEC62 = 62
         const val NAL_TYPE_UNSPEC63 = 63
         const val DV5_DETECTION_SAMPLE_LIMIT = 15
+        const val RPU_INSPECT_SAMPLE_LIMIT = 5
+        // Sample up to 3 leading frames when Profile 7 initially looks like MEL so
+        // FEL titles with a minimal/black leading frame still upgrade to FEL.
+        const val MEL_CONFIRM_SAMPLE_LIMIT = 3
     }
 }

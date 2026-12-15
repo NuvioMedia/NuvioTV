@@ -129,7 +129,7 @@ internal fun DetailChildHost(
                 content(childNav)
             }
         }
-        if (overlayVisible) {
+        if (overlayVisible && !showingChild) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -208,6 +208,10 @@ internal fun DetailChildHost(
                             nullable = true
                             defaultValue = null
                         },
+                        navArgument("returnFocusAllowSeasonAdvance") {
+                            type = NavType.BoolType
+                            defaultValue = true
+                        },
                         navArgument("returnToHomeOnBack") {
                             type = NavType.StringType
                             nullable = true
@@ -231,7 +235,6 @@ internal fun DetailChildHost(
                     )
                 ) { nestedEntry ->
                     val nestedArgs = nestedEntry.arguments
-                    Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                     MetaDetailsScreen(
                         viewModel = hiltViewModel(nestedEntry),
                         heroBackdropUrl = nestedArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() },
@@ -270,7 +273,6 @@ internal fun DetailChildHost(
                             )
                         }
                     )
-                    }
                 }
             }
         }
@@ -310,6 +312,7 @@ private fun NavBackStackEntry.toSavedChildRoute(): String? {
                 addonBaseUrl = args.getString("addonBaseUrl")?.takeIf { it.isNotBlank() },
                 returnFocusSeason = args.getString("returnFocusSeason")?.toIntOrNull(),
                 returnFocusEpisode = args.getString("returnFocusEpisode")?.toIntOrNull(),
+                returnFocusAllowSeasonAdvance = args.getBoolean("returnFocusAllowSeasonAdvance", true),
                 returnToHomeOnBack = args.getString("returnToHomeOnBack")?.toBooleanStrictOrNull() == true,
                 heroBackdropUrl = args.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() },
                 playOnLoad = args.getString("playOnLoad")?.toBooleanStrictOrNull() == true,

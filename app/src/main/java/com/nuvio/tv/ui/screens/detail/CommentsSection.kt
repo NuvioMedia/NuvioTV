@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.AnimatedContent
@@ -64,6 +65,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.LayoutDirection
@@ -127,7 +133,7 @@ fun CommentsSection(
     windowResetKey: String? = null
 ) {
     val cardShape = RoundedCornerShape(NuvioTheme.radii.xl)
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isRtl = isRtlLayout()
     val firstItemFocusRequester = remember { FocusRequester() }
     val internalTitleModeFocusRequester = remember { FocusRequester() }
     val internalEpisodeModeFocusRequester = remember { FocusRequester() }
@@ -501,6 +507,10 @@ private fun CommentModeButton(
                 if (rightFocusRequester != null) {
                     right = rightFocusRequester
                 }
+            }
+            .semantics {
+                role = Role.Tab
+                this.selected = selected
             },
         colors = ButtonDefaults.colors(
             containerColor = if (selected) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundCard,
@@ -685,7 +695,10 @@ private fun EpisodeCommentPickerDialog(
                         }
                         Button(
                             onClick = { onSeasonSelected(seasonNumber) },
-                            modifier = seasonModifier,
+                            modifier = seasonModifier.semantics {
+                                role = Role.Tab
+                                selected = seasonNumber == season
+                            },
                             colors = ButtonDefaults.colors(
                                 containerColor = if (seasonNumber == season) {
                                     NuvioTheme.colors.Secondary
@@ -767,6 +780,12 @@ fun CommentOverlay(
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
     val mainContentFocusRequester = remember { FocusRequester() }
+    // In RTL the sequence runs right-to-left like the comment row it was opened from:
+    // Left means next, Right means previous, and the slide animation follows the same side.
+    val isRtl = isRtlLayout()
+    val previousKey = if (isRtl) Key.DirectionRight else Key.DirectionLeft
+    val nextKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
+    val slideSign = if (isRtl) -1 else 1
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -790,7 +809,7 @@ fun CommentOverlay(
                         false
                     } else {
                         when (event.key) {
-                            Key.DirectionLeft -> {
+                            previousKey -> {
                                 if (canNavigatePrevious) {
                                     onPrevious()
                                     true
@@ -798,7 +817,7 @@ fun CommentOverlay(
                                     false
                                 }
                             }
-                            Key.DirectionRight -> {
+                            nextKey -> {
                                 if (canNavigateNext) {
                                     if (!isLoadingNext) onNext()
                                     true
@@ -817,12 +836,12 @@ fun CommentOverlay(
                 transitionSpec = {
                     when {
                         transitionDirection > 0 -> {
-                            slideInHorizontally(initialOffsetX = { it / 5 }) + fadeIn() togetherWith
-                                slideOutHorizontally(targetOffsetX = { -it / 5 }) + fadeOut()
+                            slideInHorizontally(initialOffsetX = { slideSign * it / 5 }) + fadeIn() togetherWith
+                                slideOutHorizontally(targetOffsetX = { -slideSign * it / 5 }) + fadeOut()
                         }
                         transitionDirection < 0 -> {
-                            slideInHorizontally(initialOffsetX = { -it / 5 }) + fadeIn() togetherWith
-                                slideOutHorizontally(targetOffsetX = { it / 5 }) + fadeOut()
+                            slideInHorizontally(initialOffsetX = { -slideSign * it / 5 }) + fadeIn() togetherWith
+                                slideOutHorizontally(targetOffsetX = { slideSign * it / 5 }) + fadeOut()
                         }
                         else -> fadeIn() togetherWith fadeOut()
                     }
@@ -849,6 +868,9 @@ fun CommentOverlay(
                     .padding(top = 6.dp, end = NuvioTheme.spacing.xs)
                     .focusRequester(primaryFocusRequester)
                     .focusable()
+                    // The node itself has no text: it is the Trakt wordmark plus the
+                    // "click back to close" hint, so merge those two children into its name.
+                    .semantics(mergeDescendants = true) { }
                     .focusProperties {
                         down = mainContentFocusRequester
                     },
@@ -953,6 +975,9 @@ private fun CommentOverlayContent(
                     .verticalScroll(commentScrollState)
                     .focusRequester(mainContentFocusRequester)
                     .focusable()
+                    // The scrollable body captures D-pad scrolling, so it needs the comment text
+                    // as its name rather than being an unnamed focus stop.
+                    .semantics { contentDescription = commentText }
                     .focusProperties {
                         up = primaryFocusRequester
                     }

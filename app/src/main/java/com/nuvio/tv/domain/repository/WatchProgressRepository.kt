@@ -3,6 +3,8 @@ package com.nuvio.tv.domain.repository
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -64,9 +66,27 @@ interface WatchProgressRepository {
     fun observeNextUpSeeds(): Flow<List<WatchProgress>>
 
     /**
+     * Emits true once the active tracking progress provider has resolved (either authenticated
+     * remote provider or confirmed local fallback).
+     */
+    val progressProviderResolved: StateFlow<Boolean>
+        get() = MutableStateFlow(true)
+
+    /**
      * Emits true when the remote progress source has completed its initial load.
      */
     fun observeRemoteProgressLoaded(): Flow<Boolean>
+
+    /**
+     * Emits true while [profileId] is the active profile, the active progress provider is the one
+     * [profileId]'s own settings resolve to, and that provider has completed its initial load (at once
+     * when they resolve to none: the progress is then [profileId]'s local progress).
+     *
+     * Unlike [progressProviderResolved] and [observeRemoteProgressLoaded], it never ends on another
+     * profile's provider, e.g. the default profile's before the active profile is resolved, or the
+     * previous profile's right after a switch. False while another profile is active.
+     */
+    fun observeRemoteProgressLoaded(profileId: Int): Flow<Boolean>
 
     /**
      * Emits immediate optimistic updates that should patch Continue Watching
@@ -126,7 +146,11 @@ interface WatchProgressRepository {
     /**
      * Save or update multiple watch progress entries in a single batch.
      */
-    suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean = true)
+    suspend fun saveProgressBatch(
+        progressList: List<WatchProgress>,
+        syncRemote: Boolean = true,
+        profileId: Int? = null
+    )
     
     suspend fun removeProgress(contentId: String, season: Int? = null, episode: Int? = null)
 
@@ -179,4 +203,14 @@ interface WatchProgressRepository {
         videoId: String?,
         profileId: Int
     ): String = normalizeParentContentId(parentContentId, videoId)
+
+    /**
+     * The completion threshold a progress row past the app's own bar carries, as the fraction
+     * [WatchProgress] reads, when the progress source counts a watch only from a higher point.
+     * Null keeps the app's own bar.
+     *
+     * A player asks before it decides whether a stop finished the item, so an item the source keeps
+     * as a pause is not marked watched here, where only the source's data shows.
+     */
+    suspend fun sourceCompletionThreshold(contentEndPercent: Double?): Float? = null
 }

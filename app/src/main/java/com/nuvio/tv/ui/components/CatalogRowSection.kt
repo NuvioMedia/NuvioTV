@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -94,6 +97,7 @@ fun CatalogRowSection(
     focusedPosterBackdropExpandDelaySeconds: Int = 3,
     focusedPosterBackdropTrailerEnabled: Boolean = false,
     focusedPosterBackdropTrailerMuted: Boolean = true,
+    descriptionAutoScrollEnabled: Boolean = false,
     trailerPreviewUrls: Map<String, String> = emptyMap(),
     trailerPreviewAudioUrls: Map<String, String> = emptyMap(),
     onRequestTrailerPreview: (MetaPreview) -> Unit = {},
@@ -391,7 +395,7 @@ fun CatalogRowSection(
                 key = { index, item ->
                     rowItemFocusKey(index, item)
                 },
-                contentType = { _, item -> item.apiType } // Group items by apiType for better recycling
+                contentType = { _, _ -> "catalog_card" } // All cards share the same composable tree for reuse
             ) { index, item ->
                 val isEntryTarget by remember(entryFocusRequester, index) {
                     derivedStateOf {
@@ -423,6 +427,21 @@ fun CatalogRowSection(
                     }
                 }
 
+                val trailerPreviewUrl = if (focusedPosterBackdropTrailerEnabled) {
+                    remember(item.id, trailerPreviewUrls) {
+                        derivedStateOf { trailerPreviewUrls[item.id] }
+                    }.value
+                } else {
+                    null
+                }
+                val trailerPreviewAudioUrl = if (focusedPosterBackdropTrailerEnabled) {
+                    remember(item.id, trailerPreviewAudioUrls) {
+                        derivedStateOf { trailerPreviewAudioUrls[item.id] }
+                    }.value
+                } else {
+                    null
+                }
+
                 ContentCard(
                     item = item,
                     posterCardStyle = posterCardStyle,
@@ -433,8 +452,9 @@ fun CatalogRowSection(
                     focusedPosterBackdropExpandDelaySeconds = focusedPosterBackdropExpandDelaySeconds,
                     focusedPosterBackdropTrailerEnabled = focusedPosterBackdropTrailerEnabled,
                     focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
-                    trailerPreviewUrl = trailerPreviewUrls[item.id],
-                    trailerPreviewAudioUrl = trailerPreviewAudioUrls[item.id],
+                    descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
+                    trailerPreviewUrl = trailerPreviewUrl,
+                    trailerPreviewAudioUrl = trailerPreviewAudioUrl,
                     onRequestTrailerPreview = latestOnRequestTrailerPreview,
                     isWatched = latestIsItemWatched(item),
                     onFocus = onFocusStable,
@@ -465,7 +485,8 @@ fun CatalogRowSection(
                         modifier = Modifier
                             .width(loadingCardWidth)
                             .height(loadingCardHeight)
-                            .focusProperties { canFocus = false },
+                              .clearAndSetSemantics {}
+                              .focusProperties { canFocus = false },
                         shape = CardDefaults.shape(shape = seeAllCardShape),
                         colors = CardDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
@@ -530,7 +551,7 @@ fun CatalogRowSection(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = seeAllLabel ?: stringResource(R.string.action_see_all),
+                                    contentDescription = null,
                                     modifier = Modifier.size(NuvioTheme.spacing.xxl),
                                     tint = NuvioTheme.colors.TextSecondary
                                 )

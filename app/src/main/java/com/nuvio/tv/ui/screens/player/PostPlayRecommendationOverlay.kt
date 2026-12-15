@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.util.isRtlLayout
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedContent
@@ -108,6 +109,7 @@ fun PostPlayRecommendationOverlay(
     playFocusRequester: FocusRequester,
     playerWindowFocusRequester: FocusRequester,
     onBack: () -> Unit,
+    onForceExit: () -> Unit,
     onStopTrailer: () -> Unit,
     onPlay: (PostPlayRecommendation) -> Unit,
     onPlayManually: (PostPlayRecommendation) -> Unit,
@@ -126,7 +128,7 @@ fun PostPlayRecommendationOverlay(
     val nextRecommendationFocusRequester = remember { FocusRequester() }
     val context = LocalContext.current
     val imageLoader = context.imageLoader
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val isRtl = isRtlLayout()
     val playPainter = rememberPostPlayRecommendationIcon(R.raw.ic_player_play)
     val detailsPainter = rememberVectorPainter(Icons.Default.Info)
     val trailerPainter = rememberPostPlayRecommendationIcon(R.raw.trailer_play_button)
@@ -136,6 +138,7 @@ fun PostPlayRecommendationOverlay(
     var showPlayOptionsDialog by remember(recommendation.id) { mutableStateOf(false) }
     var descriptionTruncated by remember(recommendation.id) { mutableStateOf(false) }
     var showSynopsisOverlay by remember(recommendation.id) { mutableStateOf(false) }
+    var backLongPressed by remember { mutableStateOf(false) }
     var pendingNavigationFocusDirection by remember { mutableIntStateOf(0) }
     val logoHeight by animateDpAsState(
         targetValue = if (state.isTrailerPlaying) 60.dp else 92.dp,
@@ -224,11 +227,20 @@ fun PostPlayRecommendationOverlay(
                 .fillMaxSize()
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
-                    if (native.keyCode == AndroidKeyEvent.KEYCODE_BACK && native.action == AndroidKeyEvent.ACTION_UP) {
-                        if (state.isTrailerPlaying) onStopTrailer() else onBack()
-                        return@onPreviewKeyEvent true
-                    }
-                    if (native.keyCode == AndroidKeyEvent.KEYCODE_BACK && native.action == AndroidKeyEvent.ACTION_DOWN) {
+                    if (native.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                        if (native.action == AndroidKeyEvent.ACTION_DOWN && native.repeatCount > 0) {
+                            backLongPressed = true
+                            onForceExit()
+                            return@onPreviewKeyEvent true
+                        }
+                        if (native.action == AndroidKeyEvent.ACTION_UP) {
+                            if (backLongPressed) {
+                                backLongPressed = false
+                            } else {
+                                if (state.isTrailerPlaying) onStopTrailer() else onBack()
+                            }
+                            return@onPreviewKeyEvent true
+                        }
                         return@onPreviewKeyEvent true
                     }
                     false
@@ -309,7 +321,7 @@ fun PostPlayRecommendationOverlay(
                     val showTrailerButton = shouldShowPostPlayTrailerAction(
                         recommendation = recommendation,
                         isTrailerPlaying = state.isTrailerPlaying,
-                        inAppTrailerPlaybackEnabled = AppFeaturePolicy.inAppTrailerPlaybackEnabled
+                        inAppTrailerPlaybackEnabled = AppFeaturePolicy.youTubeTrailerPlaybackEnabled
                     )
                     val showNavigationButtons = state.recommendationCount > 1
                     val actionButtonCount = if (showTrailerButton) 2 else 1

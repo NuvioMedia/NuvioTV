@@ -1,7 +1,8 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
 import androidx.annotation.VisibleForTesting
-import com.nuvio.tv.core.player.SubtitleCharsetDetector
+import com.nuvio.tv.core.player.SubtitleDownloadBody
+import com.nuvio.tv.core.player.SubtitleEpisode
 import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -10,7 +11,6 @@ import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 
 /**
@@ -22,15 +22,12 @@ import java.io.IOException
  * httpRequestRaw() behavior used by plugins and other features.
  */
 internal object AutoSyncSubtitleHttp {
-    private const val READ_BUFFER_BYTES = 32 * 1024
-    private const val INITIAL_BUFFER_BYTES = 64 * 1024
-    private const val TRUNCATION_SUFFIX = "\n...[truncated]"
-
     suspend fun get(
         url: String,
         headers: Map<String, String>,
         maxResponseBodyBytes: Int,
         languageHint: String? = null,
+        episode: SubtitleEpisode? = null,
     ): AutoSyncRawHttpResponse {
         val requestBuilder = Request.Builder()
             .url(url)
@@ -80,9 +77,10 @@ internal object AutoSyncSubtitleHttp {
                                     statusText = current.message,
                                     url = current.request.url.toString(),
                                     body = readResponseBodyLimited(
-                                        body = current.body,
+                                        body = current.body.takeIf { current.isSuccessful },
                                         maxBytes = maxResponseBodyBytes,
                                         languageHint = languageHint,
+                                        episode = episode,
                                     ),
                                     headers = current.headers
                                         .toMultimap()
@@ -118,48 +116,8 @@ internal object AutoSyncSubtitleHttp {
         body: ResponseBody?,
         maxBytes: Int,
         languageHint: String?,
-    ): String {
-        if (body == null) return ""
-
-        val limit = maxBytes.coerceAtLeast(0)
-        val contentLength = body.contentLength()
-        val initialCapacity =
-            when {
-                limit == 0 -> 0
-                contentLength in 1..limit.toLong() -> contentLength.toInt()
-                else -> minOf(limit, INITIAL_BUFFER_BYTES)
-            }
-
-        val output = ByteArrayOutputStream(initialCapacity)
-        val buffer = ByteArray(READ_BUFFER_BYTES)
-        var remaining = limit
-        var truncated = false
-
-        body.byteStream().use { stream ->
-            while (remaining > 0) {
-                val read = stream.read(
-                    buffer,
-                    0,
-                    minOf(buffer.size, remaining),
-                )
-                if (read < 0) break
-                if (read == 0) continue
-
-                output.write(buffer, 0, read)
-                remaining -= read
-            }
-
-            if (remaining == 0) {
-                truncated = stream.read() != -1
-            }
-        }
-
-        // Same decoding as the regular subtitle download: addon files (e.g. Subscene) are often
-        // Windows-1252 without a charset header, and a blind UTF-8 decode turns accents into U+FFFD.
-        val decoded = SubtitleCharsetDetector.decode(output.toByteArray(), languageHint = languageHint)
-
-        return if (truncated) "$decoded$TRUNCATION_SUFFIX" else decoded
-    }
+        episode: SubtitleEpisode? = null,
+    ): String = body?.let { SubtitleDownloadBody.decode(it, languageHint, maxBytes, episode) }.orEmpty()
 }
 
 internal data class AutoSyncRawHttpResponse(

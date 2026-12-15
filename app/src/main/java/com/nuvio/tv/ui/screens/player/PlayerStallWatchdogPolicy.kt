@@ -15,11 +15,13 @@ internal object PlayerStallWatchdogPolicy {
         val playheadMs: Long,
         val durationMs: Long,
         val stalledForMs: Long,
+        val isInBackground: Boolean = false,
         val thresholdMs: Long = PlayerRuntimeController.STALL_WATCHDOG_THRESHOLD_MS,
         val skipPastBufferedMs: Long = SKIP_PAST_BUFFERED_MS,
     )
 
     sealed class Decision {
+        data object ResetTimer : Decision()
         data object KeepWaiting : Decision()
         data object SkipUnknownDuration : Decision()
         data object SkipBufferedNotAhead : Decision()
@@ -28,6 +30,9 @@ internal object PlayerStallWatchdogPolicy {
     }
 
     fun evaluate(input: Input): Decision {
+        if (input.isInBackground) {
+            return Decision.ResetTimer
+        }
         if (input.stalledForMs < input.thresholdMs) {
             return Decision.KeepWaiting
         }

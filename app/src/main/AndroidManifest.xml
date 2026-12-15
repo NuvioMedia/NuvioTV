@@ -28,6 +28,9 @@
         android:name="android.hardware.microphone"
         android:required="false" />
     <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+    <uses-feature
         android:name="android.software.leanback"
         android:required="false" />
 
@@ -130,7 +133,7 @@
             android:icon="@mipmap/ic_launcher_arctic_blue"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication.Launcher">
+            android:theme="@style/Theme.MyApplication.Launcher.ArcticBlue">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -147,7 +150,7 @@
             android:icon="@mipmap/ic_launcher_emerald"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication.Launcher">
+            android:theme="@style/Theme.MyApplication.Launcher.Emerald">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -164,7 +167,7 @@
             android:icon="@mipmap/ic_launcher_rose_gold"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication.Launcher">
+            android:theme="@style/Theme.MyApplication.Launcher.RoseGold">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -181,7 +184,7 @@
             android:icon="@mipmap/ic_launcher_copper"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication.Launcher">
+            android:theme="@style/Theme.MyApplication.Launcher.Copper">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -198,7 +201,7 @@
             android:icon="@mipmap/ic_launcher_graphite"
             android:label="@string/app_name"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.MyApplication.Launcher">
+            android:theme="@style/Theme.MyApplication.Launcher.Graphite">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
