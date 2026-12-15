@@ -18,10 +18,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Check out the public fork without submodules or credentials
+        run: |
+          git init -q
+          git fetch --no-recurse-submodules --depth 1 https://github.com/haaihond/NuvioTV.git "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Java
         uses: actions/setup-java@v4
