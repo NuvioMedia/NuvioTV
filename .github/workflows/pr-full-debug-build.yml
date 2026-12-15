@@ -1,10 +1,8 @@
-name: PR Full Debug Build
+name: Usenet backup fork test
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [dev]
-  workflow_dispatch:
+  push:
+    branches: [feat/usenet-settings-transfer]
 
 permissions:
   contents: read
@@ -15,12 +13,15 @@ concurrency:
 
 jobs:
   full-debug-build:
+    if: github.repository == 'haaihond/NuvioTV'
     name: Build fullDebug APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -29,22 +30,11 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Prepare local properties
-        env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-          LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+      - name: Prepare synthetic guest-only properties
         run: |
-          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
-          else
-            touch local.properties
-          fi
-
-          if [ -n "$LOCAL_DEV_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_DEV_PROPERTIES_BASE64" | base64 --decode > local.dev.properties
-          else
-            touch local.dev.properties
-          fi
+          echo 'NUVIO_SUPABASE_URL=https://nuvio-test.invalid' > local.properties
+          echo 'NUVIO_SUPABASE_ANON_KEY=synthetic-backup-test' >> local.properties
+          touch local.dev.properties
 
       - name: Prepare CI signing config
         run: |
@@ -73,12 +63,25 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
 
       - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --stacktrace
+        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --continue --max-workers=2 --stacktrace
 
       - name: Upload fullDebug APK
+        if: always() && !cancelled()
         uses: actions/upload-artifact@v7
         with:
+          name: NuvioTV-Usenet-debug
           path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
-          archive: false
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
+
+      - name: Build the instrumented tests for the TV emulator
+        run: ./gradlew :app:assembleFullDebugAndroidTest --max-workers=2 --stacktrace
+
+      - name: Upload instrumented tests
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTV-Usenet-instrumentation
+          path: app/build/outputs/apk/androidTest/full/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
