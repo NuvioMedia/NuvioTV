@@ -12,6 +12,19 @@
 
 </div>
 
+## Usenet backup and restore · fork preview
+
+**[Guide, screenshots and test build instructions](./usenet-backups/README.md)**
+
+Open **Settings → Integrations → Usenet → Import and export**. Copy your search and
+playback preferences without sharing your sources, or move your full Usenet setup
+in a passphrase-encrypted file. Transfer it with a TV file picker or a phone.
+
+[![Export Usenet settings: Settings only or Include credentials](./usenet-backups/screenshots/options.png)](./usenet-backups/README.md)
+
+This feature is on `feat/usenet-settings-transfer` in this fork. The links and clone
+command below are for the upstream app, not this test build.
+
 ## Get Nuvio TV
 
 - [Android TV on Google Play](https://play.google.com/store/apps/details?id=com.nuvio.app)
