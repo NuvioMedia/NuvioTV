@@ -1,14 +1,19 @@
 package com.nuvio.tv.data.repository
 
 import com.nuvio.tv.core.auth.AuthManager
+import com.nuvio.tv.data.local.testWatchProgressRepository
+import com.nuvio.tv.data.local.traktProgressProviderMock
 import com.nuvio.tv.inMemoryStoreFactory
+import com.nuvio.tv.profileManagerMock
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.WatchProgressSyncService
 import com.nuvio.tv.core.sync.WatchStateMutationStore
 import com.nuvio.tv.core.sync.WatchedItemsSyncService
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.tracking.TrackingHistoryWriterRegistry
+import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.core.tracking.TrackingProgressProviderRegistry
+import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressPreferences
@@ -197,6 +202,111 @@ class WatchProgressRepositoryProfileIsolationTest {
             observedRemoteLoadedOnResolve
         )
         observerJob.cancel()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a local profile with the default source does not wait through the disconnect debounce again`() = runTest {
+        val source = MutableStateFlow(WatchProgressSource.fromStorage(null))
+        val settings = mockk<TraktSettingsDataStore>(relaxed = true) {
+            every { watchProgressSource } returns source
+            every { observeWatchProgressSource(1) } returns source
+        }
+        val trakt = traktProgressProviderMock(MutableStateFlow(false))
+        every { trakt.isAuthenticated } returns MutableStateFlow(false)
+        val repository = testWatchProgressRepository(
+            settings, profileManagerMock(), setOf(trakt), kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        testScheduler.runCurrent()
+        assertEquals(false, repository.progressProviderResolved.value)
+        testScheduler.advanceTimeBy(100L)
+        testScheduler.runCurrent()
+        assertEquals(true, repository.progressProviderResolved.value)
+
+        var loaded: Boolean? = null
+        backgroundScope.launch { loaded = repository.observeRemoteProgressLoaded(1).first() }
+        testScheduler.runCurrent()
+        assertEquals(true, loaded)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a switch from local to Simkl waits for its connection and first remote load`() = runTest {
+        val activeProfile = MutableStateFlow(1)
+        val activeSource = MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
+        val settings = mockk<TraktSettingsDataStore> {
+            every { watchProgressSource } returns activeSource
+            every { observeWatchProgressSource(1) } returns flowOf(WatchProgressSource.NUVIO_SYNC)
+            every { observeWatchProgressSource(3) } returns flowOf(WatchProgressSource.SIMKL)
+        }
+        val connected = MutableStateFlow(false)
+        val simklLoaded = MutableStateFlow(false)
+        val simkl = mockk<TrackingProgressProvider> {
+            every { providerId } returns TrackingProviderId.SIMKL
+            every { isAuthenticated } returns connected
+            every { remoteProgressLoaded } returns simklLoaded
+            every { reportedWatchedMovieIds } returns MutableStateFlow(emptySet())
+        }
+        val repository = testWatchProgressRepository(
+            settings, profileManagerMock(activeProfile), setOf(simkl), kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        testScheduler.runCurrent()
+        assertEquals(true, repository.observeRemoteProgressLoaded(1).first())
+
+        activeProfile.value = 3
+        activeSource.value = WatchProgressSource.SIMKL
+        val observed = mutableListOf<Boolean>()
+        backgroundScope.launch { repository.observeRemoteProgressLoaded(3).collect { observed += it } }
+        testScheduler.advanceTimeBy(50L)
+        testScheduler.runCurrent()
+        assertEquals(listOf(false), observed)
+
+        connected.value = true
+        testScheduler.runCurrent()
+        assertEquals(listOf(false), observed)
+        simklLoaded.value = true
+        testScheduler.runCurrent()
+        assertEquals(listOf(false, true), observed)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `remote progress for a profile counts as loaded only on that profile's own provider`() = runTest {
+        val activeProfile = MutableStateFlow(1)
+        val traktLoaded = MutableStateFlow(false)
+        val activeSource = MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
+        val traktSettings = mockk<TraktSettingsDataStore>(relaxed = true) {
+            every { watchProgressSource } returns activeSource
+            every { observeWatchProgressSource(1) } returns MutableStateFlow(WatchProgressSource.NUVIO_SYNC)
+            every { observeWatchProgressSource(3) } returns MutableStateFlow(WatchProgressSource.TRAKT)
+        }
+        val repository = testWatchProgressRepository(
+            traktSettings, profileManagerMock(activeProfile), setOf(traktProgressProviderMock(traktLoaded)),
+            kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        val profile1 = mutableListOf<Boolean>()
+        val profile3 = mutableListOf<Boolean>()
+        val unconfined = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        backgroundScope.launch(unconfined) { repository.observeRemoteProgressLoaded(1).collect { profile1 += it } }
+        backgroundScope.launch(unconfined) { repository.observeRemoteProgressLoaded(3).collect { profile3 += it } }
+        testScheduler.advanceUntilIdle()
+        assertEquals(true, profile1.last())
+        assertEquals(false, profile3.last())
+
+        activeProfile.value = 3
+        testScheduler.advanceUntilIdle()
+        assertEquals(false, profile1.last())
+        assertEquals(false, profile3.last())
+        assertEquals(true, repository.observeRemoteProgressLoaded().first())
+
+        activeSource.value = WatchProgressSource.TRAKT
+        testScheduler.advanceUntilIdle()
+        assertEquals(false, profile3.last())
+
+        traktLoaded.value = true
+        testScheduler.advanceUntilIdle()
+        assertEquals(true, profile3.last())
+        assertEquals(false, profile1.last())
     }
 
     @Test

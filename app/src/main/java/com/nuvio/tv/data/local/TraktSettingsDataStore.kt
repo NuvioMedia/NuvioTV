@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -133,6 +134,15 @@ class TraktSettingsDataStore @Inject constructor(
 
     suspend fun getWatchProgressSource(profileId: Int): WatchProgressSource =
         WatchProgressSource.fromStorage(store(profileId).data.first()[watchProgressSourceKey])
+
+    /**
+     * [profileId]'s stored progress source, read from that profile's own store. Unlike [watchProgressSource],
+     * it never holds another profile's value, e.g. the previous profile's right after a switch.
+     */
+    fun observeWatchProgressSource(profileId: Int): Flow<WatchProgressSource> =
+        store(profileId).data.map { prefs ->
+            WatchProgressSource.fromStorage(prefs[watchProgressSourceKey])
+        }.distinctUntilChanged()
 
     suspend fun getLibrarySourceMode(profileId: Int): LibrarySourceMode {
         val stored = store(profileId).data.first()[librarySourceModeKey]
