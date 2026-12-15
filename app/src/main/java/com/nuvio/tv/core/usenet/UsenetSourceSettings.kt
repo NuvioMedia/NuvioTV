@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.usenet
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -72,6 +73,7 @@ class UsenetSourceSettings @Inject constructor(
         profileId: Int,
         playback: UsenetSettings,
         allowNewPrivateAccess: Boolean = false,
+        persistBackup: (SharedPreferences.Editor) -> Boolean = SharedPreferences.Editor::commit,
         isCurrent: () -> Boolean
     ) = synchronized(playback) {
         // A file cannot grant new access to private network addresses without a separate opt-in.
@@ -85,7 +87,7 @@ class UsenetSourceSettings @Inject constructor(
         val before = preferences.all
         val editor = preferences.edit().putString(key, encrypted).withPlayback(tuning)
             .putBoolean(UsenetSettings.LOW_RAM_PROFILE_MIGRATED, true)
-        if (!editor.commit()) {
+        if (!persistBackup(editor)) {
             // Android may update its in-memory map even when persisting fails. Restore only
             // this profile's ciphertext and playback fields, never any other profile's data.
             val undo = preferences.edit()

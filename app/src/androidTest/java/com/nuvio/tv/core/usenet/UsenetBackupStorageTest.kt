@@ -14,37 +14,14 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class UsenetBackupStorageTest {
-    private var failNextSourceCommit = false
     private val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
-            val preferences = baseContext.getSharedPreferences(name + "_backup_test", mode)
-            if (name != UsenetSettings.SOURCE_STORE) return preferences
-            return object : SharedPreferences by preferences {
-                override fun edit(): SharedPreferences.Editor {
-                    val editor = preferences.edit()
-                    return object : SharedPreferences.Editor by editor {
-                        // Keep the failure wrapper even when the real editor is used fluently.
-                        override fun putString(key: String, value: String?) = apply { editor.putString(key, value) }
-                        override fun putInt(key: String, value: Int) = apply { editor.putInt(key, value) }
-                        override fun putBoolean(key: String, value: Boolean) = apply { editor.putBoolean(key, value) }
-
-                        override fun commit(): Boolean {
-                            if (!failNextSourceCommit) return editor.commit()
-                            failNextSourceCommit = false
-                            // Android can change the visible map before reporting a failed commit.
-                            check(editor.commit())
-                            return false
-                        }
-                    }
-                }
-            }
-        }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+            baseContext.getSharedPreferences(name + "_backup_test", mode)
     }
 
     private fun sources() = UsenetSourceSettings(context, Lazy { error("Only explicit test profiles") })
 
     @Before @After fun reset() {
-        failNextSourceCommit = false
         for (name in listOf("usenet_performance", UsenetSettings.SOURCE_STORE)) {
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -109,9 +86,17 @@ class UsenetBackupStorageTest {
             UsenetBackup.prepare(bytes, key, playback.settings.value, current)
         } finally { key.fill('\u0000') }
 
-        failNextSourceCommit = true
-        assertTrue(runCatching { store.restore(plan, 1, playback) { true } }.isFailure)
-        assertFalse(failNextSourceCommit)
+        var attemptedWrite = false
+        val error = assertThrows(IllegalStateException::class.java) {
+            store.restore(plan, 1, playback, persistBackup = { editor ->
+                // Reproduce a commit that changes the preferences, then reports failure.
+                assertTrue(editor.commit())
+                attemptedWrite = true
+                false
+            }) { true }
+        }
+        assertTrue(attemptedWrite)
+        assertEquals("Could not save Usenet settings", error.message)
         assertEquals(before, context.getSharedPreferences(UsenetSettings.SOURCE_STORE, Context.MODE_PRIVATE).all)
         assertEquals(current, store.read(1))
         assertEquals(current, sources().read(1))
