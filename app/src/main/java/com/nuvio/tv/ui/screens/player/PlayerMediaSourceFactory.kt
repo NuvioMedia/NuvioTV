@@ -300,6 +300,12 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             )
         } else if (directLoopback) {
             PlayerPlaybackNetworking.createHttpDataSourceFactory(sanitizedHeaders, useLongReadTimeout = true)
+        } else if (!isHls && !isDash && RedirectPinningDataSource.isHttpUrl(url)) {
+            RedirectPinningDataSource.Factory(
+                upstream = httpDataSourceFactory,
+                requestedUrl = url,
+                requestHeaders = sanitizedHeaders
+            )
         } else {
             httpDataSourceFactory
         }
