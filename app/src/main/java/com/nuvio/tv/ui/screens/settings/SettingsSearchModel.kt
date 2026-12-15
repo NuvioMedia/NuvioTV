@@ -437,8 +437,6 @@ internal data class SettingsSearchEntry(
     val key: String,
     val title: String,
     val visibleSubtitle: String = "",
-    val hiddenDescription: String = "",
-    val technicalAliases: String = "",
     val categoryLabel: String,
     val sectionLabel: String = "",
     val icon: ImageVector,
@@ -455,19 +453,16 @@ internal data class SettingsSearchEntry(
     internal val normalizedTitle: String = normalizeForSearch(title)
     internal val normalizedBreadcrumb: String = normalizeForSearch("$categoryLabel $sectionLabel")
     internal val normalizedVisibleSubtitle: String = normalizeForSearch(visibleSubtitle)
-    internal val normalizedHiddenText: String = normalizeForSearch("$hiddenDescription $technicalAliases")
 
     internal val titleTokens: List<String> = splitTokens(normalizedTitle)
     internal val breadcrumbTokens: List<String> = splitTokens(normalizedBreadcrumb)
     internal val subtitleTokens: List<String> = splitTokens(normalizedVisibleSubtitle)
-    internal val hiddenTokens: List<String> = splitTokens(normalizedHiddenText)
 
     internal val normalizedCompact: String = compactForSearch(
         listOf(
             normalizedTitle,
             normalizedBreadcrumb,
-            normalizedVisibleSubtitle,
-            normalizedHiddenText
+            normalizedVisibleSubtitle
         ).filter { it.isNotBlank() }.joinToString(separator = " ")
     )
 

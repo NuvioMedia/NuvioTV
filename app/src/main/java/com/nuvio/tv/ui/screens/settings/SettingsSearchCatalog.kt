@@ -68,8 +68,6 @@ internal fun buildSettingsSearchEntries(
         key: String,
         title: String,
         visibleSubtitle: String = "",
-        hiddenDescription: String = "",
-        technicalAliases: String = "",
         categoryLabel: String,
         sectionLabel: String = "",
         icon: ImageVector,
@@ -79,8 +77,6 @@ internal fun buildSettingsSearchEntries(
             key = key,
             title = title,
             visibleSubtitle = visibleSubtitle,
-            hiddenDescription = hiddenDescription,
-            technicalAliases = technicalAliases,
             categoryLabel = categoryLabel,
             sectionLabel = sectionLabel,
             icon = icon,
@@ -102,8 +98,6 @@ internal fun buildSettingsSearchEntries(
                     if (visibility.usesEmailPasswordLogin) R.string.account_signin_email_subtitle
                     else R.string.account_signin_qr_subtitle
                 ),
-                hiddenDescription = str(R.string.settings_search_desc_account_signin),
-                technicalAliases = "login qr code supabase cloud sync account sign in",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Person,
                 target = SettingsSearchTarget.CategoryItem(
@@ -115,8 +109,6 @@ internal fun buildSettingsSearchEntries(
             addEntry(
                 key = SettingsSearchKeys.ACCOUNT_SIGN_OUT,
                 title = str(R.string.account_sign_out),
-                hiddenDescription = str(R.string.settings_search_desc_account_signout),
-                technicalAliases = "logout sign out disconnect account",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Person,
                 target = SettingsSearchTarget.CategoryItem(
@@ -134,8 +126,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.PROFILES_MANAGE,
             title = str(R.string.profile_manage_button),
             visibleSubtitle = str(R.string.profile_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_manage_profiles),
-            technicalAliases = "profiles switch user kids pin lock avatar create edit delete",
             categoryLabel = categoryLabel,
             icon = Icons.Default.People,
             target = SettingsSearchTarget.ManageProfiles
@@ -149,8 +139,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.WATCH_PARTY_OPEN,
             title = str(R.string.party_join_title),
             visibleSubtitle = str(R.string.party_settings_description),
-            hiddenDescription = str(R.string.settings_search_desc_watch_party),
-            technicalAliases = "watch party together sync room code friends",
             categoryLabel = categoryLabel,
             icon = Icons.Rounded.Groups,
             target = SettingsSearchTarget.WatchParty
@@ -164,8 +152,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_COLOR_THEME,
             title = str(R.string.appearance_color_theme),
             visibleSubtitle = str(R.string.appearance_color_theme_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_color_theme),
-            technicalAliases = "theme colors accent palette custom theme crimson ocean emerald",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Palette,
             target = SettingsSearchTarget.CategoryItem(
@@ -177,8 +163,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_AMOLED,
             title = str(R.string.appearance_amoled_mode),
             visibleSubtitle = str(R.string.appearance_amoled_mode_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_amoled),
-            technicalAliases = "oled dark pure black background contrast",
             categoryLabel = categoryLabel,
             sectionLabel = str(R.string.appearance_color_theme),
             icon = Icons.Default.Palette,
@@ -192,8 +176,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.APPEARANCE_AMOLED_SURFACES,
                 title = str(R.string.appearance_amoled_surfaces_mode),
                 visibleSubtitle = str(R.string.appearance_amoled_surfaces_mode_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_amoled_surfaces),
-                technicalAliases = "oled black cards containers panels",
                 categoryLabel = categoryLabel,
                 sectionLabel = str(R.string.appearance_color_theme),
                 icon = Icons.Default.Palette,
@@ -208,8 +190,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_SETTINGS_STYLE,
             title = str(R.string.appearance_settings_style),
             visibleSubtitle = str(R.string.appearance_settings_style_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_settings_style),
-            technicalAliases = "classic zen horizon rail top bar menu style ui",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Palette,
             target = SettingsSearchTarget.CategoryItem(
@@ -221,8 +201,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_APP_ICON,
             title = str(R.string.appearance_app_icon_and_banner),
             visibleSubtitle = str(R.string.appearance_app_icon_and_banner_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_app_icon),
-            technicalAliases = "launcher icon banner logo shortcut",
             categoryLabel = categoryLabel,
             sectionLabel = str(R.string.appearance_launcher_artwork),
             icon = Icons.Default.Palette,
@@ -235,8 +213,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_AMBIENT_MODE,
             title = str(R.string.ambient_mode_title),
             visibleSubtitle = str(R.string.ambient_mode_enabled_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_ambient_mode),
-            technicalAliases = "screensaver slideshow backdrops idle wallpaper",
             categoryLabel = categoryLabel,
             sectionLabel = str(R.string.ambient_mode_title),
             icon = Icons.Default.Palette,
@@ -250,8 +226,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.APPEARANCE_AMBIENT_TIMEOUT,
                 title = str(R.string.ambient_mode_timeout),
                 visibleSubtitle = str(R.string.ambient_mode_timeout_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_ambient_timeout),
-                technicalAliases = "screensaver delay timer minutes",
                 categoryLabel = categoryLabel,
                 sectionLabel = str(R.string.ambient_mode_title),
                 icon = Icons.Default.Palette,
@@ -265,8 +239,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.APPEARANCE_AMBIENT_CATALOGS,
                 title = str(R.string.ambient_mode_catalogs),
                 visibleSubtitle = str(R.string.ambient_mode_catalogs_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_ambient_catalogs),
-                technicalAliases = "screensaver artwork posters backdrops sources",
                 categoryLabel = categoryLabel,
                 sectionLabel = str(R.string.ambient_mode_title),
                 icon = Icons.Default.Palette,
@@ -281,8 +253,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_FONT,
             title = str(R.string.appearance_font),
             visibleSubtitle = str(R.string.appearance_font_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_app_font),
-            technicalAliases = "typeface typography inter roboto font family",
             categoryLabel = categoryLabel,
             sectionLabel = str(R.string.appearance_font_and_language),
             icon = Icons.Default.Palette,
@@ -295,8 +265,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.APPEARANCE_LANGUAGE,
             title = str(R.string.appearance_language),
             visibleSubtitle = str(R.string.appearance_language_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_app_language),
-            technicalAliases = "locale translation portuguese english spanish french german idioma",
             categoryLabel = categoryLabel,
             sectionLabel = str(R.string.appearance_font_and_language),
             icon = Icons.Default.Palette,
@@ -316,17 +284,13 @@ internal fun buildSettingsSearchEntries(
             key: String,
             section: LayoutSection,
             title: String,
-            visibleSubtitle: String = "",
-            hiddenDescription: String = "",
-            technicalAliases: String = ""
+            visibleSubtitle: String = ""
         ) {
             if (section !in visibleLayoutSections) return
             addEntry(
                 key = key,
                 title = title,
                 visibleSubtitle = visibleSubtitle,
-                hiddenDescription = hiddenDescription,
-                technicalAliases = technicalAliases,
                 categoryLabel = categoryLabel,
                 sectionLabel = str(section.title),
                 icon = Icons.Default.GridView,
@@ -343,17 +307,14 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_HOME_STYLE,
             section = LayoutSection.HOME_LAYOUT,
             title = str(LayoutSection.HOME_LAYOUT.title),
-            visibleSubtitle = str(LayoutSection.HOME_LAYOUT.description),
-            hiddenDescription = str(R.string.settings_search_desc_home_layout),
-            technicalAliases = "modern classic grid home screen view layout"
+            visibleSubtitle = str(LayoutSection.HOME_LAYOUT.description)
         )
         if (visibility.selectedHomeLayout == HomeLayout.MODERN) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_FULLSCREEN_HERO,
                 section = LayoutSection.HOME_LAYOUT,
                 title = str(R.string.layout_fullscreen_hero_backdrop),
-                visibleSubtitle = str(R.string.layout_fullscreen_hero_backdrop_sub),
-                technicalAliases = "hero banner full screen background"
+                visibleSubtitle = str(R.string.layout_fullscreen_hero_backdrop_sub)
             )
         }
         if (visibility.selectedHomeLayout == HomeLayout.CLASSIC) {
@@ -361,8 +322,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.LAYOUT_CLASSIC_GRADIENT,
                 section = LayoutSection.HOME_LAYOUT,
                 title = str(R.string.layout_classic_focus_gradient),
-                visibleSubtitle = str(R.string.layout_classic_focus_gradient_sub),
-                technicalAliases = "gradient artwork blend tint classic"
+                visibleSubtitle = str(R.string.layout_classic_focus_gradient_sub)
             )
         }
         if (visibility.selectedHomeLayout != HomeLayout.MODERN) {
@@ -370,16 +330,13 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.LAYOUT_SHOW_HERO,
                 section = LayoutSection.HOME_LAYOUT,
                 title = str(R.string.layout_show_hero),
-                visibleSubtitle = str(R.string.layout_show_hero_sub),
-                technicalAliases = "hero carousel top banner featured"
+                visibleSubtitle = str(R.string.layout_show_hero_sub)
             )
             if (visibility.heroSectionEnabled) {
                 addEntry(
                     key = SettingsSearchKeys.LAYOUT_HERO_CATALOGS,
                     title = str(R.string.layout_hero_catalogs),
                     visibleSubtitle = str(R.string.layout_hero_catalogs_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_hero_catalogs),
-                    technicalAliases = "hero sources featured lists",
                     categoryLabel = categoryLabel,
                     sectionLabel = str(LayoutSection.HOME_LAYOUT.title),
                     icon = Icons.Default.GridView,
@@ -401,38 +358,32 @@ internal fun buildSettingsSearchEntries(
             visibleSubtitle = str(
                 if (visibility.selectedHomeLayout == HomeLayout.MODERN) R.string.layout_modern_poster_labels_sub
                 else R.string.layout_poster_labels_sub
-            ),
-            technicalAliases = "titles year under posters labels"
+            )
         )
         if (visibility.selectedHomeLayout != HomeLayout.MODERN) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_ADDON_NAME,
                 section = LayoutSection.HOME_CONTENT,
                 title = str(R.string.layout_addon_name),
-                visibleSubtitle = str(R.string.layout_addon_name_sub),
-                technicalAliases = "catalog source addon label"
+                visibleSubtitle = str(R.string.layout_addon_name_sub)
             )
         }
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_CATALOG_TYPE,
             section = LayoutSection.HOME_CONTENT,
             title = str(R.string.layout_catalog_type),
-            visibleSubtitle = str(R.string.layout_catalog_type_sub),
-            technicalAliases = "movie series suffix catalog name"
+            visibleSubtitle = str(R.string.layout_catalog_type_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_HIDE_UNRELEASED,
             section = LayoutSection.HOME_CONTENT,
             title = str(R.string.layout_hide_unreleased),
-            visibleSubtitle = str(R.string.layout_hide_unreleased_sub),
-            technicalAliases = "upcoming unaired future movies shows hide"
+            visibleSubtitle = str(R.string.layout_hide_unreleased_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_OVERALL_RATINGS,
             section = LayoutSection.HOME_CONTENT,
-            title = str(R.string.layout_overall_ratings),
-            hiddenDescription = str(R.string.settings_search_desc_overall_ratings),
-            technicalAliases = "imdb rating badges stars score home"
+            title = str(R.string.layout_overall_ratings)
         )
         if (
             visibility.selectedHomeLayout == HomeLayout.MODERN ||
@@ -443,8 +394,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.LAYOUT_HERO_AUTO_SCROLL,
                 section = LayoutSection.HOME_CONTENT,
                 title = str(R.string.layout_hero_description_auto_scroll),
-                visibleSubtitle = str(R.string.layout_hero_description_auto_scroll_sub),
-                technicalAliases = "marquee synopsis overview scroll"
+                visibleSubtitle = str(R.string.layout_hero_description_auto_scroll_sub)
             )
         }
 
@@ -453,8 +403,7 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR,
             section = LayoutSection.SIDEBAR,
             title = str(R.string.layout_modern_sidebar),
-            visibleSubtitle = str(R.string.layout_modern_sidebar_sub),
-            technicalAliases = "navigation drawer floating menu sidebar"
+            visibleSubtitle = str(R.string.layout_modern_sidebar_sub)
         )
         if (visibility.modernSidebarEnabled) {
             if (visibility.isAndroidSPlus) {
@@ -462,48 +411,41 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.LAYOUT_MODERN_SIDEBAR_BLUR,
                     section = LayoutSection.SIDEBAR,
                     title = str(R.string.layout_modern_sidebar_blur),
-                    visibleSubtitle = str(R.string.layout_modern_sidebar_blur_sub),
-                    technicalAliases = "glass blur frosted sidebar"
+                    visibleSubtitle = str(R.string.layout_modern_sidebar_blur_sub)
                 )
             }
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_HIDE_FLOATING_PILL,
                 section = LayoutSection.SIDEBAR,
                 title = str(R.string.layout_hide_floating_pill),
-                visibleSubtitle = str(R.string.layout_hide_floating_pill_sub),
-                technicalAliases = "navigation pill indicator dock"
+                visibleSubtitle = str(R.string.layout_hide_floating_pill_sub)
             )
         } else {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_COLLAPSE_SIDEBAR,
                 section = LayoutSection.SIDEBAR,
                 title = str(R.string.layout_collapse_sidebar),
-                visibleSubtitle = str(R.string.layout_collapse_sidebar_sub),
-                technicalAliases = "auto hide drawer sidebar"
+                visibleSubtitle = str(R.string.layout_collapse_sidebar_sub)
             )
         }
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_SHOW_DISCOVER,
             section = LayoutSection.SIDEBAR,
             title = str(R.string.layout_show_discover),
-            visibleSubtitle = str(R.string.layout_show_discover_sub),
-            technicalAliases = "browse catalog explore discover"
+            visibleSubtitle = str(R.string.layout_show_discover_sub)
         )
         if (visibility.discoverLocation != DiscoverLocation.OFF) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_DISCOVER_LOCATION,
                 section = LayoutSection.SIDEBAR,
-                title = str(R.string.layout_discover_location_action),
-                hiddenDescription = str(R.string.settings_search_desc_discover_location),
-                technicalAliases = "discover search sidebar placement"
+                title = str(R.string.layout_discover_location_action)
             )
         }
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_HIDE_CALENDAR,
             section = LayoutSection.SIDEBAR,
             title = str(R.string.layout_hide_calendar),
-            visibleSubtitle = str(R.string.layout_hide_calendar_sub),
-            technicalAliases = "schedule upcoming episodes calendar sidebar"
+            visibleSubtitle = str(R.string.layout_hide_calendar_sub)
         )
 
         // Continue Watching
@@ -511,68 +453,58 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_CW_ENABLED,
             section = LayoutSection.CONTINUE_WATCHING,
             title = str(R.string.layout_cw_enabled),
-            visibleSubtitle = str(R.string.layout_cw_enabled_sub),
-            technicalAliases = "continue watching resume row home"
+            visibleSubtitle = str(R.string.layout_cw_enabled_sub)
         )
         if (visibility.continueWatchingEnabled) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_CARD_STYLE,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(LayoutSection.CONTINUE_WATCHING.title),
-                visibleSubtitle = str(LayoutSection.CONTINUE_WATCHING.description),
-                hiddenDescription = str(R.string.settings_search_desc_cw_card_style),
-                technicalAliases = "card wide poster thumbnail style continue watching"
+                visibleSubtitle = str(LayoutSection.CONTINUE_WATCHING.description)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_EPISODE_THUMBNAILS,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_use_episode_thumbnails_cw),
-                visibleSubtitle = str(R.string.layout_use_episode_thumbnails_cw_sub),
-                technicalAliases = "still frame screenshot thumbnail episode"
+                visibleSubtitle = str(R.string.layout_use_episode_thumbnails_cw_sub)
             )
             if (visibility.useEpisodeThumbnailsInCw) {
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_CW_BLUR_NEXT_UP,
                     section = LayoutSection.CONTINUE_WATCHING,
                     title = str(R.string.layout_blur_cw_next_up),
-                    visibleSubtitle = str(R.string.layout_blur_cw_next_up_sub),
-                    technicalAliases = "spoiler protection blur thumbnail"
+                    visibleSubtitle = str(R.string.layout_blur_cw_next_up_sub)
                 )
             }
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_FURTHEST_EPISODE,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_next_up_furthest_episode),
-                visibleSubtitle = str(R.string.layout_next_up_furthest_episode_sub),
-                technicalAliases = "rewatch progress next episode order"
+                visibleSubtitle = str(R.string.layout_next_up_furthest_episode_sub)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_SHOW_UNAIRED,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_show_unaired_next_up),
-                visibleSubtitle = str(R.string.layout_show_unaired_next_up_sub),
-                technicalAliases = "upcoming air date future episode"
+                visibleSubtitle = str(R.string.layout_show_unaired_next_up_sub)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_SHOW_PREMIERES,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_show_premieres_in_cw),
-                visibleSubtitle = str(R.string.layout_show_premieres_in_cw_sub),
-                technicalAliases = "new series first episode pilot"
+                visibleSubtitle = str(R.string.layout_show_premieres_in_cw_sub)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_CLICK_ACTION,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_cw_click_action),
-                visibleSubtitle = str(R.string.layout_cw_click_action_sub),
-                technicalAliases = "play stream details click select action"
+                visibleSubtitle = str(R.string.layout_cw_click_action_sub)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CW_SORT_MODE,
                 section = LayoutSection.CONTINUE_WATCHING,
                 title = str(R.string.layout_cw_sort_mode),
-                visibleSubtitle = str(R.string.layout_cw_sort_mode_sub),
-                technicalAliases = "sort order recent upcoming air date"
+                visibleSubtitle = str(R.string.layout_cw_sort_mode_sub)
             )
         }
 
@@ -582,16 +514,14 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.LAYOUT_FOCUSED_EXPAND,
                 section = LayoutSection.FOCUSED_POSTER,
                 title = str(R.string.layout_expand_poster),
-                visibleSubtitle = str(R.string.layout_expand_poster_sub),
-                technicalAliases = "backdrop zoom preview hover focus"
+                visibleSubtitle = str(R.string.layout_expand_poster_sub)
             )
             if (visibility.focusedPosterBackdropExpandEnabled) {
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_FOCUSED_EXPAND_DELAY,
                     section = LayoutSection.FOCUSED_POSTER,
                     title = str(R.string.layout_expand_delay),
-                    visibleSubtitle = str(R.string.layout_expand_delay_sub),
-                    technicalAliases = "hover delay seconds expand"
+                    visibleSubtitle = str(R.string.layout_expand_delay_sub)
                 )
             }
         }
@@ -602,33 +532,26 @@ internal fun buildSettingsSearchEntries(
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_FOCUSED_AUTOPLAY_TRAILER,
                 section = LayoutSection.FOCUSED_POSTER,
-                title = str(if (isModern) R.string.layout_autoplay_trailer else R.string.layout_autoplay_trailer_expanded),
-                hiddenDescription = str(R.string.settings_search_desc_focused_trailer),
-                technicalAliases = "preview video trailer hover autoplay"
+                title = str(if (isModern) R.string.layout_autoplay_trailer else R.string.layout_autoplay_trailer_expanded)
             )
             if (visibility.focusedPosterBackdropTrailerEnabled) {
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_MUTED,
                     section = LayoutSection.FOCUSED_POSTER,
-                    title = str(R.string.layout_trailer_muted),
-                    hiddenDescription = str(R.string.settings_search_desc_trailer_muted),
-                    technicalAliases = "sound audio mute trailer"
+                    title = str(R.string.layout_trailer_muted)
                 )
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_CONTINUE,
                     section = LayoutSection.FOCUSED_POSTER,
                     title = str(R.string.layout_trailer_continue_in_details),
-                    visibleSubtitle = str(R.string.layout_trailer_continue_in_details_sub),
-                    technicalAliases = "seamless trailer playback details"
+                    visibleSubtitle = str(R.string.layout_trailer_continue_in_details_sub)
                 )
                 if (isModern) {
                     addLayoutEntry(
                         key = SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_TARGET,
                         section = LayoutSection.FOCUSED_POSTER,
                         title = str(R.string.layout_trailer_location),
-                        visibleSubtitle = str(R.string.layout_trailer_location_sub),
-                        hiddenDescription = str(R.string.settings_search_desc_trailer_target),
-                        technicalAliases = "hero card trailer location"
+                        visibleSubtitle = str(R.string.layout_trailer_location_sub)
                     )
                 }
             }
@@ -638,37 +561,30 @@ internal fun buildSettingsSearchEntries(
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_CARD_WIDTH,
             section = LayoutSection.POSTER_CARD,
-            title = str(R.string.layout_card_width),
-            hiddenDescription = str(R.string.settings_search_desc_card_width),
-            technicalAliases = "poster size dimensions width compact large"
+            title = str(R.string.layout_card_width)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_CARD_RADIUS,
             section = LayoutSection.POSTER_CARD,
-            title = str(R.string.layout_card_radius),
-            hiddenDescription = str(R.string.settings_search_desc_card_radius),
-            technicalAliases = "rounded corners sharp pill border radius"
+            title = str(R.string.layout_card_radius)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_LANDSCAPE_POSTERS,
             section = LayoutSection.POSTER_CARD,
             title = str(R.string.layout_landscape_posters),
-            visibleSubtitle = str(R.string.layout_landscape_posters_sub),
-            technicalAliases = "horizontal wide thumbnails 16:9 posters"
+            visibleSubtitle = str(R.string.layout_landscape_posters_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_LANDSCAPE_CLEARLOGO,
             section = LayoutSection.POSTER_CARD,
             title = str(R.string.layout_always_show_landscape_clearlogo),
-            visibleSubtitle = str(R.string.layout_always_show_landscape_clearlogo_sub),
-            technicalAliases = "backdrop clearlogo artwork overlay"
+            visibleSubtitle = str(R.string.layout_always_show_landscape_clearlogo_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_SHOW_LIBRARY_BADGE,
             section = LayoutSection.POSTER_CARD,
             title = str(R.string.layout_show_library_badge),
-            visibleSubtitle = str(R.string.layout_show_library_badge_sub),
-            technicalAliases = "bookmark icon saved collection badge"
+            visibleSubtitle = str(R.string.layout_show_library_badge_sub)
         )
 
         // Card Depth
@@ -676,38 +592,29 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_CARD_DEPTH_ENABLED,
             section = LayoutSection.CARD_DEPTH,
             title = str(R.string.settings_card_depth_enabled),
-            visibleSubtitle = str(R.string.settings_card_depth_description),
-            hiddenDescription = str(R.string.settings_search_desc_card_depth),
-            technicalAliases = "3d glass sheen glow highlight border depth"
+            visibleSubtitle = str(R.string.settings_card_depth_description)
         )
         if (visibility.cardDepthEnabled) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CARD_DEPTH_EDGE,
                 section = LayoutSection.CARD_DEPTH,
-                title = str(R.string.settings_card_depth_edge),
-                hiddenDescription = str(R.string.settings_search_desc_card_depth_edge),
-                technicalAliases = "rim highlight edge light"
+                title = str(R.string.settings_card_depth_edge)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CARD_DEPTH_SHEEN,
                 section = LayoutSection.CARD_DEPTH,
-                title = str(R.string.settings_card_depth_sheen),
-                hiddenDescription = str(R.string.settings_search_desc_card_depth_sheen),
-                technicalAliases = "gloss reflection shine top sheen"
+                title = str(R.string.settings_card_depth_sheen)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CARD_DEPTH_COVERAGE,
                 section = LayoutSection.CARD_DEPTH,
-                title = str(R.string.settings_card_depth_edge_coverage),
-                hiddenDescription = str(R.string.settings_search_desc_card_depth_coverage),
-                technicalAliases = "border edge length coverage"
+                title = str(R.string.settings_card_depth_edge_coverage)
             )
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CARD_DEPTH_FINE_TUNE,
                 section = LayoutSection.CARD_DEPTH,
                 title = str(R.string.settings_card_depth_fine_tune),
-                visibleSubtitle = str(R.string.settings_card_depth_fine_tune_hint_tv),
-                technicalAliases = "sliders custom fine tune depth"
+                visibleSubtitle = str(R.string.settings_card_depth_fine_tune_hint_tv)
             )
         }
 
@@ -715,17 +622,13 @@ internal fun buildSettingsSearchEntries(
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_CUSTOM_POSTER_QR,
             section = LayoutSection.CUSTOM_POSTERS,
-            title = str(R.string.layout_custom_poster_qr),
-            hiddenDescription = str(R.string.settings_search_desc_custom_poster),
-            technicalAliases = "rpdb top posters custom artwork url qr phone"
+            title = str(R.string.layout_custom_poster_qr)
         )
         if (visibility.customPosterActive) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_CUSTOM_POSTER_CLEAR,
                 section = LayoutSection.CUSTOM_POSTERS,
-                title = str(R.string.layout_custom_poster_clear),
-                hiddenDescription = str(R.string.settings_search_desc_custom_poster_clear),
-                technicalAliases = "reset remove custom poster url"
+                title = str(R.string.layout_custom_poster_clear)
             )
         }
 
@@ -734,44 +637,37 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_DETAIL_OVERLAY_STYLE,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_episode_options_overlay),
-            visibleSubtitle = str(R.string.layout_episode_options_overlay_sub),
-            technicalAliases = "blur dark context menu episode hold"
+            visibleSubtitle = str(R.string.layout_episode_options_overlay_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_SHUFFLE,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.random_episode_title),
-            visibleSubtitle = str(R.string.layout_random_episode_sub),
-            technicalAliases = "random episode shuffle series"
+            visibleSubtitle = str(R.string.layout_random_episode_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_SEASON_POSTERS,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_season_posters),
-            visibleSubtitle = str(R.string.layout_season_posters_sub),
-            technicalAliases = "season artwork poster tabs"
+            visibleSubtitle = str(R.string.layout_season_posters_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_BLUR_EPISODES,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_blur_unwatched),
-            visibleSubtitle = str(R.string.layout_blur_unwatched_sub),
-            technicalAliases = "spoiler blur unwatched episode thumbnails"
+            visibleSubtitle = str(R.string.layout_blur_unwatched_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_EPISODE_RATINGS,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_episode_ratings),
-            visibleSubtitle = str(R.string.layout_episode_ratings_sub),
-            technicalAliases = "imdb scores episode ratings"
+            visibleSubtitle = str(R.string.layout_episode_ratings_sub)
         )
         if (visibility.inAppTrailerPlaybackEnabled) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_DETAIL_AUTOPLAY_TRAILERS,
                 section = LayoutSection.DETAIL_PAGE,
-                title = str(R.string.audio_autoplay_trailers),
-                hiddenDescription = str(R.string.settings_search_desc_detail_autoplay_trailers),
-                technicalAliases = "detail page video trailer preview"
+                title = str(R.string.audio_autoplay_trailers)
             )
             if (visibility.detailPageTrailerAutoplayEnabled) {
                 addLayoutEntry(
@@ -791,9 +687,7 @@ internal fun buildSettingsSearchEntries(
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_DELAY,
                     section = LayoutSection.DETAIL_PAGE,
-                    title = str(R.string.audio_trailer_delay),
-                    hiddenDescription = str(R.string.settings_search_desc_trailer_delay),
-                    technicalAliases = "trailer countdown delay seconds"
+                    title = str(R.string.audio_trailer_delay)
                 )
             }
             if (visibility.youTubeTrailerPlaybackEnabled) {
@@ -801,15 +695,13 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_4K,
                     section = LayoutSection.DETAIL_PAGE,
                     title = str(R.string.layout_trailer_4k),
-                    visibleSubtitle = str(R.string.layout_trailer_4k_sub),
-                    technicalAliases = "uhd 4k youtube trailer quality"
+                    visibleSubtitle = str(R.string.layout_trailer_4k_sub)
                 )
                 addLayoutEntry(
                     key = SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_SUBTITLES,
                     section = LayoutSection.DETAIL_PAGE,
                     title = str(R.string.layout_trailer_subtitles),
-                    visibleSubtitle = str(R.string.layout_trailer_subtitles_sub),
-                    technicalAliases = "captions cc trailer subtitles"
+                    visibleSubtitle = str(R.string.layout_trailer_subtitles_sub)
                 )
             }
         }
@@ -817,22 +709,19 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_DETAIL_TRAILER_BUTTON,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_trailer_button),
-            visibleSubtitle = str(R.string.layout_trailer_button_sub),
-            technicalAliases = "watch trailer button details"
+            visibleSubtitle = str(R.string.layout_trailer_button_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_PREFER_EXTERNAL_META,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_prefer_external_meta),
-            visibleSubtitle = str(R.string.layout_prefer_external_meta_sub),
-            technicalAliases = "cinemeta tmdb addon metadata priority"
+            visibleSubtitle = str(R.string.layout_prefer_external_meta_sub)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_DETAIL_FULL_RELEASE_DATE,
             section = LayoutSection.DETAIL_PAGE,
             title = str(R.string.layout_show_full_release_date),
-            visibleSubtitle = str(R.string.layout_show_full_release_date_sub),
-            technicalAliases = "release date year day month"
+            visibleSubtitle = str(R.string.layout_show_full_release_date_sub)
         )
 
         // Streams
@@ -840,45 +729,36 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.LAYOUT_STREAMS_SIZE_BADGES,
             section = LayoutSection.STREAMS,
             title = str(R.string.settings_stream_size_badges_title),
-            visibleSubtitle = str(R.string.settings_stream_size_badges_description),
-            technicalAliases = "gb mb file size badge stream card"
+            visibleSubtitle = str(R.string.settings_stream_size_badges_description)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_STREAMS_BADGE_POSITION,
             section = LayoutSection.STREAMS,
-            title = str(R.string.settings_stream_badge_position_title),
-            hiddenDescription = str(R.string.settings_search_desc_stream_badge_position),
-            technicalAliases = "stream badge placement corner top bottom"
+            title = str(R.string.settings_stream_badge_position_title)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_STREAMS_FUSION_URLS,
             section = LayoutSection.STREAMS,
-            title = str(R.string.settings_stream_badge_urls_title),
-            hiddenDescription = str(R.string.settings_search_desc_fusion_badges),
-            technicalAliases = "fusion badges rules qr custom icons"
+            title = str(R.string.settings_stream_badge_urls_title)
         )
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_STREAMS_BADGES_IN_PLAYER,
             section = LayoutSection.STREAMS,
             title = str(R.string.settings_stream_badges_in_player_title),
-            visibleSubtitle = str(R.string.settings_stream_badges_in_player_description),
-            technicalAliases = "osd player stream badges 2160p atmos"
+            visibleSubtitle = str(R.string.settings_stream_badges_in_player_description)
         )
         if (visibility.streamBadgeShowInPlayer && visibility.streamBadgeHasImport) {
             addLayoutEntry(
                 key = SettingsSearchKeys.LAYOUT_STREAMS_PLAYER_BADGES,
                 section = LayoutSection.STREAMS,
-                title = str(R.string.settings_stream_player_badges_title),
-                hiddenDescription = str(R.string.settings_search_desc_player_badges),
-                technicalAliases = "player badge source selection"
+                title = str(R.string.settings_stream_player_badges_title)
             )
         }
         addLayoutEntry(
             key = SettingsSearchKeys.LAYOUT_STREAMS_ADDON_LOGO,
             section = LayoutSection.STREAMS,
             title = str(R.string.settings_stream_addon_logo_title),
-            visibleSubtitle = str(R.string.settings_stream_addon_logo_description),
-            technicalAliases = "source addon icon logo streams"
+            visibleSubtitle = str(R.string.settings_stream_addon_logo_description)
         )
     }
 
@@ -889,8 +769,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.DISCOVERY_ADDONS,
             title = str(R.string.addon_title),
             visibleSubtitle = str(R.string.settings_content_discovery_addons_list_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_addons),
-            technicalAliases = "stremio addons extensions install manifest torrentio",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Explore,
             target = SettingsSearchTarget.Addons
@@ -898,8 +776,6 @@ internal fun buildSettingsSearchEntries(
         addEntry(
             key = SettingsSearchKeys.DISCOVERY_MEDIA_SERVERS,
             title = str(R.string.settings_media_servers),
-            hiddenDescription = str(R.string.settings_search_desc_media_servers),
-            technicalAliases = "plex jellyfin emby silo local server media server",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Dns,
             target = SettingsSearchTarget.CategoryItem(
@@ -912,8 +788,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.DISCOVERY_PLUGINS,
                 title = str(R.string.plugin_title),
                 visibleSubtitle = str(R.string.settings_content_discovery_plugins_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_plugins),
-                technicalAliases = "local scrapers providers repositories plugins",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Explore,
                 target = SettingsSearchTarget.Plugins
@@ -924,8 +798,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.DISCOVERY_CATALOG_ORDER,
                 title = str(R.string.addon_reorder_title),
                 visibleSubtitle = str(R.string.addon_reorder_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_catalog_order),
-                technicalAliases = "home rows order hide rename catalogs reorder",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Explore,
                 target = SettingsSearchTarget.CatalogOrder
@@ -936,8 +808,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.DISCOVERY_COLLECTIONS,
                 title = str(R.string.collections_card_title),
                 visibleSubtitle = str(R.string.collections_card_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_collections),
-                technicalAliases = "custom folders collections home rows",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Explore,
                 target = SettingsSearchTarget.Collections
@@ -953,7 +823,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_STREAM_SELECTION,
                 title = str(R.string.essential_stream_selection),
                 visibleSubtitle = str(R.string.essential_stream_selection_subtitle),
-                technicalAliases = "autoplay manual first stream",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -966,7 +835,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_AUTOPLAY_NEXT,
                 title = str(R.string.essential_autoplay_next_episode),
                 visibleSubtitle = str(R.string.essential_autoplay_next_episode_subtitle),
-                technicalAliases = "next episode up next",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -979,7 +847,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_POST_PLAY,
                 title = str(R.string.autoplay_post_play_recommendations),
                 visibleSubtitle = str(R.string.autoplay_post_play_recommendations_sub),
-                technicalAliases = "similar movies shows recommendations",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -992,7 +859,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_P2P,
                 title = str(R.string.essential_p2p_streams),
                 visibleSubtitle = str(R.string.essential_p2p_streams_subtitle),
-                technicalAliases = "torrent magnet peer to peer",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -1005,7 +871,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_SUBTITLE_LANG,
                 title = str(R.string.essential_subtitle_language),
                 visibleSubtitle = str(R.string.essential_subtitle_language_subtitle),
-                technicalAliases = "subtitles cc language",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -1018,7 +883,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_FORCED_SUBS,
                 title = str(R.string.sub_use_forced_subtitles),
                 visibleSubtitle = str(R.string.sub_use_forced_subtitles_desc),
-                technicalAliases = "forced signs songs subtitles",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -1031,7 +895,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_AUDIO_LANG,
                 title = str(R.string.essential_audio_language),
                 visibleSubtitle = str(R.string.essential_audio_language_subtitle),
-                technicalAliases = "audio track dubbing language",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -1044,7 +907,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ESSENTIAL_DECODER_PRIORITY,
                 title = str(R.string.audio_decoder_priority),
                 visibleSubtitle = str(R.string.audio_decoder_controls),
-                technicalAliases = "hardware software ffmpeg decoder",
                 categoryLabel = categoryLabel,
                 icon = Icons.Rounded.PlayArrow,
                 target = SettingsSearchTarget.CategoryItem(
@@ -1063,8 +925,6 @@ internal fun buildSettingsSearchEntries(
                 section: PlaybackSection,
                 title: String,
                 visibleSubtitle: String = "",
-                hiddenDescription: String = "",
-                technicalAliases: String = "",
                 fallbackTargetKey: String? = null
             ) {
                 if (section !in visiblePlaybackSections) return
@@ -1072,8 +932,6 @@ internal fun buildSettingsSearchEntries(
                     key = key,
                     title = title,
                     visibleSubtitle = visibleSubtitle,
-                    hiddenDescription = hiddenDescription,
-                    technicalAliases = technicalAliases,
                     categoryLabel = categoryLabel,
                     sectionLabel = str(section.title),
                     icon = Icons.Rounded.PlayArrow,
@@ -1090,16 +948,12 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER,
                 section = PlaybackSection.PLAYER,
-                title = str(R.string.playback_default_player),
-                hiddenDescription = str(R.string.settings_search_desc_default_player),
-                technicalAliases = "internal external vlc mx player kodi ask"
+                title = str(R.string.playback_default_player)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_INTERNAL_ENGINE,
                 section = PlaybackSection.PLAYER,
                 title = str(R.string.playback_internal_player_engine),
-                hiddenDescription = str(R.string.settings_search_desc_internal_engine),
-                technicalAliases = "exoplayer media3 mpv libmpv auto player engine",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER
             )
             addPlaybackEntry(
@@ -1107,8 +961,6 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.PLAYER,
                 title = str(R.string.playback_auto_switch_internal_player_on_error),
                 visibleSubtitle = str(R.string.playback_auto_switch_internal_player_on_error_sub),
-                hiddenDescription = str(R.string.settings_search_desc_auto_switch_engine),
-                technicalAliases = "failover fallback exoplayer mpv error switch",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER
             )
             if (!usesExternalPlayer) {
@@ -1116,8 +968,7 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_RELEASE_DECODER,
                     section = PlaybackSection.PLAYER,
                     title = str(R.string.playback_release_decoder_on_background),
-                    visibleSubtitle = str(R.string.playback_release_decoder_on_background_sub),
-                    technicalAliases = "codec memory background screensaver decoder error"
+                    visibleSubtitle = str(R.string.playback_release_decoder_on_background_sub)
                 )
             }
             if (ps.playerPreference != PlayerPreference.INTERNAL) {
@@ -1125,15 +976,13 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_EXTERNAL_FORWARD_SUBS,
                     section = PlaybackSection.PLAYER,
                     title = str(R.string.playback_external_forward_subtitles),
-                    visibleSubtitle = str(R.string.playback_external_forward_subtitles_sub),
-                    technicalAliases = "external player captions subtitles"
+                    visibleSubtitle = str(R.string.playback_external_forward_subtitles_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_EXTERNAL_SEND_SKIP,
                     section = PlaybackSection.PLAYER,
                     title = str(R.string.playback_external_send_skip_segments),
-                    visibleSubtitle = str(R.string.playback_external_send_skip_segments_sub),
-                    technicalAliases = "intro outro timestamps external player"
+                    visibleSubtitle = str(R.string.playback_external_send_skip_segments_sub)
                 )
             }
 
@@ -1141,17 +990,13 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_STREAM_AUTO_PLAY,
                 section = PlaybackSection.STREAM_SELECTION,
-                title = str(R.string.autoplay_stream_selection),
-                hiddenDescription = str(R.string.settings_search_desc_stream_selection),
-                technicalAliases = "auto play manual first stream regex smart match"
+                title = str(R.string.autoplay_stream_selection)
             )
             if (ps.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_STREAM_REGEX,
                     section = PlaybackSection.STREAM_SELECTION,
-                    title = str(R.string.autoplay_regex_title),
-                    hiddenDescription = str(R.string.settings_search_desc_stream_regex),
-                    technicalAliases = "regular expression filter 4k 2160p remux hdr dv"
+                    title = str(R.string.autoplay_regex_title)
                 )
             }
             if (ps.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
@@ -1162,7 +1007,6 @@ internal fun buildSettingsSearchEntries(
                     section = PlaybackSection.STREAM_SELECTION,
                     title = str(R.string.autoplay_fallback_next_source),
                     visibleSubtitle = str(R.string.autoplay_fallback_next_source_sub),
-                    technicalAliases = "retry failover backup stream source",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_STREAM_AUTO_PLAY
                 )
                 if (ps.streamAutoPlayFallbackOnFailure && !blockedByEngineSwitch) {
@@ -1190,26 +1034,20 @@ internal fun buildSettingsSearchEntries(
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUTOPLAY_SCOPE,
                     section = PlaybackSection.STREAM_SELECTION,
-                    title = str(R.string.autoplay_scope),
-                    hiddenDescription = str(R.string.settings_search_desc_autoplay_scope),
-                    technicalAliases = "addons plugins source filter scope"
+                    title = str(R.string.autoplay_scope)
                 )
                 if (effectiveAutoPlaySource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
                     addPlaybackEntry(
                         key = SettingsSearchKeys.PLAYBACK_ALLOWED_ADDONS,
                         section = PlaybackSection.STREAM_SELECTION,
-                        title = str(R.string.autoplay_allowed_addons),
-                        hiddenDescription = str(R.string.settings_search_desc_allowed_addons),
-                        technicalAliases = "whitelist addons auto play"
+                        title = str(R.string.autoplay_allowed_addons)
                     )
                 }
                 if (visibility.pluginsEnabled && effectiveAutoPlaySource != StreamAutoPlaySource.INSTALLED_ADDONS_ONLY) {
                     addPlaybackEntry(
                         key = SettingsSearchKeys.PLAYBACK_ALLOWED_PLUGINS,
                         section = PlaybackSection.STREAM_SELECTION,
-                        title = str(R.string.autoplay_allowed_plugins),
-                        hiddenDescription = str(R.string.settings_search_desc_allowed_plugins),
-                        technicalAliases = "whitelist plugins auto play"
+                        title = str(R.string.autoplay_allowed_plugins)
                     )
                 }
             }
@@ -1217,30 +1055,25 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_STREAM_TIMEOUT,
                 section = PlaybackSection.STREAM_SELECTION,
                 title = str(R.string.autoplay_timeout_title),
-                visibleSubtitle = str(R.string.autoplay_timeout_sub),
-                technicalAliases = "addon wait timeout seconds"
+                visibleSubtitle = str(R.string.autoplay_timeout_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_PRELOAD_NEXT_EPISODE,
                 section = PlaybackSection.STREAM_SELECTION,
                 title = str(R.string.autoplay_preload_next_episode),
-                visibleSubtitle = str(R.string.autoplay_preload_next_episode_sub),
-                technicalAliases = "prefetch background next episode streams"
+                visibleSubtitle = str(R.string.autoplay_preload_next_episode_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_REUSE_LAST_LINK,
                 section = PlaybackSection.STREAM_SELECTION,
                 title = str(R.string.autoplay_reuse_last_link),
-                visibleSubtitle = str(R.string.autoplay_reuse_last_link_sub),
-                technicalAliases = "remember stream cache link"
+                visibleSubtitle = str(R.string.autoplay_reuse_last_link_sub)
             )
             if (ps.streamReuseLastLinkEnabled) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_LAST_LINK_CACHE,
                     section = PlaybackSection.STREAM_SELECTION,
-                    title = str(R.string.autoplay_last_link_cache),
-                    hiddenDescription = str(R.string.settings_search_desc_last_link_cache),
-                    technicalAliases = "cache duration hours minutes reuse link"
+                    title = str(R.string.autoplay_last_link_cache)
                 )
             }
 
@@ -1249,8 +1082,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_AUTO_PLAY_NEXT,
                 section = PlaybackSection.UP_NEXT,
                 title = str(R.string.autoplay_next_episode),
-                visibleSubtitle = str(R.string.autoplay_next_episode_sub),
-                technicalAliases = "binge auto play next episode"
+                visibleSubtitle = str(R.string.autoplay_next_episode_sub)
             )
             if (ps.streamAutoPlayNextEpisodeEnabled && ps.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
                 addPlaybackEntry(
@@ -1263,9 +1095,7 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_THRESHOLD_MODE,
                 section = PlaybackSection.UP_NEXT,
-                title = str(R.string.autoplay_threshold_mode),
-                hiddenDescription = str(R.string.settings_search_desc_threshold_mode),
-                technicalAliases = "next episode popup timing percentage minutes"
+                title = str(R.string.autoplay_threshold_mode)
             )
             when (ps.nextEpisodeThresholdMode) {
                 NextEpisodeThresholdMode.PERCENTAGE -> addPlaybackEntry(
@@ -1286,8 +1116,7 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_STILL_WATCHING,
                     section = PlaybackSection.UP_NEXT,
                     title = str(R.string.still_watching_setting_title),
-                    visibleSubtitle = str(R.string.still_watching_setting_sub),
-                    technicalAliases = "binge idle prompt confirm"
+                    visibleSubtitle = str(R.string.still_watching_setting_sub)
                 )
                 if (ps.stillWatchingEnabled) {
                     addPlaybackEntry(
@@ -1302,8 +1131,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_PREFER_BINGE_GROUP,
                 section = PlaybackSection.UP_NEXT,
                 title = str(R.string.autoplay_prefer_binge_group),
-                visibleSubtitle = str(R.string.autoplay_prefer_binge_group_sub),
-                technicalAliases = "binge group quality match episode"
+                visibleSubtitle = str(R.string.autoplay_prefer_binge_group_sub)
             )
             if (ps.streamAutoPlayPreferBingeGroupForNextEpisode) {
                 addPlaybackEntry(
@@ -1317,8 +1145,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_POST_PLAY_RECOMMENDATIONS,
                 section = PlaybackSection.UP_NEXT,
                 title = str(R.string.autoplay_post_play_recommendations),
-                visibleSubtitle = str(R.string.autoplay_post_play_recommendations_sub),
-                technicalAliases = "similar movies shows up next"
+                visibleSubtitle = str(R.string.autoplay_post_play_recommendations_sub)
             )
             if (ps.postPlayRecommendationsEnabled) {
                 addPlaybackEntry(
@@ -1334,15 +1161,13 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_SKIP_INTRO,
                 section = PlaybackSection.SKIP_SEGMENTS,
                 title = str(R.string.playback_skip_intro),
-                visibleSubtitle = str(R.string.playback_skip_intro_sub),
-                technicalAliases = "introdb skip intro button"
+                visibleSubtitle = str(R.string.playback_skip_intro_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUTO_SKIP_INTRO,
                 section = PlaybackSection.SKIP_SEGMENTS,
                 title = str(R.string.auto_skip_intro),
                 visibleSubtitle = str(R.string.auto_skip_intro_sub),
-                technicalAliases = "opening theme op skip automatically",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SKIP_INTRO
             )
             addPlaybackEntry(
@@ -1350,7 +1175,6 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.SKIP_SEGMENTS,
                 title = str(R.string.auto_skip_recap),
                 visibleSubtitle = str(R.string.auto_skip_recap_sub),
-                technicalAliases = "previously on recap skip",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SKIP_INTRO
             )
             addPlaybackEntry(
@@ -1358,7 +1182,6 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.SKIP_SEGMENTS,
                 title = str(R.string.auto_skip_outro),
                 visibleSubtitle = str(R.string.auto_skip_outro_sub),
-                technicalAliases = "ending theme ed outro skip",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SKIP_INTRO
             )
             addPlaybackEntry(
@@ -1366,7 +1189,6 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.SKIP_SEGMENTS,
                 title = str(R.string.auto_skip_movie_credits),
                 visibleSubtitle = str(R.string.auto_skip_movie_credits_sub),
-                technicalAliases = "end credits post credits scene skip",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SKIP_INTRO
             )
 
@@ -1387,36 +1209,31 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_PAUSE_OVERLAY,
                 section = PlaybackSection.PLAYER_INTERFACE,
                 title = str(R.string.playback_pause_overlay),
-                visibleSubtitle = str(R.string.playback_pause_overlay_sub),
-                technicalAliases = "idle pause details overlay"
+                visibleSubtitle = str(R.string.playback_pause_overlay_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_OSD_CLOCK,
                 section = PlaybackSection.PLAYER_INTERFACE,
                 title = str(R.string.playback_osd_clock),
-                visibleSubtitle = str(R.string.playback_show_clock_sub),
-                technicalAliases = "time clock end time osd controls"
+                visibleSubtitle = str(R.string.playback_show_clock_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_PARENTAL_GUIDE,
                 section = PlaybackSection.PLAYER_INTERFACE,
                 title = str(R.string.playback_parental_guide),
-                visibleSubtitle = str(R.string.playback_parental_guide_sub),
-                technicalAliases = "age rating content advisory warnings"
+                visibleSubtitle = str(R.string.playback_parental_guide_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SHOW_CHAPTERS,
                 section = PlaybackSection.PLAYER_INTERFACE,
                 title = str(R.string.playback_exo_chapters_title),
-                visibleSubtitle = str(R.string.playback_exo_chapters_sub),
-                technicalAliases = "mkv chapters seek bar marks"
+                visibleSubtitle = str(R.string.playback_exo_chapters_sub)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SHOW_CHAPTER_TITLE,
                 section = PlaybackSection.PLAYER_INTERFACE,
                 title = str(R.string.playback_chapter_title_title),
                 visibleSubtitle = str(R.string.playback_chapter_title_sub),
-                technicalAliases = "chapter name progress bar",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SHOW_CHAPTERS
             )
 
@@ -1424,64 +1241,51 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUDIO_PREFERRED,
                 section = PlaybackSection.AUDIO,
-                title = str(R.string.audio_preferred_lang),
-                hiddenDescription = str(R.string.settings_search_desc_audio_preferred),
-                technicalAliases = "audio track dubbing language default original"
+                title = str(R.string.audio_preferred_lang)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUDIO_SECONDARY,
                 section = PlaybackSection.AUDIO,
-                title = str(R.string.sub_secondary_lang),
-                hiddenDescription = str(R.string.settings_search_desc_audio_secondary),
-                technicalAliases = "backup secondary audio language"
+                title = str(R.string.sub_secondary_lang)
             )
             if (ps.usesExoPlayerEngine) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_SKIP_SILENCE,
                     section = PlaybackSection.AUDIO,
                     title = str(R.string.audio_skip_silence),
-                    visibleSubtitle = str(R.string.audio_skip_silence_sub),
-                    technicalAliases = "silence trim audio"
+                    visibleSubtitle = str(R.string.audio_skip_silence_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_NIGHT_MODE,
                     section = PlaybackSection.AUDIO,
                     title = str(R.string.audio_night_mode),
-                    visibleSubtitle = str(R.string.audio_night_mode_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_night_mode),
-                    technicalAliases = "drc dynamic range compression dialogue boost loudness"
+                    visibleSubtitle = str(R.string.audio_night_mode_sub)
                 )
             }
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_AUDIO_REMEMBER_DELAY,
                 section = PlaybackSection.AUDIO,
                 title = str(R.string.audio_remember_delay_per_device),
-                visibleSubtitle = str(R.string.audio_remember_delay_per_device_sub),
-                technicalAliases = "bluetooth lip sync audio offset delay ms"
+                visibleSubtitle = str(R.string.audio_remember_delay_per_device_sub)
             )
             if (ps.usesExoPlayerEngine) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_DECODER_PRIORITY,
                     section = PlaybackSection.AUDIO,
-                    title = str(R.string.audio_decoder_priority),
-                    hiddenDescription = str(R.string.settings_search_desc_decoder_priority),
-                    technicalAliases = "ffmpeg hardware software decoder codec"
+                    title = str(R.string.audio_decoder_priority)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_DOWNMIX,
                     section = PlaybackSection.AUDIO,
                     title = str(R.string.audio_enable_downmix_title),
                     visibleSubtitle = str(R.string.audio_enable_downmix_subtitle),
-                    technicalAliases = "stereo surround 5.1 7.1 downmix ffmpeg",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_AUDIO_DECODER_PRIORITY
                 )
                 if (ps.effectiveDownmixEnabled) {
                     addPlaybackEntry(
                         key = SettingsSearchKeys.PLAYBACK_AUDIO_CHANNELS,
                         section = PlaybackSection.AUDIO,
-                        title = str(R.string.audio_number_of_channels),
-                        hiddenDescription = str(R.string.settings_search_desc_audio_channels),
-                        technicalAliases = "stereo 2.0 5.1 7.1 speaker layout"
+                        title = str(R.string.audio_number_of_channels)
                     )
                     addPlaybackEntry(
                         key = SettingsSearchKeys.PLAYBACK_AUDIO_MAINTAIN_ORIGINAL,
@@ -1494,7 +1298,6 @@ internal fun buildSettingsSearchEntries(
                         section = PlaybackSection.AUDIO,
                         title = str(R.string.audio_downmix_lfe_level),
                         visibleSubtitle = str(R.string.audio_downmix_lfe_level_sub),
-                        technicalAliases = "bass subwoofer lfe downmix",
                         fallbackTargetKey = SettingsSearchKeys.PLAYBACK_AUDIO_CHANNELS
                     )
                 }
@@ -1502,17 +1305,13 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_TUNNELED,
                     section = PlaybackSection.AUDIO,
                     title = str(R.string.audio_tunneled),
-                    visibleSubtitle = str(R.string.audio_tunneled_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_tunneled),
-                    technicalAliases = "tunneling hardware av sync exoplayer"
+                    visibleSubtitle = str(R.string.audio_tunneled_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_AUDIO_OPTICAL_AC3,
                     section = PlaybackSection.AUDIO,
                     title = str(R.string.audio_force_optical_passthrough),
                     visibleSubtitle = str(R.string.audio_force_optical_passthrough_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_optical_ac3),
-                    technicalAliases = "spdif optical toslink dolby digital ac3 transcode",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_AUDIO_DECODER_PRIORITY
                 )
             }
@@ -1521,24 +1320,18 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_PREFERRED,
                 section = PlaybackSection.SUBTITLES,
-                title = str(R.string.sub_preferred_lang),
-                hiddenDescription = str(R.string.settings_search_desc_sub_preferred),
-                technicalAliases = "subtitle captions cc language default"
+                title = str(R.string.sub_preferred_lang)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_SECONDARY,
                 section = PlaybackSection.SUBTITLES,
-                title = str(R.string.sub_secondary_lang),
-                hiddenDescription = str(R.string.settings_search_desc_sub_secondary),
-                technicalAliases = "backup secondary subtitle language"
+                title = str(R.string.sub_secondary_lang)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_AUTO_SYNC,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.autosync_setting_title),
-                visibleSubtitle = str(R.string.autosync_setting_description),
-                hiddenDescription = str(R.string.settings_search_desc_auto_sync),
-                technicalAliases = "subtitle timing offset auto sync align"
+                visibleSubtitle = str(R.string.autosync_setting_description)
             )
             if (visibility.autoSyncEnabled) {
                 addPlaybackEntry(
@@ -1553,17 +1346,13 @@ internal fun buildSettingsSearchEntries(
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.audio_sync_setting_title),
                 visibleSubtitle = str(R.string.audio_sync_setting_description),
-                hiddenDescription = str(R.string.settings_search_desc_audio_sync),
-                technicalAliases = "speech recognition asr audio subtitle sync dialogue",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SUB_AUTO_SYNC
             )
             if (visibility.autoSyncEnabled && visibility.audioSyncFallbackEnabled) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_MODEL,
                     section = PlaybackSection.SUBTITLES,
-                    title = str(R.string.audio_sync_model_title, visibility.audioSyncModelSizeMb),
-                    hiddenDescription = str(R.string.settings_search_desc_audio_sync_model),
-                    technicalAliases = "speech model offline english asr download"
+                    title = str(R.string.audio_sync_model_title, visibility.audioSyncModelSizeMb)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_SAMPLING,
@@ -1576,53 +1365,43 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_SUB_FORCED,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_use_forced_subtitles),
-                visibleSubtitle = str(R.string.sub_use_forced_subtitles_desc),
-                technicalAliases = "forced signs songs foreign parts"
+                visibleSubtitle = str(R.string.sub_use_forced_subtitles_desc)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_ONLY_PREFERRED,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_show_only_preferred_languages),
                 visibleSubtitle = str(R.string.sub_show_only_preferred_languages_desc),
-                technicalAliases = "filter hide other subtitle languages",
                 fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SUB_PREFERRED
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_STRIP_SDH,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_strip_sdh),
-                visibleSubtitle = str(R.string.sub_strip_sdh_desc),
-                technicalAliases = "hearing impaired brackets sound effects sdh"
+                visibleSubtitle = str(R.string.sub_strip_sdh_desc)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_APPEARANCE,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_appearance),
-                visibleSubtitle = str(R.string.sub_appearance_desc),
-                hiddenDescription = str(R.string.settings_search_desc_sub_appearance),
-                technicalAliases = "font size bold text color opacity background corner roundness outline stroke drop shadow vertical offset position subtitles"
+                visibleSubtitle = str(R.string.sub_appearance_desc)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_SUB_HDR_STYLE,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_hdr_style),
-                visibleSubtitle = str(R.string.sub_hdr_style_sub),
-                technicalAliases = "hdr dolby vision subtitle brightness color"
+                visibleSubtitle = str(R.string.sub_hdr_style_sub)
             )
             if (ps.subtitleStyle.hdrStyleEnabled) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_HDR_COLOR,
                     section = PlaybackSection.SUBTITLES,
-                    title = str(R.string.sub_hdr_text_color),
-                    hiddenDescription = str(R.string.settings_search_desc_sub_hdr_color),
-                    technicalAliases = "hdr subtitle color white yellow gray"
+                    title = str(R.string.sub_hdr_text_color)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_HDR_BRIGHTNESS,
                     section = PlaybackSection.SUBTITLES,
-                    title = str(R.string.sub_hdr_brightness),
-                    hiddenDescription = str(R.string.settings_search_desc_sub_hdr_brightness),
-                    technicalAliases = "hdr subtitle brightness dim nits"
+                    title = str(R.string.sub_hdr_brightness)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_HDR_DIM_CONTROLS,
@@ -1635,9 +1414,7 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.PLAYBACK_SUB_LIBASS,
                 section = PlaybackSection.SUBTITLES,
                 title = str(R.string.sub_libass),
-                visibleSubtitle = str(R.string.sub_libass_sub),
-                hiddenDescription = str(R.string.settings_search_desc_libass),
-                technicalAliases = "ass ssa anime styled subtitles libass"
+                visibleSubtitle = str(R.string.sub_libass_sub)
             )
             if (ps.useLibass) {
                 addPlaybackEntry(
@@ -1645,15 +1422,13 @@ internal fun buildSettingsSearchEntries(
                     section = PlaybackSection.SUBTITLES,
                     title = str(R.string.sub_libass_render_mode),
                     visibleSubtitle = str(R.string.sub_libass_render_mode_sub),
-                    technicalAliases = "cues overlay libass render mode",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_SUB_LIBASS
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_SUB_LIBASS_SCALE,
                     section = PlaybackSection.SUBTITLES,
                     title = str(R.string.sub_libass_render_scale),
-                    visibleSubtitle = str(R.string.sub_libass_render_scale_sub),
-                    technicalAliases = "libass resolution sharpness performance"
+                    visibleSubtitle = str(R.string.sub_libass_render_scale_sub)
                 )
             }
 
@@ -1661,31 +1436,25 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_VIDEO_AFR,
                 section = PlaybackSection.VIDEO,
-                title = str(R.string.playback_afr_mode),
-                hiddenDescription = str(R.string.settings_search_desc_afr),
-                technicalAliases = "afr auto frame rate 24p 23.976 match refresh rate hz judder"
+                title = str(R.string.playback_afr_mode)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_VIDEO_RES_MATCH,
                 section = PlaybackSection.VIDEO,
                 title = str(R.string.playback_resolution_matching),
-                visibleSubtitle = str(R.string.playback_resolution_matching_sub),
-                technicalAliases = "auto resolution upscaling display mode 4k 1080p"
+                visibleSubtitle = str(R.string.playback_resolution_matching_sub)
             )
             if (ps.usesExoPlayerEngine) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_DV7,
                     section = PlaybackSection.VIDEO,
-                    title = str(R.string.dv7_handling_title),
-                    hiddenDescription = str(R.string.settings_search_desc_dv7),
-                    technicalAliases = "dolby vision profile 7 dv7 dv8.1 libdovi fel hevc fallback"
+                    title = str(R.string.dv7_handling_title)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_DV7_PRESERVE,
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.audio_dv7_preserve_mapping_title),
                     visibleSubtitle = str(R.string.audio_dv7_preserve_mapping_sub),
-                    technicalAliases = "rpu tone mapping dv7 dv8.1",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_VIDEO_DV7
                 )
                 addPlaybackEntry(
@@ -1693,45 +1462,38 @@ internal fun buildSettingsSearchEntries(
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.audio_dv5_to_dv81_title),
                     visibleSubtitle = str(R.string.audio_dv5_to_dv81_sub),
-                    technicalAliases = "dolby vision profile 5 dv5 hdr10",
                     fallbackTargetKey = SettingsSearchKeys.PLAYBACK_VIDEO_DV7
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_L5,
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.audio_zero_dovi_l5_title),
-                    visibleSubtitle = str(R.string.audio_zero_dovi_l5_sub),
-                    technicalAliases = "letterbox black bars active area l5 dolby vision"
+                    visibleSubtitle = str(R.string.audio_zero_dovi_l5_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_STRIP_HDR10PLUS,
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.audio_strip_hdr10plus_title),
-                    visibleSubtitle = str(R.string.audio_strip_hdr10plus_sub),
-                    technicalAliases = "hdr10+ hdr10plus sei dynamic metadata"
+                    visibleSubtitle = str(R.string.audio_strip_hdr10plus_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_TRUE_BLACK,
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.playback_true_black_letterbox),
-                    visibleSubtitle = str(R.string.playback_true_black_letterbox_sub),
-                    technicalAliases = "letterbox black bars gray line hdr oled"
+                    visibleSubtitle = str(R.string.playback_true_black_letterbox_sub)
                 )
             }
             if (ps.usesMpvEngine) {
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_MPV_HWDEC,
                     section = PlaybackSection.VIDEO,
-                    title = str(R.string.audio_mpv_hwdec_title),
-                    hiddenDescription = str(R.string.settings_search_desc_mpv_hwdec),
-                    technicalAliases = "mpv hardware decoding mediacodec copy auto"
+                    title = str(R.string.audio_mpv_hwdec_title)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_VIDEO_MPV_HI10P,
                     section = PlaybackSection.VIDEO,
                     title = str(R.string.audio_mpv_hi10p_gnext_sw_title),
-                    visibleSubtitle = str(R.string.audio_mpv_hi10p_gnext_sw_subtitle),
-                    technicalAliases = "h264 10bit anime hi10p software decoding mpv"
+                    visibleSubtitle = str(R.string.audio_mpv_hi10p_gnext_sw_subtitle)
                 )
             }
 
@@ -1741,17 +1503,13 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_BUF_NATIVE_MEMORY,
                     section = PlaybackSection.BUFFER_NETWORK,
                     title = str(R.string.playback_net_nuvio_performance_mode),
-                    visibleSubtitle = str(R.string.playback_net_nuvio_performance_mode_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_buffer_network),
-                    technicalAliases = "native memory off heap allocator performance exoplayer"
+                    visibleSubtitle = str(R.string.playback_net_nuvio_performance_mode_sub)
                 )
                 addPlaybackEntry(
                     key = SettingsSearchKeys.PLAYBACK_BUF_CUSTOM,
                     section = PlaybackSection.BUFFER_NETWORK,
                     title = str(R.string.playback_buffer_custom),
-                    visibleSubtitle = str(R.string.playback_buffer_custom_sub),
-                    hiddenDescription = str(R.string.settings_search_desc_buffer_network),
-                    technicalAliases = "buffering cache stuttering media3 buffer"
+                    visibleSubtitle = str(R.string.playback_buffer_custom_sub)
                 )
                 if (ps.bufferEngineEnabled) {
                     addPlaybackEntry(
@@ -1809,8 +1567,7 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_CACHE_VOD,
                     section = PlaybackSection.BUFFER_NETWORK,
                     title = str(R.string.playback_cache_vod),
-                    visibleSubtitle = str(R.string.playback_cache_vod_sub),
-                    technicalAliases = "disk cache progressive vod seek"
+                    visibleSubtitle = str(R.string.playback_cache_vod_sub)
                 )
                 if (ps.vodCacheEnabled) {
                     addPlaybackEntry(
@@ -1832,8 +1589,7 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.PLAYBACK_NET_CUSTOM,
                     section = PlaybackSection.BUFFER_NETWORK,
                     title = str(R.string.playback_net_custom),
-                    visibleSubtitle = str(R.string.playback_net_custom_sub),
-                    technicalAliases = "multi connection download speed buffering"
+                    visibleSubtitle = str(R.string.playback_net_custom_sub)
                 )
                 if (ps.parallelNetworkEnabled) {
                     addPlaybackEntry(
@@ -1863,9 +1619,7 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_P2P_ENABLE,
                 section = PlaybackSection.P2P,
-                title = str(R.string.p2p_consent_enable),
-                hiddenDescription = str(R.string.settings_search_desc_p2p_enable),
-                technicalAliases = "torrent magnet peer to peer torrserver"
+                title = str(R.string.p2p_consent_enable)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_P2P_HIDE_STATS,
@@ -1876,9 +1630,7 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_P2P_PROFILE,
                 section = PlaybackSection.P2P,
-                title = str(R.string.settings_p2p_profile_title),
-                hiddenDescription = str(R.string.settings_search_desc_p2p_profile),
-                technicalAliases = "torrent speed bandwidth balanced aggressive low memory"
+                title = str(R.string.settings_p2p_profile_title)
             )
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_P2P_CACHE_SIZE,
@@ -1889,9 +1641,7 @@ internal fun buildSettingsSearchEntries(
             addPlaybackEntry(
                 key = SettingsSearchKeys.PLAYBACK_P2P_CLEAR_CACHE,
                 section = PlaybackSection.P2P,
-                title = str(R.string.settings_p2p_clear_cache_title),
-                hiddenDescription = str(R.string.settings_search_desc_p2p_clear_cache),
-                technicalAliases = "delete free space torrent cache"
+                title = str(R.string.settings_p2p_clear_cache_title)
             )
         }
     }
@@ -1907,8 +1657,6 @@ internal fun buildSettingsSearchEntries(
             key: String,
             title: String,
             visibleSubtitle: String = "",
-            hiddenDescription: String = "",
-            technicalAliases: String = "",
             fallbackTargetKey: String? = null,
             lazyItemKey: String? = null
         ) {
@@ -1916,8 +1664,6 @@ internal fun buildSettingsSearchEntries(
                 key = key,
                 title = title,
                 visibleSubtitle = visibleSubtitle,
-                hiddenDescription = hiddenDescription,
-                technicalAliases = technicalAliases,
                 categoryLabel = categoryLabel,
                 sectionLabel = debridTitle,
                 icon = Icons.Default.CloudDownload,
@@ -1935,8 +1681,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.INTEGRATION_HUB_DEBRID,
             title = debridTitle,
             visibleSubtitle = str(R.string.settings_debrid_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_debrid_hub),
-            technicalAliases = "torbox premiumize real debrid rd tb pm cache streams",
             categoryLabel = categoryLabel,
             icon = Icons.Default.CloudDownload,
             target = SettingsSearchTarget.CategoryItem(
@@ -1948,7 +1692,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.DEBRID_CLOUD_LIBRARY,
             title = str(R.string.debrid_cloud_library),
             visibleSubtitle = str(R.string.debrid_cloud_library_description),
-            technicalAliases = "torbox premiumize cloud files",
             fallbackTargetKey = firstProviderKey,
             lazyItemKey = "debrid_cloud_library"
         )
@@ -1971,8 +1714,6 @@ internal fun buildSettingsSearchEntries(
             addDebridEntry(
                 key = SettingsSearchKeys.debridProvider(provider.id),
                 title = provider.displayName,
-                hiddenDescription = str(R.string.settings_search_desc_debrid_provider),
-                technicalAliases = "debrid account api key authorize ${provider.shortName}",
                 lazyItemKey = "debrid_${provider.id}_api_key"
             )
         }
@@ -1987,7 +1728,6 @@ internal fun buildSettingsSearchEntries(
                 addDebridEntry(
                     key = SettingsSearchKeys.DEBRID_PREPARE_COUNT,
                     title = str(R.string.debrid_prepare_stream_count),
-                    hiddenDescription = str(R.string.settings_search_desc_debrid_prepare_count),
                     lazyItemKey = "debrid_prepare_count"
                 )
             }
@@ -1996,7 +1736,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.DEBRID_FORMATTER,
             title = str(R.string.debrid_formatter_title),
             visibleSubtitle = str(R.string.debrid_formatter_subtitle),
-            technicalAliases = "templates web editor stream format",
             lazyItemKey = "debrid_formatter"
         )
         addDebridEntry(
@@ -2047,8 +1786,6 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.debridRule(rule.pickerName),
                     title = str(rule.titleRes),
                     visibleSubtitle = str(rule.subtitleRes),
-                    hiddenDescription = str(R.string.settings_search_desc_debrid_rules),
-                    technicalAliases = rule.aliases,
                     lazyItemKey = "debrid_rule_${rule.pickerName}"
                 )
             }
@@ -2060,8 +1797,6 @@ internal fun buildSettingsSearchEntries(
             key: String,
             title: String,
             visibleSubtitle: String = "",
-            hiddenDescription: String = "",
-            technicalAliases: String = "",
             usenetSection: UsenetSettingsSection? = null,
             lazyItemKey: String = "usenet_sources"
         ) {
@@ -2069,8 +1804,6 @@ internal fun buildSettingsSearchEntries(
                 key = key,
                 title = title,
                 visibleSubtitle = visibleSubtitle,
-                hiddenDescription = hiddenDescription,
-                technicalAliases = technicalAliases,
                 categoryLabel = categoryLabel,
                 sectionLabel = usenetTitle,
                 icon = Icons.Default.Dns,
@@ -2088,8 +1821,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.INTEGRATION_HUB_USENET,
             title = usenetTitle,
             visibleSubtitle = str(R.string.settings_usenet_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_hub),
-            technicalAliases = "nzb newznab nntp sabnzbd prowlarr nzbhydra",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Dns,
             target = SettingsSearchTarget.CategoryItem(
@@ -2100,29 +1831,23 @@ internal fun buildSettingsSearchEntries(
         addUsenetEntry(
             key = SettingsSearchKeys.USENET_BUILTIN_ENABLED,
             title = str(R.string.usenet_builtin_enabled),
-            visibleSubtitle = str(R.string.usenet_builtin_description),
-            technicalAliases = "nzb built-in indexers providers usenet"
+            visibleSubtitle = str(R.string.usenet_builtin_description)
         )
         addUsenetEntry(
             key = SettingsSearchKeys.USENET_PHONE_SETUP,
             title = str(R.string.usenet_phone_setup),
-            visibleSubtitle = str(R.string.usenet_phone_setup_description),
-            technicalAliases = "qr web phone setup usenet"
+            visibleSubtitle = str(R.string.usenet_phone_setup_description)
         )
         addUsenetEntry(
             key = SettingsSearchKeys.USENET_ADD_PROVIDER,
             title = str(R.string.usenet_add_provider),
             visibleSubtitle = str(R.string.usenet_provider_priority_hint),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_add_provider),
-            technicalAliases = "nntp newsgroup server host port tls ssl",
             usenetSection = UsenetSettingsSection.PROVIDERS
         )
         addUsenetEntry(
             key = SettingsSearchKeys.USENET_ADD_INDEXER,
             title = str(R.string.usenet_add_indexer),
             visibleSubtitle = str(R.string.usenet_indexer_hint),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_indexers),
-            technicalAliases = "newznab prowlarr nzbhydra api key indexer",
             usenetSection = UsenetSettingsSection.INDEXERS
         )
         addUsenetEntry(
@@ -2146,7 +1871,6 @@ internal fun buildSettingsSearchEntries(
         addUsenetEntry(
             key = SettingsSearchKeys.USENET_ADDON_NAME_FORMAT,
             title = str(R.string.usenet_addon_name_format),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_search),
             usenetSection = UsenetSettingsSection.SEARCH
         )
         addUsenetEntry(
@@ -2159,7 +1883,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.USENET_SORT_PRIORITY,
             title = str(R.string.usenet_sort_priority),
             visibleSubtitle = str(R.string.usenet_sort_priority_hint),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_sort_results),
             usenetSection = UsenetSettingsSection.SEARCH
         )
         addUsenetEntry(
@@ -2316,7 +2039,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.USENET_CONNECTIONS,
             title = str(R.string.usenet_connections),
             visibleSubtitle = str(R.string.usenet_connections_description),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_playback),
             usenetSection = UsenetSettingsSection.PLAYBACK,
             lazyItemKey = "usenet_settings"
         )
@@ -2324,7 +2046,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.USENET_DIAGNOSTICS,
             title = str(UsenetSettingsSection.DIAGNOSTICS.title),
             visibleSubtitle = str(UsenetSettingsSection.DIAGNOSTICS.description),
-            hiddenDescription = str(R.string.settings_search_desc_usenet_diagnostics),
             usenetSection = UsenetSettingsSection.DIAGNOSTICS,
             lazyItemKey = "usenet_diagnostics"
         )
@@ -2335,14 +2056,12 @@ internal fun buildSettingsSearchEntries(
             key: String,
             titleRes: Int,
             subtitleRes: Int,
-            lazyItemKey: String,
-            aliases: String = ""
+            lazyItemKey: String
         ) {
             addEntry(
                 key = key,
                 title = str(titleRes),
                 visibleSubtitle = str(subtitleRes),
-                technicalAliases = "tmdb $aliases",
                 categoryLabel = categoryLabel,
                 sectionLabel = tmdbTitle,
                 icon = Icons.Default.Link,
@@ -2360,8 +2079,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.INTEGRATION_HUB_TMDB,
             title = tmdbTitle,
             visibleSubtitle = str(R.string.settings_tmdb_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_tmdb_hub),
-            technicalAliases = "the movie database metadata artwork cast episodes",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Link,
             target = SettingsSearchTarget.CategoryItem(
@@ -2372,11 +2089,11 @@ internal fun buildSettingsSearchEntries(
         addTmdbEntry(SettingsSearchKeys.TMDB_ENABLED, R.string.tmdb_enable_title, R.string.tmdb_enable_subtitle, "tmdb_enabled")
         addTmdbEntry(SettingsSearchKeys.TMDB_MODERN_HOME, R.string.tmdb_modern_home_title, R.string.tmdb_modern_home_subtitle, "tmdb_modern_home_enabled")
         addTmdbEntry(SettingsSearchKeys.TMDB_ENRICH_CW, R.string.tmdb_enrich_continue_watching_title, R.string.tmdb_enrich_continue_watching_subtitle, "tmdb_enrich_continue_watching")
-        addTmdbEntry(SettingsSearchKeys.TMDB_LANGUAGE, R.string.tmdb_language_title, R.string.tmdb_language_subtitle, "tmdb_language", "metadata language")
-        addTmdbEntry(SettingsSearchKeys.TMDB_ARTWORK, R.string.tmdb_artwork_title, R.string.tmdb_artwork_subtitle, "tmdb_artwork", "logo backdrop")
+        addTmdbEntry(SettingsSearchKeys.TMDB_LANGUAGE, R.string.tmdb_language_title, R.string.tmdb_language_subtitle, "tmdb_language")
+        addTmdbEntry(SettingsSearchKeys.TMDB_ARTWORK, R.string.tmdb_artwork_title, R.string.tmdb_artwork_subtitle, "tmdb_artwork")
         addTmdbEntry(SettingsSearchKeys.TMDB_BASIC_INFO, R.string.tmdb_basic_info_title, R.string.tmdb_basic_info_subtitle, "tmdb_basic_info")
         addTmdbEntry(SettingsSearchKeys.TMDB_DETAILS, R.string.tmdb_details_title, R.string.tmdb_details_subtitle, "tmdb_details")
-        addTmdbEntry(SettingsSearchKeys.TMDB_CREDITS, R.string.tmdb_credits_title, R.string.tmdb_credits_subtitle, "tmdb_credits", "cast actors director")
+        addTmdbEntry(SettingsSearchKeys.TMDB_CREDITS, R.string.tmdb_credits_title, R.string.tmdb_credits_subtitle, "tmdb_credits")
         addTmdbEntry(SettingsSearchKeys.TMDB_PRODUCTIONS, R.string.tmdb_productions_title, R.string.tmdb_productions_subtitle, "tmdb_productions")
         addTmdbEntry(SettingsSearchKeys.TMDB_NETWORKS, R.string.tmdb_networks_title, R.string.tmdb_networks_subtitle, "tmdb_networks")
         addTmdbEntry(SettingsSearchKeys.TMDB_EPISODES, R.string.tmdb_episodes_title, R.string.tmdb_episodes_subtitle, "tmdb_episodes")
@@ -2384,7 +2101,7 @@ internal fun buildSettingsSearchEntries(
         if (visibility.inAppTrailerPlaybackEnabled) {
             addTmdbEntry(SettingsSearchKeys.TMDB_TRAILERS, R.string.tmdb_trailers_title, R.string.tmdb_trailers_subtitle, "tmdb_trailers")
         }
-        addTmdbEntry(SettingsSearchKeys.TMDB_MORE_LIKE_THIS, R.string.tmdb_more_like_this_title, R.string.tmdb_more_like_this_subtitle, "tmdb_more_like_this", "recommendations")
+        addTmdbEntry(SettingsSearchKeys.TMDB_MORE_LIKE_THIS, R.string.tmdb_more_like_this_title, R.string.tmdb_more_like_this_subtitle, "tmdb_more_like_this")
         addTmdbEntry(SettingsSearchKeys.TMDB_COLLECTIONS, R.string.tmdb_collections_title, R.string.tmdb_collections_subtitle, "tmdb_collections")
 
         // MDBList
@@ -2393,8 +2110,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.INTEGRATION_HUB_MDBLIST,
             title = mdbTitle,
             visibleSubtitle = str(R.string.settings_mdblist_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_mdblist_hub),
-            technicalAliases = "ratings rotten tomatoes metacritic imdb letterboxd mal audience score",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Link,
             target = SettingsSearchTarget.CategoryItem(
@@ -2406,7 +2121,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.MDBLIST_ENABLED,
             title = str(R.string.mdblist_enable_title),
             visibleSubtitle = str(R.string.mdblist_enable_subtitle),
-            technicalAliases = "mdblist ratings",
             categoryLabel = categoryLabel,
             sectionLabel = mdbTitle,
             icon = Icons.Default.Link,
@@ -2420,7 +2134,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.MDBLIST_API_KEY,
             title = str(R.string.mdblist_api_key_title),
             visibleSubtitle = str(R.string.mdblist_ratings_credentials_subtitle),
-            technicalAliases = "mdblist api key token",
             categoryLabel = categoryLabel,
             sectionLabel = mdbTitle,
             icon = Icons.Default.Link,
@@ -2435,7 +2148,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.MDBLIST_HERO_RATINGS,
             title = str(R.string.mdblist_show_on_hero_title),
             visibleSubtitle = str(R.string.mdblist_show_on_hero_subtitle),
-            technicalAliases = "mdblist hero carousel ratings",
             categoryLabel = categoryLabel,
             sectionLabel = mdbTitle,
             icon = Icons.Default.Link,
@@ -2450,8 +2162,6 @@ internal fun buildSettingsSearchEntries(
             addEntry(
                 key = SettingsSearchKeys.mdbListProvider(provider),
                 title = mdbListProviderDisplayName(provider),
-                hiddenDescription = str(R.string.settings_search_desc_mdblist_provider_row),
-                technicalAliases = "mdblist rating score provider $provider",
                 categoryLabel = categoryLabel,
                 sectionLabel = mdbTitle,
                 icon = Icons.Default.Link,
@@ -2470,8 +2180,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.INTEGRATION_HUB_ANIMESKIP,
             title = animeSkipTitle,
             visibleSubtitle = str(R.string.settings_animeskip_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_animeskip_hub),
-            technicalAliases = "anime opening ending op ed skip timestamps",
             categoryLabel = categoryLabel,
             icon = Icons.Default.FastForward,
             target = SettingsSearchTarget.CategoryItem(
@@ -2483,7 +2191,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.ANIMESKIP_ENABLED,
             title = str(R.string.animeskip_enable_title),
             visibleSubtitle = str(R.string.animeskip_enable_subtitle),
-            technicalAliases = "anime skip op ed",
             categoryLabel = categoryLabel,
             sectionLabel = animeSkipTitle,
             icon = Icons.Default.FastForward,
@@ -2497,7 +2204,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.ANIMESKIP_CLIENT_ID,
             title = str(R.string.animeskip_client_id_title),
             visibleSubtitle = str(R.string.animeskip_client_id_subtitle),
-            technicalAliases = "anime skip client id key",
             categoryLabel = categoryLabel,
             sectionLabel = animeSkipTitle,
             icon = Icons.Default.FastForward,
@@ -2520,8 +2226,6 @@ internal fun buildSettingsSearchEntries(
             key: String,
             title: String,
             visibleSubtitle: String = "",
-            hiddenDescription: String = "",
-            technicalAliases: String = "",
             sectionLabel: String,
             lazyItemKey: String,
             fallbackTargetKey: String? = null
@@ -2530,8 +2234,6 @@ internal fun buildSettingsSearchEntries(
                 key = key,
                 title = title,
                 visibleSubtitle = visibleSubtitle,
-                hiddenDescription = hiddenDescription,
-                technicalAliases = technicalAliases,
                 categoryLabel = categoryLabel,
                 sectionLabel = sectionLabel,
                 icon = Icons.Default.Sync,
@@ -2547,24 +2249,18 @@ internal fun buildSettingsSearchEntries(
         addTrackingEntry(
             key = SettingsSearchKeys.TRACKING_TRAKT,
             title = str(R.string.trakt_name),
-            hiddenDescription = str(R.string.settings_search_desc_trakt),
-            technicalAliases = "trakt scrobble sync watchlist history",
             sectionLabel = accountsSection,
             lazyItemKey = "tracking_accounts"
         )
         addTrackingEntry(
             key = SettingsSearchKeys.TRACKING_SIMKL,
             title = str(R.string.simkl_name),
-            hiddenDescription = str(R.string.settings_search_desc_simkl),
-            technicalAliases = "simkl anime scrobble sync watchlist",
             sectionLabel = accountsSection,
             lazyItemKey = "tracking_accounts"
         )
         addTrackingEntry(
             key = SettingsSearchKeys.TRACKING_MDBLIST,
             title = str(R.string.mdblist_name),
-            hiddenDescription = str(R.string.settings_search_desc_tracking_mdblist),
-            technicalAliases = "mdblist account lists sync",
             sectionLabel = accountsSection,
             lazyItemKey = "tracking_accounts"
         )
@@ -2606,7 +2302,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.TRACKING_CW_WINDOW,
                 title = str(R.string.trakt_continue_watching_window),
                 visibleSubtitle = str(R.string.trakt_continue_watching_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_cw_window),
                 sectionLabel = traktSection,
                 lazyItemKey = "tracking_trakt_features",
                 fallbackTargetKey = if (visibility.traktWatchProgressActive) null else SettingsSearchKeys.TRACKING_WATCH_PROGRESS
@@ -2615,7 +2310,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.TRACKING_COMMENTS,
                 title = str(R.string.trakt_comments_title),
                 visibleSubtitle = str(R.string.trakt_comments_subtitle),
-                technicalAliases = "reviews comments trakt",
                 sectionLabel = traktSection,
                 lazyItemKey = "tracking_trakt_features"
             )
@@ -2626,7 +2320,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.TRACKING_SIMKL_ANIME_ID,
                 title = str(R.string.tracking_simkl_anime_id_title),
                 visibleSubtitle = str(R.string.tracking_simkl_anime_id_subtitle),
-                technicalAliases = "mal myanimelist kitsu imdb anime id",
                 sectionLabel = simklSection,
                 lazyItemKey = "tracking_simkl_features"
             )
@@ -2634,7 +2327,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.TRACKING_WATCHED_THRESHOLD,
                 title = str(R.string.settings_tracking_completion_title),
                 visibleSubtitle = str(R.string.settings_tracking_completion_subtitle),
-                technicalAliases = "scrobble percentage mark watched",
                 sectionLabel = simklSection,
                 lazyItemKey = "tracking_simkl_features"
             )
@@ -2664,8 +2356,6 @@ internal fun buildSettingsSearchEntries(
             key: String,
             title: String,
             visibleSubtitle: String = "",
-            hiddenDescription: String = "",
-            technicalAliases: String = "",
             sectionLabel: String = "",
             lazyItemKey: String? = null,
             fallbackTargetKey: String? = null
@@ -2674,8 +2364,6 @@ internal fun buildSettingsSearchEntries(
                 key = key,
                 title = title,
                 visibleSubtitle = visibleSubtitle,
-                hiddenDescription = hiddenDescription,
-                technicalAliases = technicalAliases,
                 categoryLabel = categoryLabel,
                 sectionLabel = sectionLabel,
                 icon = Icons.Default.Build,
@@ -2692,9 +2380,7 @@ internal fun buildSettingsSearchEntries(
             addAdvancedEntry(
                 key = SettingsSearchKeys.ADVANCED_SWITCH_TO_ADVANCED,
                 title = str(R.string.experience_mode_switch_to_advanced),
-                visibleSubtitle = str(R.string.experience_mode_switch_to_advanced_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_experience_mode),
-                technicalAliases = "full settings advanced mode unlock"
+                visibleSubtitle = str(R.string.experience_mode_switch_to_advanced_subtitle)
             )
         } else {
             val expSection = str(R.string.experience_mode_group_title)
@@ -2708,8 +2394,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_SWITCH_TO_ESSENTIAL,
                 title = str(R.string.experience_mode_switch_to_essential),
                 visibleSubtitle = str(R.string.experience_mode_switch_to_essential_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_experience_mode),
-                technicalAliases = "simple basic experience mode essential",
                 sectionLabel = expSection,
                 lazyItemKey = "experience_mode_settings"
             )
@@ -2717,7 +2401,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_FAST_HORIZONTAL,
                 title = str(R.string.advanced_fast_horizontal_navigation),
                 visibleSubtitle = str(R.string.advanced_fast_horizontal_navigation_subtitle),
-                technicalAliases = "dpad remote repeat speed scroll",
                 sectionLabel = perfSection,
                 lazyItemKey = "performance_settings"
             )
@@ -2725,7 +2408,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_FOCUS_SCROLL,
                 title = str(R.string.advanced_nuvio_focus_scroll),
                 visibleSubtitle = str(R.string.advanced_nuvio_focus_scroll_subtitle),
-                technicalAliases = "smooth animation focus scroll",
                 sectionLabel = perfSection,
                 lazyItemKey = "performance_settings"
             )
@@ -2733,7 +2415,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_RGB565,
                 title = str(R.string.advanced_rgb565),
                 visibleSubtitle = str(R.string.advanced_rgb565_subtitle),
-                technicalAliases = "ram memory 16-bit images coil",
                 sectionLabel = perfSection,
                 lazyItemKey = "performance_settings"
             )
@@ -2741,7 +2422,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_HARDWARE_BITMAPS,
                 title = str(R.string.advanced_hardware_bitmaps),
                 visibleSubtitle = str(R.string.advanced_hardware_bitmaps_subtitle),
-                technicalAliases = "gpu graphics memory coil stutter",
                 sectionLabel = perfSection,
                 lazyItemKey = "performance_settings"
             )
@@ -2749,7 +2429,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_STARTUP_SPLASH,
                 title = str(R.string.appearance_startup_splash),
                 visibleSubtitle = str(R.string.appearance_startup_splash_subtitle),
-                technicalAliases = "boot splash screen logo",
                 sectionLabel = startupSection,
                 lazyItemKey = "startup_settings"
             )
@@ -2757,7 +2436,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_REMEMBER_LAST_PROFILE,
                 title = str(R.string.advanced_remember_last_profile),
                 visibleSubtitle = str(R.string.advanced_remember_last_profile_subtitle),
-                technicalAliases = "auto select profile launch startup",
                 sectionLabel = startupSection,
                 lazyItemKey = "startup_settings"
             )
@@ -2765,7 +2443,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_CONFIRM_EXIT,
                 title = str(R.string.advanced_confirm_exit),
                 visibleSubtitle = str(R.string.advanced_confirm_exit_subtitle),
-                technicalAliases = "back twice quit kill process exit",
                 sectionLabel = startupSection,
                 lazyItemKey = "startup_settings"
             )
@@ -2773,7 +2450,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_SENTRY_REPORTS,
                 title = str(R.string.advanced_sentry_reports),
                 visibleSubtitle = str(R.string.advanced_sentry_reports_subtitle),
-                technicalAliases = "telemetry crash logs anr",
                 sectionLabel = diagSection,
                 lazyItemKey = "playback_issue_reports"
             )
@@ -2788,7 +2464,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_PLAYER_STATS_HUD,
                 title = str(R.string.advanced_player_stats_hud),
                 visibleSubtitle = str(R.string.advanced_player_stats_hud_subtitle),
-                technicalAliases = "hud debug cpu memory bitrate thermal stats",
                 sectionLabel = diagSection,
                 lazyItemKey = "playback_issue_reports"
             )
@@ -2796,16 +2471,12 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_SPEED_TEST,
                 title = str(R.string.network_speed_test_run),
                 visibleSubtitle = str(R.string.network_speed_test_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_speed_test),
-                technicalAliases = "bandwidth latency fast.com internet speed test",
                 sectionLabel = netSection,
                 lazyItemKey = "network_tests"
             )
             addAdvancedEntry(
                 key = SettingsSearchKeys.ADVANCED_STREAM_SPEED_TEST,
                 title = str(R.string.stream_test_card_title),
-                hiddenDescription = str(R.string.settings_search_desc_stream_speed_test),
-                technicalAliases = "parallel connections throughput stream speed test",
                 sectionLabel = netSection,
                 lazyItemKey = "network_tests"
             )
@@ -2813,8 +2484,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ADVANCED_CLEAR_CW_CACHE,
                 title = str(R.string.advanced_clear_cw_cache),
                 visibleSubtitle = str(R.string.advanced_clear_cw_cache_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_clear_cw_cache),
-                technicalAliases = "reset continue watching metadata cache",
                 sectionLabel = cacheSection,
                 lazyItemKey = "clear_cw_cache"
             )
@@ -2823,8 +2492,6 @@ internal fun buildSettingsSearchEntries(
                     key = SettingsSearchKeys.ADVANCED_DV7_CONVERSION_MODE,
                     title = str(R.string.dv7_libdovi_mode_row_title),
                     visibleSubtitle = str(R.string.dv7_libdovi_mode_caption),
-                    hiddenDescription = str(R.string.settings_search_desc_dv7_libdovi),
-                    technicalAliases = "libdovi dolby vision conversion mode diagnostics",
                     sectionLabel = str(R.string.advanced_section_dv_diagnostics),
                     lazyItemKey = "dv_conversion_mode"
                 )
@@ -2840,8 +2507,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ABOUT_UPDATE_CHANNEL,
                 title = str(R.string.about_update_channel_title),
                 visibleSubtitle = str(R.string.about_update_channel_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_about_updates),
-                technicalAliases = "stable beta release channel",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Info,
                 target = SettingsSearchTarget.CategoryItem(
@@ -2903,8 +2568,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ABOUT_CHECK_UPDATES,
                 title = str(R.string.about_check_updates),
                 visibleSubtitle = str(R.string.about_check_updates_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_about_updates),
-                technicalAliases = "new version apk download update",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Info,
                 target = SettingsSearchTarget.CategoryItem(
@@ -2917,7 +2580,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.ABOUT_PRIVACY_POLICY,
             title = str(R.string.about_privacy_policy),
             visibleSubtitle = str(R.string.about_privacy_policy_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_about_privacy),
             categoryLabel = categoryLabel,
             icon = Icons.Default.Info,
             target = SettingsSearchTarget.CategoryItem(
@@ -2930,8 +2592,6 @@ internal fun buildSettingsSearchEntries(
                 key = SettingsSearchKeys.ABOUT_SUPPORT_NUVIO,
                 title = str(R.string.support_nuvio_name),
                 visibleSubtitle = str(R.string.about_supporters_contributors_subtitle),
-                hiddenDescription = str(R.string.settings_search_desc_about_supporters),
-                technicalAliases = "donate sponsor supporters contributors membership",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.Info,
                 target = SettingsSearchTarget.SupportersContributors
@@ -2941,8 +2601,6 @@ internal fun buildSettingsSearchEntries(
             key = SettingsSearchKeys.ABOUT_LICENSES,
             title = str(R.string.about_licenses_attributions),
             visibleSubtitle = str(R.string.about_licenses_attributions_subtitle),
-            hiddenDescription = str(R.string.settings_search_desc_about_licenses),
-            technicalAliases = "open source credits attributions licenses",
             categoryLabel = categoryLabel,
             icon = Icons.Default.Info,
             target = SettingsSearchTarget.LicensesAttributions
@@ -2962,8 +2620,6 @@ internal fun buildSettingsSearchEntries(
                 key = key,
                 title = str(titleRes),
                 visibleSubtitle = str(subtitleRes),
-                hiddenDescription = str(R.string.settings_search_desc_debug),
-                technicalAliases = "debug developer",
                 categoryLabel = categoryLabel,
                 icon = Icons.Default.BugReport,
                 target = SettingsSearchTarget.CategoryItem(
@@ -3012,34 +2668,33 @@ internal fun buildSettingsSearchEntries(
 private data class DebridRuleCatalogSpec(
     val pickerName: String,
     val titleRes: Int,
-    val subtitleRes: Int,
-    val aliases: String
+    val subtitleRes: Int
 )
 
 private fun debridRuleCatalogSpecs(): List<DebridRuleCatalogSpec> = listOf(
-    DebridRuleCatalogSpec("PREFERRED_RESOLUTIONS", R.string.debrid_picker_preferred_resolutions_title, R.string.debrid_picker_preferred_resolutions_subtitle, "4k 2160p 1080p 720p"),
-    DebridRuleCatalogSpec("REQUIRED_RESOLUTIONS", R.string.debrid_picker_required_resolutions_title, R.string.debrid_picker_required_resolutions_subtitle, "4k 2160p 1080p 720p"),
-    DebridRuleCatalogSpec("EXCLUDED_RESOLUTIONS", R.string.debrid_picker_excluded_resolutions_title, R.string.debrid_picker_excluded_resolutions_subtitle, "480p 720p cam"),
-    DebridRuleCatalogSpec("PREFERRED_QUALITIES", R.string.debrid_picker_preferred_qualities_title, R.string.debrid_picker_preferred_qualities_subtitle, "remux bluray web-dl"),
-    DebridRuleCatalogSpec("REQUIRED_QUALITIES", R.string.debrid_picker_required_qualities_title, R.string.debrid_picker_required_qualities_subtitle, "remux bluray web-dl"),
-    DebridRuleCatalogSpec("EXCLUDED_QUALITIES", R.string.debrid_picker_excluded_qualities_title, R.string.debrid_picker_excluded_qualities_subtitle, "cam ts screener"),
-    DebridRuleCatalogSpec("PREFERRED_VISUAL_TAGS", R.string.debrid_picker_preferred_visual_tags_title, R.string.debrid_picker_preferred_visual_tags_subtitle, "dolby vision dv hdr hdr10+"),
-    DebridRuleCatalogSpec("REQUIRED_VISUAL_TAGS", R.string.debrid_picker_required_visual_tags_title, R.string.debrid_picker_required_visual_tags_subtitle, "dolby vision dv hdr hdr10+"),
-    DebridRuleCatalogSpec("EXCLUDED_VISUAL_TAGS", R.string.debrid_picker_excluded_visual_tags_title, R.string.debrid_picker_excluded_visual_tags_subtitle, "dolby vision dv 3d"),
-    DebridRuleCatalogSpec("PREFERRED_AUDIO_TAGS", R.string.debrid_picker_preferred_audio_tags_title, R.string.debrid_picker_preferred_audio_tags_subtitle, "atmos truehd dts-hd"),
-    DebridRuleCatalogSpec("REQUIRED_AUDIO_TAGS", R.string.debrid_picker_required_audio_tags_title, R.string.debrid_picker_required_audio_tags_subtitle, "atmos truehd dts-hd"),
-    DebridRuleCatalogSpec("EXCLUDED_AUDIO_TAGS", R.string.debrid_picker_excluded_audio_tags_title, R.string.debrid_picker_excluded_audio_tags_subtitle, "atmos dts"),
-    DebridRuleCatalogSpec("PREFERRED_AUDIO_CHANNELS", R.string.debrid_picker_preferred_audio_channels_title, R.string.debrid_picker_preferred_audio_channels_subtitle, "5.1 7.1 2.0"),
-    DebridRuleCatalogSpec("REQUIRED_AUDIO_CHANNELS", R.string.debrid_picker_required_audio_channels_title, R.string.debrid_picker_required_audio_channels_subtitle, "5.1 7.1 2.0"),
-    DebridRuleCatalogSpec("EXCLUDED_AUDIO_CHANNELS", R.string.debrid_picker_excluded_audio_channels_title, R.string.debrid_picker_excluded_audio_channels_subtitle, "5.1 7.1 2.0"),
-    DebridRuleCatalogSpec("PREFERRED_ENCODES", R.string.debrid_picker_preferred_encodes_title, R.string.debrid_picker_preferred_encodes_subtitle, "hevc x265 av1 h264"),
-    DebridRuleCatalogSpec("REQUIRED_ENCODES", R.string.debrid_picker_required_encodes_title, R.string.debrid_picker_required_encodes_subtitle, "hevc x265 av1 h264"),
-    DebridRuleCatalogSpec("EXCLUDED_ENCODES", R.string.debrid_picker_excluded_encodes_title, R.string.debrid_picker_excluded_encodes_subtitle, "av1 x264"),
-    DebridRuleCatalogSpec("PREFERRED_LANGUAGES", R.string.debrid_picker_preferred_languages_title, R.string.debrid_picker_preferred_languages_subtitle, "multi dual audio"),
-    DebridRuleCatalogSpec("REQUIRED_LANGUAGES", R.string.debrid_picker_required_languages_title, R.string.debrid_picker_required_languages_subtitle, "multi dual audio"),
-    DebridRuleCatalogSpec("EXCLUDED_LANGUAGES", R.string.debrid_picker_excluded_languages_title, R.string.debrid_picker_excluded_languages_subtitle, "multi dub"),
-    DebridRuleCatalogSpec("REQUIRED_RELEASE_GROUPS", R.string.debrid_picker_required_release_groups_title, R.string.debrid_picker_required_release_groups_subtitle, "framestor flux"),
-    DebridRuleCatalogSpec("EXCLUDED_RELEASE_GROUPS", R.string.debrid_picker_excluded_release_groups_title, R.string.debrid_picker_excluded_release_groups_subtitle, "yts rarbg")
+    DebridRuleCatalogSpec("PREFERRED_RESOLUTIONS", R.string.debrid_picker_preferred_resolutions_title, R.string.debrid_picker_preferred_resolutions_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_RESOLUTIONS", R.string.debrid_picker_required_resolutions_title, R.string.debrid_picker_required_resolutions_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_RESOLUTIONS", R.string.debrid_picker_excluded_resolutions_title, R.string.debrid_picker_excluded_resolutions_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_QUALITIES", R.string.debrid_picker_preferred_qualities_title, R.string.debrid_picker_preferred_qualities_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_QUALITIES", R.string.debrid_picker_required_qualities_title, R.string.debrid_picker_required_qualities_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_QUALITIES", R.string.debrid_picker_excluded_qualities_title, R.string.debrid_picker_excluded_qualities_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_VISUAL_TAGS", R.string.debrid_picker_preferred_visual_tags_title, R.string.debrid_picker_preferred_visual_tags_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_VISUAL_TAGS", R.string.debrid_picker_required_visual_tags_title, R.string.debrid_picker_required_visual_tags_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_VISUAL_TAGS", R.string.debrid_picker_excluded_visual_tags_title, R.string.debrid_picker_excluded_visual_tags_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_AUDIO_TAGS", R.string.debrid_picker_preferred_audio_tags_title, R.string.debrid_picker_preferred_audio_tags_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_AUDIO_TAGS", R.string.debrid_picker_required_audio_tags_title, R.string.debrid_picker_required_audio_tags_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_AUDIO_TAGS", R.string.debrid_picker_excluded_audio_tags_title, R.string.debrid_picker_excluded_audio_tags_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_AUDIO_CHANNELS", R.string.debrid_picker_preferred_audio_channels_title, R.string.debrid_picker_preferred_audio_channels_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_AUDIO_CHANNELS", R.string.debrid_picker_required_audio_channels_title, R.string.debrid_picker_required_audio_channels_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_AUDIO_CHANNELS", R.string.debrid_picker_excluded_audio_channels_title, R.string.debrid_picker_excluded_audio_channels_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_ENCODES", R.string.debrid_picker_preferred_encodes_title, R.string.debrid_picker_preferred_encodes_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_ENCODES", R.string.debrid_picker_required_encodes_title, R.string.debrid_picker_required_encodes_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_ENCODES", R.string.debrid_picker_excluded_encodes_title, R.string.debrid_picker_excluded_encodes_subtitle),
+    DebridRuleCatalogSpec("PREFERRED_LANGUAGES", R.string.debrid_picker_preferred_languages_title, R.string.debrid_picker_preferred_languages_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_LANGUAGES", R.string.debrid_picker_required_languages_title, R.string.debrid_picker_required_languages_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_LANGUAGES", R.string.debrid_picker_excluded_languages_title, R.string.debrid_picker_excluded_languages_subtitle),
+    DebridRuleCatalogSpec("REQUIRED_RELEASE_GROUPS", R.string.debrid_picker_required_release_groups_title, R.string.debrid_picker_required_release_groups_subtitle),
+    DebridRuleCatalogSpec("EXCLUDED_RELEASE_GROUPS", R.string.debrid_picker_excluded_release_groups_title, R.string.debrid_picker_excluded_release_groups_subtitle)
 )
 
 private fun mdbListProviderDisplayName(provider: String): String = when (provider) {

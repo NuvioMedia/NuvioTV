@@ -12,16 +12,12 @@ class SettingsSearchEngineTest {
         key: String,
         title: String,
         visibleSubtitle: String = "",
-        hiddenDescription: String = "",
-        technicalAliases: String = "",
         categoryLabel: String = "Settings",
         sectionLabel: String = ""
     ): SettingsSearchEntry = SettingsSearchEntry(
         key = key,
         title = title,
         visibleSubtitle = visibleSubtitle,
-        hiddenDescription = hiddenDescription,
-        technicalAliases = technicalAliases,
         categoryLabel = categoryLabel,
         sectionLabel = sectionLabel,
         icon = Icons.Default.Tune,
@@ -60,9 +56,7 @@ class SettingsSearchEngineTest {
         val bluetoothSync = entry(
             key = "remember_delay",
             title = "Remember Audio Delay per Device",
-            visibleSubtitle = "Save audio offset separately for each output",
-            hiddenDescription = "Compensates lip sync lag on Bluetooth headphones or soundbars",
-            technicalAliases = "bluetooth lip sync audio offset ms",
+            visibleSubtitle = "Save lip sync offset separately for each Bluetooth output",
             categoryLabel = "Playback",
             sectionLabel = "Audio"
         )
@@ -86,7 +80,7 @@ class SettingsSearchEngineTest {
         val surround = entry(
             key = "channels",
             title = "Audio Channels",
-            technicalAliases = "5.1 7.1 E-AC-3 surround speakers"
+            visibleSubtitle = "Select 5.1 / 7.1 (E-AC-3) surround speakers"
         )
         val autoSync = entry(
             key = "autosync",
@@ -95,7 +89,7 @@ class SettingsSearchEngineTest {
         val dv7 = entry(
             key = "dv7",
             title = "Dolby Vision Profile 7",
-            technicalAliases = "dv7 dv8.1 libdovi"
+            visibleSubtitle = "Convert DV7 to DV8.1 via libdovi"
         )
         val entries = listOf(surround, autoSync, dv7)
 
@@ -106,12 +100,7 @@ class SettingsSearchEngineTest {
     }
 
     @Test
-    fun `searchSettings ranks title matches above breadcrumb subtitle and hidden descriptions`() {
-        val hiddenMatch = entry(
-            key = "hidden",
-            title = "Video Mode",
-            hiddenDescription = "Adjusts color theme contrast for displays"
-        )
+    fun `searchSettings ranks title matches above breadcrumb and visible subtitle`() {
         val subtitleMatch = entry(
             key = "subtitle",
             title = "Palette Style",
@@ -137,7 +126,6 @@ class SettingsSearchEngineTest {
         )
 
         val entries = listOf(
-            hiddenMatch,
             subtitleMatch,
             breadcrumbMatch,
             titleContainsMatch,
@@ -152,8 +140,7 @@ class SettingsSearchEngineTest {
                 "title_prefix",
                 "title_contains",
                 "breadcrumb",
-                "subtitle",
-                "hidden"
+                "subtitle"
             ),
             orderedKeys
         )

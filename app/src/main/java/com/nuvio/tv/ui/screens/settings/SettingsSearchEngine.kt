@@ -32,7 +32,7 @@ internal fun compactForSearch(normalized: String): String {
 /**
  * Filters and ranks [entries] for [query]. Every whitespace-separated term must match at least
  * one searchable field; results are ordered by match quality (title > breadcrumb > visible
- * subtitle > hidden description & aliases), preserving catalog order on ties.
+ * subtitle), preserving catalog order on ties.
  */
 internal fun searchSettings(
     query: String,
@@ -112,9 +112,6 @@ private fun scoreEntry(
     if (entry.normalizedVisibleSubtitle.contains(normalizedQuery)) {
         totalScore += 90
     }
-    if (entry.normalizedHiddenText.contains(normalizedQuery)) {
-        totalScore += 50
-    }
 
     return totalScore
 }
@@ -153,16 +150,6 @@ private fun scoreTermInEntry(
         substringScore = 20
     )
     if (subtitleScore > 0) return subtitleScore
-
-    val hiddenScore = scoreTermInField(
-        term = term,
-        text = entry.normalizedHiddenText,
-        tokens = entry.hiddenTokens,
-        exactTokenScore = 18,
-        prefixTokenScore = 14,
-        substringScore = 9
-    )
-    if (hiddenScore > 0) return hiddenScore
 
     if (compactTerm.isNotEmpty() && entry.normalizedCompact.contains(compactTerm)) {
         return 5
