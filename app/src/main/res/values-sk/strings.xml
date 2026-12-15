@@ -3627,7 +3627,13 @@
     <string name="calendar_aired">Vysielané</string>
     <string name="calendar_upcoming">Nadchádzajúce</string>
     <string name="calendar_premiere">Premiéra</string>
-    <string name="calendar_next_airing">Ďalšie: %1$s</string>
+    <string name="calendar_next_airing">Ďalšie vysielanie: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d epizóda</item>
+        <item quantity="few">%d epizódy</item>
+        <item quantity="many">%d epizódy</item>
+        <item quantity="other">%d epizód</item>
+    </plurals>
     <string name="nav_calendar">Kalendár</string>
     <string name="update_optimized_install_title">Počas tejto aktualizácie sa aplikácia zatvorí</string>
     <string name="update_optimized_install_message">Pri zapnutej optimalizovanej inštalácii sa aplikácia zatvorí, kým Android aktualizáciu nainštaluje a optimalizuje, a nedá sa otvoriť, kým sa to nedokončí. Môže to trvať približne minútu. Je to normálne: počkajte a potom aplikáciu znova otvorte.</string>
