@@ -25,6 +25,7 @@ internal class IecAudioTimestampClock(
     private var hasAcceptedTimestamp = false
     private var lastSystemTimeUs = C.TIME_UNSET
     private var lastPositionUs = C.TIME_UNSET
+    private var waitStartsAtNextPoll = false
 
     init {
         reset()
@@ -32,6 +33,7 @@ internal class IecAudioTimestampClock(
 
     fun reset() {
         resetPoller()
+        waitStartsAtNextPoll = true
         lastRawTimestampFrames = 0L
         timestampWraps = 0L
         lastSystemTimeUs = C.TIME_UNSET
@@ -97,6 +99,10 @@ internal class IecAudioTimestampClock(
         sampleRate: Int,
         speed: Float
     ) {
+        if (waitStartsAtNextPoll) {
+            waitStartsAtNextPoll = false
+            initializeSystemTimeUs = systemTimeUs
+        }
         if (systemTimeUs - lastTimestampSampleTimeUs < sampleIntervalUs) {
             return
         }

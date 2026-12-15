@@ -246,6 +246,7 @@ class IecAudioTimestampClockTest {
     @Test
     fun timestampReappearsAfterNoTimestamp_canLockAgain() {
         val clock = ClockRig()
+        clock.pos(head = 96_000L, written = 288_000L)
         clock.advanceUs(IecAudioTimestampClock.INITIALIZING_DURATION_US + 20_000L)
         clock.pos(head = 96_000L, written = 288_000L)
         clock.reset()
@@ -301,6 +302,24 @@ class IecAudioTimestampClockTest {
         clock.timestamp = clock.stamp(head - 100L)
         val position = clock.pos(head = head, written = head + 19_200_000L)
         assertNear(ANCHOR + us(head - 100L) + 200_000L, position, slopUs = 3_000L)
+    }
+
+    @Test
+    fun longPauseBeforeThePlay_stillWaitsForTheTimestampToAdvance() {
+        val clock = ClockRig()
+        clock.advanceUs(5_000_000L)
+        val step = clock.framesFor(20_000L)
+        clock.timestamp = clock.stamp(96_000L)
+        clock.pos(head = 96_000L)
+        clock.advanceUs(20_000L)
+        clock.pos(head = 96_000L + step)
+        clock.advanceUs(20_000L)
+        clock.timestamp = clock.stamp(96_000L + 2 * step)
+        clock.pos(head = 96_000L + 2 * step)
+        clock.advanceUs(200_000L)
+        val frozenHead = clock.head
+        val position = clock.pos(head = frozenHead)
+        assertNear(ANCHOR + us(frozenHead) + 200_000L, position, slopUs = 2_000L)
     }
 
     @Test
