@@ -942,10 +942,7 @@ internal fun ModernRowSection(
                     .recompositionHighlighter()
                     .focusRequester(rowFocusRequester)
                     .focusRestorer {
-                        val savedIdx = focusedItemByRow[rowKey] ?: 0
-                        itemFocusRequesters[savedIdx]
-                            ?: itemFocusRequesters[0]
-                            ?: FocusRequester.Default
+                        itemFocusRequesters.getOrPut(focusedItemByRow[rowKey] ?: 0) { FocusRequester() }
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(horizontal = rowStartPadding),
