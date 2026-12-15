@@ -2,7 +2,7 @@
 
 Move your setup to another TV, or share your search and playback preferences without giving anyone access to your Usenet accounts.
 
-**Settings → Integrations → Usenet → Import and export** · [Try it](#try-it) · [Build this branch](#build-this-branch) · [Test results](#test-results)
+**Settings → Integrations → Usenet → Import and export** · [Try it](#try-it) · [Already editing on your phone?](#already-editing-from-your-phone) · [Build this branch](#build-this-branch) · [Test results](#test-results)
 
 ![Export Usenet settings with Settings only selected and Include credentials below it](screenshots/options.png)
 
@@ -48,6 +48,22 @@ A backup cannot silently grant access to private network addresses. Enable **All
 
 **Quick check:** export a settings-only file, change a search filter, and import the file. The filter should return to its saved value without replacing any sources. Repeat with an encrypted file and a test source. A wrong passphrase should leave everything unchanged. After unlocking it, only **Include credentials** should restore the saved source.
 
+## Already editing from your phone?
+
+Open the **Import and export** tab in the phone browser you already paired with **Set up from phone**. You don’t need to scan a second QR code.
+
+- **Export to your phone:** select **Settings only** or **Include credentials**, then tap **Request export on TV**. On the TV, approve the settings-only file or create a passphrase for the encrypted file. Back on the same phone page, tap **Download backup** to save it to your phone.
+- **Import from your phone:** tap **Choose File** to open your phone’s file picker, then **Send backup to TV**. Enter any passphrase on the TV, choose what to restore and confirm there. Existing providers, indexers and credentials are only replaced if you explicitly select **Include credentials** and approve.
+
+The linked editor stays open during the transfer. It handles one backup request at a time. A request or approved download expires after three minutes; each download works once. Closing the TV editor, leaving its settings screen or switching profiles ends the session. Use trusted Wi-Fi. The passphrase never goes to the phone.
+
+| Existing phone editor | TV approval |
+| --- | --- |
+| <img src="screenshots/paired-phone-editor.png" alt="The same linked Usenet phone editor with an Import and export tab, two export choices, and a Choose File button" width="290" /> | ![The TV asks to approve a settings-only export requested by the paired phone; Cancel is focused](screenshots/paired-tv-approval.png) |
+| <img src="screenshots/paired-phone-import.png" alt="Phone browser reports that the file is sent and asks you to review on the TV" width="290" /> | ![The TV shows an import review for one test provider and one test indexer with private network access still off](screenshots/paired-tv-review.png) |
+
+[See the TV’s passphrase prompt for a paired encrypted export](screenshots/paired-tv-protect.png).
+
 ### How the file is protected
 
 Version 1 uses AES-256-GCM with a fresh nonce and a key derived from the passphrase using PBKDF2-HMAC-SHA256 (600,000 iterations and a random salt). The app validates the file before writing, rejects unsupported versions and files over 768 KiB, and checks that the destination profile and settings haven’t changed since review. It re-encrypts sources with the destination TV’s Android Keystore key and saves the replacement together with playback settings. See [format and scope](../BUILT_IN_USENET.md#import-and-export).
@@ -81,12 +97,13 @@ python3 native/usenet/scripts/check_prebuilts.py
 ./gradlew :app:testFullDebugUnitTest --tests '*UsenetBackup*' :app:assembleFullDebug --max-workers=2
 ```
 
-Install `app/build/outputs/apk/full/debug/app-full-universal-debug.apk` on an Android 7.0+ TV. The test package is `com.nuviodebug.com`, separate from the standard app. Signing in to an account is not part of this test build. A differently signed debug APK cannot update an existing copy of the same debug package.
+Install `app/build/outputs/apk/full/debug/app-full-universal-debug.apk` on an Android 7.0+ TV. The test package is `com.nuviodebug.com`, separate from the standard app. Signing in to an account is not part of this test build. If Android refuses to update a previously installed **Nuvio Debug** because the test signing key changed, export anything you want to keep from that debug app first. Then uninstall only **Nuvio Debug** and install the new APK. Your regular Nuvio TV install is separate.
 
 ## Test results
 
-- [Build and selected JVM tests](https://github.com/haaihond/NuvioTV/actions/runs/49580580393): 411 tests passed, including 13 focused backup tests. Six Python checks passed and the bundled Usenet binaries matched all four pinned architecture digests.
-- [Android TV checks](https://github.com/haaihond/NuvioTV/actions/runs/49588255157): eight passed on a 1280 × 720 Android TV emulator (API 28). Checks covered D-pad focus and cancellation, encrypted transfer, settings-only restore preserving credentials, private network consent and encrypted re-export. The TV screenshots above are from the running app with synthetic data.
-- The QR test read the code in memory and transferred the file via emulator loopback. A separate mobile-sized Chromium test checked upload, download and rejection of a reused link. No physical TV, phone-to-TV Wi-Fi connection, USB picker or live provider was tested.
+- [APK build and JVM checks](https://github.com/haaihond/NuvioTV/actions/runs/49593518708/job/152717132479): 418 selected JVM tests and 6 Python sidecar checks passed.
+- [Android TV and paired Chromium verification](https://github.com/haaihond/NuvioTV/actions/runs/49598227032): 7 Android TV checks passed on a 1280 × 720 API 28 emulator using that exact signed build.
+- The paired test used the TV’s actual D-pad dialogs and a 390 × 844 Chromium browser connected to that same emulator. It exported both file types, opened a file from browser storage, verified wrong-passphrase recovery and confirmed both restore scopes on the TV. The direct HTTP checks also verified that a download cannot be claimed twice.
+- The screenshots are from the tests and use synthetic data. No physical TV, phone-to-TV Wi-Fi, USB picker or live provider was tested.
 
-These are targeted checks, not the whole project suite. The temporary TV test runner excluded an unrelated upstream test, `TrackingSettingsOverviewTest.kt`, because it omits a required `onSync` argument. The application and that existing test are unchanged by this workaround. The fork’s original workflow was restored after verification.
+The TV build excludes the unrelated upstream `TrackingSettingsOverviewTest.kt` in the temporary runner because it omits a required `onSync` argument. That file and the fork’s original workflow are unchanged. [Earlier standalone transfer checks](https://github.com/haaihond/NuvioTV/actions/runs/49588255157) also passed.

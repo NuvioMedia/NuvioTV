@@ -64,6 +64,14 @@ The TV serves the file directly over HTTP for up to three minutes; closing the
 QR screen ends the session. A protected file stays encrypted in transit.
 Enter the backup passphrase only on the TV, never on a web page.
 
+If you're already using **Set up from phone**, choose **Import and export** in
+the same linked phone page. Request either backup mode and approve it on the
+TV, then download the file directly to your phone. To restore, choose a file
+from the phone's storage and send it to the TV for review. You do not need a
+second QR code. Full backups still use a passphrase entered only on the TV.
+A request or download expires after three minutes. Each download can be
+claimed once, and closing or leaving the TV editor revokes the transfer.
+
 **Import Usenet settings** checks the file and shows what will change. After
 unlocking an encrypted file you can still choose **Settings only**. A full
 import **replaces** the current profile's sources and credentials, not those

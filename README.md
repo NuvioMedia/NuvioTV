@@ -19,6 +19,7 @@
 Open **Settings → Integrations → Usenet → Import and export**. Copy your search and
 playback preferences without sharing your sources, or move your full Usenet setup
 in a passphrase-encrypted file. Transfer it with a TV file picker or a phone.
+Already editing from your phone? [Use the same session](./usenet-backups/README.md#already-editing-from-your-phone) to save or open a backup from phone storage.
 
 [![Export Usenet settings: Settings only or Include credentials](./usenet-backups/screenshots/options.png)](./usenet-backups/README.md)
 
