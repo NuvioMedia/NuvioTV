@@ -160,6 +160,10 @@ class StreamScreenViewModel @Inject constructor(
     private val manualSelection: Boolean = savedStateHandle.get<String>("manualSelection")
         ?.toBooleanStrictOrNull()
         ?: false
+    /** Set when resuming from Continue Watching: reopen the last source, whatever the reuse settings say. */
+    private val resumeLastLink: Boolean = savedStateHandle.get<String>("resumeLastLink")
+        ?.toBooleanStrictOrNull()
+        ?: false
     private val streamCacheKey: String = "${contentType.lowercase()}|$videoId"
     private val partyKey: String = com.nuvio.tv.core.party.partyMediaKey(
         metaType = contentType,
@@ -460,6 +464,9 @@ class StreamScreenViewModel @Inject constructor(
                 directAutoPlayModeInitializedForSession = true
             }
 
+            // Read before the regex check below, which only rules out automatic source selection.
+            val resumeRequested = resumeLastLink && !autoPlayHandledForSession
+
             if (
                 playerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
                 !StreamAutoPlayPolicy.isRegexSelectionConfigured(playerSettings.streamAutoPlayRegex)
@@ -490,10 +497,13 @@ class StreamScreenViewModel @Inject constructor(
                 }
             }
 
-            if (!autoPlayHandledForSession && playerSettings.streamReuseLastLinkEnabled) {
+            if (resumeRequested ||
+                (!autoPlayHandledForSession && playerSettings.streamReuseLastLinkEnabled)) {
                 val cached = streamLinkCacheDataStore.getValid(
                     contentKey = streamCacheKey,
-                    maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
+                    // A paused title can be resumed days later; the player replaces a link that has expired.
+                    maxAgeMs = if (resumeRequested) Long.MAX_VALUE
+                    else playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
                 )
                 // A Usenet release opens again like a chosen result, with today's providers, unless
                 // it has failed since or no provider is enabled; the list then shows as usual.
@@ -523,6 +533,8 @@ class StreamScreenViewModel @Inject constructor(
                     resolvedAutoPlayTarget = true
                     val isCachedTorrent = cached.infoHash != null && cached.url.isNullOrBlank()
                     val showOverlay = playerSettings.playerPreference == PlayerPreference.EXTERNAL
+                    // Keeps the source list from flashing up on the way to the player.
+                    val coverList = showOverlay || (resumeRequested && !isCachedTorrent)
                     updateUiStateIfChanged {
                         it.copy(
                             autoPlayPlaybackInfo = StreamPlaybackInfo(
@@ -561,7 +573,7 @@ class StreamScreenViewModel @Inject constructor(
                                 streamDescription = cached.streamDescription,
                                 fromLinkCache = true
                             ),
-                            showDirectAutoPlayOverlay = showOverlay || it.showDirectAutoPlayOverlay,
+                            showDirectAutoPlayOverlay = coverList || it.showDirectAutoPlayOverlay,
                             isDirectAutoPlayFlow = showOverlay || it.isDirectAutoPlayFlow
                         )
                     }
@@ -1936,11 +1948,15 @@ class StreamScreenViewModel @Inject constructor(
         StreamSidecarSubtitles.set(playbackUrlFor(playbackInfo), stream.subtitles)
 
         val url = playbackInfo.url
-        if (saveLastLink && !url.isNullOrBlank() && !playbackInfo.isExternal) {
+        val isRememberableTorrent = playbackInfo.isTorrent && playbackInfo.infoHash != null
+        if (stream.serverTarget != null) {
+            // Server sessions cannot be reopened from a link; drop any older source for this title.
+            pendingCacheSaveJob = viewModelScope.launch { streamLinkCacheDataStore.remove(streamCacheKey) }
+        } else if (saveLastLink && !playbackInfo.isExternal && (!url.isNullOrBlank() || isRememberableTorrent)) {
             pendingCacheSaveJob = viewModelScope.launch {
                 streamLinkCacheDataStore.save(
                     contentKey = streamCacheKey,
-                    url = url,
+                    url = url.orEmpty(),
                     streamName = playbackInfo.streamName,
                     headers = playbackInfo.headers,
                     filename = playbackInfo.filename,
@@ -1948,6 +1964,7 @@ class StreamScreenViewModel @Inject constructor(
                     videoSize = playbackInfo.videoSize,
                     infoHash = playbackInfo.infoHash,
                     fileIdx = playbackInfo.fileIdx,
+                    sources = playbackInfo.sources,
                     bingeGroup = playbackInfo.bingeGroup,
                     contentLanguage = contentLanguage,
                     year = year,

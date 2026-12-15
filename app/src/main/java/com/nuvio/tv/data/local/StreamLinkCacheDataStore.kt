@@ -128,8 +128,7 @@ class StreamLinkCacheDataStore @Inject constructor(
         val parsed = runCatching {
             val json = JSONObject(raw)
             val cachedAtMs = json.optLong("cachedAtMs", 0L)
-            val age = System.currentTimeMillis() - cachedAtMs
-            if (cachedAtMs <= 0L || age > maxAgeMs) return@runCatching null
+            if (cachedAtMs <= 0L) return@runCatching null
 
             val headersJson = json.optJSONObject("headers")
             val headers = buildMap {
@@ -187,7 +186,8 @@ class StreamLinkCacheDataStore @Inject constructor(
             }
         }
 
-        return parsed
+        // Too old for this caller is not deleted: Continue Watching may still resume it.
+        return parsed?.takeIf { System.currentTimeMillis() - it.cachedAtMs <= maxAgeMs }
     }
 
     /**

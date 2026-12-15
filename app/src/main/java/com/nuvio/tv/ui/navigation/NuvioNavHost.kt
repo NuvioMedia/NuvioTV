@@ -67,8 +67,6 @@ import com.nuvio.tv.ui.screens.settings.TrackingSettingsScreen
 import com.nuvio.tv.ui.screens.settings.TmdbSettingsScreen
 import com.nuvio.tv.ui.screens.stream.StreamScreen
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
-import com.nuvio.tv.ui.screens.home.contentId
-import com.nuvio.tv.ui.screens.home.contentType
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
@@ -264,7 +262,8 @@ private fun PlaybackNavHost(
                         returnToDetailOnBack = item.progress.contentType.equals("series", ignoreCase = true),
                         returnToHomeOnBack = true,
                         startFromBeginning = startFromBeginning,
-                        contentLanguage = item.contentLanguage
+                        contentLanguage = item.contentLanguage,
+                        resumeLastLink = !manualSelection
                     )
                     is ContinueWatchingItem.NextUp -> Screen.Stream.createRoute(
                         videoId = item.info.videoId,
@@ -299,17 +298,6 @@ private fun PlaybackNavHost(
                             itemType = itemType,
                             addonBaseUrl = addonBaseUrl,
                             heroBackdropUrl = heroBackdrop
-                        )
-                    )
-                },
-                onContinueWatchingDetails = { item ->
-                    val episode = (item as? ContinueWatchingItem.NextUp)?.info
-                    navController.navigate(
-                        Screen.Detail.createRoute(
-                            itemId = item.contentId(),
-                            itemType = item.contentType(),
-                            heroBackdropUrl = HeroBackdropState.consumeAndClear(),
-                            entryEpisodeFocus = episode?.let { DetailEntryEpisodeFocus(it.videoId, it.season, it.episode) }
                         )
                     )
                 },
@@ -381,21 +369,6 @@ private fun PlaybackNavHost(
                     nullable = true
                     defaultValue = null
                 },
-                navArgument("entryVideoId") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                },
-                navArgument("entrySeason") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                },
-                navArgument("entryEpisode") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                },
                 navArgument("playOnLoad") {
                     type = NavType.StringType
                     nullable = true
@@ -433,14 +406,8 @@ private fun PlaybackNavHost(
             val heroBackdropUrl = detailArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() }
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
-            val entryEpisodeFocus = DetailEntryEpisodeFocus.fromRouteArgs(
-                videoId = detailArgs?.getString("entryVideoId"),
-                season = detailArgs?.getString("entrySeason"),
-                episode = detailArgs?.getString("entryEpisode")
-            )
             DetailChildHost(parentNavController = navController) { childNav ->
             MetaDetailsScreen(
-                entryEpisodeFocus = entryEpisodeFocus,
                 returnFocusSeason = returnFocusSeason,
                 returnFocusEpisode = returnFocusEpisode,
                 returnFocusAllowSeasonAdvance = returnFocusAllowSeasonAdvance,
@@ -646,6 +613,11 @@ private fun PlaybackNavHost(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument("resumeLastLink") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "false"
                 }
             )
         ) { backStackEntry ->
