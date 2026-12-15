@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +10,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.qr.QrCodeGenerator
 import com.nuvio.tv.core.server.DeviceIpAddress
+import com.nuvio.tv.core.server.UsenetPhoneBackupSession
 import com.nuvio.tv.core.server.UsenetPhoneSetup
 import com.nuvio.tv.core.server.UsenetSourcesConfigServer
 import com.nuvio.tv.core.server.UsenetSourcesWebPage
@@ -36,6 +38,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,7 +62,11 @@ data class UsenetSourcesUiState(
 )
 
 /** The QR code shown while a phone can edit sources; [lastSaved] names the source it saved last. */
-data class UsenetPhoneSetupUiState(val url: String, val qrCode: Bitmap, val lastSaved: String? = null)
+internal data class UsenetPhoneSetupUiState(
+    val qrCode: Bitmap,
+    val backups: UsenetPhoneBackupSession,
+    val lastSaved: String? = null
+)
 
 /**
  * The tuning dialog of one provider: before [running] starts, while it measures ([progress]), and
@@ -104,8 +111,10 @@ class UsenetSourcesViewModel @Inject constructor(
     private val state = MutableStateFlow(UsenetSourcesUiState())
     val uiState = state.asStateFlow()
     private val phone = MutableStateFlow<UsenetPhoneSetupUiState?>(null)
-    val phoneSetup = phone.asStateFlow()
+    internal val phoneSetup = phone.asStateFlow()
     private var phoneServer: UsenetSourcesConfigServer? = null
+    private var phoneEditor: PhoneSetup? = null
+    private var phoneBackupExpiry: Job? = null
     private val tune = MutableStateFlow<ProviderTuneUi?>(null)
     val providerTune = tune.asStateFlow()
     private var tuneJob: Job? = null
@@ -148,6 +157,11 @@ class UsenetSourcesViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            profiles.activeProfileId.collectLatest { id ->
+                if (phoneEditor?.profileId?.let { it != id } == true) stopPhoneSetup()
+            }
+        }
+        viewModelScope.launch {
             settings.snapshots.flowOn(Dispatchers.IO).collectLatest { (profileId, result) ->
                 state.value = result.fold(
                     onSuccess = { UsenetSourcesUiState(profileId, it, loaded = true) },
@@ -157,9 +171,12 @@ class UsenetSourcesViewModel @Inject constructor(
         }
     }
 
-    private fun canTransfer(profileId: Int): Boolean =
-        phone.value == null && state.value.loaded && state.value.profileId == profileId && profiles.activeProfileReady.value &&
-            profiles.activeProfileId.value == profileId && !profiles.isProfileDeleted(profileId)
+    private fun canAccessProfile(profileId: Int): Boolean =
+        state.value.let { it.loaded && it.profileId == profileId } && profiles.activeProfileReady.value &&
+            profiles.activeProfileId.value == profileId && profiles.resolvedActiveProfileId.value == profileId &&
+            !profiles.isProfileDeleted(profileId)
+
+    private fun canTransfer(profileId: Int): Boolean = phone.value == null && canAccessProfile(profileId)
 
     internal fun exportBackup(profileId: Int, passphrase: CharArray?): ByteArray {
         check(canTransfer(profileId))
@@ -175,6 +192,62 @@ class UsenetSourcesViewModel @Inject constructor(
 
     internal fun restoreBackup(profileId: Int, plan: UsenetBackup.Plan, allowNewPrivateAccess: Boolean) {
         settings.restore(plan, profileId, usenetSettings, allowNewPrivateAccess) { canTransfer(profileId) }
+    }
+
+    private fun phoneBackupContext(request: UsenetPhoneBackupSession.Request): Pair<Int, UsenetPhoneBackupSession> {
+        val session = checkNotNull(phone.value?.backups)
+        val profileId = state.value.profileId
+        check(canAccessProfile(profileId) && session.isAwaitingApproval(request))
+        return profileId to session
+    }
+
+    internal fun exportPhoneBackup(request: UsenetPhoneBackupSession.Request, passphrase: CharArray?): ByteArray {
+        check(if (passphrase == null) request.kind == UsenetPhoneBackupSession.Kind.SETTINGS_EXPORT
+            else request.kind == UsenetPhoneBackupSession.Kind.CREDENTIALS_EXPORT)
+        val (profileId, _) = phoneBackupContext(request)
+        return UsenetBackup.export(usenetSettings.settings.value, settings.read(profileId), passphrase)
+    }
+
+    internal fun isPhoneBackupEncrypted(request: UsenetPhoneBackupSession.Request): Boolean {
+        val (_, session) = phoneBackupContext(request)
+        val bytes = session.copyImport(request)
+        return try { UsenetBackup.isEncrypted(bytes) } finally { bytes.fill(0) }
+    }
+
+    internal fun previewPhoneBackup(
+        request: UsenetPhoneBackupSession.Request, passphrase: CharArray?
+    ): UsenetBackup.Plan {
+        val (profileId, session) = phoneBackupContext(request)
+        val bytes = session.copyImport(request)
+        return try {
+            UsenetBackup.prepare(bytes, passphrase, usenetSettings.settings.value, settings.read(profileId))
+        } finally { bytes.fill(0) }
+    }
+
+    internal fun restorePhoneBackup(
+        request: UsenetPhoneBackupSession.Request, plan: UsenetBackup.Plan, allowNewPrivateAccess: Boolean
+    ) {
+        check(request.kind == UsenetPhoneBackupSession.Kind.IMPORT)
+        val (profileId, session) = phoneBackupContext(request)
+        settings.restore(plan, profileId, usenetSettings, allowNewPrivateAccess) {
+            phone.value?.backups === session && canAccessProfile(profileId) && session.isAwaitingApproval(request)
+        }
+    }
+
+    internal fun finishPhoneExport(request: UsenetPhoneBackupSession.Request, bytes: ByteArray) {
+        phone.value?.backups?.prepareDownload(request, bytes) ?: bytes.fill(0)
+    }
+
+    internal fun finishPhoneImport(request: UsenetPhoneBackupSession.Request) {
+        phone.value?.backups?.imported(request)
+    }
+
+    internal fun cancelPhoneBackup(request: UsenetPhoneBackupSession.Request) {
+        phone.value?.backups?.cancel(request)
+    }
+
+    internal fun failPhoneBackup(request: UsenetPhoneBackupSession.Request) {
+        phone.value?.backups?.fail(request)
     }
 
     fun update(configuration: UsenetSourceConfiguration, profileId: Int) {
@@ -250,27 +323,42 @@ class UsenetSourcesViewModel @Inject constructor(
 
     fun startPhoneSetup(add: String? = null) {
         val current = state.value
-        if (!current.loaded) return
+        if (!canAccessProfile(current.profileId)) return
         val ip = DeviceIpAddress.get(context) ?: return toast(R.string.error_network_required)
         stopPhoneSetup()
         val localized = UsenetSourcesWebPage.localized(context)
         val logo by lazy { runCatching { context.resources.openRawResource(R.drawable.app_logo_wordmark).use { it.readBytes() } }.getOrNull() }
+        val editor = PhoneSetup(current.profileId)
         val server = UsenetSourcesConfigServer.startOnAvailablePort(
-            setup = PhoneSetup(current.profileId),
+            setup = editor,
             page = { UsenetSourcesWebPage.html(localized) },
             text = localized::getString,
-            logo = { logo }
+            logo = { logo },
+            backups = editor.backups
         ) ?: return toast(R.string.error_server_ports_unavailable)
         phoneServer = server
-        val url = "http://$ip:${server.listeningPort}/?t=${server.token}" +
+        phoneEditor = editor
+        // Fragments are not sent in a URL request or referrer. Only the authenticated header needs the token.
+        val link = "http://$ip:${server.listeningPort}/#t=${server.token}" +
             (add?.let { "&${UsenetSourcesConfigServer.ADD_PARAM}=$it" } ?: "")
-        phone.value = UsenetPhoneSetupUiState(url, QrCodeGenerator.generate(url, 512))
+        phone.value = UsenetPhoneSetupUiState(QrCodeGenerator.generate(link, 512), editor.backups)
+        phoneBackupExpiry = viewModelScope.launch {
+            editor.backups.ui.collectLatest { backup ->
+                val deadline = backup.expiresAtMillis ?: return@collectLatest
+                delay((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                editor.backups.expire()
+            }
+        }
     }
 
     fun stopPhoneSetup() {
+        phoneEditor?.close()
+        phoneEditor = null
+        phoneBackupExpiry?.cancel()
+        phoneBackupExpiry = null
+        phone.value = null
         phoneServer?.stop()
         phoneServer = null
-        phone.value = null
     }
 
     override fun onCleared() {
@@ -282,23 +370,32 @@ class UsenetSourcesViewModel @Inject constructor(
     private fun toast(message: Int) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
     /** Runs on the server's threads; changes go through the main thread like edits made with the remote. */
-    private inner class PhoneSetup(private val profileId: Int) : UsenetPhoneSetup {
+    private inner class PhoneSetup(val profileId: Int) : UsenetPhoneSetup {
+        @Volatile private var open = true
+        val backups = UsenetPhoneBackupSession(SystemClock::elapsedRealtime, ::currentProfile)
+
+        fun close() {
+            open = false
+            backups.close()
+        }
+
         override fun configuration() = runBlocking(Dispatchers.Main.immediate) { current() }
 
         override fun save(name: String, change: (UsenetSourceConfiguration) -> UsenetSourceConfiguration) =
             runBlocking(Dispatchers.Main.immediate) {
                 val saved = current()?.let { save(change(it), profileId) } == true
-                if (saved) phone.update { it?.copy(lastSaved = name) }
+                if (saved) phone.update { it?.let { ui -> if (ui.backups === backups) ui.copy(lastSaved = name) else ui } }
                 saved
             }
 
-        override fun testProvider(provider: UsenetProvider) = runBlocking { this@UsenetSourcesViewModel.testProvider(provider) }
+        override fun testProvider(provider: UsenetProvider) = runBlocking {
+            if (currentProfile()) this@UsenetSourcesViewModel.testProvider(provider) else null
+        }
 
-        override fun testIndexer(indexer: UsenetIndexer) = runBlocking { test(indexer) }
+        override fun testIndexer(indexer: UsenetIndexer) = runBlocking { currentProfile() && test(indexer) }
 
-        /** Null once the screen switched profile: the code was shown for this one. */
-        private fun current() = state.value.takeIf {
-            it.loaded && it.profileId == profileId && profiles.activeProfileId.value == profileId
-        }?.configuration
+        /** This session is valid only on its original profile and visit. */
+        private fun currentProfile() = open && canAccessProfile(profileId)
+        private fun current() = state.value.takeIf { currentProfile() && it.profileId == profileId }?.configuration
     }
 }

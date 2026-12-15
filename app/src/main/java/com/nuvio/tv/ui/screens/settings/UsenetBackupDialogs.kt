@@ -73,7 +73,8 @@ internal fun UsenetPassphraseDialog(
     exporting: Boolean,
     failed: Boolean,
     onSubmit: (CharArray) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    @androidx.annotation.StringRes exportActionText: Int = R.string.usenet_backup_choose_location
 ) {
     // Deliberately never saveable: a recreated activity must not restore a passphrase.
     var passphrase by remember(exporting) { mutableStateOf("") }
@@ -151,7 +152,7 @@ internal fun UsenetPassphraseDialog(
                 stringResource(R.string.action_cancel), dismiss, modifier = Modifier.focusRequester(cancel)
             )
             SettingsDialogActionButton(
-                stringResource(if (exporting) R.string.usenet_backup_choose_location else R.string.usenet_backup_unlock),
+                stringResource(if (exporting) exportActionText else R.string.usenet_backup_unlock),
                 submit,
                 primary = true
             )

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_web_download">Export aanvragen op tv</string>
+    <string name="usenet_backup_web_import_hint">Kies een back-upbestand. Controleer het en voer een eventuele wachtzin in op je tv.</string>
+    <string name="usenet_backup_web_wait_import">Ga verder op je tv om de import te controleren. Voer een eventuele wachtzin daar in.</string>
+    <string name="usenet_backup_web_wait_credentials">Ga verder op je tv en maak daar een wachtzin aan. Keer daarna hier terug om te downloaden.</string>
+    <string name="usenet_backup_web_wait_export">Keur de export goed op je tv. Keer daarna hier terug om te downloaden.</string>
+    <string name="usenet_backup_web_ready">Je back-up is klaar. Download deze naar dit apparaat.</string>
+    <string name="usenet_backup_web_canceled">Geannuleerd op je tv.</string>
+    <string name="usenet_backup_web_failed">De overdracht is niet voltooid. Controleer je tv en probeer het opnieuw.</string>
+</resources>

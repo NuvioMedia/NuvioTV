@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_phone_editor_qr_hint">Scan this code on trusted Wi-Fi to edit Usenet or transfer backups from your phone.</string>
+    <string name="usenet_phone_editor_backup_ready">Backup ready. Download it on your phone.</string>
+    <string name="usenet_phone_editor_backup_downloaded">Backup sent to your phone.</string>
+    <string name="usenet_phone_editor_backup_imported">Usenet settings imported.</string>
+    <string name="usenet_phone_editor_backup_canceled">Backup transfer canceled.</string>
+    <string name="usenet_phone_editor_backup_failed">Couldn’t transfer this Usenet backup. Try again on your phone.</string>
+    <string name="usenet_phone_editor_backup_expired">The backup request expired. Start a new one on your phone.</string>
+</resources>
