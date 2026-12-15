@@ -18,7 +18,9 @@ import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncSyncedSubtitle
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +81,45 @@ private fun PlayerRuntimeController.shouldKeepAssOnLibassMediaPath(): Boolean {
     return requestedUseLibassByUser || activePlayerUsesLibass
 }
 
+internal fun PlayerRuntimeController.canAttachAddonSubtitleViaLibass(subtitle: Subtitle): Boolean {
+    if (PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) != MimeTypes.TEXT_SSA) return false
+    if (!shouldKeepAssOnLibassMediaPath()) return false
+    return _exoPlayer?.getAssHandlerCompat() != null
+}
+
+internal fun PlayerRuntimeController.startLibassAddonSubtitle(subtitle: Subtitle) {
+    val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return
+    libassAddonSubtitleJob?.cancel()
+    libassAddonSubtitleJob = scope.launch {
+        try {
+            val rawBody = downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
+            val bytes = rawBody.toByteArray(Charsets.UTF_8)
+            withContext(Dispatchers.Default) {
+                synchronized(assHandler) {
+                    if (isActive) assHandler.setExternalTrack(bytes)
+                }
+            }
+            Log.d(
+                PlayerRuntimeController.TAG,
+                "Libass addon subtitle ready id=${subtitle.id} bytes=${bytes.size} (buffer preserved)"
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(
+                PlayerRuntimeController.TAG,
+                "Libass addon subtitle failed id=${subtitle.id}: ${e.message} (buffer preserved; no media reload)"
+            )
+        }
+    }
+}
+
+internal fun PlayerRuntimeController.stopLibassAddonSubtitle() {
+    libassAddonSubtitleJob?.cancel()
+    libassAddonSubtitleJob = null
+    _exoPlayer?.getAssHandlerCompat()?.clearExternalTrack()
+}
+
 internal fun PlayerRuntimeController.isSidecarAddonSubtitleActive(): Boolean {
     return activeSidecarSubtitleKey != null && _uiState.value.selectedAddonSubtitle != null
 }
@@ -94,14 +135,22 @@ internal fun PlayerRuntimeController.bindExoSubtitleView(subtitleView: SubtitleV
     }
 }
 
-internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(clearView: Boolean = true) {
+internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(
+    clearView: Boolean = true,
+    clearAutoSync: Boolean = true,
+) {
     sidecarSubtitleJob?.cancel()
     sidecarSubtitleJob = null
     activeSidecarSubtitleKey = null
     activeSidecarGeneration = 0L
-    AutoSyncSyncedSubtitle.clear() // AutoSync hook
-    AutoSyncLibassSubtitles.clear(_exoPlayer?.getAssHandlerCompat()) // AutoSync hook
+    stopLibassAddonSubtitle()
+    if (clearAutoSync) {
+        AutoSyncSyncedSubtitle.clear() // AutoSync hook
+        AutoSyncLibassSubtitles.clear(_exoPlayer?.getAssHandlerCompat()) // AutoSync hook
+    }
     sidecarTimedCues = emptyList()
+    sidecarOriginalTimedCues = emptyList()
+    sidecarOriginalSubtitleKey = null
     lastSidecarCueSignature = null
     if (clearView) {
         postToSubtitleView { view ->
@@ -131,14 +180,19 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
     activeSidecarSubtitleKey = subtitleKey
     lastSidecarCueSignature = null
     sidecarTimedCues = emptyList()
+    sidecarOriginalTimedCues = emptyList()
+    sidecarOriginalSubtitleKey = null
     postToSubtitleView { view ->
         view.setTag(R.id.player_view_sidecar_generation_tag, subtitleKey)
         showSidecarCues(view, emptyList())
     }
-    fun isCurrent() =
-        activeSidecarSubtitleKey == subtitleKey && activeSidecarGeneration == generation
-
-    sidecarSubtitleJob = scope.launch {
+    val loadJob = scope.launch(start = CoroutineStart.LAZY) {
+        val thisJob = coroutineContext[Job]
+        fun isCurrent() =
+            isActive &&
+                sidecarSubtitleJob === thisJob &&
+                activeSidecarSubtitleKey == subtitleKey &&
+                activeSidecarGeneration == generation
         try {
             val rawBody = rawBodyLoader?.invoke()
                 ?: downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
@@ -161,6 +215,8 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                 activeSidecarSubtitleKey = null
                 activeSidecarGeneration = 0L
                 sidecarTimedCues = emptyList()
+                sidecarOriginalTimedCues = emptyList()
+                sidecarOriginalSubtitleKey = null
                 postToSubtitleView { view ->
                     view.setTag(R.id.player_view_sidecar_generation_tag, null)
                     showSidecarCues(view, emptyList())
@@ -168,6 +224,8 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
                 return@launch
             }
 
+            sidecarOriginalTimedCues = parseResult.cues
+            sidecarOriginalSubtitleKey = subtitleKey
             sidecarTimedCues = parseResult.cues
             Log.d(
                 PlayerRuntimeController.TAG,
@@ -192,6 +250,8 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
             activeSidecarSubtitleKey = null
             activeSidecarGeneration = 0L
             sidecarTimedCues = emptyList()
+            sidecarOriginalTimedCues = emptyList()
+            sidecarOriginalSubtitleKey = null
             postToSubtitleView { view ->
                 view.setTag(R.id.player_view_sidecar_generation_tag, null)
                 showSidecarCues(view, emptyList())
@@ -199,6 +259,8 @@ internal fun PlayerRuntimeController.startSidecarAddonSubtitle(
             // Intentionally no attachAddonSubtitleViaMediaReload — keeps A/V buffer intact.
         }
     }
+    sidecarSubtitleJob = loadJob
+    loadJob.start()
     return true
 }
 
@@ -216,18 +278,30 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
     newUrl: String,
     cues: List<CuesWithTiming>,
     expectedGeneration: Long? = null,
+    originalCues: List<CuesWithTiming>? = null,
+    replaceLoadJob: Boolean = false,
 ): Boolean {
     if (cues.isEmpty() || activeSidecarSubtitleKey != expectedCurrentUrl) return false
     if (expectedGeneration != null && activeSidecarGeneration != expectedGeneration) return false
 
     val urlChanged = newUrl != expectedCurrentUrl
+    // Same-URL commits keep the generation (audio sync relies on it), but the caller can ask to
+    // stop the original load job so a parse still in flight cannot overwrite these cues.
+    val restartRender = urlChanged || replaceLoadJob
+    if (restartRender) sidecarSubtitleJob?.cancel()
     if (urlChanged) {
-        sidecarSubtitleJob?.cancel()
         activeSidecarSubtitleKey = newUrl
         activeSidecarGeneration = ++sidecarGenerationCounter
     }
 
     val committedGeneration = activeSidecarGeneration
+    if (originalCues != null) {
+        sidecarOriginalTimedCues = originalCues
+        sidecarOriginalSubtitleKey = newUrl
+    } else if (urlChanged) {
+        sidecarOriginalTimedCues = emptyList()
+        sidecarOriginalSubtitleKey = null
+    }
     sidecarTimedCues = cues
     lastSidecarCueSignature = null
     postToSubtitleView { view ->
@@ -235,7 +309,7 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
     }
     renderSidecarCuesAtCurrentPosition()
 
-    if (urlChanged) {
+    if (restartRender) {
         sidecarSubtitleJob = scope.launch {
             while (
                 isActive &&
@@ -245,6 +319,42 @@ internal fun PlayerRuntimeController.commitPreparedSidecarSubtitle(
                 renderSidecarCuesAtCurrentPosition()
                 delay(SIDECAR_RENDER_INTERVAL_MS)
             }
+        }
+    }
+    return true
+}
+
+/**
+ * Starts sidecar rendering immediately from already-prepared [cues] without clearing
+ * [AutoSyncSyncedSubtitle] or re-downloading/re-parsing. Used when transitioning from
+ * an empty sidecar or cross-format libass track into a synchronized sidecar track.
+ */
+internal fun PlayerRuntimeController.startPreparedSidecarSubtitle(
+    newUrl: String,
+    cues: List<CuesWithTiming>,
+    originalCues: List<CuesWithTiming>,
+): Boolean {
+    if (cues.isEmpty()) return false
+    sidecarSubtitleJob?.cancel()
+    val generation = ++sidecarGenerationCounter
+    activeSidecarGeneration = generation
+    activeSidecarSubtitleKey = newUrl
+    sidecarOriginalTimedCues = originalCues
+    sidecarOriginalSubtitleKey = newUrl
+    sidecarTimedCues = cues
+    lastSidecarCueSignature = null
+    postToSubtitleView { view ->
+        view.setTag(R.id.player_view_sidecar_generation_tag, newUrl)
+    }
+    renderSidecarCuesAtCurrentPosition()
+    sidecarSubtitleJob = scope.launch {
+        while (
+            isActive &&
+            activeSidecarSubtitleKey == newUrl &&
+            activeSidecarGeneration == generation
+        ) {
+            renderSidecarCuesAtCurrentPosition()
+            delay(SIDECAR_RENDER_INTERVAL_MS)
         }
     }
     return true

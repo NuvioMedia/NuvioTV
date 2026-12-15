@@ -21,6 +21,16 @@ class AutoSyncReferenceConsistencyTest {
     }
 
     @Test
+    fun duplicateTracksDoNotHideLaterIndependentReferences() {
+        val copies = List(10) { reference("copy$it", shift(base, 6_000)) }
+        val references = copies + listOf(
+            reference("english", base),
+            reference("french", independentAuthoring(base, seed = 3)),
+        )
+        assertEquals(copies.map { it.key }.toSet(), AutoSyncReferenceConsistency.findOutliers(references))
+    }
+
+    @Test
     fun correlatedCopiesCannotOutvoteAnIndependentTrack() {
         val chinese = shift(base, 3_700L)
         val references = listOf(

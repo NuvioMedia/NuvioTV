@@ -97,13 +97,23 @@ internal fun ContinueWatchingItem.NextUp.withPremiereEnrichment(enriched: Cached
     )
 }
 
-private suspend fun HomeViewModel.loadLibraryPremiereEnrichment() {
+private suspend fun HomeViewModel.loadLibraryPremiereEnrichment(profileId: Int) {
     if (libraryPremiereEnrichmentLoaded) return
-    cwEnrichmentCache.getPremiereEnrichments().forEach { entry -> libraryPremiereEnrichment.putIfAbsent(entry.key, entry) }
+    val stored = cwEnrichmentCache.getPremiereEnrichments(profileId)
+    // A profile switch during the read cleared the map for the new profile; it loads its own.
+    if (profileManager.activeProfileId.value != profileId) return
+    stored.forEach { entry -> libraryPremiereEnrichment.putIfAbsent(entry.key, entry) }
     libraryPremiereEnrichmentLoaded = true
 }
 
-private suspend fun HomeViewModel.enrichLibraryPremieres(cards: List<ContinueWatchingItem.NextUp>): Boolean {
+/**
+ * [cards] were built for [profileId], which the caller captured before it first suspended. The save
+ * below names it and runs only while it is still active, so a switch cannot store them for another.
+ */
+private suspend fun HomeViewModel.enrichLibraryPremieres(
+    cards: List<ContinueWatchingItem.NextUp>,
+    profileId: Int
+): Boolean {
     val staleBefore = System.currentTimeMillis() - PREMIERE_ENRICHMENT_TTL_MS
     val stale = cards.filter { card ->
         val key = card.premiereEnrichmentKey()
@@ -145,9 +155,12 @@ private suspend fun HomeViewModel.enrichLibraryPremieres(cards: List<ContinueWat
         )
         enrichedAny = true
     }
-    if (enrichedAny) {
+    if (enrichedAny && profileManager.activeProfileId.value == profileId) {
         val keys = cards.mapTo(HashSet()) { it.premiereEnrichmentKey() }
-        cwEnrichmentCache.savePremiereEnrichments(libraryPremiereEnrichment.values.filter { it.key in keys })
+        cwEnrichmentCache.savePremiereEnrichments(
+            libraryPremiereEnrichment.values.filter { it.key in keys },
+            profileId = profileId
+        )
     }
     return enrichedAny
 }
@@ -259,13 +272,15 @@ internal fun HomeViewModel.libraryPremiereCardsFlow(): Flow<List<ContinueWatchin
                 ) { series, dismissed, showUnaired, _ ->
                     PremiereCardInputs(series, dismissed, showUnaired)
                 }.transformLatest { (series, dismissed, showUnaired) ->
-                    loadLibraryPremiereEnrichment()
+                    // Captured before the first suspension: the cards below belong to this profile.
+                    val profileId = profileManager.activeProfileId.value
+                    loadLibraryPremiereEnrichment(profileId)
                     fun cards() = libraryPremiereCards(
                         series, System.currentTimeMillis(), dismissed, showUnaired, ::formatEpisodeAirDateLabel
                     ).map { card -> card.withPremiereEnrichment(libraryPremiereEnrichment[card.premiereEnrichmentKey()]) }
                     val shown = cards()
                     emit(shown)
-                    if (enrichLibraryPremieres(shown)) emit(cards())
+                    if (enrichLibraryPremieres(shown, profileId)) emit(cards())
                     while (true) {
                         val nowMs = System.currentTimeMillis()
                         val nextMs = nextLibraryPremiereChangeMs(series, nowMs) ?: break
@@ -277,7 +292,7 @@ internal fun HomeViewModel.libraryPremiereCardsFlow(): Flow<List<ContinueWatchin
                         delay(waitMs)
                         val due = cards()
                         emit(due)
-                        if (enrichLibraryPremieres(due)) emit(cards())
+                        if (enrichLibraryPremieres(due, profileId)) emit(cards())
                     }
                 }
             }

@@ -2,6 +2,7 @@ package com.nuvio.tv.core.usenet
 
 import android.content.Context
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,14 +88,28 @@ class UsenetSettings @Inject constructor(@ApplicationContext private val context
     }
 
     companion object {
-        fun read(context: Context): UsenetConfiguration {
+        internal fun defaultProfile(lowRamTier: Boolean): String = if (lowRamTier) "low-memory" else "balanced"
+
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        private fun deviceIsLowRamTier(): Boolean = MemoryBudget.isLowRamTier
+
+        private const val LOW_RAM_PROFILE_MIGRATED = "lowRamProfileMigrated"
+
+        fun read(context: Context, lowRamTier: Boolean? = null): UsenetConfiguration {
             val prefs = context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE)
+            val isLowRam = lowRamTier ?: deviceIsLowRamTier()
+            val defaultProfile = defaultProfile(isLowRam)
+            if (isLowRam && !prefs.getBoolean(LOW_RAM_PROFILE_MIGRATED, false)) {
+                val editor = prefs.edit().putBoolean(LOW_RAM_PROFILE_MIGRATED, true)
+                if (prefs.getString("profile", null) == "balanced") editor.putString("profile", "low-memory")
+                editor.apply()
+            }
             val maxMissingArticles = prefs.getInt("maxMissingArticles", 5).coerceIn(1, 50)
             // Keep the old shared override for both until the separate fields have been saved.
             // An explicitly saved blank must stay automatic, without reviving the old override.
             val legacyAgent = prefs.getString("userAgent", null)?.takeIf(::isValidUserAgent).orEmpty()
             return UsenetConfiguration(
-                profile = prefs.getString("profile", "balanced")?.takeIf { it in listOf("low-memory", "balanced", "throughput") } ?: "balanced",
+                profile = prefs.getString("profile", defaultProfile)?.takeIf { it in listOf("low-memory", "balanced", "throughput") } ?: defaultProfile,
                 readAhead = prefs.getInt("readAhead", 0).coerceIn(0, 512),
                 maxConnections = prefs.getInt("maxConnections", 0).coerceIn(0, 4096),
                 prewarmOnLaunch = prefs.getBoolean("prewarmOnLaunch", false),

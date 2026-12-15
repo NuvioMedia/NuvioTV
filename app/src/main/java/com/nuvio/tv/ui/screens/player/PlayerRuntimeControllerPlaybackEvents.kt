@@ -2091,6 +2091,7 @@ fun PlayerRuntimeController.onEvent(
             captureSubtitleAutoSyncTime()
         }
         is PlayerEvent.OnApplySubtitleAutoSyncCue -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
             applySubtitleAutoSyncCue(event.cueStartTimeMs)
         }
         PlayerEvent.OnReloadSubtitleAutoSyncCues -> {
@@ -2103,9 +2104,11 @@ fun PlayerRuntimeController.onEvent(
             hideSubtitleDelayOverlay()
         }
         is PlayerEvent.OnAdjustSubtitleDelay -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
             adjustSubtitleDelay(event.deltaMs, event.showOverlay)
         }
         is PlayerEvent.OnResetSubtitleDelay -> {
+            invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
             resetSubtitleDelay(event.showOverlay)
         }
         PlayerEvent.OnShowSpeedDialog -> {

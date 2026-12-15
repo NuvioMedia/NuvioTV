@@ -562,6 +562,26 @@ internal fun PlayerRuntimeController.selectAddonSubtitle(subtitle: Subtitle, for
             return@let
         }
 
+        if (canAttachAddonSubtitleViaLibass(subtitle)) {
+            Log.d(
+                PlayerRuntimeController.TAG,
+                "Selecting ASS/SSA addon via libass external track (buffer preserved) " +
+                    "addon=${subtitle.addonName} id=${subtitle.id}"
+            )
+            disableSubtitles()
+            pendingAddonSubtitleLanguage = null
+            pendingAddonSubtitleTrackId = null
+            pendingAudioSelectionAfterSubtitleRefresh = null
+            _uiState.update {
+                it.copy(
+                    selectedAddonSubtitle = subtitle,
+                    selectedSubtitleTrackIndex = -1
+                )
+            }
+            startLibassAddonSubtitle(subtitle)
+            return@let
+        }
+
         if (inferredMime == androidx.media3.common.MimeTypes.TEXT_SSA &&
             (requestedUseLibassByUser || activePlayerUsesLibass)
         ) {

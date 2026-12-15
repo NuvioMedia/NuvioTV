@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-internal enum class AutoSyncState { IN_PROGRESS, SYNCED, NOT_NEEDED, NO_FIT, NO_REFERENCE, FAILED, DISABLED }
+internal enum class AutoSyncState { IN_PROGRESS, SYNCED, PARTIAL, NOT_NEEDED, NO_FIT, NO_REFERENCE, FAILED, DISABLED }
 
 internal enum class AutoSyncVia { EMBEDDED, AUDIO }
 
@@ -72,7 +72,16 @@ internal data class AutoSyncDetails(
 internal fun AutoSyncTimelineRetimeResult.toAutoSyncDetails(url: String, applied: Boolean) = AutoSyncDetails(
     url = url,
     via = AutoSyncVia.EMBEDDED,
-    segments = listOf(AutoSyncSegment(fromMediaMs = 0L, scale = alignmentScale, shiftMs = alignmentInterceptMs)),
+    segments = buildList {
+        add(AutoSyncSegment(fromMediaMs = 0L, scale = alignmentScale, shiftMs = alignmentInterceptMs))
+        for (edit in edits) {
+            val totalShift = alignmentInterceptMs + edit.shiftMs
+            val mediaMs = (edit.startMs.toDouble() * alignmentScale + totalShift)
+                .roundToLong()
+                .coerceAtLeast(0L)
+            add(AutoSyncSegment(fromMediaMs = mediaMs, scale = alignmentScale, shiftMs = totalShift))
+        }
+    },
     applied = applied,
     coveragePercent = (targetCoverage * 100).roundToInt().coerceIn(0, 100),
 )
@@ -107,11 +116,16 @@ internal object AutoSyncSyncedSubtitle {
         subtitleUrl: String,
         state: AutoSyncState = AutoSyncState.SYNCED,
         via: AutoSyncVia = AutoSyncVia.EMBEDDED,
-    ) {
-        _status.value = Status(subtitleUrl, state, via)
-        if (via == AutoSyncVia.EMBEDDED && (state == AutoSyncState.SYNCED || state == AutoSyncState.NOT_NEEDED)) {
+    ): Status {
+        val next = Status(subtitleUrl, state, via)
+        _status.value = next
+        if (
+            via == AutoSyncVia.EMBEDDED &&
+            (state == AutoSyncState.SYNCED || state == AutoSyncState.PARTIAL || state == AutoSyncState.NOT_NEEDED)
+        ) {
             _embeddedSyncedUrls.value = _embeddedSyncedUrls.value + subtitleUrl
         }
+        return next
     }
 
     fun fail(run: Status?) {
@@ -167,6 +181,11 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
     val colors = NuvioTheme.colors
     val (icon, color, label) = when (state) {
         AutoSyncState.SYNCED -> Triple(Icons.Default.Check, colors.Success, R.string.autosync_status_synced)
+        AutoSyncState.PARTIAL -> Triple(
+            Icons.Default.PriorityHigh,
+            colors.Warning,
+            R.string.autosync_status_partial,
+        )
         AutoSyncState.NOT_NEEDED -> Triple(
             Icons.AutoMirrored.Filled.ArrowForward,
             colors.TextSecondary,
