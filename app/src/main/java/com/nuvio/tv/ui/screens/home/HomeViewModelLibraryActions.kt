@@ -1,17 +1,20 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
+import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.mergeTrackingMembershipWithTabs
 import com.nuvio.tv.core.tracking.toggleTrackingMembershipSelection
+import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.data.repository.parseContentIds
 import com.nuvio.tv.domain.model.LibraryEntryInput
-import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.isSeriesLikeType
+import com.nuvio.tv.domain.model.libraryToggleMessage
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -23,31 +26,8 @@ internal fun HomeViewModel.observeLibraryState() {
         libraryRepository.sourceMode
             .distinctUntilChanged()
             .collectLatest { sourceMode ->
-                if (sourceMode == LibrarySourceMode.LOCAL) {
-                    activePosterListPickerInput = null
-                    pendingPosterListPickerChanges = null
-                }
                 _uiState.update { state ->
-                    val resetPickerState = sourceMode == LibrarySourceMode.LOCAL
-                    val updatedState = state.copy(
-                        librarySourceMode = sourceMode,
-                        showPosterListPicker = if (resetPickerState) false else state.showPosterListPicker,
-                        posterListPickerPending = if (resetPickerState) false else state.posterListPickerPending,
-                        posterListPickerError = if (resetPickerState) null else state.posterListPickerError,
-                        posterListPickerTitle = if (resetPickerState) null else state.posterListPickerTitle,
-                        posterListPickerContentType = if (resetPickerState) null else state.posterListPickerContentType,
-                        posterListPickerRemovalConfirmations = if (resetPickerState) {
-                            emptyList()
-                        } else {
-                            state.posterListPickerRemovalConfirmations
-                        },
-                        posterListPickerMembership = if (resetPickerState) {
-                            emptyMap()
-                        } else {
-                            state.posterListPickerMembership
-                        }
-                    )
-                    if (updatedState == state) state else updatedState
+                    if (state.librarySourceMode == sourceMode) state else state.copy(librarySourceMode = sourceMode)
                 }
             }
     }
@@ -78,18 +58,7 @@ internal fun HomeViewModel.observeLibraryState() {
 }
 
 fun HomeViewModel.refreshPosterLibraryStatus(item: MetaPreview) {
-    val statusKey = homeItemStatusKey(item.id, item.apiType)
-    viewModelScope.launch {
-        runCatching {
-            val isInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
-            _uiState.update { state ->
-                if (state.posterLibraryMembership[statusKey] == isInLibrary) state
-                else state.copy(
-                    posterLibraryMembership = state.posterLibraryMembership + (statusKey to isInLibrary)
-                )
-            }
-        }
-    }
+    viewModelScope.launch { updatePosterLibraryMembership(item.id, item.apiType) }
 }
 
 fun HomeViewModel.togglePosterLibrary(item: MetaPreview, addonBaseUrl: String?) {
@@ -101,30 +70,62 @@ fun HomeViewModel.togglePosterLibrary(item: MetaPreview, addonBaseUrl: String?) 
     }
 
     viewModelScope.launch {
-        runCatching {
-            libraryRepository.toggleDefault(item.toLibraryEntryInput(addonBaseUrl))
-        }.onFailure { error ->
-            Log.w(HomeViewModel.TAG, "Failed to toggle poster library for ${item.id}: ${error.message}")
-        }
-        runCatching {
-            val isNowInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
-            _uiState.update { state ->
-                state.copy(
-                    posterLibraryMembership = state.posterLibraryMembership + (statusKey to isNowInLibrary)
-                )
-            }
-        }
+        val wasInLibrary = runCatching {
+            libraryRepository.isInLibrary(item.id, item.apiType).first()
+        }.getOrDefault(false)
+        applyPosterLibraryToggle(item.toLibraryEntryInput(addonBaseUrl), wasInLibrary, emptySet())
         _uiState.update { state ->
             state.copy(posterLibraryPending = state.posterLibraryPending - statusKey)
         }
     }
 }
 
-fun HomeViewModel.openPosterListPicker(item: MetaPreview, addonBaseUrl: String?) {
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) {
-        togglePosterLibrary(item, addonBaseUrl)
-        return
+private suspend fun HomeViewModel.applyPosterLibraryToggle(
+    input: LibraryEntryInput,
+    wasInLibrary: Boolean,
+    confirmedRemovalProviders: Set<TrackingProviderId>
+) {
+    runCatching {
+        libraryRepository.toggleDefault(input, confirmedRemovalProviders)
+    }.onSuccess { result ->
+        if (result.requiresRemovalConfirmation) {
+            pendingPosterLibraryToggle = input
+            _uiState.update { state ->
+                state.copy(
+                    posterListPickerTitle = input.title,
+                    posterListPickerRemovalConfirmations = result.requiredRemovalConfirmations
+                )
+            }
+        } else {
+            pendingPosterLibraryToggle = null
+            _uiState.update { state -> state.copy(posterListPickerRemovalConfirmations = emptyList()) }
+            val message = appContext.withAppLocale().libraryToggleMessage(wasInLibrary, result.addedStatus)
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }.onFailure { error ->
+        Log.w(HomeViewModel.TAG, "Failed to toggle poster library for ${input.itemId}: ${error.message}")
+        pendingPosterLibraryToggle = null
+        _uiState.update { state -> state.copy(posterListPickerRemovalConfirmations = emptyList()) }
     }
+    updatePosterLibraryMembership(input.itemId, input.itemType)
+}
+
+private suspend fun HomeViewModel.updatePosterLibraryMembership(itemId: String, itemType: String) {
+    val statusKey = homeItemStatusKey(itemId, itemType)
+    runCatching {
+        libraryRepository.isInLibrary(itemId, itemType).first()
+    }.onSuccess { isInLibrary ->
+        _uiState.update { state ->
+            if (state.posterLibraryMembership[statusKey] == isInLibrary) {
+                state
+            } else {
+                state.copy(posterLibraryMembership = state.posterLibraryMembership + (statusKey to isInLibrary))
+            }
+        }
+    }
+}
+
+fun HomeViewModel.openPosterListPicker(item: MetaPreview, addonBaseUrl: String?) {
     val input = item.toLibraryEntryInput(addonBaseUrl)
     activePosterListPickerInput = input
 
@@ -188,7 +189,6 @@ fun HomeViewModel.togglePosterListPickerMembership(listKey: String) {
 
 fun HomeViewModel.savePosterListPickerMembership() {
     if (_uiState.value.posterListPickerPending) return
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) return
     val input = activePosterListPickerInput ?: return
     val changes = ListMembershipChanges(
         desiredMembership = _uiState.value.posterListPickerMembership
@@ -233,10 +233,25 @@ fun HomeViewModel.savePosterListPickerMembership() {
 
 fun HomeViewModel.confirmPosterListPickerRemoval() {
     if (_uiState.value.posterListPickerPending) return
-    val input = activePosterListPickerInput ?: return
-    val changes = pendingPosterListPickerChanges ?: return
     val confirmations = _uiState.value.posterListPickerRemovalConfirmations
     if (confirmations.isEmpty()) return
+    pendingPosterLibraryToggle?.let { toggleInput ->
+        viewModelScope.launch {
+            _uiState.update { it.copy(posterListPickerPending = true) }
+            applyPosterLibraryToggle(
+                input = toggleInput,
+                wasInLibrary = true,
+                confirmedRemovalProviders = confirmations.mapTo(
+                    linkedSetOf(),
+                    TrackingMembershipRemovalConfirmation::providerId
+                )
+            )
+            _uiState.update { it.copy(posterListPickerPending = false) }
+        }
+        return
+    }
+    val input = activePosterListPickerInput ?: return
+    val changes = pendingPosterListPickerChanges ?: return
 
     viewModelScope.launch {
         _uiState.update { it.copy(posterListPickerPending = true) }
@@ -276,6 +291,7 @@ fun HomeViewModel.confirmPosterListPickerRemoval() {
 
 fun HomeViewModel.cancelPosterListPickerRemoval() {
     pendingPosterListPickerChanges = null
+    pendingPosterLibraryToggle = null
     _uiState.update { it.copy(posterListPickerRemovalConfirmations = emptyList()) }
 }
 
@@ -301,9 +317,7 @@ private fun HomeViewModel.closePosterListPickerAfterSave(changes: ListMembership
     pendingPosterListPickerChanges = null
     _uiState.update { state ->
         val updatedMembership = savedInput?.let { input ->
-            state.posterLibraryMembership + (
-                homeItemStatusKey(input.itemId, input.itemType) to anyListSelected
-            )
+            state.posterLibraryMembership + (homeItemStatusKey(input.itemId, input.itemType) to anyListSelected)
         } ?: state.posterLibraryMembership
         state.copy(
             showPosterListPicker = false,

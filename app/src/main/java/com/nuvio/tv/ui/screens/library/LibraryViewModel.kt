@@ -140,7 +140,7 @@ data class LibraryUiState(
     val watchedMovieIds: Set<String> = emptySet(),
     val watchedSeriesIds: Set<String> = emptySet(),
     val isNuvioAccount: Boolean = false,
-    val isTrackingAuthenticated: Boolean = false,
+    val isSourceAvailable: Boolean = false,
     val posterCardWidthDp: Int = 126,
     val posterCardCornerRadiusDp: Int = 12,
     val isLoading: Boolean = true,
@@ -310,7 +310,7 @@ class LibraryViewModel @Inject constructor(
     private fun observeProviderSortOrder() {
         viewModelScope.launch {
             combine(profileManager.activeProfileId, uiState) { profileId, state ->
-                profileId to Triple(state.sourceMode.takeIf { state.isTrackingAuthenticated },
+                profileId to Triple(state.sourceMode.takeIf { state.isSourceAvailable },
                     state.selectedListKey, state.selectedSortOption)
             }.distinctUntilChanged().collectLatest { (profileId, selection) ->
                 _uiState.update { it.copy(providerSortOrder = null).withVisibleItems() }
@@ -500,7 +500,7 @@ class LibraryViewModel @Inject constructor(
 
     fun onOpenManageLists() {
         val current = _uiState.value
-        if (current.listManagement == null || !current.isTrackingAuthenticated) return
+        if (current.listManagement == null || !current.isSourceAvailable) return
         listManagementContext = ListManagementContext(profileManager.activeProfileId.value, current.sourceMode)
         _uiState.update {
             it.copy(
@@ -601,7 +601,7 @@ class LibraryViewModel @Inject constructor(
     private fun isListManagementCurrent(expected: ListManagementContext? = listManagementContext): Boolean =
         expected != null && expected == listManagementContext && expected.profileId == profileManager.activeProfileId.value &&
             expected.source == _uiState.value.sourceMode && _uiState.value.showManageDialog &&
-            _uiState.value.isTrackingAuthenticated && _uiState.value.listManagement != null
+            _uiState.value.isSourceAvailable && _uiState.value.listManagement != null
 
     private fun runListOperation(successMessage: Int, errorMessage: Int, action: suspend (LibrarySourceMode) -> Unit) {
         if (!isListManagementCurrent() || _uiState.value.pendingOperation) return
@@ -626,7 +626,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     private fun observeLibraryData() {
-        val selectedProviderAuthenticated = libraryRepository.sourceMode.flatMapLatest { sourceMode ->
+        val selectedSourceAvailable = libraryRepository.sourceMode.flatMapLatest { sourceMode ->
             sourceMode.providerId
                 ?.let { providerId -> trackingProviderRegistry.provider(providerId)?.isAuthenticated }
                 ?: flowOf(true)
@@ -639,7 +639,7 @@ class LibraryViewModel @Inject constructor(
                 libraryRepository.listTabs,
                 libraryPreferences.sortOption,
                 authManager.authState,
-                selectedProviderAuthenticated,
+                selectedSourceAvailable,
                 libraryPreferences.lastSelectedList,
                 libraryPreferences.lastSelectedType
             ) { args ->
@@ -651,7 +651,7 @@ class LibraryViewModel @Inject constructor(
                 val listTabs = args[3] as List<LibraryListTab>
                 val persistedSortKey = args[4] as String?
                 val authState = args[5] as AuthState
-                val isTrackingAuthenticated = args[6] as Boolean
+                val isSourceAvailable = args[6] as Boolean
                 val persistedListKey = args[7] as String?
                 val persistedTypeKey = args[8] as String?
                 DataBundle(
@@ -661,16 +661,16 @@ class LibraryViewModel @Inject constructor(
                     listTabs = listTabs,
                     persistedSortKey = persistedSortKey,
                     authState = authState,
-                    isTrackingAuthenticated = isTrackingAuthenticated,
+                    isSourceAvailable = isSourceAvailable,
                     persistedListKey = persistedListKey,
                     persistedTypeKey = persistedTypeKey
                 )
             }.collectLatest { bundle ->
-                val (sourceMode, isSyncing, items, listTabs, persistedSortKey, authState, isTrackingAuthenticated, persistedListKey, persistedTypeKey) = bundle
-                if (_uiState.value.sourceMode != sourceMode || !isTrackingAuthenticated) onCloseManageLists()
+                val (sourceMode, isSyncing, items, listTabs, persistedSortKey, authState, isSourceAvailable, persistedListKey, persistedTypeKey) = bundle
+                if (_uiState.value.sourceMode != sourceMode || !isSourceAvailable) onCloseManageLists()
                 _uiState.update { current ->
                     val nextSelectedList = when {
-                        sourceMode.providerId != null && isTrackingAuthenticated -> {
+                        isSourceAvailable -> {
                             current.selectedListKey
                                 ?.takeIf { key -> listTabs.any { it.key == key } }
                                 ?: persistedListKey?.takeIf { key -> listTabs.any { it.key == key } }
@@ -690,14 +690,14 @@ class LibraryViewModel @Inject constructor(
                     val nextSelectedType = current.selectedTypeTab
                         ?: persistedTypeKey?.let { key -> LibraryTypeTab(key = key, label = "") }
                         ?: LibraryTypeTab.All.copy(label = context.getString(R.string.library_type_all))
-                    val sortOptions = if (sourceMode == LibrarySourceMode.MDBLIST && isTrackingAuthenticated) {
+                    val sortOptions = if (sourceMode == LibrarySourceMode.MDBLIST && isSourceAvailable) {
                         LibrarySortOption.MdbListOptions
-                    } else if (sourceMode.providerId != null && isTrackingAuthenticated) {
+                    } else if (sourceMode.providerId != null && isSourceAvailable) {
                         LibrarySortOption.TrackingOptions
                     } else {
                         LibrarySortOption.LocalOptions
                     }
-                    val modeDefault = if (sourceMode.providerId != null && isTrackingAuthenticated) LibrarySortOption.DEFAULT else LibrarySortOption.ADDED_DESC
+                    val modeDefault = if (sourceMode.providerId != null && isSourceAvailable) LibrarySortOption.DEFAULT else LibrarySortOption.ADDED_DESC
                     val persistedSort = persistedSortKey?.let { key ->
                         LibrarySortOption.entries.find { it.key == key }
                     }
@@ -719,7 +719,7 @@ class LibraryViewModel @Inject constructor(
                         selectedSortOption = nextSelectedSort,
                         manageSelectedListKey = nextManageSelected,
                         isNuvioAccount = isNuvioAccount,
-                        isTrackingAuthenticated = isTrackingAuthenticated,
+                        isSourceAvailable = isSourceAvailable,
                         isSyncing = isSyncing,
                         isLoading = isSyncing && items.isEmpty()
                     )
@@ -840,7 +840,7 @@ class LibraryViewModel @Inject constructor(
         val listTabs: List<LibraryListTab>,
         val persistedSortKey: String?,
         val authState: AuthState,
-        val isTrackingAuthenticated: Boolean,
+        val isSourceAvailable: Boolean,
         val persistedListKey: String? = null,
         val persistedTypeKey: String? = null
     )
@@ -906,7 +906,7 @@ class LibraryViewModel @Inject constructor(
         releaseInfo?.let { YEAR_REGEX.find(it)?.value }
 
     private fun LibraryUiState.withVisibleItems(): LibraryUiState {
-        val listFiltered = if (sourceMode.providerId != null) {
+        val listFiltered = if (sourceMode.providerId != null || selectedListKey != null) {
             val listKey = selectedListKey ?: ""
             allItems.filter { entry -> entry.listKeys.contains(listKey) }
         } else {

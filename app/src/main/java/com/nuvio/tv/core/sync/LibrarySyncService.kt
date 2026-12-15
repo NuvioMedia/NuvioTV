@@ -62,7 +62,7 @@ class LibrarySyncService @Inject constructor(
                 var appliedUpserts = 0
                 var appliedDeletes = 0
 
-                if (!state.deltaInitialized) {
+                if (state.needsSnapshot) {
                     val cursorBeforeSnapshot = remoteDataSource.getDeltaCursor(profileId)
                     val remoteItems = remoteDataSource.pullSnapshot(
                         profileId = profileId,

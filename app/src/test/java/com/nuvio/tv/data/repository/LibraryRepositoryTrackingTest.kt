@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.repository
 
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
 import android.content.Context
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
@@ -7,6 +8,7 @@ import com.nuvio.tv.core.sync.LibrarySyncService
 import com.nuvio.tv.core.tracking.TrackingLibraryProvider
 import com.nuvio.tv.core.tracking.TrackingListManager
 import com.nuvio.tv.core.tracking.TrackingLibraryProviderRegistry
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalImpact
 import com.nuvio.tv.core.tracking.TrackingProviderId
@@ -20,7 +22,9 @@ import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
+import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.repository.MetaRepository
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -49,12 +53,12 @@ class LibraryRepositoryTrackingTest {
         )
 
         assertEquals(listOf(simklTab), repository.listTabs.first())
-        assertEquals(listOf(traktTab, simklTab), repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + listOf(traktTab, simklTab), repository.membershipListTabs.first())
 
         sourceMode.value = LibrarySourceMode.TRAKT
 
         assertEquals(listOf(traktTab), repository.listTabs.first())
-        assertEquals(listOf(traktTab, simklTab), repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + listOf(traktTab, simklTab), repository.membershipListTabs.first())
     }
 
     @Test
@@ -187,29 +191,66 @@ class LibraryRepositoryTrackingTest {
         val source = MutableStateFlow(LibrarySourceMode.MDBLIST)
         val repository = repository(source, providers.toSet())
         assertEquals(listOf(tabs.last()), repository.listTabs.first())
-        assertEquals(tabs, repository.membershipListTabs.first())
+        assertEquals(localLibraryStatusTabs + tabs, repository.membershipListTabs.first())
         repository.refreshNow()
         assertTrue(providers.take(2).all { it.refreshIntents.isEmpty() })
         assertEquals(listOf(TrackingRefreshIntent.USER_INITIATED), providers.last().refreshIntents)
     }
 
+    @Test
+    fun `local quick add stores the status from watch history`() = runTest {
+        val libraryPreferences = mockk<LibraryPreferences>(relaxed = true)
+        val repository = repository(
+            sourceMode = MutableStateFlow(LibrarySourceMode.LOCAL),
+            providers = setOf(FakeLibraryProvider(TrackingProviderId.TRAKT, tab("trakt:watchlist", TrackingProviderId.TRAKT))),
+            libraryPreferences = libraryPreferences,
+            progress = listOf(
+                WatchProgress(
+                    contentId = "tt1",
+                    contentType = "series",
+                    name = "Show",
+                    poster = null,
+                    backdrop = null,
+                    logo = null,
+                    videoId = "tt1:1:2",
+                    season = 1,
+                    episode = 2,
+                    episodeTitle = null,
+                    position = 500L,
+                    duration = 1_000L,
+                    lastWatched = 40L
+                )
+            )
+        )
+
+        val result = repository.toggleDefault(LibraryEntryInput(itemId = "tt1", itemType = "series", title = "Show"))
+
+        assertEquals(TrackingListStatus.WATCHING, result.addedStatus)
+        coVerify { libraryPreferences.addItem(match { it.id == "tt1" && it.status == TrackingListStatus.WATCHING }, 1) }
+    }
+
     private fun repository(
         sourceMode: MutableStateFlow<LibrarySourceMode>,
-        providers: Set<TrackingLibraryProvider>
+        providers: Set<TrackingLibraryProvider>,
+        libraryPreferences: LibraryPreferences = mockk(relaxed = true),
+        progress: List<WatchProgress> = emptyList()
     ): LibraryRepositoryImpl {
         val settings = mockk<TraktSettingsDataStore>(relaxed = true) {
             every { librarySourceMode } returns sourceMode
         }
         return LibraryRepositoryImpl(
             appContext = mockk<Context>(relaxed = true),
-            libraryPreferences = mockk<LibraryPreferences>(relaxed = true),
+            libraryPreferences = libraryPreferences,
             traktSettingsDataStore = settings,
             librarySyncService = mockk<LibrarySyncService>(relaxed = true),
             authManager = mockk<AuthManager>(relaxed = true),
             metaRepository = mockk<MetaRepository>(relaxed = true),
             trackingProviders = TrackingLibraryProviderRegistry(providers),
             profileManager = mockk<ProfileManager> { every { activeProfileId } returns MutableStateFlow(1) },
-            addonEventDispatcher = mockk(relaxed = true)
+            addonEventDispatcher = mockk(relaxed = true),
+            watchProgressPreferences = mockk { every { observeAllProgress(1) } returns flowOf(progress) },
+            watchedItemsPreferences = mockk { coEvery { getAllItems(1) } returns emptyList() },
+            watchedSeriesStateHolder = mockk { every { fullyWatchedSeriesIds } returns MutableStateFlow(emptySet()) }
         )
     }
 
