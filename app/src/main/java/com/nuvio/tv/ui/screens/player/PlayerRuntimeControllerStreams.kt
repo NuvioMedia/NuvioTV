@@ -1396,7 +1396,11 @@ internal fun PlayerRuntimeController.loadStreamsForEpisode(
         val sourceOrder = streamSourceOrder(installedAddons)
         val installedAddonNames = installedAddonOrder.toSet()
         val preferredServerNames = serverStreams.preferredSourceNames(type, video.id)
-        val firstAddonName = currentAddonName.takeIf { video.id == nextEpisodeVideo?.id }
+        val preferWatchedAddon = (
+            if (hasObservedPlayerSettings) currentPlayerSettingsForReport
+            else playerSettingsDataStore.playerSettings.first()
+        ).streamAutoPlayPreferBingeGroupForNextEpisode
+        val firstAddonName = currentAddonName.takeIf { preferWatchedAddon && video.id == nextEpisodeVideo?.id }
         var debridPreparationLaunched = false
 
         // The episode list and the fallback picker search every source. Plugin-only
@@ -2166,7 +2170,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 playerSettings.streamAutoPlayRegex
             }
             // The addon of the episode that is ending gets the first chance to supply the next one.
-            val watchedAddonName = currentAddonName?.takeIf { it.isNotBlank() }
+            val watchedAddonName = currentAddonName?.takeIf {
+                it.isNotBlank() && playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode
+            }
             val watchedIsAddon = watchedAddonName in installedAddonOrder
             val watchedPassesFilters = if (watchedIsAddon) {
                 effectiveSource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY &&
@@ -2178,8 +2184,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             // Binge group matches ignore the source filters, so they are worth waiting for too.
             var holdForWatchedAddon = watchedAddonName != null &&
                 watchedAddonName in sourceOrder &&
-                (watchedPassesFilters ||
-                    (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode && currentStreamBingeGroup != null))
+                playerSettings.streamAutoPlayTimeoutSeconds != 0 &&
+                (watchedPassesFilters || currentStreamBingeGroup != null)
             val watchedAddonAnswered = CompletableDeferred<Unit>()
 
             fun watchedAddonOnly(data: List<AddonStreams>): List<AddonStreams> =
@@ -2297,12 +2303,15 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 searchSettled.complete(Unit)
             }
 
-            // A filename match from another addon must not beat the watched addon.
-            fun tryFinalSelect(data: List<AddonStreams>): Stream? {
+            fun tryWatchedAddon(data: List<AddonStreams>): Stream? {
                 val watched = watchedAddonOnly(data)
+                if (watched.isEmpty()) return null
                 return tryFilenameOnly(watched) ?: trySelectStream(watched)
-                    ?: tryFilenameOnly(data) ?: trySelectStream(data)
             }
+
+            // A filename match from another addon must not beat the watched addon.
+            fun tryFinalSelect(data: List<AddonStreams>): Stream? =
+                tryWatchedAddon(data) ?: tryFilenameOnly(data) ?: trySelectStream(data)
 
             fun selectFromResults() {
                 if (autoSelectTriggered) return
@@ -2338,7 +2347,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                             }
                             if (!autoSelectTriggered && !holdForWatchedAddon) {
                                 val candidate = when {
-                                    timeoutElapsed -> trySelectStream(result.data)
+                                    timeoutElapsed -> tryWatchedAddon(result.data) ?: trySelectStream(result.data)
                                     playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode ->
                                         tryBingeGroupOnly(result.data)
                                     else -> null
@@ -2355,7 +2364,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 holdForWatchedAddon = false
                 watchedAddonAnswered.complete(Unit)
                 if (!autoSelectTriggered) {
-                    lastSuccessData?.let { data -> trySelectStream(data)?.let { recordSelection(it) } }
+                    lastSuccessData?.let { data ->
+                        (tryWatchedAddon(data) ?: trySelectStream(data))?.let { recordSelection(it) }
+                    }
                 }
                 searchSettled.complete(Unit)
             }
@@ -2375,7 +2386,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 innerJob.cancel()
             } else if (timeoutSeconds == 0) {
                 timeoutElapsed = true
-                waitForWatchedAddon()
                 selectFromResults()
                 if (!autoSelectTriggered) {
                     withTimeoutOrNull(NEXT_EPISODE_HARD_TIMEOUT_MS) { searchSettled.await() }
