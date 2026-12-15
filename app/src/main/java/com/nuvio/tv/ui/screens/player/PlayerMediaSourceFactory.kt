@@ -142,11 +142,12 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     // OkHttp client used only by the opt-in parallel-connections path.
     // Many piece sockets at once: each keeps the kernel's own window, so they cannot pile up big receive buffers.
     private val playbackHttpClient by lazy {
-        PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
+        val http1Client = PlayerPlaybackNetworking.playbackHttpClient.newBuilder()
             .socketFactory(NoDelaySocketFactory)
             .cookieJar(NuvioApplication.extensionCookieJar)
             .let { NuvioExoPlayerPerformanceHelper.applyNetworkOptimizations(it) }
             .build()
+        PlayerPlaybackNetworking.withHttp2On426Fallback(http1Client)
     }
 
     private fun computePrefetchDepthChunks(
@@ -1393,7 +1394,7 @@ private class PlayerLoadErrorHandlingPolicy : DefaultLoadErrorHandlingPolicy(6) 
         val httpException = loadErrorInfo.exception.findCause<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
         if (httpException != null) {
             val code = httpException.responseCode
-            if (code == 400 || code == 401 || code == 403 || code == 404 || code == 410) {
+            if (isPermanentHttpStatus(code)) {
                 return androidx.media3.common.C.TIME_UNSET
             }
         }
