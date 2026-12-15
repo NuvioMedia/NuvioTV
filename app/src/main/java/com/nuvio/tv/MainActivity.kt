@@ -1619,6 +1619,14 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
+    val legacySidebarPresence by animateFloatAsState(
+        targetValue = if (showSidebar) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (showSidebar) NuvioMotion.tokens.durations.medium else 520,
+            easing = FastOutSlowInEasing
+        ),
+        label = "legacySidebarPresence"
+    )
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1688,12 +1696,16 @@ private fun LegacySidebarScaffold(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = { drawerValue ->
-            if (showSidebar) {
+            if (showSidebar || legacySidebarPresence > 0.01f) {
                 val drawerWidth = if (drawerValue == DrawerValue.Open) openDrawerWidth else closedDrawerWidth
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
+                        .graphicsLayer {
+                            alpha = legacySidebarPresence
+                            translationX = -(1f - legacySidebarPresence) * 80.dp.toPx()
+                        }
                         .background(NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
@@ -2147,6 +2159,15 @@ private fun ModernSidebarScaffold(
     val animationEasing = if (sidebarVisible) FastOutSlowInEasing else FastOutLinearInEasing
 
     val sidebarSlideX = NuvioTheme.spacing.none
+    // Slides the sidebar/pill in and out when moving between root and non-root routes.
+    val sidebarPresence by animateFloatAsState(
+        targetValue = if (showSidebar) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (showSidebar) NuvioMotion.tokens.durations.medium else 520,
+            easing = FastOutSlowInEasing
+        ),
+        label = "sidebarPresence"
+    )
     val sidebarSurfaceAlpha by animateFloatAsState(
         targetValue = if (isSidebarExpanded) 1f else 0f,
         animationSpec = tween(durationMillis = if (isSidebarExpanded) 280 else 200, easing = animationEasing),
@@ -2316,11 +2337,11 @@ private fun ModernSidebarScaffold(
             }
         }
 
-        if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) {
+        if ((showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) || sidebarPresence > 0.01f) {
             val panelShape = RoundedCornerShape(sidebarTokens.panelRadius)
             val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel
 
-            Box(
+            if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .width(openSidebarWidth)
@@ -2441,7 +2462,8 @@ private fun ModernSidebarScaffold(
                         }
                         .graphicsLayer {
                             val progress = sidebarExpandProgress
-                            alpha = 1f - progress
+                            alpha = (1f - progress) * sidebarPresence
+                            translationX = -(1f - sidebarPresence) * 80.dp.toPx()
                             val s = 0.9f + (0.1f * (1f - progress))
                             scaleX = s
                             scaleY = s
