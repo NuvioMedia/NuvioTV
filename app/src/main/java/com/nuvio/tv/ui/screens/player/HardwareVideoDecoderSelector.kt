@@ -308,6 +308,9 @@ internal class HardwareFirstVideoRenderer(
      * the same reset cannot initialize it twice.
      */
     override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        // Keep the sample window contiguous: samples from before a seek would make the span
+        // look long enough while the regular intervals cover only part of it.
+        sampleTimesUs.clear()
         if (reconfigurePending && codec != null) {
             Log.i(FRAME_RATE_TAG, "Releasing the video codec to configure it with $measuredFrameRate fps")
             releaseCodec()
@@ -321,9 +324,11 @@ internal class HardwareFirstVideoRenderer(
     }
 
     override fun onDisabled() {
-        // The codec (already configured with the measured rate) can outlive a disable, so the
-        // measurement is kept; only a partial sample window is dropped.
-        sampleTimesUs.clear()
+        // The next source may be a different stream with the same MIME type and size (a source
+        // switch reuses the renderer without resetting it), so it is measured again. The rate
+        // the kept codec was configured with is not cleared: a re-measured rate equal to it
+        // needs no reconfiguration seek (e.g. the clips of a multi-clip playlist).
+        resetFrameRateMeasurement()
         super.onDisabled()
     }
 
