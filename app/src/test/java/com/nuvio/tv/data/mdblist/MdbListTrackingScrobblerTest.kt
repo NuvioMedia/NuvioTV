@@ -90,6 +90,36 @@ class MdbListTrackingScrobblerTest {
         coVerify(exactly = 1) { service.scrobble(any(), TrackingScrobbleAction.STOP, any(), 91) }
     }
 
+    @Test
+    fun `a playback resumed below the threshold reaches MDBList without a session`() = runTest {
+        val service = mockk<MdbListScrobbleService>(relaxed = true)
+        val scrobbler = scrobbler(service, thresholdPercent = 80)
+        val resumed = event(100.0, playbackId = 9L).copy(
+            contentEndPercent = 94.0,
+            sessionless = true,
+            startProgressPercent = 86.0
+        )
+
+        scrobbler.scrobble(TrackingScrobbleAction.START, resumed.copy(progressPercent = 86.0))
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, resumed)
+
+        coVerify(exactly = 1) { service.scrobble(any(), TrackingScrobbleAction.START, any(), any()) }
+        coVerify(exactly = 1) { service.scrobble(any(), TrackingScrobbleAction.STOP, any(), 94) }
+    }
+
+    @Test
+    fun `the tail of a playback MDBList already counted stays out`() = runTest {
+        val service = mockk<MdbListScrobbleService>(relaxed = true)
+        val scrobbler = scrobbler(service, thresholdPercent = 80)
+        val tail = event(100.0, playbackId = 9L).copy(sessionless = true, startProgressPercent = 85.0)
+
+        scrobbler.scrobble(TrackingScrobbleAction.START, tail.copy(progressPercent = 85.0))
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, tail)
+        scrobbler.scrobble(TrackingScrobbleAction.STOP, tail.copy(startProgressPercent = null))
+
+        coVerify(exactly = 0) { service.scrobble(any(), any(), any(), any()) }
+    }
+
     private fun scrobbler(service: MdbListScrobbleService, thresholdPercent: Int = 80): MdbListTrackingScrobbler {
         val sync = mockk<MdbListSyncRepository>(relaxed = true)
         every { sync.currentScope() } returns MdbListAuthScope(profileId = 1, generation = 1L)

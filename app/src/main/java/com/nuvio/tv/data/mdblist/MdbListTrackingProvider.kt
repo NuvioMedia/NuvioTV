@@ -17,6 +17,7 @@ import com.nuvio.tv.core.tracking.TrackingScrobbler
 import com.nuvio.tv.core.tracking.scrobbleDiagnosticSummary
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.simkl.simklCompletionThresholdPercent
+import com.nuvio.tv.data.simkl.simklPlaybackHadSession
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +59,8 @@ class MdbListTrackingScrobbler @Inject constructor(
 ) : TrackingScrobbler {
     override val providerId = TrackingProviderId.MDBLIST
 
+    override val acceptsSessionlessScrobbles = true
+
     /*
      * MDBList records a watch on a stop at or above the bar. One playback can report more than one
      * stop when it is interrupted and resumed; the player's run id lets the repeat be dropped
@@ -77,6 +80,15 @@ class MdbListTrackingScrobbler @Inject constructor(
             userThresholdPercent = settings.mdbListWatchedThresholdPercent.first(),
             contentEndPercent = event.contentEndPercent
         )
+        if (event.sessionless && !simklPlaybackHadSession(
+                hasPlaybackSession = event.hasPlaybackSession,
+                startProgressPercent = event.startProgressPercent,
+                completionThresholdPercent = completionThresholdPercent
+            )
+        ) {
+            Log.d(TRACKING_SCROBBLE_DIAGNOSTIC_TAG, "mdblist adapter skipped action=${action.wireValue} reason=sessionless_above_threshold")
+            return
+        }
         val completesPlayback = action == TrackingScrobbleAction.STOP &&
             event.progressPercent >= completionThresholdPercent
         if (completesPlayback &&
