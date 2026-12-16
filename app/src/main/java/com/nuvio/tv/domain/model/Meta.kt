@@ -47,7 +47,10 @@ data class Meta(
     val hasLogo: Boolean? = null,
     val hasLinks: Boolean? = null,
     val hasVideos: Boolean? = null,
-    val seasonPosters: Map<Int, String> = emptyMap()
+    val seasonPosters: Map<Int, String> = emptyMap(),
+    // TMDB physical-media (Blu-ray) release date, ISO "yyyy-MM-dd". Movies only,
+    // set during TMDB enrichment when the Blu-ray setting is enabled.
+    val blurayReleaseDate: String? = null
 ) {
     val apiType: String
         get() = type.toApiString(rawType)

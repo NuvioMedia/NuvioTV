@@ -102,7 +102,7 @@ class TmdbMetadataService(
                 }
 
                 // Fetch details, credits, images, alt titles, and trailers in parallel
-                val (details, credits, images, ageRating, altTitles, trailers) = coroutineScope {
+                val (details, credits, images, dates, altTitles, trailers) = coroutineScope {
                     val detailsDeferred = async {
                         when (tmdbType) {
                             "tv" -> tmdbApi.getTvDetails(numericId, TMDB_API_KEY, normalizedLanguage)
@@ -124,15 +124,20 @@ class TmdbMetadataService(
                             else -> tmdbApi.getMovieImages(numericId, TMDB_API_KEY, includeImageLanguage)
                         }.body()
                     }
-                    val ageRatingDeferred = async {
+                    val datesDeferred = async {
                         when (tmdbType) {
                             "tv" -> {
                                 val ratings = tmdbApi.getTvContentRatings(numericId, TMDB_API_KEY).body()?.results.orEmpty()
-                                selectTvAgeRating(ratings, normalizedLanguage)
+                                TmdbDatesInfo(ageRating = selectTvAgeRating(ratings, normalizedLanguage))
                             }
                             else -> {
                                 val releases = tmdbApi.getMovieReleaseDates(numericId, TMDB_API_KEY).body()?.results.orEmpty()
-                                selectMovieAgeRating(releases, normalizedLanguage)
+                                TmdbDatesInfo(
+                                    ageRating = selectMovieAgeRating(releases, normalizedLanguage),
+                                    // Reuse the same release_dates payload: no extra request for the
+                                    // physical-media (Blu-ray) date.
+                                    blurayReleaseDate = selectBlurayReleaseDate(releases, normalizedLanguage)
+                                )
                             }
                         }
                     }
@@ -157,7 +162,7 @@ class TmdbMetadataService(
                         detailsDeferred.await(),
                         creditsDeferred.await(),
                         imagesDeferred.await(),
-                        ageRatingDeferred.await(),
+                        datesDeferred.await(),
                         altTitlesDeferred.await(),
                         trailersDeferred.await()
                     )
@@ -462,7 +467,8 @@ class TmdbMetadataService(
                     genres.isEmpty() && description == null && backdrop == null && logo == null &&
                     poster == null && castMembers.isEmpty() && director.isEmpty() && writer.isEmpty() &&
                     releaseInfo == null && rating == null && runtime == null && countries.isNullOrEmpty() && language == null &&
-                    productionCompanies.isEmpty() && networks.isEmpty() && ageRating == null && status == null &&
+                    productionCompanies.isEmpty() && networks.isEmpty() && dates.ageRating == null &&
+                    dates.blurayReleaseDate == null && status == null &&
                     trailers.isEmpty()
                 ) {
                     return@withContext null
@@ -485,7 +491,8 @@ class TmdbMetadataService(
                     writer = exposedWriter,
                     productionCompanies = productionCompanies,
                     networks = networks,
-                    ageRating = ageRating,
+                    ageRating = dates.ageRating,
+                    blurayReleaseDate = dates.blurayReleaseDate,
                     status = status,
                     countries = countries,
                     language = language,
@@ -1609,6 +1616,50 @@ private fun preferredRegions(normalizedLanguage: String): List<String> {
     }.distinct()
 }
 
+// TMDB release_dates type 5 = Physical (Blu-ray/DVD). Types: 1 Premiere,
+// 2 Theatrical (limited), 3 Theatrical, 4 Digital, 5 Physical, 6 TV.
+private const val TMDB_RELEASE_TYPE_PHYSICAL = 5
+
+/**
+ * Age rating and physical-media (Blu-ray) date read off one movie release_dates
+ * payload, so the Blu-ray feature costs no extra request.
+ */
+private data class TmdbDatesInfo(
+    val ageRating: String?,
+    val blurayReleaseDate: String? = null
+)
+
+private fun selectBlurayReleaseDate(
+    countries: List<com.nuvio.tv.data.remote.api.TmdbMovieReleaseDateCountry>,
+    normalizedLanguage: String
+): String? {
+    val preferred = preferredRegions(normalizedLanguage)
+    val byRegion = countries.associateBy { it.iso31661?.uppercase(Locale.US) }
+    preferred.forEach { region ->
+        val date = byRegion[region]?.let { earliestPhysicalDate(it) }
+        if (date != null) return date.toString()
+    }
+    // No physical date tagged for the preferred regions: TMDB often files it only
+    // under US/DE, so fall back to the earliest physical date it knows anywhere.
+    return countries.mapNotNull { earliestPhysicalDate(it) }
+        .minOrNull()
+        ?.toString()
+}
+
+private fun earliestPhysicalDate(
+    country: com.nuvio.tv.data.remote.api.TmdbMovieReleaseDateCountry
+): LocalDate? =
+    country.releaseDates.orEmpty()
+        .filter { it.type == TMDB_RELEASE_TYPE_PHYSICAL }
+        .mapNotNull { item ->
+            item.releasedAt
+                ?.trim()
+                ?.substringBefore('T')
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() }
+        }
+        .minOrNull()
+
 private fun selectMovieAgeRating(
     countries: List<com.nuvio.tv.data.remote.api.TmdbMovieReleaseDateCountry>,
     normalizedLanguage: String
@@ -1675,7 +1726,10 @@ data class TmdbEnrichment(
     val collectionName: String?,
     val originalTitle: String? = null,
     val alternativeTitles: List<String> = emptyList(),
-    val trailers: List<MetaTrailer> = emptyList()
+    val trailers: List<MetaTrailer> = emptyList(),
+    // Earliest physical-media (Blu-ray/DVD) release date from TMDB release_dates,
+    // ISO "yyyy-MM-dd". Movies only; null for series and when TMDB knows no physical release.
+    val blurayReleaseDate: String? = null
 )
 
 data class TmdbEpisodeEnrichment(
