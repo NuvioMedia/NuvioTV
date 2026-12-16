@@ -237,7 +237,7 @@ internal class MdbListProgressProjection private constructor(
             episode = episode,
             episodeTitle = episodeTitle,
             position = 0,
-            duration = (runtime ?: media.runtimeMinutes ?: 0).toLong() * 60_000L,
+            duration = (runtime ?: media.runtimeMinutes.takeIf { type == MdbListItemType.MOVIE } ?: 0).toLong() * 60_000L,
             lastWatched = mdbListTimestamp(timestamp),
             progressPercent = percent,
             source = source,
