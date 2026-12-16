@@ -70,7 +70,9 @@ internal fun UsenetSettingsContent(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, sourcesViewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) sourcesViewModel.stopPhoneSetup()
+            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_START) {
+                sourcesViewModel.phoneSetup.value?.backups?.setForeground(event == Lifecycle.Event.ON_START)
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
@@ -202,7 +204,7 @@ internal fun UsenetSettingsContent(
                 QrCodeOverlay(
                     qrBitmap = setup.qrCode,
                     serverUrl = null,
-                    instruction = stringResource(R.string.usenet_phone_editor_qr_hint),
+                    instruction = stringResource(R.string.usenet_phone_qr_instruction),
                     onClose = sourcesViewModel::stopPhoneSetup,
                     status = status?.let { stringResource(it) }
                         ?: setup.lastSaved?.let { stringResource(R.string.usenet_phone_saved_on_tv, it) }

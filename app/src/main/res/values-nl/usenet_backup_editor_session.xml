@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_phone_editor_qr_hint">Scan deze code op een vertrouwd wifi-netwerk om Usenet te bewerken of back-ups over te zetten vanaf je telefoon.</string>
     <string name="usenet_phone_editor_backup_ready">De back-up staat klaar. Download deze op je telefoon.</string>
     <string name="usenet_phone_editor_backup_downloaded">De back-up is naar je telefoon verstuurd.</string>
     <string name="usenet_phone_editor_backup_imported">Usenet-instellingen geïmporteerd.</string>

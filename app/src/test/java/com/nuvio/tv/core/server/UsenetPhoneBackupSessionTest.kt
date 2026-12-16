@@ -12,6 +12,50 @@ class UsenetPhoneBackupSessionTest {
     private val session = UsenetPhoneBackupSession({ now }, { active })
 
     @Test
+    fun backgroundingCancelsPendingFilesButTheSameEditorCanResume() {
+        val upload = byteArrayOf(3, 5, 7)
+        val first = checkNotNull(session.requestImport(upload))
+        val stale = checkNotNull(session.ui.value.request)
+        session.setForeground(false)
+        assertEquals(UsenetPhoneBackupStatus.CANCELED, session.status(first))
+        assertArrayEquals(ByteArray(3), upload)
+        assertFalse(session.beginImport(stale))
+        assertNull(session.requestExport(true))
+        val hidden = byteArrayOf(4, 6)
+        assertNull(session.requestImport(hidden))
+        assertArrayEquals(ByteArray(2), hidden)
+
+        session.setForeground(true)
+        val next = checkNotNull(session.requestExport(true))
+        val file = byteArrayOf(10, 11)
+        session.prepareDownload(checkNotNull(session.ui.value.request), file)
+        session.setForeground(false)
+        assertEquals(UsenetPhoneBackupStatus.CANCELED, session.status(next))
+        assertArrayEquals(ByteArray(2), file)
+        session.setForeground(true)
+        assertNull(session.download(next))
+        assertNotNull(session.requestExport(false))
+        session.close()
+        session.setForeground(true)
+        assertNull(session.requestExport(false))
+    }
+
+    @Test
+    fun backgroundingDoesNotReportAnApprovedRestoreAsCanceledDuringCommit() {
+        val id = checkNotNull(session.requestImport(byteArrayOf(1)))
+        val request = checkNotNull(session.ui.value.request)
+        assertTrue(session.beginImport(request))
+        assertFalse(session.beginImport(request))
+        session.setForeground(false)
+        session.cancel(request)
+        session.imported(request)
+        assertEquals(UsenetPhoneBackupStatus.IMPORTED, session.status(id))
+        assertNull(session.requestExport(false))
+        session.setForeground(true)
+        assertNotNull(session.requestExport(false))
+    }
+
+    @Test
     fun oneApprovedDownloadEvenWithConcurrentClicks() {
         val id = checkNotNull(session.requestExport(true))
         val request = checkNotNull(session.ui.value.request)

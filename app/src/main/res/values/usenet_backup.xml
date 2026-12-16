@@ -10,7 +10,7 @@
     <string name="usenet_backup_files_hint">Use the Android file picker, including connected USB drives.</string>
     <string name="usenet_backup_phone">Use a phone</string>
     <string name="usenet_backup_phone_hint">Scan once on trusted Wi-Fi. Enter the passphrase only on your TV.</string>
-    <string name="usenet_backup_no_picker">This TV has no compatible file picker. Use a phone instead.</string>
+    <string name="usenet_backup_no_picker">The file picker closed or isn’t available. Use a phone or try again.</string>
     <string name="usenet_backup_scan_download">Scan to save the backup on your phone.</string>
     <string name="usenet_backup_scan_upload">Scan to send a backup from your phone.</string>
     <string name="usenet_backup_once">One transfer on your local network. Expires in 3 minutes.</string>

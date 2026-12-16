@@ -7,5 +7,7 @@
     <string name="usenet_backup_web_wait_export">Keur de export goed op je tv. Keer daarna hier terug om te downloaden.</string>
     <string name="usenet_backup_web_ready">Je back-up is klaar. Download deze naar dit apparaat.</string>
     <string name="usenet_backup_web_canceled">Geannuleerd op je tv.</string>
+    <string name="usenet_backup_web_busy">Controleer of de editor op je tv openstaat. Is er nog een overdracht bezig? Gebruik het oorspronkelijke tabblad of probeer het na maximaal 3 minuten opnieuw.</string>
+    <string name="usenet_backup_web_refresh_failed">Laad de pagina opnieuw voordat je wijzigingen opslaat. Niet-opgeslagen wijzigingen gaan dan verloren.</string>
     <string name="usenet_backup_web_failed">De overdracht is niet voltooid. Controleer je tv en probeer het opnieuw.</string>
 </resources>

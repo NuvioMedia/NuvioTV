@@ -1,13 +1,19 @@
 package com.nuvio.tv.ui.screens.settings
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -16,6 +22,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,6 +35,8 @@ import com.google.zxing.qrcode.QRCodeReader
 import com.nuvio.tv.MainActivity
 import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.*
+import com.nuvio.tv.ui.screens.ambient.AmbientIdleController
+import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.ui.theme.NuvioTheme
 import java.net.HttpURLConnection
 import java.net.Proxy
@@ -41,6 +51,7 @@ class UsenetPhoneEditorBackupTvTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val device get() = InstrumentationRegistry.getInstrumentation()
     private lateinit var model: UsenetSourcesViewModel
+    private val ambient = AmbientIdleController()
     private fun label(id: Int) = device.targetContext.getString(id)
     private fun node(id: Int) = compose.onNodeWithText(label(id))
 
@@ -61,19 +72,28 @@ class UsenetPhoneEditorBackupTvTest {
         compose.onNodeWithTag(label(id)).performTextInput(phrase)
     }
 
-    private fun openEditor(): Editor {
+    private fun openSettings(picker: ActivityResultRegistryOwner? = null) {
         compose.activityRule.scenario.onActivity { activity ->
             model = ViewModelProvider(activity)[UsenetSourcesViewModel::class.java]
             activity.setContent {
                 NuvioTheme {
                     Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background)
                         .padding(horizontal = 54.dp, vertical = 24.dp)) {
-                        UsenetSettingsContent(remember { FocusRequester() }, sourcesViewModel = model)
+                        CompositionLocalProvider(
+                            LocalAmbientIdleController provides ambient,
+                            LocalActivityResultRegistryOwner provides (picker ?: activity)
+                        ) {
+                            UsenetSettingsContent(remember { FocusRequester() }, sourcesViewModel = model)
+                        }
                     }
                 }
             }
         }
         compose.waitUntil(30_000) { model.uiState.value.loaded }
+    }
+
+    private fun openEditor(): Editor {
+        openSettings()
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(label(R.string.usenet_phone_setup)))
         press(R.string.usenet_phone_setup)
         compose.waitUntil(15_000) { model.phoneSetup.value != null }
@@ -147,6 +167,69 @@ class UsenetPhoneEditorBackupTvTest {
         }
 
         fun assertAvailable() { check(call("/api/sources").isNotEmpty()) }
+    }
+
+    @Test fun ambientDismissesBeforeApprovalAndStopRevokesOnlyTheTransfer() {
+        val editor = openEditor()
+        compose.runOnIdle { ambient.show() }
+        val pending = editor.request("export/settings")
+        waitFor(R.string.usenet_backup_editor_tv_allow)
+        check(!ambient.isShowing.value)
+        editor.assertWaiting(pending)
+
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        try {
+            editor.waitStatus(pending, "canceled")
+            editor.assertAvailable()
+            editor.call("/api/backup/export/settings", expect = 409, post = byteArrayOf())
+        } finally {
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+
+        compose.runOnIdle { ambient.show() }
+        val file = UsenetBackup.export(UsenetConfiguration(), UsenetSourceConfiguration(), null)
+        val upload = editor.request("import", file)
+        waitFor(R.string.usenet_backup_import_keep_sources)
+        check(!ambient.isShowing.value)
+        editor.assertWaiting(upload)
+        press(R.string.action_cancel, alreadyFocused = true)
+        editor.waitStatus(upload, "canceled")
+    }
+
+    @Test fun canceledTvPickersKeepTheFlowAndPreparedEncryptedExport() {
+        // A TV DocumentsStub and a canceled picker both finish without a URI.
+        openSettings(object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?
+                ) {
+                    dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
+                }
+            }
+        })
+        fun openAction(id: Int) {
+            compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(label(id)))
+            press(id)
+        }
+        fun tryFiles() {
+            press(R.string.usenet_backup_files, alreadyFocused = true)
+            waitFor(R.string.usenet_backup_no_picker)
+            node(R.string.usenet_backup_phone).assertIsFocused()
+            node(R.string.usenet_backup_files).assertExists()
+        }
+        openAction(R.string.usenet_backup_import)
+        tryFiles()
+        press(R.string.action_cancel)
+        openAction(R.string.usenet_backup_export_title)
+        press(R.string.usenet_backup_include_credentials)
+        waitFor(R.string.usenet_backup_choose_location)
+        typePassphrase(R.string.usenet_backup_passphrase, "synthetic example passphrase")
+        typePassphrase(R.string.usenet_backup_passphrase_confirm, "synthetic example passphrase")
+        press(R.string.usenet_backup_choose_location)
+        tryFiles()
+        press(R.string.usenet_backup_phone, alreadyFocused = true)
+        waitFor(R.string.usenet_backup_scan_download)
     }
 
     @Test fun pairedPhoneBackupUsesOriginalSessionAndRequiresTvApproval() {

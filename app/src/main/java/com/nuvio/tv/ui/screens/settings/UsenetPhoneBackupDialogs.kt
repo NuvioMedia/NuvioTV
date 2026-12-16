@@ -17,6 +17,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.server.UsenetPhoneBackupSession
 import com.nuvio.tv.core.usenet.UsenetBackup
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -37,7 +38,15 @@ private sealed interface PhoneBackupStep {
 @Composable
 internal fun UsenetPhoneBackupFlow(request: UsenetPhoneBackupSession.Request, model: UsenetSourcesViewModel) {
     key(request.id) {
-        PhoneBackupRequest(request, model)
+        // A newly composed NuvioDialog cancels immediately if ambient mode is already showing.
+        // Wake once per authorized request, before composing any of its dialogs (not on polling).
+        val ambient = LocalAmbientIdleController.current
+        var ready by remember { mutableStateOf(ambient == null) }
+        LaunchedEffect(Unit) {
+            ambient?.dismiss()
+            ready = true
+        }
+        if (ready) PhoneBackupRequest(request, model)
     }
 }
 

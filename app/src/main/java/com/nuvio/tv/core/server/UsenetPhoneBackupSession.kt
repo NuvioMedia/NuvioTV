@@ -32,6 +32,9 @@ internal class UsenetPhoneBackupSession(
         var status: UsenetPhoneBackupStatus = UsenetPhoneBackupStatus.WAITING,
         var download: ByteArray? = null
     ) {
+        val pending get() = status == UsenetPhoneBackupStatus.WAITING || status == UsenetPhoneBackupStatus.READY
+        var applying = false
+
         fun clearBytes() {
             upload?.fill(0)
             upload = null
@@ -43,7 +46,18 @@ internal class UsenetPhoneBackupSession(
     private val mutableUi = MutableStateFlow(Ui())
     val ui = mutableUi.asStateFlow()
     private var closed = false
+    private var foreground = true
     private var entry: Entry? = null
+
+    /** A system screensaver can stop the activity without ending the paired editor visit.
+     * Revoke outstanding file transfers, not the editor or an already approved restore. */
+    @Synchronized
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        if (!visible) current()?.let {
+            if (it.pending && !it.applying) finish(it, UsenetPhoneBackupStatus.CANCELED)
+        }
+    }
 
     @Synchronized
     override fun requestExport(includeCredentials: Boolean): String? =
@@ -61,13 +75,12 @@ internal class UsenetPhoneBackupSession(
 
     private fun request(kind: Kind, file: ByteArray?): String? {
         val previous = current()
-        if (closed) return null
+        if (closed || !foreground) return null
         if (!isCurrent()) {
             close()
             return null
         }
-        if (previous?.status == UsenetPhoneBackupStatus.WAITING ||
-            previous?.status == UsenetPhoneBackupStatus.READY) return null
+        if (previous?.pending == true) return null
         previous?.clearBytes()
         val id = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val value = Entry(Request(id, kind), file, nowMillis() + REQUEST_TIMEOUT_MS)
@@ -95,6 +108,14 @@ internal class UsenetPhoneBackupSession(
     fun isAwaitingApproval(request: Request): Boolean = waiting(request) != null
 
     @Synchronized
+    fun beginImport(request: Request): Boolean {
+        val value = waiting(request) ?: return false
+        if (request.kind != Kind.IMPORT || value.applying) return false
+        value.applying = true
+        return true
+    }
+
+    @Synchronized
     fun copyImport(request: Request): ByteArray = checkNotNull(waiting(request)?.upload).copyOf()
 
     @Synchronized
@@ -117,7 +138,7 @@ internal class UsenetPhoneBackupSession(
 
     @Synchronized
     fun cancel(request: Request) {
-        waiting(request)?.let { finish(it, UsenetPhoneBackupStatus.CANCELED) }
+        waiting(request)?.takeUnless { it.applying }?.let { finish(it, UsenetPhoneBackupStatus.CANCELED) }
     }
 
     @Synchronized
@@ -146,7 +167,7 @@ internal class UsenetPhoneBackupSession(
             return null
         }
         if (nowMillis() >= value.expiresAtMillis) {
-            discard(expired = value.status == UsenetPhoneBackupStatus.WAITING || value.status == UsenetPhoneBackupStatus.READY)
+            discard(expired = value.pending)
             return null
         }
         return value

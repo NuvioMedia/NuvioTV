@@ -327,16 +327,15 @@ function render() {
   document.querySelectorAll('[data-indexer]').forEach(b => b.onclick = () => openIndexer(sources.indexers[b.dataset.indexer]));
 }
 async function load() {
-  const firstLoad = sources.addonNameFormat === null;
-  sources = await api('/api/sources');
-  if (firstLoad) {
-    formatInput.value = sources.addonNameFormat;
-    addonNameInput.value = sources.customAddonName;
-    $('formatterFields').disabled = false;
-  }
+  const next = await api('/api/sources');
+  // Saving the formatter sends both labels. Keep edits, not untouched pre-import values.
+  if (sources.addonNameFormat === null || formatInput.value === sources.addonNameFormat) formatInput.value = next.addonNameFormat;
+  if (sources.customAddonName == null || addonNameInput.value === sources.customAddonName) addonNameInput.value = next.customAddonName;
+  sources = next;
+  $('formatterFields').disabled = false;
   render();
   previewFormat();
-  await loadRanking();
+  await loadRanking(true);
 }
 function previewFormat() {
   const customName = sources.indexers.find(indexer => indexer.enabled)?.name || '${exampleCustomName.js()}';
@@ -407,7 +406,7 @@ async function run(button, pending, action) {
   setStatus(pending);
   try { await action(); }
   catch (e) { setStatus(e.message, true); }
-  finally { button.disabled = false; }
+  finally { button.disabled = backupLocksSaves && (button === $('saveRanking') || button === $('saveFormatter')); }
 }
 $('pTls').onchange = () => {
   const port = $('pPort');
@@ -473,6 +472,7 @@ const backupScope = $('backupScope');
 let backupRequest = null;
 let backupBusy = false;
 let backupReady = false;
+let backupLocksSaves = false;
 const backupMaxBytes = ${com.nuvio.tv.core.usenet.UsenetBackup.MAX_FILE_BYTES};
 const backupFailed = '${js(R.string.usenet_backup_web_failed)}';
 
@@ -493,13 +493,22 @@ async function backupFetch(path, options = {}, request) {
   const headers = { '${UsenetSourcesConfigServer.TOKEN_HEADER}': token, ...options.headers };
   if (request) headers['x-backup-request'] = request;
   const response = await fetch('/api/backup/' + path, { ...options, headers, cache: 'no-store', redirect: 'error' });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(typeof data.error === 'string' && data.error.length <= 240 ? data.error : backupFailed);
-  }
+  if (!response.ok) throw response;
   return response;
 }
-async function backupWait(request) {
+function backupError(error) {
+  // Do not surface browser-specific network errors or arbitrary response text.
+  if (error instanceof Response && error.status === 409) return '${js(R.string.usenet_backup_web_busy)}';
+  if (error instanceof Response && error.status === 403) return '${js(R.string.usenet_phone_link_expired)}';
+  return backupFailed;
+}
+function backupLockSaves(locked) {
+  // The TV may have committed the import already, even before our next status poll.
+  backupLocksSaves = locked;
+  $('saveRanking').disabled = locked;
+  $('saveFormatter').disabled = locked;
+}
+async function backupWait(request, importing) {
   // TV approval and any passphrase take place on the TV while this page waits.
   while (backupRequest === request) {
     await new Promise(resolve => setTimeout(resolve, 1250));
@@ -510,9 +519,16 @@ async function backupWait(request) {
       backupStatus('${js(R.string.usenet_backup_web_ready)}');
     } else {
       backupRequest = null;
+      if (importing && status === 'imported') {
+        try {
+          await load();
+        } catch (_) {
+          backupStatus('${js(R.string.usenet_backup_imported)} ${js(R.string.usenet_backup_web_refresh_failed)}', true);
+          return;
+        }
+      }
+      if (importing) backupLockSaves(false);
       if (status === 'imported') {
-        // Refresh source rows, not editor drafts or ranking controls.
-        try { sources = await api('/api/sources'); render(); } catch (_) {}
         backupStatus('${js(R.string.usenet_backup_imported)}');
       } else if (status === 'canceled') {
         backupStatus('${js(R.string.usenet_backup_web_canceled)}');
@@ -526,7 +542,8 @@ async function backupWait(request) {
 async function backupStart(path, options, pending) {
   if (backupBusy || backupReady) return;
   backupBusy = true;
-  const button = path === 'import' ? backupUpload : backupDownload;
+  const importing = path === 'import';
+  const button = importing ? backupUpload : backupDownload;
   button.insertAdjacentElement('afterend', $('backupStatus'));
   backupControls();
   backupStatus(pending);
@@ -534,11 +551,15 @@ async function backupStart(path, options, pending) {
     const { requestId } = await (await backupFetch(path, options)).json();
     if (typeof requestId !== 'string' || requestId.length !== 32 || /[^0-9a-f]/.test(requestId)) throw new Error(backupFailed);
     backupRequest = requestId;
-    if (path === 'import') backupFile.value = '';
-    await backupWait(requestId);
+    if (importing) {
+      backupFile.value = '';
+      backupLockSaves(true);
+    }
+    await backupWait(requestId, importing);
   } catch (error) {
     backupRequest = null;
-    backupStatus(error.message || backupFailed, true);
+    const hint = backupLocksSaves ? ' ${js(R.string.usenet_backup_web_refresh_failed)}' : '';
+    backupStatus(backupError(error) + hint, true);
   } finally {
     backupBusy = false;
     backupControls();
@@ -576,7 +597,7 @@ backupDownload.onclick = async () => {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     backupStatus('${js(R.string.usenet_backup_phone_download_done)}');
   } catch (error) {
-    backupStatus(error.message || backupFailed, true);
+    backupStatus(backupError(error), true);
   } finally {
     backupBusy = false;
     backupReady = false;

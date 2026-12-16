@@ -10,7 +10,7 @@
     <string name="usenet_backup_files_hint">Kies een bestand of locatie via Android, ook op een aangesloten USB-stick.</string>
     <string name="usenet_backup_phone">Telefoon gebruiken</string>
     <string name="usenet_backup_phone_hint">Scan de code op vertrouwde wifi. Voer de wachtzin alleen op je tv in.</string>
-    <string name="usenet_backup_no_picker">Deze tv heeft geen geschikte bestandskiezer. Gebruik je telefoon.</string>
+    <string name="usenet_backup_no_picker">De bestandskiezer is gesloten of niet beschikbaar. Gebruik je telefoon of probeer het opnieuw.</string>
     <string name="usenet_backup_scan_download">Scan de code om de back-up op je telefoon op te slaan.</string>
     <string name="usenet_backup_scan_upload">Scan de code om een back-up vanaf je telefoon te versturen.</string>
     <string name="usenet_backup_once">Eén overdracht via je lokale netwerk. De code verloopt na 3 minuten.</string>

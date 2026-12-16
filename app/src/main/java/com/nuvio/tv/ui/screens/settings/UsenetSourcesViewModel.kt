@@ -229,6 +229,7 @@ class UsenetSourcesViewModel @Inject constructor(
     ) {
         check(request.kind == UsenetPhoneBackupSession.Kind.IMPORT)
         val (profileId, session) = phoneBackupContext(request)
+        check(session.beginImport(request))
         settings.restore(plan, profileId, usenetSettings, allowNewPrivateAccess) {
             phone.value?.backups === session && canAccessProfile(profileId) && session.isAwaitingApproval(request)
         }
@@ -396,6 +397,7 @@ class UsenetSourcesViewModel @Inject constructor(
 
         /** This session is valid only on its original profile and visit. */
         private fun currentProfile() = open && canAccessProfile(profileId)
-        private fun current() = state.value.takeIf { currentProfile() && it.profileId == profileId }?.configuration
+        // The phone may refresh immediately after a restore, before the UI snapshot has caught up.
+        private fun current() = if (currentProfile()) settings.read(profileId) else null
     }
 }

@@ -38,6 +38,7 @@ import com.nuvio.tv.core.server.UsenetBackupServer
 import com.nuvio.tv.core.usenet.UsenetBackup
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.addon.QrCodeOverlay
+import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -76,7 +77,7 @@ internal fun UsenetBackupActions(
 private sealed interface Step {
     object Export : Step
     class Passphrase(val file: ByteArray? = null, val failed: Boolean = false) : Step
-    class Destination(val download: ByteArray?, val noPicker: Boolean = false) : Step
+    class Destination(val download: ByteArray?, val suggestPhone: Boolean = false) : Step
     class Phone(val download: ByteArray?) : Step
     class ImportScope(val plan: UsenetBackup.Plan) : Step
     class Review(val plan: UsenetBackup.Plan) : Step
@@ -131,8 +132,10 @@ internal fun UsenetBackupFlow(
         else Step.Review(model.previewBackup(profileId, bytes, null))
 
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val bytes = (step as? Step.Destination)?.download
-        if (uri == null || bytes == null) onDismiss()
+        val bytes = (step as? Step.Destination)?.download ?: return@rememberLauncherForActivityResult
+        // A TV picker stub returns the same null result as Back in a real picker. Keep the
+        // prepared file for a phone transfer, but let users retry a working picker too.
+        if (uri == null) step = Step.Destination(bytes, suggestPhone = true)
         else run(Step.Message(R.string.usenet_backup_write_error)) {
             requireDocument(uri)
             requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
@@ -140,7 +143,9 @@ internal fun UsenetBackupFlow(
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) onDismiss()
+        val destination = step as? Step.Destination ?: return@rememberLauncherForActivityResult
+        if (destination.download != null) return@rememberLauncherForActivityResult
+        if (uri == null) step = Step.Destination(null, suggestPhone = true)
         else run(Step.Message(R.string.usenet_backup_read_error)) {
             requireDocument(uri)
             inspect(requireNotNull(context.contentResolver.openInputStream(uri)).use(UsenetBackup::read))
@@ -167,14 +172,14 @@ internal fun UsenetBackupFlow(
         )
         is Step.Destination -> TransferDestinationDialog(
             exporting = current.download != null,
-            noPicker = current.noPicker,
+            suggestPhone = current.suggestPhone,
             onFile = {
                 try {
                     if (current.download != null) create.launch("nuvio-usenet.json")
                     else open.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                 } catch (_: Exception) {
                     // Android TV devices may ship without DocumentsUI.
-                    step = Step.Destination(current.download, noPicker = true)
+                    step = Step.Destination(current.download, suggestPhone = true)
                 }
             },
             onPhone = { step = Step.Phone(current.download) },
@@ -239,7 +244,7 @@ private fun requireDocument(uri: Uri) {
 @Composable
 private fun TransferDestinationDialog(
     exporting: Boolean,
-    noPicker: Boolean,
+    suggestPhone: Boolean,
     onFile: () -> Unit,
     onPhone: () -> Unit,
     onDismiss: () -> Unit
@@ -247,29 +252,29 @@ private fun TransferDestinationDialog(
     val focus = remember { FocusRequester() }
     NuvioDialog(
         title = stringResource(if (exporting) R.string.usenet_backup_save_to else R.string.usenet_backup_open_from),
-        subtitle = if (noPicker) stringResource(R.string.usenet_backup_no_picker) else null,
+        subtitle = if (suggestPhone) stringResource(R.string.usenet_backup_no_picker) else null,
         onDismiss = onDismiss,
         width = 560.dp,
         usePlatformDefaultWidth = false
     ) {
-        if (!noPicker) SettingsActionRow(
+        SettingsActionRow(
             title = stringResource(R.string.usenet_backup_files),
             subtitle = stringResource(R.string.usenet_backup_files_hint),
             leadingIcon = Icons.Default.FolderOpen,
             onClick = onFile,
-            modifier = Modifier.focusRequester(focus)
+            modifier = if (!suggestPhone) Modifier.focusRequester(focus) else Modifier
         )
         SettingsActionRow(
             title = stringResource(R.string.usenet_backup_phone),
             subtitle = stringResource(R.string.usenet_backup_phone_hint),
             leadingIcon = Icons.Default.QrCode,
             onClick = onPhone,
-            modifier = if (noPicker) Modifier.focusRequester(focus) else Modifier
+            modifier = if (suggestPhone) Modifier.focusRequester(focus) else Modifier
         )
         SettingsDialogActionRow {
             SettingsDialogActionButton(stringResource(R.string.action_cancel), onDismiss)
         }
-        LaunchedEffect(noPicker) { focus.requestFocusAfterFrames() }
+        LaunchedEffect(suggestPhone) { focus.requestFocusAfterFrames() }
     }
 }
 
@@ -282,6 +287,7 @@ private fun PhoneTransfer(
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val ambient = LocalAmbientIdleController.current
     val scope = rememberCoroutineScope()
     var qr by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -295,7 +301,12 @@ private fun PhoneTransfer(
     LaunchedEffect(Unit) {
         // Let the HTTP response finish before dismissing the QR screen and closing its socket.
         fun complete(action: () -> Unit) {
-            scope.launch { delay(750); action() }
+            scope.launch {
+                delay(750)
+                // Ambient mode may have started while the phone was choosing the file.
+                ambient?.dismiss()
+                action()
+            }
         }
         val server = UsenetBackupServer(
             download, { context.getString(it) },
