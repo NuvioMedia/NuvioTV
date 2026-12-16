@@ -17,6 +17,17 @@ class MdbListProgressProjectionTest {
     }
 
     @Test
+    fun `episode without its own runtime does not take the runtime of the whole show`() {
+        val playback = mdbListTestPlayback(3f).copy(
+            type = MdbListItemType.EPISODE, season = 1, episode = 6,
+            media = mdbListTestMovie().media.copy(runtimeMinutes = 414)
+        )
+        assertEquals(0L, projection(playback = listOf(playback)).progress.single().duration)
+        val withRuntime = playback.copy(runtimeMinutes = 60)
+        assertEquals(3_600_000L, projection(playback = listOf(withRuntime)).progress.single().duration)
+    }
+
+    @Test
     fun `unknown runtime retains percentage progress and resume remains available`() {
         val progress = projection(playback = listOf(mdbListTestPlayback(30f))).progress.single()
         assertEquals(0L, progress.duration)
