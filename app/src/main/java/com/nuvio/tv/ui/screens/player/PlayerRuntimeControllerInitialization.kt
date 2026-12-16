@@ -24,7 +24,6 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
-import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderCounters
@@ -997,30 +996,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     updateAudioControlAvailability()
                 },
                 onCuesShown = subtitleCueTracker::update,
-                presentCues = { cues -> presentExoCues(cues) },
-                onVideoFrameRateMeasured = {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        _exoPlayer?.let { player ->
-                            if (!player.isCurrentMediaItemSeekable || player.isCurrentMediaItemLive ||
-                                _playbackTimeline.value.isLive
-                            ) {
-                                // A seek would restart unseekable progressive items from 0.
-                                Log.i(FRAME_RATE_TAG, "Not seekable or live: video codec keeps its frame rate")
-                                return@let
-                            }
-                            // Step back far enough that the playback thread never drops the seek as a
-                            // seek to its current position, and seek exactly: the last user seek may
-                            // have left a keyframe-snapping SeekParameters on the player.
-                            val target = (player.currentPosition - FRAME_RATE_RECONFIGURE_SEEK_BACK_MS)
-                                .coerceAtLeast(0L)
-                            val userSeekParameters = player.seekParameters
-                            Log.i(FRAME_RATE_TAG, "Seeking to $target ms to reconfigure the video codec")
-                            player.setSeekParameters(SeekParameters.EXACT)
-                            player.seekTo(target)
-                            player.setSeekParameters(userSeekParameters)
-                        }
-                    }
-                }
+                presentCues = { cues -> presentExoCues(cues) }
             ).setExtensionRendererMode(effectiveDecoderPriority)
                 .setEnableDecoderFallback(true)
                 .setMediaCodecSelector(codecSelector)
@@ -2364,9 +2340,7 @@ private class SubtitleOffsetRenderersFactory(
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
     private val onCuesShown: (List<Cue>) -> Unit = {},
-    private val presentCues: (List<Cue>) -> List<Cue> = { it },
-    /** Called on the playback thread when the video renderer needs a seek to reconfigure its codec. */
-    private val onVideoFrameRateMeasured: () -> Unit = {}
+    private val presentCues: (List<Cue>) -> List<Cue> = { it }
 ) : DefaultRenderersFactory(context) {
 
     override fun buildVideoRenderers(
@@ -2407,7 +2381,7 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider, onVideoFrameRateMeasured))
+                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
             } else {
                 out.add(renderer)
             }
@@ -3107,5 +3081,3 @@ private fun PlayerView.videoBoundsFraction(aspectRatio: Float): RectF? {
         top + frameHeight / viewHeight,
     )
 }
-
-private const val FRAME_RATE_RECONFIGURE_SEEK_BACK_MS = 100L
