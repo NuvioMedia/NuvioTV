@@ -25,6 +25,9 @@ echo "Host platform is ${HOST_PLATFORM}"
 ANDROID_ABI="$4"
 echo "ANDROID_ABI is ${ANDROID_ABI}"
 ENABLED_DECODERS=("${@:5}")
+# Nuvio VC-1/WMV software path needs: vc1 wmv3 wmv1 wmv2 (no h264/hevc)
+# Example extra args after ANDROID_ABI:
+#   vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd wmav1 wmav2 wmapro wmalossless wmavoice vc1 wmv3 wmv1 wmv2
 echo "Enabled decoders are ${ENABLED_DECODERS[@]}"
 JOBS="$(nproc 2> /dev/null || sysctl -n hw.ncpu 2> /dev/null || echo 4)"
 echo "Using $JOBS jobs for make"
@@ -42,6 +45,7 @@ COMMON_OPTIONS="
     --disable-symver
     --enable-swresample
     --enable-encoder=ac3
+    --enable-encoder=eac3
     --extra-ldexeflags=-pie
     --disable-v4l2-m2m
     --disable-vulkan
@@ -74,6 +78,17 @@ then
 fi
 
 cd "${FFMPEG_MODULE_PATH}/jni/ffmpeg"
+PATCH_FILE="${FFMPEG_MODULE_PATH}/jni/ffmpeg_vc1_wmv_perf.patch"
+if [[ -f "${PATCH_FILE}" ]]; then
+    if git apply --check "${PATCH_FILE}" 2>/dev/null; then
+        echo "Applying ${PATCH_FILE}"
+        git apply "${PATCH_FILE}"
+    elif git apply --reverse --check "${PATCH_FILE}" 2>/dev/null; then
+        echo "Patch ${PATCH_FILE} already applied"
+    else
+        echo "Warning: could not verify ${PATCH_FILE} cleanly; continuing with existing tree"
+    fi
+fi
 ./configure \
     --libdir=android-libs/armeabi-v7a \
     --arch=arm \
@@ -85,8 +100,8 @@ cd "${FFMPEG_MODULE_PATH}/jni/ffmpeg"
     --ar="${TOOLCHAIN_PREFIX}/llvm-ar" \
     --ranlib="${TOOLCHAIN_PREFIX}/llvm-ranlib" \
     --strip="${TOOLCHAIN_PREFIX}/llvm-strip" \
-    --extra-cflags="-march=armv7-a -mfloat-abi=softfp" \
-    --extra-ldflags="-Wl,--fix-cortex-a8" \
+    --extra-cflags="-march=armv7-a -mfpu=neon -mfloat-abi=softfp -O3 -marm -fomit-frame-pointer -flto=thin" \
+    --extra-ldflags="-Wl,--fix-cortex-a8 -flto=thin" \
     --disable-armv5te \
     ${COMMON_OPTIONS}
 make -j$JOBS
@@ -103,6 +118,8 @@ make clean
     --ar="${TOOLCHAIN_PREFIX}/llvm-ar" \
     --ranlib="${TOOLCHAIN_PREFIX}/llvm-ranlib" \
     --strip="${TOOLCHAIN_PREFIX}/llvm-strip" \
+    --extra-cflags="-O3 -fomit-frame-pointer -flto=thin" \
+    --extra-ldflags="-flto=thin" \
     ${COMMON_OPTIONS}
 make -j$JOBS
 make install-libs
