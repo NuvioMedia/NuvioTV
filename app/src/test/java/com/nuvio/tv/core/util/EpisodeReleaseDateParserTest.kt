@@ -17,7 +17,40 @@ class EpisodeReleaseDateParserTest {
     fun `utc timestamp uses the viewers local episode date`() {
         assertEquals(
             LocalDate.of(2026, 7, 15),
+            parseEpisodeReleaseLocalDate("2026-07-16T02:00:00.000Z", eastern)
+        )
+    }
+
+    @Test
+    fun `utc midnight timestamp keeps its encoded calendar date`() {
+        assertEquals(
+            LocalDate.of(2026, 7, 16),
             parseEpisodeReleaseLocalDate("2026-07-16T00:00:00.000Z", eastern)
+        )
+        assertEquals(
+            LocalDate.of(2026, 12, 5),
+            parseEpisodeReleaseLocalDate(
+                "2026-12-05T00:00:00.000Z",
+                ZoneId.of("America/Los_Angeles")
+            )
+        )
+        assertEquals(
+            LocalDate.of(2026, 7, 15),
+            parseEpisodeReleaseLocalDate("2026-07-16T00:00:00Z", eastern)
+        )
+    }
+
+    @Test
+    fun `utc midnight timestamp becomes available at local midnight`() {
+        val pacific = ZoneId.of("America/Los_Angeles")
+        val beforeLocalMidnight = Clock.fixed(Instant.parse("2026-12-05T07:59:59Z"), pacific)
+        val localMidnight = Clock.fixed(Instant.parse("2026-12-05T08:00:00Z"), pacific)
+
+        assertFalse(isEpisodeReleaseAired("2026-12-05T00:00:00.000Z", beforeLocalMidnight)!!)
+        assertTrue(isEpisodeReleaseAired("2026-12-05T00:00:00.000Z", localMidnight)!!)
+        assertEquals(
+            Instant.parse("2026-12-05T08:00:00Z"),
+            parseEpisodeReleaseInstant("2026-12-05T00:00:00.000Z", pacific)
         )
     }
 

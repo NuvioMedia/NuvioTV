@@ -8,18 +8,15 @@ import com.nuvio.tv.domain.model.CalendarSeries
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.screens.home.NextUpInfo
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.TreeMap
 
 internal const val CALENDAR_PAST_DAYS = 7L
 internal const val CALENDAR_FUTURE_DAYS = 120L
 internal const val CALENDAR_GRID_CELLS = 42
 internal const val CALENDAR_CELL_ARTWORK = 3
-private const val ISO_DATE_LENGTH = 10
 
 @Immutable
 data class CalendarDay(
@@ -121,12 +118,6 @@ internal fun calendarFocusDayIndex(days: List<CalendarDay>, today: LocalDate): I
 }
 
 private fun calendarRelease(raw: String, zone: ZoneId): Pair<LocalDate, Long>? {
-    if (raw.length == ISO_DATE_LENGTH) {
-        val date = runCatching { LocalDate.parse(raw) }.getOrNull()
-        if (date != null) return date to date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    }
-    val instant = runCatching { Instant.parse(raw) }.getOrNull()
-    if (instant != null) return instant.atZone(zone).toLocalDate() to instant.toEpochMilli()
     val date = parseEpisodeReleaseLocalDate(raw, zone) ?: return null
     val releasedAt = parseEpisodeReleaseInstant(raw, zone)?.toEpochMilli() ?: return null
     return date to releasedAt

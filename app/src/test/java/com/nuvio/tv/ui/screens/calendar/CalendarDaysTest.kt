@@ -68,6 +68,37 @@ class CalendarDaysTest {
     }
 
     @Test
+    fun `utc midnight releases keep their encoded date in pacific time`() {
+        val days = buildCalendarDays(
+            series = listOf(series("tt1", "Show", episode(1, "2026-12-05T00:00:00.000Z"))),
+            nowMs = now,
+            zone = ZoneId.of("America/Los_Angeles"),
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        )
+
+        val day = days.single()
+        assertEquals(LocalDate.of(2026, 12, 5), day.date)
+        assertFalse(day.items.single().info.hasAired)
+        assertEquals("2026-12-05", day.items.single().info.airDateLabel)
+    }
+
+    @Test
+    fun `genuine cross midnight timestamps still follow the viewer zone`() {
+        val days = buildCalendarDays(
+            series = listOf(series("tt1", "Show", episode(1, "2026-12-05T03:00:00Z"))),
+            nowMs = now,
+            zone = ZoneId.of("America/Los_Angeles"),
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 4), days.single().date)
+    }
+
+    @Test
     fun `offset and zoneless timestamps keep the shared parser rules`() {
         val days = buildCalendarDays(
             series = listOf(
