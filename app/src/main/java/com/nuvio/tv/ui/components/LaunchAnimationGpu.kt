@@ -5,6 +5,7 @@ import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLSurface
 import android.opengl.GLES20
+import android.os.Build
 import android.util.Log
 
 internal object LaunchAnimationGpu {
@@ -16,9 +17,15 @@ internal object LaunchAnimationGpu {
     private var surfaceSupported: Boolean? = null
 
     fun surfaceSupported(): Boolean = surfaceSupported ?: run {
-        val renderer = renderer()
-        val supported = renderer != null && !UtgardRenderer.containsMatchIn(renderer)
-        Log.i(TAG, "renderer=$renderer surface=$supported")
+        val supported = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            Log.i(TAG, "sdk=${Build.VERSION.SDK_INT} surface=false")
+            false
+        } else {
+            val renderer = renderer()
+            (renderer != null && !UtgardRenderer.containsMatchIn(renderer)).also {
+                Log.i(TAG, "renderer=$renderer surface=$it")
+            }
+        }
         surfaceSupported = supported
         supported
     }
