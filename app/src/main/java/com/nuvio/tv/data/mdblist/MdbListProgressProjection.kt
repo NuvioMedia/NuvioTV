@@ -16,8 +16,7 @@ internal class MdbListProgressProjection private constructor(
     val progress: List<WatchProgress>,
     private val episodeProgressById: Map<String, List<WatchProgress>>,
     private val seeds: List<WatchProgress>,
-    private val watchedShowIdSiblings: Map<String, Set<String>>,
-    val completionPercent: Float
+    private val watchedShowIdSiblings: Map<String, Set<String>>
 ) {
     internal fun watchedEpisodesForShow(ids: MdbListIds): Sequence<MdbListWatchedRecord> =
         ids.aliases().asSequence().flatMap { alias -> watchedById[alias].orEmpty().asSequence() }
@@ -49,13 +48,12 @@ internal class MdbListProgressProjection private constructor(
 
         val newProgress = newPlayback.filter { session ->
             val watched = historyByKey["${session.type}:${session.media.ids.key}:${session.season ?: -1}:${session.episode ?: -1}"]
-            session.progress < completionPercent && !isDropped(session.media.ids.contentId, session.season) &&
+            !isDropped(session.media.ids.contentId, session.season) &&
                 (watched == null || mdbListTimestamp(session.updatedAt) > mdbListTimestamp(watched.watchedAt))
         }.map { session ->
             progress(
                 session.type, session.media, session.season, session.episode, session.episodeTitle,
-                session.progress, session.updatedAt, session.runtimeMinutes, WatchProgress.SOURCE_REMOTE_PLAYBACK,
-                completionPercent
+                session.progress, session.updatedAt, session.runtimeMinutes, WatchProgress.SOURCE_REMOTE_PLAYBACK
             )
         }.groupBy { Triple(it.contentId, it.season, it.episode) }
             .map { (_, entries) -> entries.maxBy(WatchProgress::lastWatched) }
@@ -76,8 +74,7 @@ internal class MdbListProgressProjection private constructor(
             progress = newProgress,
             episodeProgressById = newEpisodeProgressById,
             seeds = seeds,
-            watchedShowIdSiblings = watchedShowIdSiblings,
-            completionPercent = completionPercent
+            watchedShowIdSiblings = watchedShowIdSiblings
         )
     }
 
@@ -103,7 +100,7 @@ internal class MdbListProgressProjection private constructor(
             if (record.season == null || record.episode == null) return@mapNotNull null
             progress(
                 record.type, record.media, record.season, record.episode, record.episodeTitle,
-                100f, record.watchedAt, null, WatchProgress.SOURCE_REMOTE_HISTORY, completionPercent
+                100f, record.watchedAt, null, WatchProgress.SOURCE_REMOTE_HISTORY
             )
         }
 
@@ -111,10 +108,7 @@ internal class MdbListProgressProjection private constructor(
         const val COMPLETION_PERCENT = 80f
         val Empty = MdbListProgressProjection(MdbListSyncSnapshot(0))
 
-        operator fun invoke(
-            snapshot: MdbListSyncSnapshot,
-            completionPercent: Float = COMPLETION_PERCENT
-        ): MdbListProgressProjection {
+        operator fun invoke(snapshot: MdbListSyncSnapshot): MdbListProgressProjection {
             val mediaIndex = MdbListMediaIndex(snapshot)
             val watchedById = snapshot.watched.filter { it.type == MdbListItemType.EPISODE }
                 .flatMap { record -> record.media.ids.aliases().map { it to record } }
@@ -162,13 +156,12 @@ internal class MdbListProgressProjection private constructor(
 
             val progress = snapshot.playback.filter { session ->
                 val watched = historyByKey["${session.type}:${session.media.ids.key}:${session.season ?: -1}:${session.episode ?: -1}"]
-                session.progress < completionPercent && !isDropped(session.media.ids.contentId, session.season) &&
+                !isDropped(session.media.ids.contentId, session.season) &&
                     (watched == null || mdbListTimestamp(session.updatedAt) > mdbListTimestamp(watched.watchedAt))
             }.map { session ->
                 progress(
                     session.type, session.media, session.season, session.episode, session.episodeTitle,
-                    session.progress, session.updatedAt, session.runtimeMinutes, WatchProgress.SOURCE_REMOTE_PLAYBACK,
-                    completionPercent
+                    session.progress, session.updatedAt, session.runtimeMinutes, WatchProgress.SOURCE_REMOTE_PLAYBACK
                 )
             }.groupBy { Triple(it.contentId, it.season, it.episode) }
                 .map { (_, entries) -> entries.maxBy(WatchProgress::lastWatched) }
@@ -182,7 +175,7 @@ internal class MdbListProgressProjection private constructor(
             }.map { record ->
                 progress(
                     record.type, record.media, record.season, record.episode, record.episodeTitle,
-                    100f, record.watchedAt, null, WatchProgress.SOURCE_REMOTE_HISTORY, completionPercent
+                    100f, record.watchedAt, null, WatchProgress.SOURCE_REMOTE_HISTORY
                 ).copy(excludedNextUpSeasons = droppedById[record.media.ids.contentId].orEmpty().filterNotNull().toSet())
             }
 
@@ -198,8 +191,7 @@ internal class MdbListProgressProjection private constructor(
                 progress = progress,
                 episodeProgressById = episodeProgressById,
                 seeds = seeds,
-                watchedShowIdSiblings = watchedShowIdSiblings,
-                completionPercent = completionPercent
+                watchedShowIdSiblings = watchedShowIdSiblings
             )
         }
 
@@ -232,8 +224,7 @@ internal class MdbListProgressProjection private constructor(
             percent: Float,
             timestamp: String,
             runtime: Int?,
-            source: String,
-            completionPercent: Float
+            source: String
         ) = WatchProgress(
             contentId = media.ids.contentId,
             contentType = if (type == MdbListItemType.MOVIE) "movie" else "series",
@@ -252,7 +243,8 @@ internal class MdbListProgressProjection private constructor(
             source = source,
             trackingProviderId = "mdblist",
             trackingProviderItemId = media.ids.mdblist?.let { "mdblist:$it" },
-            completionThresholdOverride = completionPercent / 100f
+            completionThresholdOverride = COMPLETION_PERCENT / 100f,
+            isProviderPlaybackPosition = source == WatchProgress.SOURCE_REMOTE_PLAYBACK
         )
     }
 }

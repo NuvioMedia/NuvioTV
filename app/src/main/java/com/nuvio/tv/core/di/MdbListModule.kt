@@ -99,7 +99,6 @@ object MdbListModule {
     ) = MdbListSyncRepository(
         storage, auth, api, profiles.activeProfileId,
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
-        ratingsEnabled = { settings.ratingSource.value == TrackingProviderId.MDBLIST },
-        completionPercent = settings.mdbListWatchedThresholdPercent
+        ratingsEnabled = { settings.ratingSource.value == TrackingProviderId.MDBLIST }
     )
 }

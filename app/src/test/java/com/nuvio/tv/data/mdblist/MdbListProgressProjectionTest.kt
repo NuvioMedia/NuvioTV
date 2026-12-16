@@ -36,15 +36,12 @@ class MdbListProgressProjectionTest {
     }
 
     @Test
-    fun `eighty percent is completed and never projected as paused progress`() {
-        for (percent in listOf(0f, 0.99f, 1f, 79.99f, 80f, 99f, 100f)) {
-            val projection = projection(playback = listOf(mdbListTestPlayback(percent)))
-            assertEquals(percent < 80f, projection.progress.isNotEmpty())
-            if (percent < 80f) assertEquals(percent > 0f, projection.progress.single().isInProgress())
+    fun `paused progress stays in progress at any percentage until MDBList records the watch`() {
+        for (percent in listOf(0.99f, 1f, 79.99f, 80f, 86f, 99f)) {
+            val progress = projection(playback = listOf(mdbListTestPlayback(percent))).progress.single()
+            assertTrue(progress.isInProgress())
+            assertFalse(progress.isCompleted())
         }
-        val progress = projection(playback = listOf(mdbListTestPlayback(79f))).progress.single().copy(progressPercent = 80f)
-        assertTrue(progress.isCompleted())
-        assertFalse(progress.isInProgress())
     }
 
     @Test
@@ -130,16 +127,6 @@ class MdbListProgressProjectionTest {
         val second = first.copy(media = mdbListTestMovie(2).media)
         val normalized = MdbListSyncSnapshot(42, playback = listOf(first, second)).normalizeMedia()
         assertEquals(2, normalized.playback.size)
-    }
-
-    @Test
-    fun `paused progress below a higher threshold stays in progress`() {
-        val playback = mdbListTestPlayback(85f)
-        val snapshot = MdbListSyncSnapshot(42, playback = listOf(playback)).normalizeMedia()
-        assertTrue(MdbListProgressProjection(snapshot).progress.isEmpty())
-        val progress = MdbListProgressProjection(snapshot, completionPercent = 90f).progress.single()
-        assertTrue(progress.isInProgress())
-        assertFalse(progress.isCompleted())
     }
 
     private fun projection(
