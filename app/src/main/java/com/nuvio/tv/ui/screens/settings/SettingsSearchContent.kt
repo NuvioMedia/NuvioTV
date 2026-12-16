@@ -2,19 +2,9 @@
 
 package com.nuvio.tv.ui.screens.settings
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.view.KeyEvent
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -54,14 +44,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -92,7 +78,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
@@ -108,244 +93,22 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.debrid.DebridProviders
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
-import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.screens.player.audiosync.SubtitleSyncStatus
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
+import com.nuvio.tv.ui.components.VoiceSearchState
+import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.updater.UpdateUiState
 import com.nuvio.tv.updater.UpdateViewModel
 
-@Immutable
-internal data class SettingsVoiceSearchState(
-    val isAvailable: Boolean,
-    val isListening: Boolean,
-    val rmsLevel: Float,
-    val launch: () -> Unit
-)
-
 @Composable
-internal fun rememberSettingsVoiceSearch(
-    onQueryRecognized: (String) -> Unit
-): SettingsVoiceSearchState {
-    val context = LocalContext.current
-    val strVoiceNoSpeechState = rememberUpdatedState(stringResource(R.string.search_voice_no_speech))
-    val strVoiceMicPermissionState = rememberUpdatedState(stringResource(R.string.search_voice_mic_permission))
-    val strVoiceFailedState = rememberUpdatedState(stringResource(R.string.search_voice_failed))
-    val strVoiceUnavailable = stringResource(R.string.search_voice_unavailable)
-
-    var isVoiceListening by remember { mutableStateOf(false) }
-    var voiceRmsLevel by remember { mutableFloatStateOf(0f) }
-    val onVoiceQueryResultState = rememberUpdatedState<(String) -> Unit> { recognized ->
-        if (recognized.isNotBlank()) {
-            onQueryRecognized(recognized)
-        } else {
-            Toast.makeText(context, strVoiceNoSpeechState.value, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val isVoiceSearchAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
-    val recognizerHolder = remember(context, isVoiceSearchAvailable) {
-        object {
-            var instance: SpeechRecognizer? = null
-        }
-    }
-    val recognitionListener = remember(recognizerHolder, context) {
-        object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) {
-                voiceRmsLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-            }
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-            override fun onError(error: Int) {
-                isVoiceListening = false
-                voiceRmsLevel = 0f
-                when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                        Toast.makeText(context, strVoiceNoSpeechState.value, Toast.LENGTH_SHORT).show()
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                    SpeechRecognizer.ERROR_CLIENT -> Unit
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        Toast.makeText(context, strVoiceMicPermissionState.value, Toast.LENGTH_SHORT).show()
-                    else ->
-                        Toast.makeText(context, strVoiceFailedState.value, Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            override fun onResults(resultsBundle: Bundle?) {
-                isVoiceListening = false
-                voiceRmsLevel = 0f
-                val recognized = resultsBundle
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    .orEmpty()
-                    .trim()
-                onVoiceQueryResultState.value(recognized)
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) = Unit
-        }
-    }
-    val buildRecognizeIntent: () -> Intent = {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        }
-    }
-    val startVoiceListening: () -> Unit = {
-        val recognizer = recognizerHolder.instance
-            ?: if (isVoiceSearchAvailable) {
-                runCatching {
-                    SpeechRecognizer.createSpeechRecognizer(context).apply {
-                        setRecognitionListener(recognitionListener)
-                    }
-                }.getOrNull()?.also { recognizerHolder.instance = it }
-            } else {
-                null
-            }
-        if (recognizer == null) {
-            isVoiceListening = false
-            Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
-        } else {
-            isVoiceListening = true
-            runCatching {
-                recognizer.cancel()
-                recognizer.startListening(buildRecognizeIntent())
-            }.onFailure {
-                isVoiceListening = false
-                Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-    var recordAudioPermissionGranted by remember(context) {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val requestAudioPermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        recordAudioPermissionGranted = granted
-        if (granted) {
-            startVoiceListening()
-        } else {
-            Toast.makeText(context, strVoiceMicPermissionState.value, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    DisposableEffect(recognizerHolder) {
-        onDispose {
-            recognizerHolder.instance?.setRecognitionListener(null)
-            recognizerHolder.instance?.destroy()
-            recognizerHolder.instance = null
-        }
-    }
-
-    val launchVoiceSearch: () -> Unit = {
-        if (!isVoiceSearchAvailable) {
-            Toast.makeText(context, strVoiceUnavailable, Toast.LENGTH_SHORT).show()
-        } else if (!recordAudioPermissionGranted) {
-            requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
-        } else {
-            startVoiceListening()
-        }
-    }
-
-    return remember(
-        isVoiceSearchAvailable,
-        isVoiceListening,
-        voiceRmsLevel,
-        recognizerHolder,
-        recordAudioPermissionGranted
-    ) {
-        SettingsVoiceSearchState(
-            isAvailable = isVoiceSearchAvailable,
-            isListening = isVoiceListening,
-            rmsLevel = voiceRmsLevel,
-            launch = launchVoiceSearch
-        )
-    }
-}
-
-@Composable
-internal fun SettingsRailSearchItem(
+internal fun SettingsMenuSearchItem(
     query: String,
     isEditing: Boolean,
     isSelected: Boolean,
     suppressSelectedVisual: Boolean,
-    voiceSearch: SettingsVoiceSearchState,
-    voiceFocusRequester: FocusRequester,
-    searchBoxFocusRequester: FocusRequester,
-    textInputFocusRequester: FocusRequester,
-    onVoiceFocused: () -> Unit,
-    onVoiceFocusChanged: (Boolean) -> Unit,
-    onSearchBoxFocused: () -> Unit,
-    onSearchBoxFocusChanged: (Boolean) -> Unit,
-    onVoiceClick: () -> Unit,
-    onStartEditing: () -> Unit,
-    onStopEditing: (moveToResults: Boolean, returnFocusToBox: Boolean) -> Unit,
-    onQueryChange: (String) -> Unit,
-    onTextFieldFocusChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isVoiceFocused by remember { mutableStateOf(false) }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
-            .settingsOptionRow(searchBoxFocusRequester),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
-    ) {
-        if (voiceSearch.isAvailable) {
-            SettingsMenuVoiceButton(
-                isListening = voiceSearch.isListening,
-                rmsLevel = voiceSearch.rmsLevel,
-                isHorizon = false,
-                focusRequester = voiceFocusRequester,
-                onFocused = onVoiceFocused,
-                onFocusChanged = { focused ->
-                    isVoiceFocused = focused
-                    onVoiceFocusChanged(focused)
-                },
-                onClick = onVoiceClick
-            )
-        }
-
-        SettingsMenuSearchField(
-            query = query,
-            isEditing = isEditing,
-            isSelected = isSelected,
-            suppressSelectedVisual = suppressSelectedVisual || isVoiceFocused || voiceSearch.isListening,
-            isHorizon = false,
-            placeholder = stringResource(R.string.settings_search_title),
-            boxFocusRequester = searchBoxFocusRequester,
-            textInputFocusRequester = textInputFocusRequester,
-            onFocused = onSearchBoxFocused,
-            onFocusChanged = onSearchBoxFocusChanged,
-            onStartEditing = onStartEditing,
-            onStopEditing = onStopEditing,
-            onQueryChange = onQueryChange,
-            onTextFieldFocusChanged = onTextFieldFocusChanged,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-internal fun SettingsTopBarSearchItem(
-    query: String,
-    isEditing: Boolean,
-    isSelected: Boolean,
-    suppressSelectedVisual: Boolean,
-    voiceSearch: SettingsVoiceSearchState,
+    isHorizon: Boolean,
+    voiceSearch: VoiceSearchState,
     voiceFocusRequester: FocusRequester,
     searchBoxFocusRequester: FocusRequester,
     textInputFocusRequester: FocusRequester,
@@ -363,7 +126,14 @@ internal fun SettingsTopBarSearchItem(
 ) {
     var isVoiceFocused by remember { mutableStateOf(false) }
     Row(
-        modifier = modifier.settingsOptionRow(searchBoxFocusRequester),
+        modifier = modifier
+            .then(
+                if (isHorizon) Modifier
+                else Modifier
+                    .fillMaxWidth()
+                    .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
+            )
+            .settingsOptionRow(searchBoxFocusRequester),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {
@@ -371,7 +141,7 @@ internal fun SettingsTopBarSearchItem(
             SettingsMenuVoiceButton(
                 isListening = voiceSearch.isListening,
                 rmsLevel = voiceSearch.rmsLevel,
-                isHorizon = true,
+                isHorizon = isHorizon,
                 focusRequester = voiceFocusRequester,
                 onFocused = onVoiceFocused,
                 onFocusChanged = { focused ->
@@ -388,8 +158,10 @@ internal fun SettingsTopBarSearchItem(
             isEditing = isEditing,
             isSelected = isSelected,
             suppressSelectedVisual = suppressSelectedVisual || isVoiceFocused || voiceSearch.isListening,
-            isHorizon = true,
-            placeholder = stringResource(R.string.settings_search_placeholder),
+            isHorizon = isHorizon,
+            placeholder = stringResource(
+                if (isHorizon) R.string.settings_search_placeholder else R.string.settings_search_title
+            ),
             boxFocusRequester = searchBoxFocusRequester,
             textInputFocusRequester = textInputFocusRequester,
             onFocused = onSearchBoxFocused,
@@ -399,7 +171,7 @@ internal fun SettingsTopBarSearchItem(
             onQueryChange = onQueryChange,
             onTextFieldFocusChanged = onTextFieldFocusChanged,
             onFocusedTabPositioned = onFocusedTabPositioned,
-            modifier = Modifier.width(196.dp)
+            modifier = if (isHorizon) Modifier.width(196.dp) else Modifier.weight(1f)
         )
     }
 }

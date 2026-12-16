@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import com.nuvio.tv.ui.util.isRtlLayout
+import com.nuvio.tv.ui.components.rememberVoiceSearch
 import com.nuvio.tv.ui.screens.party.PartySettingsContent
 import com.nuvio.tv.ui.screens.party.PartyViewModel
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -382,7 +383,7 @@ fun SettingsScreen(
         allowDetailAutofocus = true
         pendingSearchFirstResultFocusRequestId += 1L
     }
-    val voiceSearch = rememberSettingsVoiceSearch(
+    val voiceSearch = rememberVoiceSearch(
         onQueryRecognized = { recognized ->
             searchQuery = recognized
             moveToSearchResults()
@@ -917,10 +918,11 @@ fun SettingsScreen(
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
                         ) {
                             item(key = "settings_search_rail_item") {
-                                SettingsTopBarSearchItem(
+                                SettingsMenuSearchItem(
                                     query = searchQuery,
                                     isEditing = isSearchEditing,
                                     isSelected = isSearchSelected,
+                                    isHorizon = true,
                                     suppressSelectedVisual = railHadFocus
                                         && focusedRailPane != null
                                         && focusedRailPane !is SettingsPaneSelection.Search,
@@ -1162,10 +1164,11 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
                     ) {
                         item(key = "settings_search_rail_item") {
-                            SettingsRailSearchItem(
+                            SettingsMenuSearchItem(
                                 query = searchQuery,
                                 isEditing = isSearchEditing,
                                 isSelected = isSearchSelected,
+                                isHorizon = false,
                                 suppressSelectedVisual = railHadFocus
                                     && focusedRailPane != null
                                     && focusedRailPane !is SettingsPaneSelection.Search,
