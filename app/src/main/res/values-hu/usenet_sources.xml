@@ -110,7 +110,7 @@
     <string name="usenet_show_release_names">Kiadásnevek megjelenítése</string>
     <string name="usenet_show_release_names_description">Minden találat kiadásnevét megjeleníti a részletei felett. Elrejtve a kiadói csoport a részletek végén látható.</string>
     <string name="usenet_stream_formatter">Debrid-formázás használata</string>
-    <string name="usenet_stream_formatter_description">Minden találatot a Csatlakoztatott szolgáltatások → Formázás alatti sablonokkal jelenít meg, a Debrid forrásokhoz hasonlóan, a szokásos adatok helyett.</string>
+    <string name="usenet_stream_formatter_description">Az egyes találatok a szokásos részletek helyett a Csatlakoztatott szolgáltatások → Formázás sablonjaival jelennek meg, ahogy a Debrid-forrásoknál.</string>
     <string name="usenet_hide_duplicates_description">Minden kiadás csak egyszer jelenik meg. Elsőbbséget az egyező nyelvű példányok kapnak, utána a legmagasabb prioritású indexelő.</string>
     <string name="usenet_provider_test">Szolgáltató tesztelése</string>
     <string name="usenet_provider_test_running">Csatlakozás a szolgáltatóhoz...</string>
