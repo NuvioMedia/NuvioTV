@@ -212,6 +212,7 @@ private fun ColumnScope.SiloProfilesStep(state: SiloSignInState, onPick: (SiloPr
             title = profile.name,
             subtitle = profile.tags().takeIf { it.isNotEmpty() },
             onClick = { onPick(profile) },
+            searchBinding = SettingsSearchBinding.Unsearchable("Dynamic profile item inside Silo sign-in dialog"),
             enabled = !state.busy,
             leadingIcon = Icons.Default.Person,
             modifier = modifier

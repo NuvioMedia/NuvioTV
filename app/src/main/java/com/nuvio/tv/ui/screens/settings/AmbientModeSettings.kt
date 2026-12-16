@@ -34,14 +34,16 @@ internal fun AmbientModeSettingsCard(
             title = stringResource(R.string.ambient_mode_title),
             subtitle = stringResource(R.string.ambient_mode_enabled_subtitle),
             checked = settings.enabled,
-            onToggle = { viewModel.setEnabled(!settings.enabled) }
+            onToggle = { viewModel.setEnabled(!settings.enabled) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMBIENT_MODE)
         )
         if (settings.enabled) {
             SettingsActionRow(
                 title = stringResource(R.string.ambient_mode_timeout),
                 subtitle = stringResource(R.string.ambient_mode_timeout_subtitle),
                 value = timeoutLabel(settings.timeoutMinutes),
-                onClick = { showTimeoutDialog = true }
+                onClick = { showTimeoutDialog = true },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMBIENT_TIMEOUT)
             )
             SettingsActionRow(
                 title = stringResource(R.string.ambient_mode_catalogs),
@@ -56,7 +58,8 @@ internal fun AmbientModeSettingsCard(
                     )
                 },
                 enabled = uiState.catalogs.isNotEmpty(),
-                onClick = { showCatalogsDialog = true }
+                onClick = { showCatalogsDialog = true },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMBIENT_CATALOGS)
             )
         }
     }

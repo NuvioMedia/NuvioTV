@@ -88,7 +88,8 @@ internal fun LayoutContinueWatchingSection(
         title = stringResource(R.string.layout_cw_enabled),
         subtitle = stringResource(R.string.layout_cw_enabled_sub),
         checked = uiState.continueWatchingEnabled,
-        onToggle = { onEvent(LayoutSettingsEvent.SetContinueWatchingEnabled(!uiState.continueWatchingEnabled)) }
+        onToggle = { onEvent(LayoutSettingsEvent.SetContinueWatchingEnabled(!uiState.continueWatchingEnabled)) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_ENABLED)
     )
 
     if (uiState.continueWatchingEnabled) {
@@ -111,6 +112,16 @@ internal fun LayoutContinueWatchingSection(
                     modifier = Modifier
                         .weight(1f)
                         .then(if (index == 0) Modifier.focusRequester(firstStyleFocusRequester) else Modifier)
+                        .then(
+                            if (uiState.continueWatchingCardStyle == style) {
+                                Modifier.settingsSearchAnchor(
+                                    SettingsSearchKeys.LAYOUT_CW_CARD_STYLE,
+                                    shape = RoundedCornerShape(SettingsSecondaryCardRadius)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
         }
@@ -124,7 +135,8 @@ internal fun LayoutContinueWatchingSection(
                 if (episodeThumbnailsApply) R.string.layout_use_episode_thumbnails_cw_sub else R.string.layout_use_episode_thumbnails_calendar_sub
             ),
             checked = uiState.useEpisodeThumbnailsInCw,
-            onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) }
+            onToggle = { onEvent(LayoutSettingsEvent.SetUseEpisodeThumbnailsInCw(!uiState.useEpisodeThumbnailsInCw)) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_EPISODE_THUMBNAILS)
         )
         if (uiState.useEpisodeThumbnailsInCw) {
             SettingsToggleRow(
@@ -135,26 +147,30 @@ internal fun LayoutContinueWatchingSection(
                     if (episodeThumbnailsApply) R.string.layout_blur_cw_next_up_sub else R.string.layout_blur_calendar_sub
                 ),
                 checked = uiState.blurContinueWatchingNextUp,
-                onToggle = { onEvent(LayoutSettingsEvent.SetBlurContinueWatchingNextUp(!uiState.blurContinueWatchingNextUp)) }
+                onToggle = { onEvent(LayoutSettingsEvent.SetBlurContinueWatchingNextUp(!uiState.blurContinueWatchingNextUp)) },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_BLUR_NEXT_UP)
             )
         }
         SettingsToggleRow(
             title = stringResource(R.string.layout_next_up_furthest_episode),
             subtitle = stringResource(R.string.layout_next_up_furthest_episode_sub),
             checked = uiState.nextUpFromFurthestEpisode,
-            onToggle = { onEvent(LayoutSettingsEvent.SetNextUpFromFurthestEpisode(!uiState.nextUpFromFurthestEpisode)) }
+            onToggle = { onEvent(LayoutSettingsEvent.SetNextUpFromFurthestEpisode(!uiState.nextUpFromFurthestEpisode)) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_FURTHEST_EPISODE)
         )
         SettingsToggleRow(
             title = stringResource(R.string.layout_show_unaired_next_up),
             subtitle = stringResource(R.string.layout_show_unaired_next_up_sub),
             checked = uiState.showUnairedNextUp,
-            onToggle = { onEvent(LayoutSettingsEvent.SetShowUnairedNextUp(!uiState.showUnairedNextUp)) }
+            onToggle = { onEvent(LayoutSettingsEvent.SetShowUnairedNextUp(!uiState.showUnairedNextUp)) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_SHOW_UNAIRED)
         )
         SettingsToggleRow(
             title = stringResource(R.string.layout_show_premieres_in_cw),
             subtitle = stringResource(R.string.layout_show_premieres_in_cw_sub),
             checked = uiState.showPremieresInCw,
-            onToggle = { onEvent(LayoutSettingsEvent.SetShowPremieresInCw(!uiState.showPremieresInCw)) }
+            onToggle = { onEvent(LayoutSettingsEvent.SetShowPremieresInCw(!uiState.showPremieresInCw)) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_SHOW_PREMIERES)
         )
         SettingsActionRow(
             title = stringResource(R.string.layout_cw_click_action),
@@ -164,7 +180,8 @@ internal fun LayoutContinueWatchingSection(
                 ContinueWatchingClickAction.DETAILS -> stringResource(R.string.layout_cw_click_details)
                 ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> stringResource(R.string.layout_cw_click_details_upcoming)
             },
-            onClick = { showClickActionDialog = true }
+            onClick = { showClickActionDialog = true },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_CLICK_ACTION)
         )
         SettingsActionRow(
             title = stringResource(R.string.layout_cw_sort_mode),
@@ -174,7 +191,8 @@ internal fun LayoutContinueWatchingSection(
                 ContinueWatchingSortMode.STREAMING_STYLE -> stringResource(R.string.layout_cw_sort_streaming)
                 ContinueWatchingSortMode.SPLIT_UPCOMING -> stringResource(R.string.layout_cw_sort_split_upcoming)
             },
-            onClick = { showSortModeDialog = true }
+            onClick = { showSortModeDialog = true },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CW_SORT_MODE)
         )
     }
 
@@ -224,7 +242,8 @@ internal fun LayoutFocusedPosterSection(
             checked = uiState.focusedPosterBackdropExpandEnabled,
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandEnabled(!uiState.focusedPosterBackdropExpandEnabled))
-            }
+            },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FOCUSED_EXPAND)
         )
         if (uiState.focusedPosterBackdropExpandEnabled) {
             SliderSettingsItem(
@@ -237,7 +256,8 @@ internal fun LayoutFocusedPosterSection(
                 step = 1,
                 onValueChange = { seconds ->
                     onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandDelaySeconds(seconds))
-                }
+                },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FOCUSED_EXPAND_DELAY)
             )
         }
     }
@@ -258,7 +278,8 @@ internal fun LayoutFocusedPosterSection(
             checked = uiState.focusedPosterBackdropTrailerEnabled,
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropTrailerEnabled(!uiState.focusedPosterBackdropTrailerEnabled))
-            }
+            },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FOCUSED_AUTOPLAY_TRAILER)
         )
         if (uiState.focusedPosterBackdropTrailerEnabled) {
             SettingsToggleRow(
@@ -269,7 +290,8 @@ internal fun LayoutFocusedPosterSection(
                 checked = uiState.focusedPosterBackdropTrailerMuted,
                 onToggle = {
                     onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropTrailerMuted(!uiState.focusedPosterBackdropTrailerMuted))
-                }
+                },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_MUTED)
             )
             SettingsToggleRow(
                 title = stringResource(R.string.layout_trailer_continue_in_details),
@@ -277,7 +299,8 @@ internal fun LayoutFocusedPosterSection(
                 checked = uiState.focusedPosterTrailerContinueInDetails,
                 onToggle = {
                     onEvent(LayoutSettingsEvent.SetFocusedPosterTrailerContinueInDetails(!uiState.focusedPosterTrailerContinueInDetails))
-                }
+                },
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_CONTINUE)
             )
             if (isModern) {
                 ModernTrailerPlaybackTargetRow(
@@ -316,13 +339,15 @@ internal fun LayoutPosterCardSection(
         title = stringResource(R.string.layout_card_width),
         selectedValue = uiState.posterCardWidthDp,
         options = widthOptions,
-        onSelected = { width -> onEvent(LayoutSettingsEvent.SetPosterCardWidth(width)) }
+        onSelected = { width -> onEvent(LayoutSettingsEvent.SetPosterCardWidth(width)) },
+        anchorKey = SettingsSearchKeys.LAYOUT_CARD_WIDTH
     )
     OptionRow(
         title = stringResource(R.string.layout_card_radius),
         selectedValue = uiState.posterCardCornerRadiusDp,
         options = radiusOptions,
-        onSelected = { radius -> onEvent(LayoutSettingsEvent.SetPosterCardCornerRadius(radius)) }
+        onSelected = { radius -> onEvent(LayoutSettingsEvent.SetPosterCardCornerRadius(radius)) },
+        anchorKey = SettingsSearchKeys.LAYOUT_CARD_RADIUS
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_landscape_posters),
@@ -330,19 +355,22 @@ internal fun LayoutPosterCardSection(
         checked = uiState.modernLandscapePostersEnabled,
         onToggle = {
             onEvent(LayoutSettingsEvent.SetModernLandscapePostersEnabled(!uiState.modernLandscapePostersEnabled))
-        }
+        },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_LANDSCAPE_POSTERS)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_always_show_landscape_clearlogo),
         subtitle = stringResource(R.string.layout_always_show_landscape_clearlogo_sub),
         checked = uiState.alwaysShowLandscapeClearlogo,
-        onToggle = { onEvent(LayoutSettingsEvent.SetAlwaysShowLandscapeClearlogo(!uiState.alwaysShowLandscapeClearlogo)) }
+        onToggle = { onEvent(LayoutSettingsEvent.SetAlwaysShowLandscapeClearlogo(!uiState.alwaysShowLandscapeClearlogo)) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_LANDSCAPE_CLEARLOGO)
     )
     SettingsToggleRow(
         title = stringResource(R.string.layout_show_library_badge),
         subtitle = stringResource(R.string.layout_show_library_badge_sub),
         checked = uiState.showLibraryBadge,
-        onToggle = { onEvent(LayoutSettingsEvent.SetShowLibraryBadge(!uiState.showLibraryBadge)) }
+        onToggle = { onEvent(LayoutSettingsEvent.SetShowLibraryBadge(!uiState.showLibraryBadge)) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_SHOW_LIBRARY_BADGE)
     )
     SettingsResetButton(
         text = stringResource(R.string.layout_reset_default),
@@ -414,13 +442,16 @@ internal fun LayoutCustomPosterSection(
         title = stringResource(R.string.layout_custom_poster_qr),
         subtitle = if (isActive) stringResource(R.string.layout_custom_poster_active) else null,
         onClick = onConfigureViaPhone,
-        modifier = Modifier.focusRequester(focusRequester)
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CUSTOM_POSTER_QR),
+        modifier = Modifier
+            .focusRequester(focusRequester)
     )
     if (isActive) {
         SettingsActionRow(
             title = stringResource(R.string.layout_custom_poster_clear),
             subtitle = null,
-            onClick = { onEvent(LayoutSettingsEvent.ClearCustomPosterSettings) }
+            onClick = { onEvent(LayoutSettingsEvent.ClearCustomPosterSettings) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CUSTOM_POSTER_CLEAR)
         )
         SettingsSectionLabel(text = stringResource(R.string.settings_card_depth_apply_to))
         listOf(
@@ -437,7 +468,8 @@ internal fun LayoutCustomPosterSection(
                 title = stringResource(label),
                 subtitle = null,
                 checked = enabled,
-                onToggle = { onEvent(LayoutSettingsEvent.SetCustomPosterScreenEnabled(screen, !enabled)) }
+                onToggle = { onEvent(LayoutSettingsEvent.SetCustomPosterScreenEnabled(screen, !enabled)) },
+                searchBinding = SettingsSearchBinding.Unsearchable("Dynamic per-screen toggle under Custom Posters")
             )
         }
     }
@@ -622,28 +654,58 @@ private fun ModernTrailerPlaybackTargetRow(
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {
         item(key = "trailer_target_expanded_card") {
+            val isSelected = selectedTarget == FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD
             SettingsChoiceChip(
-                modifier = Modifier.focusRequester(firstTrailerTargetFocusRequester),
+                modifier = Modifier
+                    .focusRequester(firstTrailerTargetFocusRequester)
+                    .then(
+                        if (isSelected) {
+                            Modifier.settingsSearchAnchor(
+                                SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_TARGET,
+                                shape = RoundedCornerShape(SettingsPillRadius)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
                 label = stringResource(R.string.layout_trailer_expanded_card),
-                selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD,
+                selected = isSelected,
                 onClick = {
                     onTargetSelected(FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD)
                 }
             )
         }
         item(key = "trailer_target_hero_media") {
+            val isSelected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA
             SettingsChoiceChip(
+                modifier = if (isSelected) {
+                    Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_TARGET,
+                        shape = RoundedCornerShape(SettingsPillRadius)
+                    )
+                } else {
+                    Modifier
+                },
                 label = stringResource(R.string.layout_trailer_hero_media),
-                selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA,
+                selected = isSelected,
                 onClick = {
                     onTargetSelected(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA)
                 }
             )
         }
         item(key = "trailer_target_hero_media_no_expand") {
+            val isSelected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND
             SettingsChoiceChip(
+                modifier = if (isSelected) {
+                    Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.LAYOUT_FOCUSED_TRAILER_TARGET,
+                        shape = RoundedCornerShape(SettingsPillRadius)
+                    )
+                } else {
+                    Modifier
+                },
                 label = stringResource(R.string.layout_trailer_hero_media_no_expand),
-                selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND,
+                selected = isSelected,
                 onClick = {
                     onTargetSelected(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND)
                 }
@@ -694,7 +756,8 @@ private fun CardDepthStyleControls(
             title = stringResource(R.string.settings_card_depth_enabled),
             subtitle = stringResource(R.string.settings_card_depth_description),
             checked = style.enabled,
-            onToggle = { onEnabledChange(!style.enabled) }
+            onToggle = { onEnabledChange(!style.enabled) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CARD_DEPTH_ENABLED)
         )
 
         if (style.enabled) {
@@ -702,25 +765,29 @@ private fun CardDepthStyleControls(
                 title = stringResource(R.string.settings_card_depth_edge),
                 selectedValue = style.edgeStrength,
                 options = edgeOptions,
-                onSelected = onEdgeStrengthChange
+                onSelected = onEdgeStrengthChange,
+                anchorKey = SettingsSearchKeys.LAYOUT_CARD_DEPTH_EDGE
             )
             OptionRow(
                 title = stringResource(R.string.settings_card_depth_sheen),
                 selectedValue = style.sheenStrength,
                 options = sheenOptions,
-                onSelected = onSheenStrengthChange
+                onSelected = onSheenStrengthChange,
+                anchorKey = SettingsSearchKeys.LAYOUT_CARD_DEPTH_SHEEN
             )
             OptionRow(
                 title = stringResource(R.string.settings_card_depth_edge_coverage),
                 selectedValue = style.edgeCoverage,
                 options = coverageOptions,
-                onSelected = onEdgeCoverageChange
+                onSelected = onEdgeCoverageChange,
+                anchorKey = SettingsSearchKeys.LAYOUT_CARD_DEPTH_COVERAGE
             )
             SettingsActionRow(
                 title = stringResource(R.string.settings_card_depth_fine_tune),
                 subtitle = stringResource(R.string.settings_card_depth_fine_tune_hint_tv),
                 onClick = onFineTune,
-                trailingIcon = Icons.Default.Tune
+                trailingIcon = Icons.Default.Tune,
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.LAYOUT_CARD_DEPTH_FINE_TUNE)
             )
             SettingsSectionLabel(text = stringResource(R.string.settings_card_depth_apply_to))
             surfaces.forEach { (title, surface) ->
@@ -730,7 +797,8 @@ private fun CardDepthStyleControls(
                     checked = style.isSurfaceEnabled(surface),
                     onToggle = {
                         onSurfaceEnabledChange(surface, !style.isSurfaceEnabled(surface))
-                    }
+                    },
+                    searchBinding = SettingsSearchBinding.Unsearchable("Dynamic per-surface toggle under Card Depth")
                 )
             }
         }
@@ -788,6 +856,7 @@ private fun CardDepthFineTuneDialog(
                     maxValue = 70,
                     step = 1,
                     onValueChange = onEdgeStrengthChange,
+                    searchBinding = SettingsSearchBinding.Unsearchable("Modal slider inside Card Depth fine-tune dialog"),
                     modifier = Modifier.focusRequester(initialFocusRequester)
                 )
                 SliderSettingsItem(
@@ -797,7 +866,8 @@ private fun CardDepthFineTuneDialog(
                     minValue = 0,
                     maxValue = 25,
                     step = 1,
-                    onValueChange = onSheenStrengthChange
+                    onValueChange = onSheenStrengthChange,
+                    searchBinding = SettingsSearchBinding.Unsearchable("Modal slider inside Card Depth fine-tune dialog")
                 )
                 SliderSettingsItem(
                     title = stringResource(R.string.settings_card_depth_coverage_value),
@@ -806,7 +876,8 @@ private fun CardDepthFineTuneDialog(
                     minValue = 0,
                     maxValue = 100,
                     step = 1,
-                    onValueChange = onEdgeCoverageChange
+                    onValueChange = onEdgeCoverageChange,
+                    searchBinding = SettingsSearchBinding.Unsearchable("Modal slider inside Card Depth fine-tune dialog")
                 )
                 CardDepthResetButton(
                     onClick = onReset,
@@ -882,9 +953,11 @@ private fun OptionRow(
     title: String,
     selectedValue: Int,
     options: List<PresetOption>,
-    onSelected: (Int) -> Unit
+    onSelected: (Int) -> Unit,
+    anchorKey: String? = null
 ) {
     val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label ?: stringResource(R.string.layout_custom)
+    val hasExactOptionMatch = options.any { it.value == selectedValue }
 
     Text(
         text = "$title ($selectedLabel)",
@@ -902,15 +975,25 @@ private fun OptionRow(
             items = options,
             key = { _, option -> option.value }
         ) { optionIndex, option ->
+            val resolvedAnchorKey = anchorKey?.takeIf {
+                option.value == selectedValue || (!hasExactOptionMatch && optionIndex == 0)
+            }
             ValueChip(
                 label = option.label,
                 isSelected = option.value == selectedValue,
                 onClick = { onSelected(option.value) },
-                modifier = if (optionIndex == 0) {
-                    Modifier.focusRequester(firstOptionFocusRequester)
-                } else {
-                    Modifier
-                }
+                modifier = Modifier
+                    .then(if (optionIndex == 0) Modifier.focusRequester(firstOptionFocusRequester) else Modifier)
+                    .then(
+                        if (resolvedAnchorKey != null) {
+                            Modifier.settingsSearchAnchor(
+                                resolvedAnchorKey,
+                                shape = RoundedCornerShape(SettingsPillRadius)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
             )
         }
     }

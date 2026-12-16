@@ -65,6 +65,18 @@ fun LayoutSettingsContent(
     var expandedSections by rememberSaveable(essentialMode) {
         mutableStateOf(if (essentialMode) listOf(LayoutSection.HOME_LAYOUT.name) else emptyList())
     }
+    val listState = rememberLazyListState()
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        val targetSection = deepLinkRequest?.layoutSection ?: return@LaunchedEffect
+        if (targetSection.name !in expandedSections) {
+            expandedSections = expandedSections + targetSection.name
+        }
+        val targetIndex = sections.indexOf(targetSection)
+        if (targetIndex >= 0) {
+            runCatching { listState.scrollToItem(targetIndex) }
+        }
+    }
     val customPosterQrFocusRequester = remember { FocusRequester() }
     val streamBadgeQrFocusRequester = remember { FocusRequester() }
 
@@ -90,7 +102,6 @@ fun LayoutSettingsContent(
                 .weight(1f)
         ) {
             SettingsGroupCard(modifier = Modifier.fillMaxSize()) {
-                val listState = rememberLazyListState()
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = listState,

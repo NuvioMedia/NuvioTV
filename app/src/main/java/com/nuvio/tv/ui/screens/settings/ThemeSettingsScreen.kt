@@ -167,13 +167,16 @@ fun ThemeSettingsContent(
     val themeScrollState = rememberScrollState()
     val themeRowState = rememberLazyListState()
     var initialTheme by remember { mutableStateOf<AppTheme?>(null) }
+    val deepLinkController = LocalSettingsDeepLinkController.current
     LaunchedEffect(uiState.themesLoaded) {
         if (!uiState.themesLoaded || initialTheme != null) return@LaunchedEffect
         initialTheme = uiState.selectedTheme
         val selectedIndex = uiState.availableThemes.indexOf(initialTheme)
         if (selectedIndex < 0) return@LaunchedEffect
         themeRowState.scrollToItem(selectedIndex)
-        initialFocusRequester?.requestFocusAfterFrames()
+        if (deepLinkController?.pendingRequest == null) {
+            initialFocusRequester?.requestFocusAfterFrames()
+        }
     }
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -234,6 +237,15 @@ fun ThemeSettingsContent(
                                 ).then(
                                     if (theme == AppTheme.CUSTOM) Modifier.focusRequester(customThemeFocusRequester)
                                     else Modifier
+                                ).then(
+                                    if (theme == uiState.selectedTheme) {
+                                        Modifier.settingsSearchAnchor(
+                                            SettingsSearchKeys.APPEARANCE_COLOR_THEME,
+                                            shape = RoundedCornerShape(18.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                             )
                         }
@@ -246,7 +258,8 @@ fun ThemeSettingsContent(
                     checked = uiState.amoledMode,
                     onToggle = {
                         viewModel.onEvent(ThemeSettingsEvent.ToggleAmoledMode(!uiState.amoledMode))
-                    }
+                    },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMOLED)
                 )
                 if (uiState.amoledMode) {
                     SettingsToggleRow(
@@ -257,7 +270,8 @@ fun ThemeSettingsContent(
                             viewModel.onEvent(
                                 ThemeSettingsEvent.ToggleAmoledSurfacesMode(!uiState.amoledSurfacesMode)
                             )
-                        }
+                        },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_AMOLED_SURFACES)
                     )
                 }
             }
@@ -286,6 +300,16 @@ fun ThemeSettingsContent(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .focusRequester(styleFocusRequesters.getValue(style))
+                                .then(
+                                    if (style == uiState.settingsUiStyle) {
+                                        Modifier.settingsSearchAnchor(
+                                            SettingsSearchKeys.APPEARANCE_SETTINGS_STYLE,
+                                            shape = RoundedCornerShape(SettingsSecondaryCardRadius)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         )
                     }
                 }
@@ -304,7 +328,8 @@ fun ThemeSettingsContent(
                     onClick = {
                         viewModel.onEvent(ThemeSettingsEvent.DismissAppIconFailure)
                         showAppIconDialog = true
-                    }
+                    },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_APP_ICON)
                 )
             }
 
@@ -319,13 +344,15 @@ fun ThemeSettingsContent(
                     title = stringResource(R.string.appearance_font),
                     subtitle = stringResource(R.string.appearance_font_subtitle),
                     value = uiState.selectedFont.displayName,
-                    onClick = { showFontDialog = true }
+                    onClick = { showFontDialog = true },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_FONT)
                 )
                 SettingsActionRow(
                     title = stringResource(R.string.appearance_language),
                     subtitle = stringResource(R.string.appearance_language_subtitle),
                     value = currentLocaleName,
-                    onClick = { showLanguageDialog = true }
+                    onClick = { showLanguageDialog = true },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.APPEARANCE_LANGUAGE)
                 )
             }
         }
