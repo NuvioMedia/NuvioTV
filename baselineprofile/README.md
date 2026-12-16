@@ -9,7 +9,9 @@ This module holds the macrobenchmark code of the NuvioTV TV app:
 | `NuvioStartupBenchmark` | startup guard rail (`timeToInitialDisplayMs`) |
 
 The shared building blocks live in `NuvioUi.kt` (labels, package resolution, locale pinning,
-home screen preparation) and `NuvioJourneys.kt` (the five journeys).
+home screen preparation), `NuvioJourneys.kt` (the five journeys) and `NuvioVariants.kt` (the
+settings variants: themes, Modern with the fullscreen hero, trailers in the cards and on the
+detail page, Grid and Classic layouts, then a reset to the defaults).
 
 ## Running the gate
 
@@ -124,12 +126,17 @@ addon seeding must be passed explicitly:
 ```sh
 CI_USE_DEBUG_SIGNING=true gradlew :app:generateBaselineProfile \
   -Pandroid.testInstrumentationRunnerArguments.addonManifestUrl=<your addon manifest URL> \
-  -Pandroid.testInstrumentationRunnerArguments.androidx\.benchmark\.targetPackageName=com.nuviodebug.com
+  -Pandroid.testInstrumentationRunnerArguments.androidx\.benchmark\.targetPackageName=com.nuvio.tv
 ```
 
 - `addonManifestUrl` seeds the stream addon in-run (after onboarding) so the
   player journey reaches the real stream picker and player surface; personal
-  addon URLs stay on the command line, never committed.
+  addon URLs stay on the command line, never committed. An `http(s)` manifest
+  URL is rewritten to `stremio://`, the scheme the app resolves.
+- On a fresh install the onboarding picks the Advanced experience and the
+  Modern layout, so every setting the variants change stays reachable.
+- The player journey picks the second entry of the stream picker, the first
+  one of some addons is a promo link and not a playable stream.
 - `targetPackageName` must name an INSTALLED package — the journeys verify
   this and fall back to an installed `com.nuvio*` app otherwise.
 - The fresh collection is UNION-MERGED with the committed
