@@ -260,6 +260,8 @@ fun StreamScreen(
     fun routeAutoPlay(playbackInfo: StreamPlaybackInfo) {
         if (openExternalInBrowser(playbackInfo)) {
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+            // The linked page opens on top of the previous one: leave this screen out of the back stack.
+            onBackPress()
             return
         }
         // Always check P2P consent for torrents, even in direct auto-play flow
