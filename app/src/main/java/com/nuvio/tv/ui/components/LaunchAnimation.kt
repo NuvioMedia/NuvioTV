@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.components
 
 import android.graphics.PixelFormat
-import android.os.Build
 import android.view.SurfaceView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
@@ -23,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -82,10 +82,22 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
  */
 @Composable
 internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        SurfaceLaunchAnimation(state, fadingOut, modifier)
-    } else {
-        WindowLaunchAnimation(state, modifier)
+    val surfaceSupported by produceState<Boolean?>(null) {
+        value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported() }
+    }
+    when (surfaceSupported) {
+        true -> SurfaceLaunchAnimation(state, fadingOut, modifier)
+        false -> WindowLaunchAnimation(state, modifier)
+        null -> Box(
+            modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                modifier = Modifier.size(IconSize)
+            )
+        }
     }
 }
 
