@@ -77,6 +77,26 @@ class BaselineProfileGenerator {
         collectJourney(Journey.SETTINGS_LIBRARY)
     }
 
+    @Test
+    fun generateVariants() {
+        val device = uiDevice()
+        val packageName = resolveTargetPackage(device, DEFAULT_TARGET_PACKAGE)
+        device.withEnglishLocale(packageName) {
+            rule.collect(
+                packageName = packageName,
+                includeInStartupProfile = false,
+                maxIterations = DIAGNOSTIC_MAX_ITERATIONS,
+                stableIterations = COLLECT_STABLE_ITERATIONS
+            ) {
+                pressHome()
+                startActivityAndWait()
+                device.wait(Until.hasObject(By.pkg(packageName)), LAUNCH_TIMEOUT_MS)
+                device.prepareForJourney(packageName)
+                Variant.entries.forEach { variant -> runVariant(device, packageName, variant) }
+            }
+        }
+    }
+
     /**
      * Collects the startup portion of the profile: the launch of the app and the settle of the
      * first screen. Nothing is scrolled here, so the startup profile stays free of the rules
@@ -134,6 +154,8 @@ class BaselineProfileGenerator {
                     Log.w(LOG_TAG, "Journey ${journey.key} failed: ${t.message}")
                 }
             }
+
+            Variant.entries.forEach { variant -> runVariant(device, packageName, variant) }
         }
     }
 
