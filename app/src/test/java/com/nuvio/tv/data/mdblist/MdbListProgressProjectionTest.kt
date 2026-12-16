@@ -132,6 +132,16 @@ class MdbListProgressProjectionTest {
         assertEquals(2, normalized.playback.size)
     }
 
+    @Test
+    fun `paused progress below a higher threshold stays in progress`() {
+        val playback = mdbListTestPlayback(85f)
+        val snapshot = MdbListSyncSnapshot(42, playback = listOf(playback)).normalizeMedia()
+        assertTrue(MdbListProgressProjection(snapshot).progress.isEmpty())
+        val progress = MdbListProgressProjection(snapshot, completionPercent = 90f).progress.single()
+        assertTrue(progress.isInProgress())
+        assertFalse(progress.isCompleted())
+    }
+
     private fun projection(
         watched: List<MdbListWatchedRecord> = emptyList(),
         playback: List<MdbListPlayback> = emptyList(),
