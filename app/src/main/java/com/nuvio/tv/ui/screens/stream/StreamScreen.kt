@@ -77,6 +77,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import com.nuvio.tv.core.party.PartySource
@@ -624,11 +625,20 @@ internal fun StreamBackdrop(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val backdropWidthPx = remember(configuration.screenWidthDp, density) {
+        with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    }
+    val backdropHeightPx = remember(configuration.screenHeightDp, density) {
+        with(density) { configuration.screenHeightDp.dp.roundToPx() }
+    }
     val backgroundColor = NuvioTheme.colors.Background
-    val backdropModel = remember(context, backdrop) {
+    val backdropModel = remember(context, backdrop, backdropWidthPx, backdropHeightPx) {
         backdrop?.let { image ->
             ImageRequest.Builder(context)
                 .data(image)
+                .size(width = backdropWidthPx, height = backdropHeightPx)
                 .crossfade(false)
                 .build()
         }
@@ -705,12 +715,20 @@ private fun LeftContentSection(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     var logoLoadFailed by remember(logo) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val logoModel = remember(context, logo) {
+    val logoMaxWidthPx = remember(configuration.screenWidthDp, density) {
+        with(density) { (configuration.screenWidthDp * 0.4f).dp.roundToPx() }
+    }
+    val logoHeightPx = remember(density) {
+        with(density) { 120.dp.roundToPx() }
+    }
+    val logoModel = remember(context, logo, logoMaxWidthPx, logoHeightPx) {
         logo?.let { image ->
             ImageRequest.Builder(context)
                 .data(image)
+                .size(width = logoMaxWidthPx, height = logoHeightPx)
                 .crossfade(false)
                 .build()
         }

@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -532,11 +533,23 @@ private fun PostPlayRecommendationSummary(
             var logoLoadFailed by remember(displayedRecommendation.logo) { mutableStateOf(false) }
             val showLogo = !displayedRecommendation.logo.isNullOrBlank() && !logoLoadFailed
             if (showLogo) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val configuration = LocalConfiguration.current
+                val density = LocalDensity.current
+                val logoMaxWidthPx = remember(configuration.screenWidthDp, density) {
+                    with(density) { (configuration.screenWidthDp * 0.5f).dp.roundToPx() }
+                }
+                val logoMaxHeightPx = remember(density) {
+                    with(density) { 92.dp.roundToPx() }
+                }
+                val logoRequest = remember(context, displayedRecommendation.logo, logoMaxWidthPx, logoMaxHeightPx) {
+                    ImageRequest.Builder(context)
                         .data(displayedRecommendation.logo)
+                        .size(width = logoMaxWidthPx, height = logoMaxHeightPx)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = logoRequest,
                     contentDescription = displayedRecommendation.title,
                     onError = { logoLoadFailed = true },
                     contentScale = ContentScale.Fit,

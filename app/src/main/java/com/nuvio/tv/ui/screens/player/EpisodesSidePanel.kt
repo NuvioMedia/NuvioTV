@@ -83,6 +83,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import kotlinx.coroutines.delay
@@ -876,6 +877,22 @@ private fun EpisodeItem(
             verticalAlignment = Alignment.Top
         ) {
             // Thumbnail with episode badge
+            val context = LocalContext.current
+            val density = LocalDensity.current
+            val thumbnailWidthPx = remember(density) { with(density) { 130.dp.roundToPx() } }
+            val thumbnailHeightPx = remember(density) { with(density) { 90.dp.roundToPx() } }
+            val thumbnailRequest = remember(context, episode.thumbnail, shouldBlur, thumbnailWidthPx, thumbnailHeightPx) {
+                ImageRequest.Builder(context)
+                    .data(episode.thumbnail)
+                    .crossfade(true)
+                    .size(width = thumbnailWidthPx, height = thumbnailHeightPx)
+                    .apply {
+                        if (shouldBlur) {
+                            transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                        }
+                    }
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .width(130.dp)
@@ -884,15 +901,7 @@ private fun EpisodeItem(
                     .background(NuvioTheme.colors.SurfaceVariant)
             ) {
                 AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(episode.thumbnail)
-                        .crossfade(true)
-                        .apply {
-                            if (shouldBlur) {
-                                transformations(com.nuvio.tv.ui.util.BlurTransformation())
-                            }
-                        }
-                        .build(),
+                    model = thumbnailRequest,
                     contentDescription = episodeTitle,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop

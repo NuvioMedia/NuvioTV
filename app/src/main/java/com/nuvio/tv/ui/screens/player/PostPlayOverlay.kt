@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -398,10 +399,14 @@ private fun NextEpisodeThumbnail(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(context, thumbnail, blurred) {
+    val density = LocalDensity.current
+    val thumbnailWidthPx = remember(density) { with(density) { 112.dp.roundToPx() } }
+    val thumbnailHeightPx = remember(density) { with(density) { 64.dp.roundToPx() } }
+    val imageRequest = remember(context, thumbnail, blurred, thumbnailWidthPx, thumbnailHeightPx) {
         ImageRequest.Builder(context)
             .data(thumbnail)
             .crossfade(true)
+            .size(width = thumbnailWidthPx, height = thumbnailHeightPx)
             .apply {
                 if (blurred) transformations(BlurTransformation())
             }

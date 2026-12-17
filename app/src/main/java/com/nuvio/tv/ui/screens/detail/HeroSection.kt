@@ -95,6 +95,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.painter.Painter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -145,16 +146,25 @@ fun HeroContentSection(
     onTruncationChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val logoMaxWidthPx = remember(configuration.screenWidthDp, density) {
+        with(density) { (configuration.screenWidthDp * 0.4f).dp.roundToPx() }
+    }
+    val logoMaxHeightPx = remember(density) {
+        with(density) { 100.dp.roundToPx() }
+    }
     val isSeriesApi = remember(meta.apiType) {
         meta.apiType.equals("series", ignoreCase = true) || meta.apiType.equals("tv", ignoreCase = true)
     }
     val canToggleWatched = remember(meta) {
         meta.isWatchedAsOneItem() || meta.isSeriesWithWatchableEpisodes()
     }
-    val logoModel =remember(context, meta.logo) {
+    val logoModel = remember(context, meta.logo, logoMaxWidthPx, logoMaxHeightPx) {
         meta.logo?.let { logo ->
             ImageRequest.Builder(context)
                 .data(logo)
+                .size(width = logoMaxWidthPx, height = logoMaxHeightPx)
                 .crossfade(true)
                 .build()
         }

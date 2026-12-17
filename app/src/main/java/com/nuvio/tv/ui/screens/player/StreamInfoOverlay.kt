@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,11 +124,18 @@ private fun StreamInfoContent(data: StreamInfoData) {
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!data.addonLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val density = LocalDensity.current
+                val logoSizePx = remember(density) { with(density) { 36.dp.roundToPx() } }
+                val addonLogoRequest = remember(context, data.addonLogo, logoSizePx) {
+                    ImageRequest.Builder(context)
                         .data(data.addonLogo)
+                        .size(width = logoSizePx, height = logoSizePx)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = addonLogoRequest,
                     contentDescription = data.addonName,
                     modifier = Modifier
                         .size(36.dp)
