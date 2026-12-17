@@ -52,7 +52,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -110,6 +109,7 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.localizedGenreLabel
+import com.nuvio.tv.ui.util.restoreGridFocus
 import kotlinx.coroutines.delay
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
@@ -322,13 +322,9 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(NuvioTheme.colors.Background)
-            .focusRestorer {
-                val lastKey = lastFocusedPosterKey
-                (if (lastKey != null && lastKey in visibleItemIndexByKey) {
-                    posterFocusRequesters.getOrPut(lastKey) { FocusRequester() }
-                } else {
-                    firstVisibleCardKey?.let { posterFocusRequesters.getOrPut(it) { FocusRequester() } }
-                }) ?: FocusRequester()
+            .restoreGridFocus {
+                val key = lastFocusedPosterKey?.takeIf { it in visibleItemIndexByKey } ?: firstVisibleCardKey
+                key?.let { posterFocusRequesters[it] }
             }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
