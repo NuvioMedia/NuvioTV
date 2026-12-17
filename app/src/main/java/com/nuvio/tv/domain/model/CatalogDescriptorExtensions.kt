@@ -21,22 +21,22 @@ fun CatalogDescriptor.supportsExtra(name: String): Boolean {
 
 /**
  * Manifest `default` values for required extras, so Home can request a catalog that needs
- * one (e.g. a required `genre`) without user input. Optional extras, `search` and `skip`
- * are never filled in from defaults.
+ * one (e.g. a required `genre`) without user input. An extra counts as required when it is
+ * marked `isRequired` or listed in short-form `extraRequired`; the default may sit on either
+ * entry. Optional extras, `search` and `skip` are never filled in from defaults.
  */
-fun CatalogDescriptor.requiredExtraDefaults(): Map<String, String> = extra
-    .asSequence()
-    .filter { it.isRequired }
-    .mapNotNull { extra ->
-        val name = extra.name.trim()
-        val value = extra.defaultValue?.takeIf { it.isNotBlank() }
-        when {
-            value == null || name.isBlank() -> null
-            name.equals("search", ignoreCase = true) || name.equals("skip", ignoreCase = true) -> null
-            else -> name to value
-        }
-    }
-    .toMap()
+fun CatalogDescriptor.requiredExtraDefaults(): Map<String, String> {
+    val requiredNames = (extra.filter { it.isRequired }.map { it.name } + extraRequired)
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() && it != "search" && it != "skip" }
+        .toSet()
+    if (requiredNames.isEmpty()) return emptyMap()
+    return extra
+        .filter { it.name.trim().lowercase() in requiredNames && !it.defaultValue.isNullOrBlank() }
+        .sortedByDescending { it.isRequired }
+        .distinctBy { it.name.trim().lowercase() }
+        .associate { it.name.trim() to it.defaultValue!! }
+}
 
 /** Whether Home can request this catalog without a user-provided extra value. */
 fun CatalogDescriptor.isHomeRequestEligible(): Boolean {

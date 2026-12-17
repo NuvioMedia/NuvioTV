@@ -34,6 +34,34 @@ class CatalogDescriptorExtensionsTest {
     }
 
     @Test
+    fun `requiredExtraDefaults reads defaults for short-form required extras`() {
+        val mixed = descriptor(
+            extra = listOf(
+                CatalogExtra(name = "Genre", defaultValue = "Drama"),
+                CatalogExtra(name = "year", defaultValue = "2025")
+            ),
+            extraRequired = listOf(" genre ")
+        )
+        assertEquals(mapOf("Genre" to "Drama"), mixed.requiredExtraDefaults())
+        assertTrue(mixed.isHomeRequestEligible())
+
+        val preferRequired = descriptor(
+            extra = listOf(
+                CatalogExtra(name = "genre", defaultValue = "Drama"),
+                CatalogExtra(name = "genre", isRequired = true, defaultValue = "Action")
+            )
+        )
+        assertEquals(mapOf("genre" to "Action"), preferRequired.requiredExtraDefaults())
+        assertEquals(
+            emptyMap<String, String>(),
+            descriptor(
+                extra = listOf(CatalogExtra(name = "skip", defaultValue = "0")),
+                extraRequired = listOf("skip")
+            ).requiredExtraDefaults()
+        )
+    }
+
+    @Test
     fun `home request eligibility preserves explicit showInHome`() {
         val required = CatalogExtra(name = "genre", isRequired = true)
         assertFalse(descriptor(extra = listOf(required)).isHomeRequestEligible())
