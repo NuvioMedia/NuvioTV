@@ -8,6 +8,7 @@ import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.stableKey
+import com.nuvio.tv.domain.model.isHomeRequestEligible
 import kotlinx.coroutines.Job
 
 internal fun HomeViewModel.catalogKey(addonId: String, type: String, catalogId: String): String {
@@ -415,7 +416,9 @@ internal fun collectHomeCatalogsToLoad(
             addon.catalogs
                 .filter { catalog ->
                     val key = catalogRowLegacyKey(addonId = addon.id, type = catalog.apiType, catalogId = catalog.id)
-                    key in heroCatalogKeys && key !in alreadyLoadingKeys && !catalog.isSearchOnlyCatalog()
+                    key in heroCatalogKeys &&
+                        key !in alreadyLoadingKeys &&
+                        catalog.isHomeRequestEligible()
                 }
                 .map { catalog -> addon to catalog }
         }
@@ -452,7 +455,8 @@ internal fun splitEagerHomeCatalogs(
 
 internal fun CatalogDescriptor.shouldShowOnHome(): Boolean {
     if (isSearchOnlyCatalog()) return false
-    return !hasExplicitShowInHome || showInHome
+    if (hasExplicitShowInHome) return showInHome
+    return isHomeRequestEligible()
 }
 
 internal fun MetaPreview.hasHeroArtwork(): Boolean {

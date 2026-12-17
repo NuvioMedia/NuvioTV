@@ -7,6 +7,7 @@ import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.enabledAddons
+import com.nuvio.tv.domain.model.isHomeRequestEligible
 
 internal data class LocalHomeCatalogSettingsState(
     val orderKeys: List<String> = emptyList(),
@@ -161,8 +162,7 @@ private fun buildCatalogEntries(addons: List<Addon>): List<HomeCatalogSyncEntry>
 }
 
 private fun CatalogDescriptor.shouldShowOnHomeForSync(): Boolean {
-    if (isSearchOnlyCatalog()) {
-        return false
-    }
-    return !hasExplicitShowInHome || showInHome
+    if (isSearchOnlyCatalog()) return false
+    if (hasExplicitShowInHome) return showInHome
+    return isHomeRequestEligible()
 }
