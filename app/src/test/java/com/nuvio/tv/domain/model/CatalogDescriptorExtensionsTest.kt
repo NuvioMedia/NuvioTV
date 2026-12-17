@@ -18,6 +18,44 @@ class CatalogDescriptorExtensionsTest {
     }
 
     @Test
+    fun `requiredExtraDefaults fills only required non-search non-skip extras`() {
+        val catalog = descriptor(
+            extra = listOf(
+                CatalogExtra(name = " Genre ", isRequired = true, defaultValue = "action"),
+                CatalogExtra(name = "year", isRequired = true, defaultValue = " "),
+                CatalogExtra(name = "language", defaultValue = "en"),
+                CatalogExtra(name = "search", isRequired = true, defaultValue = "x"),
+                CatalogExtra(name = "skip", isRequired = true, defaultValue = "20")
+            )
+        )
+
+        assertEquals(mapOf("Genre" to "action"), catalog.requiredExtraDefaults())
+        assertEquals(emptyMap<String, String>(), descriptor().requiredExtraDefaults())
+    }
+
+    @Test
+    fun `home request eligibility preserves explicit showInHome`() {
+        val required = CatalogExtra(name = "genre", isRequired = true)
+        assertFalse(descriptor(extra = listOf(required)).isHomeRequestEligible())
+        assertTrue(
+            descriptor(
+                extra = listOf(required),
+                showInHome = true,
+                hasExplicitShowInHome = true
+            ).isHomeRequestEligible()
+        )
+        assertTrue(
+            descriptor(hasExplicitShowInHome = true).isHomeRequestEligible()
+        )
+        assertFalse(
+            descriptor(
+                extra = listOf(required),
+                hasExplicitShowInHome = true
+            ).isHomeRequestEligible()
+        )
+    }
+
+    @Test
     fun `supportsExtra reads short-form extraSupported`() {
         val catalog = descriptor(extraSupported = listOf("search", "skip"))
         assertTrue(catalog.supportsExtra("skip"))
@@ -30,6 +68,29 @@ class CatalogDescriptorExtensionsTest {
         val catalog = descriptor(extraRequired = listOf("search"))
         assertTrue(catalog.supportsExtra("search"))
         assertFalse(catalog.supportsExtra("skip"))
+    }
+
+    @Test
+    fun `required extra visibility reads short-form extraRequired`() {
+        val catalog = descriptor(extraRequired = listOf("genre"))
+        assertTrue(catalog.hasRequiredExtraWithoutDefault())
+    }
+
+    @Test
+    fun `required extra defaults match trimmed names without case`() {
+        val catalog = descriptor(
+            extra = listOf(CatalogExtra(name = " Genre ", isRequired = true, defaultValue = "action")),
+            extraRequired = listOf("  GENRE  ")
+        )
+        assertFalse(catalog.hasRequiredExtraWithoutDefault())
+        assertFalse(descriptor(extraRequired = listOf(" ")).hasRequiredExtraWithoutDefault())
+    }
+
+    @Test
+    fun `search-only detection reads short-form extraRequired`() {
+        val catalog = descriptor(extraRequired = listOf("search"))
+        assertTrue(catalog.isSearchOnlyCatalog())
+        assertTrue(descriptor(extraRequired = listOf(" Search ")).isSearchOnlyCatalog())
     }
 
     @Test
@@ -58,7 +119,9 @@ class CatalogDescriptorExtensionsTest {
         extra: List<CatalogExtra> = emptyList(),
         pageSize: Int? = null,
         extraSupported: List<String> = emptyList(),
-        extraRequired: List<String> = emptyList()
+        extraRequired: List<String> = emptyList(),
+        showInHome: Boolean = false,
+        hasExplicitShowInHome: Boolean = false
     ): CatalogDescriptor {
         return CatalogDescriptor(
             type = ContentType.MOVIE,
@@ -67,7 +130,9 @@ class CatalogDescriptorExtensionsTest {
             extra = extra,
             pageSize = pageSize,
             extraSupported = extraSupported,
-            extraRequired = extraRequired
+            extraRequired = extraRequired,
+            showInHome = showInHome,
+            hasExplicitShowInHome = hasExplicitShowInHome
         )
     }
 }
