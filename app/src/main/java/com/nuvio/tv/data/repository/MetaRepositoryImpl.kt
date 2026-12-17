@@ -209,7 +209,7 @@ class MetaRepositoryImpl @Inject constructor(
                     val response = api.getMeta(url)
                     if (response.isSuccessful) {
                         val metaDto = response.body()?.meta ?: return@async null
-                        val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
+                        val meta = metaDto.toDomain(context.getString(R.string.episodes_episode), addon?.id)
                         val ttlMs = parseMaxAgeMs(response.headers()["Cache-Control"])
                         val cached = CachedMeta(meta, System.currentTimeMillis() + ttlMs)
                         metaCache[cacheKey] = cached
@@ -304,7 +304,7 @@ class MetaRepositoryImpl @Inject constructor(
                         val metaDto = response.body()?.meta
                         if (metaDto != null) {
                             val episodeLabel = context.getString(R.string.episodes_episode)
-                            val meta = metaDto.toDomain(episodeLabel)
+                            val meta = metaDto.toDomain(episodeLabel, addon.id)
                             val ttlMs = parseMaxAgeMs(response.headers()["Cache-Control"])
                             val cached = CachedMeta(meta, System.currentTimeMillis() + ttlMs)
                             addonMetaCache[cacheKey] = cached
@@ -395,7 +395,7 @@ class MetaRepositoryImpl @Inject constructor(
                             if (response.isSuccessful) {
                                 val metaDto = response.body()?.meta
                                 if (metaDto != null) {
-                                    val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
+                                    val meta = metaDto.toDomain(context.getString(R.string.episodes_episode), addon.id)
                                     val ttlMs = parseMaxAgeMs(response.headers()["Cache-Control"])
                                     val cached = CachedMeta(meta, System.currentTimeMillis() + ttlMs)
                                     metaCache[addonMetaCacheKey(addon.baseUrl, candidateType, id)] = cached
@@ -532,7 +532,7 @@ class MetaRepositoryImpl @Inject constructor(
                     val response = api.getMeta(url)
                     if (response.isSuccessful) {
                         val metaDto = response.body()?.meta ?: return@async null
-                        val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
+                        val meta = metaDto.toDomain(context.getString(R.string.episodes_episode), addon.id)
                         val ttlMs = parseMaxAgeMs(response.headers()["Cache-Control"])
                         val cached = CachedMeta(meta, System.currentTimeMillis() + ttlMs)
                         primaryAddonMetaCache[cacheKey] = cached
@@ -579,7 +579,7 @@ class MetaRepositoryImpl @Inject constructor(
                 val response = api.getMetaSchedule(buildMetaUrl(addon.baseUrl, candidateType, id))
                 val meta = response.body()?.meta
                 if (response.isSuccessful && !meta?.name.isNullOrBlank()) {
-                    return EpisodeScheduleResult.Found(meta!!.toEpisodeSchedule())
+                    return EpisodeScheduleResult.Found(meta!!.toEpisodeSchedule(addon.id))
                 }
                 if (!response.isSuccessful && response.code() != 404) failed = true
             } catch (e: CancellationException) {

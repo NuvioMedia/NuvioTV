@@ -10,7 +10,7 @@ import com.nuvio.tv.domain.model.MetaLink
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.Video
 
-fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
+fun MetaDto.toDomain(episodeLabel: String = "Episode", addonId: String? = null): Meta {
     val directorMembers = mapPeople(appExtras?.directors, roleFallback = "Director", forceRole = true)
     val writerMembers = mapPeople(appExtras?.writers, roleFallback = "Writer", forceRole = true)
     val castMembers = mapPeople(appExtras?.cast)
@@ -19,7 +19,7 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         .ifEmpty { writerMembers.map { it.name } }
     val castList = coerceStringList(cast).ifEmpty { castMembers.map { it.name } }
     val trailersList = mapTrailers(trailers, trailerStreams)
-    val videoList = videos?.map { it.toDomain(episodeLabel) } ?: emptyList()
+    val videoList = videos?.map { it.toDomain(episodeLabel, addonId) } ?: emptyList()
 
     return Meta(
         id = id,
@@ -73,11 +73,11 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
     )
 }
 
-fun VideoDto.toDomain(episodeLabel: String = "Episode"): Video {
+fun VideoDto.toDomain(episodeLabel: String = "Episode", addonId: String? = null): Video {
     return Video(
         id = id,
         title = name ?: title ?: "$episodeLabel ${episode ?: number ?: 0}",
-        released = released,
+        released = normalizeAddonEpisodeRelease(addonId, released, season),
         thumbnail = thumbnail,
         streams = streams?.map { it.toDomain(addonName = "Embedded Streams", addonLogo = null) } ?: emptyList(),
         season = season,
