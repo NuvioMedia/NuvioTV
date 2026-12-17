@@ -13,7 +13,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -35,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Card
@@ -158,7 +161,7 @@ fun SkipIntroButton(
         exit = scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier
     ) {
-        val contentAlpha by transition.animateFloat(
+        val contentAlphaState = transition.animateFloat(
             transitionSpec = { tween(if (targetState == EnterExitState.Visible) 300 else 200) },
             label = "skipIntroAlpha"
         ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
@@ -166,7 +169,7 @@ fun SkipIntroButton(
             onClick = onSkip,
             modifier = Modifier
                 .graphicsLayer {
-                    alpha = contentAlpha
+                    alpha = contentAlphaState.value
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
                 .focusRequester(activeFocusRequester)
@@ -236,20 +239,36 @@ fun SkipIntroButton(
                         modifier = Modifier.padding(start = NuvioTheme.spacing.sm)
                     )
                 }
+                val showProgressBar = !(controlsVisible || autoHidden || dismissed)
+                val trackColor = Color.White.copy(alpha = if (showProgressBar) 0.15f else 0f)
+                val fillColor = NuvioPrimitives.neutral875.copy(alpha = if (showProgressBar) 0.85f else 0f)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(NuvioTheme.spacing.xs)
                         .clip(RoundedCornerShape(bottomStart = NuvioTheme.spacing.md, bottomEnd = NuvioTheme.spacing.md))
-                        .background(Color.White.copy(alpha = if (controlsVisible || autoHidden || dismissed) 0f else 0.15f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.value)
-                            .height(NuvioTheme.spacing.xs)
-                            .background(NuvioPrimitives.neutral875.copy(alpha = if (controlsVisible || autoHidden || dismissed) 0f else 0.85f))
-                    )
-                }
+                        .drawBehind {
+                            if (trackColor.alpha > 0f) {
+                                drawRect(color = trackColor)
+                            }
+                            if (fillColor.alpha > 0f) {
+                                val fraction = progress.value.coerceIn(0f, 1f)
+                                if (fraction > 0f) {
+                                    val fillWidth = size.width * fraction
+                                    val startX = if (layoutDirection == LayoutDirection.Rtl) {
+                                        size.width - fillWidth
+                                    } else {
+                                        0f
+                                    }
+                                    drawRect(
+                                        color = fillColor,
+                                        topLeft = Offset(startX, 0f),
+                                        size = Size(fillWidth, size.height)
+                                    )
+                                }
+                            }
+                        }
+                )
             }
         }
     }
