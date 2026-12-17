@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import android.content.Context
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -11,13 +12,23 @@ import android.util.Log
 internal object LaunchAnimationGpu {
 
     private const val TAG = "LaunchAnimationGpu"
+    private const val PREFERENCES = "launch_animation"
+    private const val KEY_SURFACE_STARTED = "surface_started"
+    private const val KEY_SURFACE_DISABLED = "surface_disabled"
     private val UtgardRenderer = Regex("""Mali-[234]\d0""", RegexOption.IGNORE_CASE)
 
     @Volatile
     private var surfaceSupported: Boolean? = null
 
-    fun surfaceSupported(): Boolean = surfaceSupported ?: run {
-        val supported = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+    fun surfaceSupported(context: Context): Boolean = surfaceSupported ?: run {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getBoolean(KEY_SURFACE_STARTED, false)) {
+            preferences.edit().putBoolean(KEY_SURFACE_DISABLED, true).putBoolean(KEY_SURFACE_STARTED, false).apply()
+        }
+        val supported = if (preferences.getBoolean(KEY_SURFACE_DISABLED, false)) {
+            Log.i(TAG, "surface=false after an unfinished surface splash")
+            false
+        } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
             Log.i(TAG, "sdk=${Build.VERSION.SDK_INT} surface=false")
             false
         } else {
@@ -28,6 +39,14 @@ internal object LaunchAnimationGpu {
         }
         surfaceSupported = supported
         supported
+    }
+
+    fun markSurfaceStarted(context: Context) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SURFACE_STARTED, true).apply()
+    }
+
+    fun markSurfaceFinished(context: Context) {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SURFACE_STARTED, false).apply()
     }
 
     private fun renderer(): String? {
