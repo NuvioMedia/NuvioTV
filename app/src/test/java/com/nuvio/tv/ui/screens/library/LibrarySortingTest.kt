@@ -5,6 +5,7 @@ import com.nuvio.tv.core.tracking.TrackingLibrarySorter
 import com.nuvio.tv.data.mdblist.MdbListLibraryProjection
 import com.nuvio.tv.data.mdblist.MdbListLibrarySnapshot
 import com.nuvio.tv.data.mdblist.decodeMdbListLibraryPage
+import com.nuvio.tv.domain.model.LibraryEntry
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -240,6 +241,92 @@ class LibrarySortingTest {
         runCurrent()
         assertEquals(LibrarySortOption.DEFAULT, f.viewModel.uiState.value.selectedSortOption)
         assertEquals(listOf("Zulu", "Alpha", "Bravo"), f.viewModel.uiState.value.visibleItems.map { it.name })
+    }
+
+    @Test
+    fun `single-pass filter and faceted counts match release year, genre, title, and watched filters`() = runTest {
+        val f = LibraryViewModelTestFixture()
+        f.items.value = listOf(
+            LibraryEntry(
+                id = "m1",
+                type = "movie",
+                name = "The Matrix",
+                poster = null,
+                background = null,
+                logo = null,
+                description = null,
+                releaseInfo = "1999",
+                imdbRating = null,
+                genres = listOf("Sci-Fi", "Action"),
+                addonBaseUrl = null,
+                listKeys = setOf(f.tab.key)
+            ),
+            LibraryEntry(
+                id = "m2",
+                type = "movie",
+                name = "A Beautiful Mind",
+                poster = null,
+                background = null,
+                logo = null,
+                description = null,
+                releaseInfo = "2001-12-21",
+                imdbRating = null,
+                genres = listOf("Drama"),
+                addonBaseUrl = null,
+                listKeys = setOf(f.tab.key)
+            ),
+            LibraryEntry(
+                id = "s1",
+                type = "series",
+                name = "An Orphan",
+                poster = null,
+                background = null,
+                logo = null,
+                description = null,
+                releaseInfo = null,
+                imdbRating = null,
+                genres = listOf("Drama", "Sci-Fi"),
+                addonBaseUrl = null,
+                listKeys = setOf(f.tab.key)
+            )
+        )
+        runCurrent()
+
+        f.viewModel.onSelectSortOption(LibrarySortOption.RELEASED_ASC)
+        runCurrent()
+        assertEquals(listOf("m1", "m2", "s1"), f.viewModel.uiState.value.visibleItems.map { it.id })
+
+        f.viewModel.onSelectSortOption(LibrarySortOption.RELEASED_DESC)
+        runCurrent()
+        assertEquals(listOf("m2", "m1", "s1"), f.viewModel.uiState.value.visibleItems.map { it.id })
+
+        f.viewModel.onSelectSortOption(LibrarySortOption.TITLE_ASC)
+        runCurrent()
+        assertEquals(listOf("m2", "m1", "s1"), f.viewModel.uiState.value.visibleItems.map { it.id })
+
+        f.viewModel.onSelectGenre("Sci-Fi")
+        runCurrent()
+        assertEquals(listOf("m1", "s1"), f.viewModel.uiState.value.visibleItems.map { it.id })
+        assertEquals(mapOf("1999" to 1), f.viewModel.uiState.value.availableYears.associate { it.key to it.count })
+        assertEquals(
+            mapOf("Action" to 1, "Drama" to 2, "Sci-Fi" to 2),
+            f.viewModel.uiState.value.availableGenres.associate { it.key to it.count }
+        )
+
+        f.viewModel.onSelectGenre(null)
+        runCurrent()
+        f.watchedMovies.value = setOf("m1")
+        f.watchedSeries.value = setOf("s1")
+        runCurrent()
+        assertEquals(3, f.viewModel.uiState.value.visibleItems.size)
+
+        f.viewModel.onSelectWatchedFilter(LibraryWatchedFilter.WATCHED)
+        runCurrent()
+        assertEquals(listOf("m1", "s1"), f.viewModel.uiState.value.visibleItems.map { it.id })
+
+        f.viewModel.onSelectWatchedFilter(LibraryWatchedFilter.UNWATCHED)
+        runCurrent()
+        assertEquals(listOf("m2"), f.viewModel.uiState.value.visibleItems.map { it.id })
     }
 
 }

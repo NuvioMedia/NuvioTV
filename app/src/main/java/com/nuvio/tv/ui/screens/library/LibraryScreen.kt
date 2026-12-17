@@ -151,7 +151,9 @@ fun LibraryScreen(
     val servers by serversViewModel.servers.collectAsState()
     val serverShelves by serversViewModel.shelves.collectAsState()
     val hasServers = servers.enabledConnections.isNotEmpty()
-    val viewModes = LibraryViewMode.entries.filter { it != LibraryViewMode.Servers || hasServers }
+    val viewModes = remember(hasServers) {
+        LibraryViewMode.entries.filter { it != LibraryViewMode.Servers || hasServers }
+    }
     val viewMode = selectedViewMode.takeIf { it in viewModes } ?: LibraryViewMode.Saved
     var activeCloudItem by remember { mutableStateOf<CloudLibraryItem?>(null) }
     var pendingCloudPlayback by remember { mutableStateOf<CloudLibraryPlaybackInfo?>(null) }
@@ -171,7 +173,7 @@ fun LibraryScreen(
         visibleItemKeys.withIndex().associate { (index, key) -> key to index }
     }
     val posterFocusRequesters = remember(visibleItemKeys) {
-        visibleItemKeys.associateWith { FocusRequester() }
+        mutableMapOf<String, FocusRequester>()
     }
     val layoutDirection = LocalLayoutDirection.current
     val firstVisiblePosterKey = visibleItemKeys.firstOrNull()
@@ -182,11 +184,13 @@ fun LibraryScreen(
             keys.firstOrNull() // First in logical order = leftmost in LTR
         }
     }
-    val posterCardStyle = PosterCardDefaults.Style.copy(
-        width = uiState.posterCardWidthDp.dp,
-        height = (uiState.posterCardWidthDp * 3 / 2).dp,
-        cornerRadius = uiState.posterCardCornerRadiusDp.dp
-    )
+    val posterCardStyle = remember(uiState.posterCardWidthDp, uiState.posterCardCornerRadiusDp) {
+        PosterCardDefaults.Style.copy(
+            width = uiState.posterCardWidthDp.dp,
+            height = (uiState.posterCardWidthDp * 3 / 2).dp,
+            cornerRadius = uiState.posterCardCornerRadiusDp.dp
+        )
+    }
 
     val routeCloudPlayback: (CloudLibraryPlaybackInfo) -> Unit = { info ->
         scope.launch {
@@ -226,7 +230,11 @@ fun LibraryScreen(
         if (!uiState.isLoading && pendingPrimaryFocus) {
             val restoreKey = lastFocusedPosterKey
             val restoreIndex = restoreKey?.let { visibleItemIndexByKey[it] }
-            val restoreRequester = restoreKey?.let { posterFocusRequesters[it] }
+            val restoreRequester = if (restoreIndex != null && restoreKey != null) {
+                posterFocusRequesters.getOrPut(restoreKey) { FocusRequester() }
+            } else {
+                null
+            }
 
             var focused = false
             if (restoreIndex != null && restoreRequester != null) {
@@ -256,10 +264,9 @@ fun LibraryScreen(
         val targetKey = firstVisiblePosterKey ?: return@LaunchedEffect
         runCatching { gridState.scrollToItem(0) }
         var focused = false
+        val targetRequester = posterFocusRequesters.getOrPut(targetKey) { FocusRequester() }
         repeat(6) {
-            focused = posterFocusRequesters[targetKey]
-                ?.let { requester -> runCatching { requester.requestFocus() }.isSuccess }
-                ?: false
+            focused = runCatching { targetRequester.requestFocus() }.isSuccess
             if (focused) return@LaunchedEffect
             delay(24)
         }
@@ -313,10 +320,10 @@ fun LibraryScreen(
             .background(NuvioTheme.colors.Background)
             .focusRestorer {
                 val lastKey = lastFocusedPosterKey
-                (if (lastKey != null && lastKey in posterFocusRequesters) {
-                    posterFocusRequesters[lastKey]
+                (if (lastKey != null && lastKey in visibleItemIndexByKey) {
+                    posterFocusRequesters.getOrPut(lastKey) { FocusRequester() }
                 } else {
-                    posterFocusRequesters[firstVisibleCardKey]
+                    firstVisibleCardKey?.let { posterFocusRequesters.getOrPut(it) { FocusRequester() } }
                 }) ?: FocusRequester()
             }
             .onPreviewKeyEvent { event ->
@@ -489,12 +496,15 @@ fun LibraryScreen(
                 val previewForLongPress = remember(item) {
                     item.toMetaPreview().copy(posterShape = PosterShape.POSTER)
                 }
+                val cardFocusRequester = remember(posterFocusRequesters, focusKey) {
+                    posterFocusRequesters.getOrPut(focusKey) { FocusRequester() }
+                }
                 GridContentCard(
                     item = previewForLongPress,
                     posterCardStyle = posterCardStyle,
                     isWatched = if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds,
                     isInLibrary = false,
-                    focusRequester = posterFocusRequesters[focusKey],
+                    focusRequester = cardFocusRequester,
                     showLabel = true,
                     onFocused = {
                         lastFocusedPosterKey = focusKey
