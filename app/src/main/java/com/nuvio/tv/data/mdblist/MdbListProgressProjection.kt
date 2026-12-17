@@ -48,7 +48,7 @@ internal class MdbListProgressProjection private constructor(
 
         val newProgress = newPlayback.filter { session ->
             val watched = historyByKey["${session.type}:${session.media.ids.key}:${session.season ?: -1}:${session.episode ?: -1}"]
-            session.progress < COMPLETION_PERCENT && !isDropped(session.media.ids.contentId, session.season) &&
+            !isDropped(session.media.ids.contentId, session.season) &&
                 (watched == null || mdbListTimestamp(session.updatedAt) > mdbListTimestamp(watched.watchedAt))
         }.map { session ->
             progress(
@@ -156,7 +156,7 @@ internal class MdbListProgressProjection private constructor(
 
             val progress = snapshot.playback.filter { session ->
                 val watched = historyByKey["${session.type}:${session.media.ids.key}:${session.season ?: -1}:${session.episode ?: -1}"]
-                session.progress < COMPLETION_PERCENT && !isDropped(session.media.ids.contentId, session.season) &&
+                !isDropped(session.media.ids.contentId, session.season) &&
                     (watched == null || mdbListTimestamp(session.updatedAt) > mdbListTimestamp(watched.watchedAt))
             }.map { session ->
                 progress(
@@ -243,7 +243,8 @@ internal class MdbListProgressProjection private constructor(
             source = source,
             trackingProviderId = "mdblist",
             trackingProviderItemId = media.ids.mdblist?.let { "mdblist:$it" },
-            completionThresholdOverride = COMPLETION_PERCENT / 100f
+            completionThresholdOverride = COMPLETION_PERCENT / 100f,
+            isProviderPlaybackPosition = source == WatchProgress.SOURCE_REMOTE_PLAYBACK
         )
     }
 }
