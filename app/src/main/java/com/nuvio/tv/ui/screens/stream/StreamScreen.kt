@@ -53,7 +53,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.drawWithCache
@@ -643,16 +642,13 @@ internal fun StreamBackdrop(
                 .build()
         }
     }
-    val imageAlpha by animateFloatAsState(
+    val imageAlphaState = animateFloatAsState(
         targetValue = if (isLoading) 0.7f else 0.5f,
         animationSpec = tween(500),
         label = "backdrop_image_alpha"
     )
 
-    Box(modifier = modifier
-        .fillMaxSize()
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         // Backdrop image
         if (backdropModel != null) {
             AsyncImage(
@@ -660,7 +656,7 @@ internal fun StreamBackdrop(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = imageAlpha },
+                    .graphicsLayer { alpha = imageAlphaState.value },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
             )

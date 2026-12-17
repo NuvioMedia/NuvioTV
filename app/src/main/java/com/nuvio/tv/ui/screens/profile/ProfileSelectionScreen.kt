@@ -88,7 +88,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -871,29 +870,30 @@ private fun ProfileSelectionBackground(
                 modifier = Modifier.fillMaxSize()
             )
             null -> {
+                val verticalGradientBrush = remember(gradientTop, gradientMid, baseBg) {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to gradientTop,
+                            0.42f to gradientMid,
+                            1f to baseBg
+                        )
+                    )
+                }
+                val horizontalGradientBrush = remember(halfFadeStrong, halfFadeSoft) {
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0f to halfFadeStrong,
+                            0.45f to halfFadeSoft,
+                            0.72f to Color.Transparent,
+                            1f to Color.Transparent
+                        )
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to gradientTop,
-                                    0.42f to gradientMid,
-                                    1f to baseBg
-                                )
-                            )
-                        )
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0f to halfFadeStrong,
-                                    0.45f to halfFadeSoft,
-                                    0.72f to Color.Transparent,
-                                    1f to Color.Transparent
-                                )
-                            )
-                        )
+                        .background(brush = verticalGradientBrush)
+                        .background(brush = horizontalGradientBrush)
                 )
             }
         }
