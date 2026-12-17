@@ -82,12 +82,17 @@ internal object AutoSyncLibassSubtitles {
      * Returns true if the write committed, or false if the coroutine was cancelled or
      * [shouldCommit] rejected under the [assHandler] monitor. [onCommitted] runs inside the same
      * monitor only after the write succeeds.
+     *
+     * With [preRegister], the copy is remembered before the write so a Media3 load of the same
+     * track that runs meanwhile serves it, and the previously remembered copy is put back if the
+     * write does not commit.
      */
     suspend fun apply(
         assHandler: AssHandler,
         trackId: String,
         retimedText: String,
         preferExternalTrack: Boolean = false,
+        preRegister: Boolean = false,
         shouldCommit: () -> Boolean = { true },
         onCommitted: () -> Unit = {},
     ): Boolean = writeTrack(
@@ -95,6 +100,7 @@ internal object AutoSyncLibassSubtitles {
         trackId = trackId,
         bytes = retimedText.toByteArray(Charsets.UTF_8),
         rememberRetimed = true,
+        preRegister = preRegister,
         preferExternalTrack = preferExternalTrack,
         shouldCommit = shouldCommit,
         onCommitted = onCommitted,
@@ -121,6 +127,7 @@ internal object AutoSyncLibassSubtitles {
         trackId = trackId,
         bytes = originalText.toByteArray(Charsets.UTF_8),
         rememberRetimed = false,
+        preRegister = false,
         preferExternalTrack = preferExternalTrack,
         shouldCommit = shouldCommit,
         onCommitted = onCommitted,
@@ -131,6 +138,7 @@ internal object AutoSyncLibassSubtitles {
         trackId: String,
         bytes: ByteArray,
         rememberRetimed: Boolean,
+        preRegister: Boolean,
         preferExternalTrack: Boolean,
         shouldCommit: () -> Boolean,
         onCommitted: () -> Unit,
@@ -140,23 +148,49 @@ internal object AutoSyncLibassSubtitles {
             .setId(libassTrackId)
             .setSampleMimeType(MimeTypes.TEXT_SSA)
             .build()
-        return withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-            synchronized(assHandler) {
-                if (!isActive || !shouldCommit()) return@withContext false
-                when (selectLibassTrackWriteMode(preferExternalTrack, assHandler.hasExternalTrack())) {
-                    LibassTrackWriteMode.EXTERNAL_TRACK -> assHandler.setExternalTrack(bytes)
-                    LibassTrackWriteMode.REPLACE_TRACK -> assHandler.replaceTrack(format, bytes)
-                }
-                synchronized(retimedByHandler) {
-                    if (rememberRetimed) {
-                        retimedByHandler.getOrPut(assHandler) { ConcurrentHashMap() }[libassTrackId] = bytes
-                    } else {
-                        retimedByHandler[assHandler]?.remove(libassTrackId)
+        val previous = if (preRegister) putRetimed(assHandler, libassTrackId, bytes) else null
+        var committed = false
+        try {
+            committed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+                synchronized(assHandler) {
+                    if (!isActive || !shouldCommit()) return@withContext false
+                    when (selectLibassTrackWriteMode(preferExternalTrack, assHandler.hasExternalTrack())) {
+                        LibassTrackWriteMode.EXTERNAL_TRACK -> assHandler.setExternalTrack(bytes)
+                        LibassTrackWriteMode.REPLACE_TRACK -> assHandler.replaceTrack(format, bytes)
                     }
+                    synchronized(retimedByHandler) {
+                        if (rememberRetimed) {
+                            retimedByHandler.getOrPut(assHandler) { ConcurrentHashMap() }[libassTrackId] = bytes
+                        } else {
+                            retimedByHandler[assHandler]?.remove(libassTrackId)
+                        }
+                    }
+                    onCommitted()
+                    true
                 }
-                onCommitted()
-                true
             }
+        } finally {
+            if (preRegister && !committed) restoreRetimed(assHandler, libassTrackId, bytes, previous)
+        }
+        return committed
+    }
+
+    private fun putRetimed(assHandler: AssHandler, libassTrackId: String, bytes: ByteArray): ByteArray? =
+        synchronized(retimedByHandler) {
+            retimedByHandler.getOrPut(assHandler) { ConcurrentHashMap() }.put(libassTrackId, bytes)
+        }
+
+    /** Puts [previous] back under [libassTrackId] unless something replaced [bytes] meanwhile. */
+    private fun restoreRetimed(
+        assHandler: AssHandler,
+        libassTrackId: String,
+        bytes: ByteArray,
+        previous: ByteArray?,
+    ) {
+        synchronized(retimedByHandler) {
+            val byTrack = retimedByHandler[assHandler] ?: return
+            if (byTrack[libassTrackId] !== bytes) return
+            if (previous == null) byTrack.remove(libassTrackId) else byTrack[libassTrackId] = previous
         }
     }
 

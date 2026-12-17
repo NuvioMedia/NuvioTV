@@ -143,21 +143,21 @@ internal fun PlayerRuntimeController.startLibassAddonSubtitle(subtitle: Subtitle
         try {
             val rawBody = downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
             if (!isCurrent()) return@launch
-            val bytes = SubtitleMojibakeSanitizer.sanitize(rawBody).toString().toByteArray(Charsets.UTF_8)
-            val applied = withContext(Dispatchers.Default) {
+            val appliedSize = withContext(Dispatchers.Default) {
+                val bytes = SubtitleMojibakeSanitizer.sanitize(rawBody).toString().toByteArray(Charsets.UTF_8)
                 synchronized(assHandler) {
                     // Selecting a subtitle clears the external track first, so a track that already
                     // exists for this key was written by AutoSync or a sync restore and is newer.
-                    if (!isCurrent() || assHandler.hasExternalTrack()) return@withContext false
+                    if (!isCurrent() || assHandler.hasExternalTrack()) return@withContext null
                     assHandler.setExternalTrack(bytes)
-                    true
                 }
+                bytes.size
             }
-            if (applied && isCurrent()) {
+            if (appliedSize != null && isCurrent()) {
                 invalidateLibassOverlay()
                 Log.d(
                     PlayerRuntimeController.TAG,
-                    "Libass addon subtitle ready id=${subtitle.id} bytes=${bytes.size} (buffer preserved)"
+                    "Libass addon subtitle ready id=${subtitle.id} bytes=$appliedSize (buffer preserved)"
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

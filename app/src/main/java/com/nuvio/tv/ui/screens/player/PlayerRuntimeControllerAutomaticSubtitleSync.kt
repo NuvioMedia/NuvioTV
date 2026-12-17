@@ -718,7 +718,11 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                 )
                                 if (!committed) return@AutoSyncProgressiveSession false
                                 if (!isOwnerValid()) {
-                                    if (activeLibassExternalSubtitleKey == prepared.subtitle.url) {
+                                    // onCommitted cleared the load job, so a job here means a newer
+                                    // selection started its own load of this subtitle: keep it.
+                                    if (activeLibassExternalSubtitleKey == prepared.subtitle.url &&
+                                        libassAddonSubtitleJob == null
+                                    ) {
                                         stopLibassAddonSubtitle()
                                     }
                                     return@AutoSyncProgressiveSession false
@@ -787,11 +791,11 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                             activeLibassAutoSyncTrackId = targetTrackId
                             true
                         } else if (targetTrackId == activeLibassTrackId) {
-                            AutoSyncLibassSubtitles.remember(assHandler, targetTrackId, prepared.retimedText)
                             val committed = AutoSyncLibassSubtitles.apply(
                                 assHandler = assHandler,
                                 trackId = targetTrackId,
                                 retimedText = prepared.retimedText,
+                                preRegister = true,
                                 shouldCommit = ::isOwnerValid,
                             )
                             if (!committed) return@AutoSyncProgressiveSession false
@@ -815,11 +819,11 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                             } else {
                                 // Replace the active libass track buffer in-place so ASS styles
                                 // remain intact without reloading ExoPlayer's MediaSource.
-                                AutoSyncLibassSubtitles.remember(assHandler, activeLibassTrackId, prepared.retimedText)
                                 val committed = AutoSyncLibassSubtitles.apply(
                                     assHandler = assHandler,
                                     trackId = activeLibassTrackId,
                                     retimedText = prepared.retimedText,
+                                    preRegister = true,
                                     shouldCommit = ::isOwnerValid,
                                 )
                                 if (!committed) return@AutoSyncProgressiveSession false

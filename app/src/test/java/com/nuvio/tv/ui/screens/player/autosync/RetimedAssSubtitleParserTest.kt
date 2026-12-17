@@ -7,10 +7,12 @@ import com.nuvio.tv.libass.media.AssHandler
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,31 +171,86 @@ class RetimedAssSubtitleParserTest {
     }
 
     @Test
-    fun applySkipsWriteWhenCoroutineIsCancelled() = runBlocking {
+    fun applySkipsWriteWhenCancelledWhileWaitingForTheHandlerMonitor() = runBlocking {
         val assHandler = mockk<AssHandler>(relaxed = true)
         every { assHandler.hasExternalTrack() } returns true
+        var shouldCommitCalls = 0
         var committedCallbackCount = 0
-        val cancelledJob = Job().apply { cancel() }
-
-        val cancelled = try {
-            withContext(cancelledJob) {
-                AutoSyncLibassSubtitles.apply(
-                    assHandler = assHandler,
-                    trackId = "nuvio_addon_sub_cancel",
-                    retimedText = String(retimed),
-                    preferExternalTrack = true,
-                    onCommitted = { committedCallbackCount++ },
-                )
+        val monitorHeld = CountDownLatch(1)
+        val releaseMonitor = CountDownLatch(1)
+        val holder = thread(name = "ass-monitor-holder") {
+            synchronized(assHandler) {
+                monitorHeld.countDown()
+                releaseMonitor.await()
             }
-            false
-        } catch (_: CancellationException) {
-            true
         }
+        assertTrue(monitorHeld.await(5, TimeUnit.SECONDS))
 
-        assertTrue(cancelled)
+        val job = launch(Dispatchers.Default) {
+            AutoSyncLibassSubtitles.apply(
+                assHandler = assHandler,
+                trackId = "nuvio_addon_sub_cancel",
+                retimedText = String(retimed),
+                preferExternalTrack = true,
+                preRegister = true,
+                shouldCommit = {
+                    shouldCommitCalls++
+                    true
+                },
+                onCommitted = { committedCallbackCount++ },
+            )
+        }
+        val blockedOnMonitor = awaitLibassWriteBlocked()
+        job.cancel()
+        releaseMonitor.countDown()
+        job.join()
+        holder.join(5_000)
+
+        assertTrue(blockedOnMonitor)
+        assertEquals(0, shouldCommitCalls)
         assertEquals(0, committedCallbackCount)
+        assertNull(AutoSyncLibassSubtitles.retimedBody(assHandler, "nuvio_addon_sub_cancel"))
         verify(exactly = 0) { assHandler.setExternalTrack(any()) }
         verify(exactly = 0) { assHandler.replaceTrack(any(), any()) }
+    }
+
+    @Test
+    fun preRegisteredCopyIsServedDuringTheWriteAndRolledBackWhenRejected() = runBlocking {
+        val assHandler = mockk<AssHandler>(relaxed = true)
+        every { assHandler.hasExternalTrack() } returns false
+        val earlier = "earlier".toByteArray()
+        AutoSyncLibassSubtitles.remember(assHandler, "nuvio_addon_sub_pre", String(earlier))
+        var servedDuringWrite: ByteArray? = null
+
+        val committed = AutoSyncLibassSubtitles.apply(
+            assHandler = assHandler,
+            trackId = "nuvio_addon_sub_pre",
+            retimedText = String(retimed),
+            preRegister = true,
+            shouldCommit = {
+                servedDuringWrite = AutoSyncLibassSubtitles.retimedBody(assHandler, "nuvio_addon_sub_pre")
+                false
+            },
+        )
+
+        assertFalse(committed)
+        assertArrayEquals(retimed, servedDuringWrite)
+        assertArrayEquals(earlier, AutoSyncLibassSubtitles.retimedBody(assHandler, "nuvio_addon_sub_pre"))
+        verify(exactly = 0) { assHandler.replaceTrack(any(), any()) }
+    }
+
+    /** Waits until a thread running [AutoSyncLibassSubtitles] is blocked entering a monitor. */
+    private fun awaitLibassWriteBlocked(timeoutMs: Long = 5_000): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (System.nanoTime() < deadline) {
+            val blocked = Thread.getAllStackTraces().any { (thread, frames) ->
+                thread.state == Thread.State.BLOCKED &&
+                    frames.any { it.className.startsWith(AutoSyncLibassSubtitles::class.java.name) }
+            }
+            if (blocked) return true
+            Thread.sleep(10)
+        }
+        return false
     }
 
     @Test
