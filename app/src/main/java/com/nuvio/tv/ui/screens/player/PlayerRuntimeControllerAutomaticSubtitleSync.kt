@@ -783,7 +783,21 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                     activeLibassExternalSubtitleKey = prepared.subtitle.url
                                 },
                             )
-                            if (!committed || !isOwnerValid() || activeLibassExternalSubtitleKey != prepared.subtitle.url) {
+                            if (!committed) return@AutoSyncProgressiveSession false
+                            if (!isOwnerValid()) {
+                                val selected = _uiState.value.selectedAddonSubtitle
+                                if (activeLibassExternalSubtitleKey == prepared.subtitle.url &&
+                                    libassAddonSubtitleJob == null &&
+                                    selected?.url != prepared.subtitle.url
+                                ) {
+                                    stopLibassAddonSubtitle()
+                                    if (selected != null && canAttachAddonSubtitleViaLibass(selected)) {
+                                        startLibassAddonSubtitle(selected)
+                                    }
+                                }
+                                return@AutoSyncProgressiveSession false
+                            }
+                            if (activeLibassExternalSubtitleKey != prepared.subtitle.url) {
                                 return@AutoSyncProgressiveSession false
                             }
                             invalidateLibassOverlay()

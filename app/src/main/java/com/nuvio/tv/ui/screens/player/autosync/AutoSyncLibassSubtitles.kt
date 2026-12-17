@@ -12,6 +12,7 @@ import com.nuvio.tv.libass.media.parser.AssFullSubtitleParser
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
@@ -79,9 +80,10 @@ internal object AutoSyncLibassSubtitles {
      * [AssHandler.setExternalTrack] when [preferExternalTrack] or [AssHandler.hasExternalTrack] is
      * true, and [AssHandler.replaceTrack] otherwise, on AutoSync's background dispatcher.
      *
-     * Returns true if the write committed, or false if the coroutine was cancelled or
-     * [shouldCommit] rejected under the [assHandler] monitor. [onCommitted] runs inside the same
-     * monitor only after the write succeeds.
+     * Returns true if the write committed, even when the coroutine is cancelled right after it, so
+     * the caller can finish a write that already shows. Returns false if [shouldCommit] rejected
+     * under the [assHandler] monitor, and throws if the coroutine was cancelled before the write.
+     * [onCommitted] runs inside the same monitor only after the write succeeds.
      *
      * With [preRegister], the copy is remembered before the write so a Media3 load of the same
      * track that runs meanwhile serves it, and the previously remembered copy is put back if the
@@ -151,9 +153,9 @@ internal object AutoSyncLibassSubtitles {
         val previous = if (preRegister) putRetimed(assHandler, libassTrackId, bytes) else null
         var committed = false
         try {
-            committed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+            withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
                 synchronized(assHandler) {
-                    if (!isActive || !shouldCommit()) return@withContext false
+                    if (!isActive || !shouldCommit()) return@withContext
                     when (selectLibassTrackWriteMode(preferExternalTrack, assHandler.hasExternalTrack())) {
                         LibassTrackWriteMode.EXTERNAL_TRACK -> assHandler.setExternalTrack(bytes)
                         LibassTrackWriteMode.REPLACE_TRACK -> assHandler.replaceTrack(format, bytes)
@@ -165,10 +167,12 @@ internal object AutoSyncLibassSubtitles {
                             retimedByHandler[assHandler]?.remove(libassTrackId)
                         }
                     }
+                    committed = true
                     onCommitted()
-                    true
                 }
             }
+        } catch (cancelled: CancellationException) {
+            if (!committed) throw cancelled
         } finally {
             if (preRegister && !committed) restoreRetimed(assHandler, libassTrackId, bytes, previous)
         }
