@@ -278,7 +278,7 @@ class LibraryRepositoryImpl @Inject constructor(
             item = item,
             progress = watchProgressPreferences.observeAllProgress(profileId).first(),
             watched = watchedItemsPreferences.getAllItems(profileId),
-            fullyWatchedSeriesIds = watchedSeriesStateHolder.fullyWatchedSeriesIds.value
+            fullyWatchedSeriesIds = watchedSeriesStateHolder.confirmedSeriesIds.value
         )
 
     override suspend fun getMembershipSnapshot(item: LibraryEntryInput): ListMembershipSnapshot {

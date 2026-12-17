@@ -1241,7 +1241,7 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(
     }
 }
 
-private fun HomeViewModel.reconcileFullyWatchedFromLocalItems(
+internal fun HomeViewModel.reconcileFullyWatchedFromLocalItems(
     fullyWatched: Set<String>,
     watchedItems: List<WatchedItem>,
     seriesContentIds: Iterable<String>,
@@ -1265,11 +1265,9 @@ private fun HomeViewModel.reconcileFullyWatchedFromLocalItems(
         }
     }
     if (cacheResolvedIds.isEmpty()) return fullyWatched
-    val mergedHolderIds = (fullyWatched - cacheResolvedIds) + cacheResolvedFullyWatched
-    if (mergedHolderIds != fullyWatchedSeriesIds.fullyWatchedSeriesIds.value) {
-        fullyWatchedSeriesIds.updateWithValidation(mergedHolderIds, cacheResolvedIds, profileId = profileId)
-    }
-    return mergedHolderIds
+    return fullyWatchedSeriesIds.updateIdsWithValidation(cacheResolvedIds, profileId = profileId) { ids ->
+        (ids - cacheResolvedIds) + cacheResolvedFullyWatched
+    } ?: emptySet()
 }
 
 /**
