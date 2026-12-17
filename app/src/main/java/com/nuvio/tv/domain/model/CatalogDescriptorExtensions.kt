@@ -19,6 +19,32 @@ fun CatalogDescriptor.supportsExtra(name: String): Boolean {
     return false
 }
 
+/**
+ * Manifest `default` values for required extras, so Home can request a catalog that needs
+ * one (e.g. a required `genre`) without user input. Optional extras, `search` and `skip`
+ * are never filled in from defaults.
+ */
+fun CatalogDescriptor.requiredExtraDefaults(): Map<String, String> = extra
+    .asSequence()
+    .filter { it.isRequired }
+    .mapNotNull { extra ->
+        val name = extra.name.trim()
+        val value = extra.defaultValue?.takeIf { it.isNotBlank() }
+        when {
+            value == null || name.isBlank() -> null
+            name.equals("search", ignoreCase = true) || name.equals("skip", ignoreCase = true) -> null
+            else -> name to value
+        }
+    }
+    .toMap()
+
+/** Whether Home can request this catalog without a user-provided extra value. */
+fun CatalogDescriptor.isHomeRequestEligible(): Boolean {
+    if (isSearchOnlyCatalog()) return false
+    if (hasExplicitShowInHome && showInHome) return true
+    return !hasRequiredExtraWithoutDefault()
+}
+
 fun CatalogDescriptor.skipStep(defaultStep: Int = DEFAULT_SKIP_STEP): Int {
     if (pageSize != null && pageSize > 0) return pageSize
     // Prefer step inferred from skip extra options when present (e.g. ["0","50","100"]).

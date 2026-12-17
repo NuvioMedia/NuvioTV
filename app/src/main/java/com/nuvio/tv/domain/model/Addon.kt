@@ -49,7 +49,23 @@ data class CatalogDescriptor(
 
     /** True when the catalog is only usable through search (it has a required "search" extra). */
     fun isSearchOnlyCatalog(): Boolean =
-        extra.any { it.name.equals("search", ignoreCase = true) && it.isRequired }
+        extra.any { it.name.trim().equals("search", ignoreCase = true) && it.isRequired } ||
+            extraRequired.any { it.trim().equals("search", ignoreCase = true) }
+
+    /** True when a required extra has no value that can be used for an unconfigured request. */
+    fun hasRequiredExtraWithoutDefault(): Boolean {
+        val defaultedExtraNames = extra
+            .filter { !it.defaultValue.isNullOrBlank() }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+        val requiredExtraNames = extra
+            .filter { it.isRequired }
+            .map { it.name } + extraRequired
+        return requiredExtraNames.any { name ->
+            val normalizedName = name.trim().lowercase()
+            normalizedName.isNotBlank() && normalizedName !in defaultedExtraNames
+        }
+    }
 }
 
 @Immutable
