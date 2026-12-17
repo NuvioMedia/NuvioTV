@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -131,7 +133,7 @@ internal fun Modifier.settingsSearchBinding(
         canFocus = canFocus,
         shape = shape
     )
-    is SettingsSearchBinding.Unsearchable -> this
+    is SettingsSearchBinding.Unsearchable -> focusProperties { this.canFocus = canFocus }
 }
 
 /**
@@ -150,6 +152,7 @@ internal fun Modifier.settingsSearchAnchor(
     val anchorFocusRequester = remember(key) { FocusRequester() }
     val bringIntoViewRequester = remember(key) { BringIntoViewRequester() }
     val pending = controller.pendingRequest
+    var holdsSearchFocus by remember(key) { mutableStateOf(false) }
 
     val isPrimaryTarget = pending?.targetKey == key
     LaunchedEffect(pending?.requestId, isPrimaryTarget, canFocus, key) {
@@ -160,7 +163,19 @@ internal fun Modifier.settingsSearchAnchor(
         withFrameNanos { }
 
         if (!canFocus) {
-            controller.triggerFallback(disabledTargetKey = key, requestId = activePending.requestId)
+            holdsSearchFocus = true
+            val deadline = System.nanoTime() + ANCHOR_FOCUS_RETRY_WINDOW_NS
+            var focused = false
+            while (!focused && controller.pendingRequest?.requestId == activePending.requestId && System.nanoTime() < deadline) {
+                focused = runCatching { anchorFocusRequester.requestFocus() }.getOrDefault(false)
+                if (!focused) withFrameNanos { }
+            }
+            if (focused) {
+                controller.markLanded(key = key, requestId = activePending.requestId)
+            } else {
+                holdsSearchFocus = false
+                controller.triggerFallback(disabledTargetKey = key, requestId = activePending.requestId)
+            }
             return@LaunchedEffect
         }
 
@@ -206,6 +221,10 @@ internal fun Modifier.settingsSearchAnchor(
 
     this
         .bringIntoViewRequester(bringIntoViewRequester)
+        .focusProperties { this.canFocus = canFocus || holdsSearchFocus }
+        .onFocusChanged { state ->
+            if (holdsSearchFocus && !state.isFocused) holdsSearchFocus = false
+        }
         .focusRequester(anchorFocusRequester)
         .drawWithContent {
             drawContent()

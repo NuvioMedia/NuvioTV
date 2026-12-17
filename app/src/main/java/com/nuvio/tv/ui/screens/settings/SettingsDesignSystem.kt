@@ -761,7 +761,6 @@ internal fun SettingsToggleRow(
             .fillMaxWidth()
             .heightIn(min = 62.dp)
             .settingsSearchBinding(searchBinding, canFocus = enabled)
-            .focusProperties { canFocus = enabled }
             .semantics {
                 if (!enabled) disabled()
                 role = Role.Switch
@@ -853,7 +852,6 @@ internal fun SettingsActionRow(
             .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
             .fillMaxWidth()
             .settingsSearchBinding(searchBinding, canFocus = enabled)
-            .focusProperties { canFocus = enabled }
             .semantics {
                 if (!enabled) disabled()
                 role = Role.Button

@@ -98,6 +98,7 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.components.VoiceSearchState
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.updater.UpdateUiState
 import com.nuvio.tv.updater.UpdateViewModel
 
@@ -748,6 +749,7 @@ private fun SettingsMenuSearchField(
         shape = fieldShape
     )
 
+    val towardResultsKeyCode = if (isRtlLayout()) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
     val searchLabel = stringResource(R.string.settings_search_title)
     Card(
         onClick = { if (!isEditing) onStartEditing() },
@@ -868,6 +870,15 @@ private fun SettingsMenuSearchField(
                                 KeyEvent.KEYCODE_BACK -> {
                                     onStopEditing(false, true)
                                     true
+                                }
+                                towardResultsKeyCode -> {
+                                    val selection = fieldValue.selection
+                                    if (!isHorizon && selection.collapsed && selection.end == fieldValue.text.length) {
+                                        onStopEditing(true, false)
+                                        true
+                                    } else {
+                                        false
+                                    }
                                 }
                                 else -> false
                             }
