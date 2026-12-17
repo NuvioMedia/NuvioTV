@@ -105,6 +105,11 @@ internal fun PlayerRuntimeController.applySubtitleSyncAction(action: SubtitleSyn
 private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtitle: Subtitle) {
     val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return
     if (PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) != MimeTypes.TEXT_SSA) return
+    val useExternalTrack = activeLibassExternalSubtitleKey != null || assHandler.hasExternalTrack()
+    if (useExternalTrack) {
+        cancelLibassAddonSubtitleLoad()
+        activeLibassExternalSubtitleKey = subtitle.url
+    }
     val body = try {
         downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
     } catch (cancel: CancellationException) {
@@ -112,10 +117,13 @@ private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtit
     } catch (error: Exception) {
         return
     }
+    if (_uiState.value.selectedAddonSubtitle?.url != subtitle.url) return
     AutoSyncLibassSubtitles.restoreOriginal(
         assHandler = assHandler,
         trackId = activeLibassAutoSyncTrackId ?: buildAddonSubtitleTrackId(subtitle),
         originalText = SubtitleMojibakeSanitizer.sanitize(body).toString(),
+        preferExternalTrack = useExternalTrack,
+        shouldCommit = { !useExternalTrack || activeLibassExternalSubtitleKey == subtitle.url },
     )
     activeLibassAutoSyncTrackId = null
 }

@@ -159,6 +159,7 @@ private const val CLIP_PLAYLIST_TIMEOUT_MS = 8_000L
 private fun PlayerRuntimeController.disposeExoPlayerBeforeRebuild() {
     notifyAudioSessionUpdate(false)
     releaseMediaSession()
+    stopLibassAddonSubtitle()
     _exoPlayer?.let { player ->
         runCatching { player.playWhenReady = false }
         runCatching { player.pause() }

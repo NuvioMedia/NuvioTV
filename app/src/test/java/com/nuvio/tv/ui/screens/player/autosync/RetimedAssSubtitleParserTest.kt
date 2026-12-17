@@ -3,6 +3,11 @@ package com.nuvio.tv.ui.screens.player.autosync
 import androidx.media3.common.util.Consumer
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
+import com.nuvio.tv.libass.media.AssHandler
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -71,5 +76,79 @@ class RetimedAssSubtitleParserTest {
         assertEquals(id, AutoSyncLibassSubtitles.libassTrackId(id, setOf("other", id)))
         assertEquals("1:$id", AutoSyncLibassSubtitles.libassTrackId(id, setOf("other", "1:$id")))
         assertEquals(id, AutoSyncLibassSubtitles.libassTrackId(id, emptySet()))
+    }
+
+    @Test
+    fun writeModeUsesExternalTrackWhenPreferredEvenBeforeInitialLoadCompletes() {
+        assertEquals(
+            LibassTrackWriteMode.EXTERNAL_TRACK,
+            selectLibassTrackWriteMode(preferExternalTrack = true, hasExternalTrack = false),
+        )
+        assertEquals(
+            LibassTrackWriteMode.EXTERNAL_TRACK,
+            selectLibassTrackWriteMode(preferExternalTrack = false, hasExternalTrack = true),
+        )
+        assertEquals(
+            LibassTrackWriteMode.REPLACE_TRACK,
+            selectLibassTrackWriteMode(preferExternalTrack = false, hasExternalTrack = false),
+        )
+    }
+
+    @Test
+    fun applyWritesExternalTrackWhenPreferredBeforeHandlerHasExternalTrack() = runBlocking {
+        val assHandler = mockk<AssHandler>(relaxed = true)
+        every { assHandler.hasExternalTrack() } returns false
+
+        AutoSyncLibassSubtitles.apply(
+            assHandler = assHandler,
+            trackId = "nuvio_addon_sub_1",
+            retimedText = String(retimed),
+            preferExternalTrack = true,
+        )
+
+        verify(exactly = 1) { assHandler.setExternalTrack(match { it.contentEquals(retimed) }) }
+        verify(exactly = 0) { assHandler.replaceTrack(any(), any()) }
+    }
+
+    @Test
+    fun applySkipsWriteWhenShouldCommitReturnsFalse() = runBlocking {
+        val assHandler = mockk<AssHandler>(relaxed = true)
+        every { assHandler.hasExternalTrack() } returns true
+
+        AutoSyncLibassSubtitles.apply(
+            assHandler = assHandler,
+            trackId = "nuvio_addon_sub_1",
+            retimedText = String(retimed),
+            preferExternalTrack = true,
+            shouldCommit = { false },
+        )
+
+        verify(exactly = 0) { assHandler.setExternalTrack(any()) }
+        verify(exactly = 0) { assHandler.replaceTrack(any(), any()) }
+    }
+
+    @Test
+    fun restoreOriginalWritesExternalTrackWhenPreferredAndHonorsShouldCommit() = runBlocking {
+        val assHandler = mockk<AssHandler>(relaxed = true)
+        every { assHandler.hasExternalTrack() } returns false
+
+        AutoSyncLibassSubtitles.restoreOriginal(
+            assHandler = assHandler,
+            trackId = "nuvio_addon_sub_1",
+            originalText = String(original),
+            preferExternalTrack = true,
+            shouldCommit = { false },
+        )
+        verify(exactly = 0) { assHandler.setExternalTrack(any()) }
+
+        AutoSyncLibassSubtitles.restoreOriginal(
+            assHandler = assHandler,
+            trackId = "nuvio_addon_sub_1",
+            originalText = String(original),
+            preferExternalTrack = true,
+            shouldCommit = { true },
+        )
+        verify(exactly = 1) { assHandler.setExternalTrack(match { it.contentEquals(original) }) }
+        verify(exactly = 0) { assHandler.replaceTrack(any(), any()) }
     }
 }

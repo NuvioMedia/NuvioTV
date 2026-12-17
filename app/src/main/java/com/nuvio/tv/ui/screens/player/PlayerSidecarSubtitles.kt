@@ -81,42 +81,75 @@ private fun PlayerRuntimeController.shouldKeepAssOnLibassMediaPath(): Boolean {
     return requestedUseLibassByUser || activePlayerUsesLibass
 }
 
+internal fun canRenderLibassExternalTrack(
+    hasAssHandler: Boolean,
+    libassRenderMode: com.nuvio.tv.data.local.LibassRenderMode,
+    hasActiveAssVideoEffect: Boolean,
+): Boolean {
+    if (!hasAssHandler) return false
+    return libassRenderMode == com.nuvio.tv.data.local.LibassRenderMode.OVERLAY || hasActiveAssVideoEffect
+}
+
 internal fun PlayerRuntimeController.canAttachAddonSubtitleViaLibass(subtitle: Subtitle): Boolean {
     if (PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) != MimeTypes.TEXT_SSA) return false
     if (!shouldKeepAssOnLibassMediaPath()) return false
-    return _exoPlayer?.getAssHandlerCompat() != null
+    return canRenderLibassExternalTrack(
+        hasAssHandler = _exoPlayer?.getAssHandlerCompat() != null,
+        libassRenderMode = _uiState.value.libassRenderMode,
+        hasActiveAssVideoEffect = activeAssVideoEffect != null,
+    )
+}
+
+internal fun PlayerRuntimeController.cancelLibassAddonSubtitleLoad() {
+    libassAddonSubtitleJob?.cancel()
+    libassAddonSubtitleJob = null
 }
 
 internal fun PlayerRuntimeController.startLibassAddonSubtitle(subtitle: Subtitle) {
-    val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return
+    val player = _exoPlayer ?: return
+    val assHandler = player.getAssHandlerCompat() ?: return
+    val subtitleKey = subtitle.url
     libassAddonSubtitleJob?.cancel()
-    libassAddonSubtitleJob = scope.launch {
+    activeLibassExternalSubtitleKey = subtitleKey
+    val loadJob = scope.launch(start = CoroutineStart.LAZY) {
+        val thisJob = coroutineContext[Job]
+        fun isCurrent() =
+            isActive &&
+                libassAddonSubtitleJob === thisJob &&
+                activeLibassExternalSubtitleKey == subtitleKey &&
+                _exoPlayer === player
         try {
             val rawBody = downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
+            if (!isCurrent()) return@launch
             val bytes = rawBody.toByteArray(Charsets.UTF_8)
             withContext(Dispatchers.Default) {
                 synchronized(assHandler) {
-                    if (isActive) assHandler.setExternalTrack(bytes)
+                    if (isCurrent()) assHandler.setExternalTrack(bytes)
                 }
             }
-            Log.d(
-                PlayerRuntimeController.TAG,
-                "Libass addon subtitle ready id=${subtitle.id} bytes=${bytes.size} (buffer preserved)"
-            )
+            if (isCurrent()) {
+                Log.d(
+                    PlayerRuntimeController.TAG,
+                    "Libass addon subtitle ready id=${subtitle.id} bytes=${bytes.size} (buffer preserved)"
+                )
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!isCurrent()) return@launch
             Log.w(
                 PlayerRuntimeController.TAG,
                 "Libass addon subtitle failed id=${subtitle.id}: ${e.message} (buffer preserved; no media reload)"
             )
         }
     }
+    libassAddonSubtitleJob = loadJob
+    loadJob.start()
 }
 
 internal fun PlayerRuntimeController.stopLibassAddonSubtitle() {
-    libassAddonSubtitleJob?.cancel()
-    libassAddonSubtitleJob = null
+    cancelLibassAddonSubtitleLoad()
+    activeLibassExternalSubtitleKey = null
     _exoPlayer?.getAssHandlerCompat()?.clearExternalTrack()
 }
 
@@ -138,12 +171,15 @@ internal fun PlayerRuntimeController.bindExoSubtitleView(subtitleView: SubtitleV
 internal fun PlayerRuntimeController.stopSidecarAddonSubtitle(
     clearView: Boolean = true,
     clearAutoSync: Boolean = true,
+    clearLibassExternalTrack: Boolean = true,
 ) {
     sidecarSubtitleJob?.cancel()
     sidecarSubtitleJob = null
     activeSidecarSubtitleKey = null
     activeSidecarGeneration = 0L
-    stopLibassAddonSubtitle()
+    if (clearLibassExternalTrack) {
+        stopLibassAddonSubtitle()
+    }
     if (clearAutoSync) {
         AutoSyncSyncedSubtitle.clear() // AutoSync hook
         AutoSyncLibassSubtitles.clear(_exoPlayer?.getAssHandlerCompat()) // AutoSync hook

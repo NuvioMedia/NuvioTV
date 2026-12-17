@@ -26,6 +26,21 @@ import kotlinx.coroutines.withContext
  * reload of the same stream) libass gets the synced copy instead of the original. It is forgotten
  * whenever the add-on sidecar state resets (another subtitle, a new stream).
  */
+internal enum class LibassTrackWriteMode {
+    EXTERNAL_TRACK,
+    REPLACE_TRACK,
+}
+
+internal fun selectLibassTrackWriteMode(
+    preferExternalTrack: Boolean,
+    hasExternalTrack: Boolean,
+): LibassTrackWriteMode =
+    if (preferExternalTrack || hasExternalTrack) {
+        LibassTrackWriteMode.EXTERNAL_TRACK
+    } else {
+        LibassTrackWriteMode.REPLACE_TRACK
+    }
+
 internal object AutoSyncLibassSubtitles {
     private val retimedByHandler =
         Collections.synchronizedMap(WeakHashMap<AssHandler, MutableMap<String, ByteArray>>())
@@ -63,7 +78,13 @@ internal object AutoSyncLibassSubtitles {
      * it, so the subtitle never disappears while a large file parses, and releases the old track.
      * It runs on AutoSync's background dispatcher, as Media3's loader parses the original.
      */
-    suspend fun apply(assHandler: AssHandler, trackId: String, retimedText: String) {
+    suspend fun apply(
+        assHandler: AssHandler,
+        trackId: String,
+        retimedText: String,
+        preferExternalTrack: Boolean = false,
+        shouldCommit: () -> Boolean = { true },
+    ) {
         val bytes = retimedText.toByteArray(Charsets.UTF_8)
         val libassTrackId = libassTrackId(trackId, trackIdsByHandler[assHandler].orEmpty())
         synchronized(retimedByHandler) {
@@ -74,7 +95,13 @@ internal object AutoSyncLibassSubtitles {
             .setSampleMimeType(MimeTypes.TEXT_SSA)
             .build()
         withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-            if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+            synchronized(assHandler) {
+                if (!shouldCommit()) return@withContext
+                when (selectLibassTrackWriteMode(preferExternalTrack, assHandler.hasExternalTrack())) {
+                    LibassTrackWriteMode.EXTERNAL_TRACK -> assHandler.setExternalTrack(bytes)
+                    LibassTrackWriteMode.REPLACE_TRACK -> assHandler.replaceTrack(format, bytes)
+                }
+            }
         }
     }
 
@@ -87,7 +114,13 @@ internal object AutoSyncLibassSubtitles {
             ?: knownIds.firstOrNull { it.endsWith(":$trackId") }
             ?: trackId
 
-    suspend fun restoreOriginal(assHandler: AssHandler, trackId: String, originalText: String) {
+    suspend fun restoreOriginal(
+        assHandler: AssHandler,
+        trackId: String,
+        originalText: String,
+        preferExternalTrack: Boolean = false,
+        shouldCommit: () -> Boolean = { true },
+    ) {
         val libassTrackId = libassTrackId(trackId, trackIdsByHandler[assHandler].orEmpty())
         synchronized(retimedByHandler) { retimedByHandler[assHandler]?.remove(libassTrackId) }
         val format = Format.Builder()
@@ -96,7 +129,13 @@ internal object AutoSyncLibassSubtitles {
             .build()
         val bytes = originalText.toByteArray(Charsets.UTF_8)
         withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-            if (assHandler.hasExternalTrack()) assHandler.setExternalTrack(bytes) else assHandler.replaceTrack(format, bytes)
+            synchronized(assHandler) {
+                if (!shouldCommit()) return@withContext
+                when (selectLibassTrackWriteMode(preferExternalTrack, assHandler.hasExternalTrack())) {
+                    LibassTrackWriteMode.EXTERNAL_TRACK -> assHandler.setExternalTrack(bytes)
+                    LibassTrackWriteMode.REPLACE_TRACK -> assHandler.replaceTrack(format, bytes)
+                }
+            }
         }
     }
 
