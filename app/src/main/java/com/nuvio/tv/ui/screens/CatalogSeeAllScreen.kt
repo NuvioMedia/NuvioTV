@@ -87,14 +87,16 @@ fun CatalogSeeAllScreen(
     val posterOptionsController = searchViewModel?.posterOptions ?: posterOptionsViewModel.controller
     val uiState by viewModel.uiState.collectAsState()
     val fullCatalogRows by viewModel.fullCatalogRows.collectAsState()
-    val computedHeightDp = (uiState.posterCardWidthDp * 1.5f).roundToInt()
-    val posterCardStyle = PosterCardStyle(
-        width = uiState.posterCardWidthDp.dp,
-        height = computedHeightDp.dp,
-        cornerRadius = uiState.posterCardCornerRadiusDp.dp,
-        focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
-        focusedScale = PosterCardDefaults.Style.focusedScale
-    )
+    val posterCardStyle = remember(uiState.posterCardWidthDp, uiState.posterCardCornerRadiusDp) {
+        val computedHeightDp = (uiState.posterCardWidthDp * 1.5f).roundToInt()
+        PosterCardStyle(
+            width = uiState.posterCardWidthDp.dp,
+            height = computedHeightDp.dp,
+            cornerRadius = uiState.posterCardCornerRadiusDp.dp,
+            focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
+            focusedScale = PosterCardDefaults.Style.focusedScale
+        )
+    }
 
     BackHandler { onBackPress() }
 
@@ -106,11 +108,12 @@ fun CatalogSeeAllScreen(
     val searchUiState = searchViewModel?.uiState?.collectAsState()
     val searchWatchedMovieIds = searchViewModel?.watchedMovieIds?.collectAsState()
     val searchWatchedSeriesIds = searchViewModel?.watchedSeriesIds?.collectAsState()
-    val searchCatalogRow = searchUiState?.value?.catalogRows?.find {
-        it.legacyKey() == catalogKey
+    val searchCatalogRows = searchUiState?.value?.catalogRows
+    val searchCatalogRow = remember(searchCatalogRows, catalogKey) {
+        searchCatalogRows?.find { it.legacyKey() == catalogKey }
     }
-    val homeCatalogRow = fullCatalogRows.find {
-        it.legacyKey() == catalogKey
+    val homeCatalogRow = remember(fullCatalogRows, catalogKey) {
+        fullCatalogRows.find { it.legacyKey() == catalogKey }
     }
     val serverRow = serverCatalog?.row?.collectAsState()
     val serverFailed = serverCatalog?.failed?.collectAsState()
@@ -130,14 +133,15 @@ fun CatalogSeeAllScreen(
     val restoreFocusRequester = remember { FocusRequester() }
     // Persist the focused catalog item by stable id (not grid index) so return-from-Details
     // can re-focus the same poster even if the row reloads or the first cell steals focus.
-    var focusedItemKey by rememberSaveable(catalogKey) { mutableStateOf<String?>(null) }
+    val focusedItemKeyState = rememberSaveable(catalogKey) { mutableStateOf<String?>(null) }
     var shouldRestoreFocus by rememberSaveable(catalogKey) { mutableStateOf(true) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val focusedItemIndex = remember(catalogRow?.items, focusedItemKey) {
+    val restoreTargetIndex = remember(shouldRestoreFocus, catalogRow?.items) {
+        if (!shouldRestoreFocus) return@remember -1
         val items = catalogRow?.items.orEmpty()
-        if (items.isEmpty()) return@remember 0
-        val key = focusedItemKey
+        if (items.isEmpty()) return@remember -1
+        val key = focusedItemKeyState.value
         if (key.isNullOrBlank()) return@remember 0
         items.indexOfFirst { catalogItemFocusKey(it) == key }.takeIf { it >= 0 } ?: 0
     }
@@ -182,12 +186,12 @@ fun CatalogSeeAllScreen(
         }
     }
 
-    LaunchedEffect(shouldRestoreFocus, catalogRow?.items?.size, focusedItemKey) {
-        if (!shouldRestoreFocus) return@LaunchedEffect
+    LaunchedEffect(shouldRestoreFocus, catalogRow?.items?.size, restoreTargetIndex) {
+        if (!shouldRestoreFocus || restoreTargetIndex < 0) return@LaunchedEffect
         val items = catalogRow?.items.orEmpty()
         if (items.isEmpty()) return@LaunchedEffect
 
-        val targetIndex = focusedItemIndex.coerceIn(0, items.lastIndex)
+        val targetIndex = restoreTargetIndex.coerceIn(0, items.lastIndex)
         val isTargetVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
         if (!isTargetVisible) {
             gridState.animateScrollToItem(targetIndex)
@@ -271,20 +275,21 @@ fun CatalogSeeAllScreen(
                             posterCardStyle = posterCardStyle,
                             showLabel = uiState.posterLabelsEnabled,
                             isWatched = isWatched,
-                            focusRequester = if (index == focusedItemIndex) restoreFocusRequester else null,
+                            focusRequester = if (shouldRestoreFocus && index == restoreTargetIndex) restoreFocusRequester else null,
                             onFocused = {
                                 // While restoring after Details/resume, ignore transient focus on the
                                 // first/leftmost cell so it cannot overwrite the saved poster key.
+                                val currentFocusedKey = focusedItemKeyState.value
                                 if (shouldRestoreFocus &&
-                                    focusedItemKey != null &&
-                                    itemFocusKey != focusedItemKey
+                                    currentFocusedKey != null &&
+                                    itemFocusKey != currentFocusedKey
                                 ) {
                                     return@GridContentCard
                                 }
-                                focusedItemKey = itemFocusKey
+                                focusedItemKeyState.value = itemFocusKey
                             },
                             onClick = {
-                                focusedItemKey = itemFocusKey
+                                focusedItemKeyState.value = itemFocusKey
                                 onNavigateToDetail(
                                     item.id,
                                     item.apiType,
@@ -292,7 +297,7 @@ fun CatalogSeeAllScreen(
                                 )
                             },
                             onLongPress = {
-                                focusedItemKey = itemFocusKey
+                                focusedItemKeyState.value = itemFocusKey
                                 posterOptionsController.show(item, catalogRow.addonBaseUrl)
                             }
                         )
