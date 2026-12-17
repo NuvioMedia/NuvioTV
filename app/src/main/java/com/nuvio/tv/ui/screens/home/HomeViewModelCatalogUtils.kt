@@ -212,6 +212,42 @@ internal inline fun HomeViewModel.updateIndexedCatalogItem(
     }
 }
 
+/**
+ * Updates the first match for each ID in its indexed rows, just like [updateIndexedCatalogItem].
+ * Each changed row gets one private list copy, published only after the batch is complete.
+ *
+ * [transform] must preserve item IDs and leave the catalog index untouched.
+ */
+internal inline fun <T : Any> HomeViewModel.updateIndexedCatalogItems(
+    updates: Map<String, T>,
+    transform: (MetaPreview, T) -> MetaPreview
+): Boolean {
+    if (updates.isEmpty()) return false
+
+    return synchronized(catalogStateLock) {
+        val changedRows = mutableMapOf<String, MutableList<MetaPreview>>()
+        for ((itemId, value) in updates) {
+            for (key in catalogItemKeyIndex[itemId] ?: continue) {
+                val row = catalogsMap[key] ?: continue
+                val index = row.items.indexOfFirst { it.id == itemId }
+                if (index < 0) continue
+
+                val item = row.items[index]
+                val updatedItem = transform(item, value)
+                if (updatedItem == item) continue
+
+                changedRows.getOrPut(key) { row.items.toMutableList() }[index] = updatedItem
+            }
+        }
+
+        for ((key, items) in changedRows) {
+            catalogsMap[key] = catalogsMap.getValue(key).copy(items = items)
+            truncatedRowCache.remove(key)
+        }
+        changedRows.isNotEmpty()
+    }
+}
+
 internal fun HomeViewModel.getTruncatedRowCacheEntry(key: String): HomeViewModel.TruncatedRowCacheEntry? = synchronized(catalogStateLock) {
     truncatedRowCache[key]
 }

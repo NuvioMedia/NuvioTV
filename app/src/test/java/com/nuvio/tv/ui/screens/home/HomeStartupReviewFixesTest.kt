@@ -674,6 +674,111 @@ class HomeStartupReviewFixesTest {
     }
 
     @Test
+    fun `indexed ratings update shared items across rows and preserves first duplicate`() =
+        runHomeTest {
+            val shared = testItem("tt-shared")
+            val rowA = testRow("addon1", "cat1", items = listOf(shared, shared.copy(name = "Duplicate")))
+            val rowB = testRow("addon1", "cat2", items = listOf(testItem("other"), shared))
+            val viewModel = newViewModel()
+            viewModel.replaceCatalogRow("row-a", rowA)
+            viewModel.replaceCatalogRow("row-b", rowB)
+
+            val changed = viewModel.updateIndexedCatalogItems(mapOf(shared.id to "Updated")) { item, name ->
+                item.copy(name = name)
+            }
+
+            assertTrue(changed)
+            assertEquals("Updated", viewModel.readCatalogRow("row-a")!!.items[0].name)
+            assertEquals("Duplicate", viewModel.readCatalogRow("row-a")!!.items[1].name)
+            assertEquals("Updated", viewModel.readCatalogRow("row-b")!!.items[1].name)
+        }
+
+    @Test
+    fun `MDBList updates keep indexed and displayed rows in sync across the batch threshold`() = runHomeTest {
+        val items = (1..11).map { testItem("tt$it") }
+        val row = testRow("addon1", "cat1", items = items)
+        for (size in listOf(1, 9, 10)) {
+            val viewModel = newViewModel()
+            viewModel.replaceCatalogRow("row-a", row)
+            viewModel._uiState.update { it.copy(catalogRows = listOf(row)) }
+            val ratings = (1..size).associate { "tt$it" to MDBListRatings(imdb = 6.0 + it / 10.0) }
+
+            viewModel.updateCatalogItemsMdbListRatingsBatch(ratings)
+
+            val indexed = viewModel.readCatalogRow("row-a")!!
+            assertEquals(items.map { ratings[it.id] }, indexed.items.map { it.mdbListRatings })
+            assertEquals(indexed, viewModel._uiState.value.catalogRows.single())
+        }
+    }
+
+    @Test
+    fun `MDBList batch invalidates only the changed row when another row already matches`() = runHomeTest {
+        val viewModel = newViewModel()
+        val rating = MDBListRatings(imdb = 7.5)
+        val items = (1..10).map { testItem("tt$it") }
+        val rowA = testRow("addon1", "cat1", items.take(5))
+        val rowB = testRow("addon1", "cat2", items.drop(5).map {
+            it.copy(
+                imdbRating = 7.5f,
+                mdbListRatings = rating,
+                mdbListRatingOrder = viewModel.currentMdbListSettings.ratingOrder
+            )
+        })
+        val cachedB = HomeViewModel.TruncatedRowCacheEntry(rowB, rowB)
+        viewModel.replaceCatalogRow("row-a", rowA)
+        viewModel.replaceCatalogRow("row-b", rowB)
+        viewModel.putTruncatedRowCacheEntry("row-a", HomeViewModel.TruncatedRowCacheEntry(rowA, rowA))
+        viewModel.putTruncatedRowCacheEntry("row-b", cachedB)
+
+        viewModel.updateCatalogItemsMdbListRatingsBatch(items.associate { it.id to rating })
+
+        assertEquals(List(5) { rating }, viewModel.readCatalogRow("row-a")!!.items.map { it.mdbListRatings })
+        assertNull(viewModel.getTruncatedRowCacheEntry("row-a"))
+        assertTrue(viewModel.readCatalogRow("row-b") === rowB)
+        assertTrue(viewModel.getTruncatedRowCacheEntry("row-b") === cachedB)
+    }
+
+    @Test
+    fun `indexed ratings update leaves cached rows untouched when transforms return the same item`() =
+        runHomeTest {
+            val item = testItem("tt-unchanged")
+            val row = testRow("addon1", "cat1", items = listOf(item))
+            val viewModel = newViewModel()
+            viewModel.replaceCatalogRow("row-a", row)
+            val cached = HomeViewModel.TruncatedRowCacheEntry(row, row)
+            viewModel.putTruncatedRowCacheEntry("row-a", cached)
+
+            val changed = viewModel.updateIndexedCatalogItems(mapOf(item.id to Unit)) { current, _ -> current }
+
+            assertFalse(changed)
+            assertTrue(viewModel.getTruncatedRowCacheEntry("row-a") === cached)
+            assertTrue(viewModel.readCatalogRow("row-a") === row)
+        }
+
+    @Test
+    fun `indexed ratings update invalidates changed row caches`() = runHomeTest {
+        val item = testItem("tt-cache")
+        val rowA = testRow("addon1", "cat1", items = listOf(item))
+        val rowB = testRow("addon1", "cat2", items = listOf(item.copy(name = "Other"), item))
+        val viewModel = newViewModel()
+        viewModel.replaceCatalogRow("row-a", rowA)
+        viewModel.replaceCatalogRow("row-b", rowB)
+        viewModel.putTruncatedRowCacheEntry("row-a", HomeViewModel.TruncatedRowCacheEntry(rowA, rowA))
+        viewModel.putTruncatedRowCacheEntry("row-b", HomeViewModel.TruncatedRowCacheEntry(rowB, rowB))
+
+        val changed = viewModel.updateIndexedCatalogItems(mapOf(item.id to Unit)) { current, _ ->
+            current.copy(description = "changed")
+        }
+
+        assertTrue(changed)
+        assertNull(viewModel.getTruncatedRowCacheEntry("row-a"))
+        assertNull(viewModel.getTruncatedRowCacheEntry("row-b"))
+        assertEquals("changed", viewModel.readCatalogRow("row-a")!!.items.single().description)
+        assertEquals("changed", viewModel.readCatalogRow("row-b")!!.items[0].description)
+        assertEquals("Desc", viewModel.readCatalogRow("row-b")!!.items[1].description)
+    }
+
+    @Test
     fun `MDBList row-focus prefetch covers the focused and next row in Classic and Grid`() = runBlocking {
         val requestedIds = Collections.synchronizedList(mutableListOf<String>())
         val mdbListRepository = mockk<MDBListRepository>(relaxed = true) {

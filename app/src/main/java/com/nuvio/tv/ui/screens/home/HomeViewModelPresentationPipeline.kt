@@ -979,8 +979,13 @@ internal fun HomeViewModel.updateCatalogItemsMdbListRatingsBatch(
             imdbRating = ratings.imdb?.toFloat() ?: currentItem.imdbRating
         )
 
-    ratingsByItemId.forEach { (itemId, ratings) ->
-        updateIndexedCatalogItem(itemId) { mergeItem(it, ratings) }
+    // Avoid allocating a map of changed rows for small batches.
+    if (ratingsByItemId.size < 10) {
+        ratingsByItemId.forEach { (itemId, ratings) ->
+            updateIndexedCatalogItem(itemId) { mergeItem(it, ratings) }
+        }
+    } else {
+        updateIndexedCatalogItems(ratingsByItemId, ::mergeItem)
     }
 
     _uiState.update { state ->
