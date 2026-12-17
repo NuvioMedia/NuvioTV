@@ -1,5 +1,7 @@
 package com.nuvio.tv.domain.model
 
+import java.util.Locale
+
 private const val DEFAULT_SKIP_STEP = 100
 
 /**
@@ -27,14 +29,14 @@ fun CatalogDescriptor.supportsExtra(name: String): Boolean {
  */
 fun CatalogDescriptor.requiredExtraDefaults(): Map<String, String> {
     val requiredNames = (extra.filter { it.isRequired }.map { it.name } + extraRequired)
-        .map { it.trim().lowercase() }
+        .map { it.trim().lowercase(Locale.ROOT) }
         .filter { it.isNotEmpty() && it != "search" && it != "skip" }
         .toSet()
     if (requiredNames.isEmpty()) return emptyMap()
     return extra
-        .filter { it.name.trim().lowercase() in requiredNames && !it.defaultValue.isNullOrBlank() }
+        .filter { it.name.trim().lowercase(Locale.ROOT) in requiredNames && !it.defaultValue.isNullOrBlank() }
         .sortedByDescending { it.isRequired }
-        .distinctBy { it.name.trim().lowercase() }
+        .distinctBy { it.name.trim().lowercase(Locale.ROOT) }
         .associate { it.name.trim() to it.defaultValue!! }
 }
 

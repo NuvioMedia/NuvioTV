@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class CatalogDescriptorExtensionsTest {
 
@@ -59,6 +60,47 @@ class CatalogDescriptorExtensionsTest {
                 extraRequired = listOf("skip")
             ).requiredExtraDefaults()
         )
+    }
+
+    @Test
+    fun `every required extra needs a default Home can send`() {
+        val partial = descriptor(
+            extra = listOf(
+                CatalogExtra(name = "genre", isRequired = true, defaultValue = "Action"),
+                CatalogExtra(name = "year", isRequired = true)
+            )
+        )
+        assertTrue(partial.hasRequiredExtraWithoutDefault())
+        assertFalse(partial.isHomeRequestEligible())
+
+        val requiredSkip = descriptor(
+            extra = listOf(CatalogExtra(name = "skip", isRequired = true, defaultValue = "0"))
+        )
+        assertTrue(requiredSkip.hasRequiredExtraWithoutDefault())
+        assertFalse(requiredSkip.isHomeRequestEligible())
+    }
+
+    @Test
+    fun `required extra matching does not depend on the device locale`() {
+        val previous = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+        try {
+            val catalog = descriptor(
+                extra = listOf(CatalogExtra(name = "filterid", defaultValue = "popular")),
+                extraRequired = listOf("FILTERID")
+            )
+            assertEquals(mapOf("filterid" to "popular"), catalog.requiredExtraDefaults())
+            assertTrue(catalog.isHomeRequestEligible())
+            assertEquals(
+                emptyMap<String, String>(),
+                descriptor(
+                    extra = listOf(CatalogExtra(name = "skip", defaultValue = "0")),
+                    extraRequired = listOf("SKIP")
+                ).requiredExtraDefaults()
+            )
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
