@@ -157,19 +157,6 @@ class ProfileDataStoreFactory @Inject constructor(
         } else {
             emptyList()
         }
-        // Ensure the datastore directory exists — prevents ENOENT on first read
-        // when a profile-scoped file hasn't been created yet.
-        val dataStoreDir = File(context.filesDir, "datastore")
-        if (!dataStoreDir.exists()) {
-            dataStoreDir.mkdirs()
-        }
-        // DataStore 1.1.x (okio-based) can throw FileNotFoundException if the file
-        // doesn't exist yet and a race condition occurs. Pre-create an empty file
-        // to avoid this edge case (DataStore will overwrite on first write).
-        val targetFile = File(dataStoreDir, "$fileName.preferences_pb")
-        if (!targetFile.exists()) {
-            try { targetFile.createNewFile() } catch (_: Exception) { }
-        }
         val store = PreferenceDataStoreFactory.create(
             corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { ex ->
                 Log.e("ProfileDataStoreFactory", "DataStore corrupted ($fileName): ${ex.message} — attempting shadow copy recovery")
@@ -187,12 +174,27 @@ class ProfileDataStoreFactory @Inject constructor(
             },
             scope = scope,
             migrations = migrations,
-            produceFile = { context.preferencesDataStoreFile(fileName) }
+            produceFile = {
+                // Ensure the datastore directory and target file exist on DataStore's IO
+                // dispatcher rather than blocking the caller thread during factory.get().
+                // DataStore 1.1.x (okio-based) can throw FileNotFoundException if the file
+                // doesn't exist yet and a race condition occurs.
+                val targetFile = context.preferencesDataStoreFile(fileName)
+                targetFile.parentFile?.let { dir ->
+                    if (!dir.exists()) {
+                        dir.mkdirs()
+                    }
+                }
+                if (!targetFile.exists()) {
+                    try { targetFile.createNewFile() } catch (_: Exception) { }
+                }
+                targetFile
+            }
         )
 
         // Wrap store to persist a shadow copy after each successful read.
-        // The shadow copy is written once on first data emission (app start),
-        // ensuring a consistent backup exists before any corruption can occur.
+        // The shadow copy is synced on first data emission (app start) if missing
+        // or stale, ensuring a consistent backup exists before any corruption can occur.
         val wrappedStore = ShadowCopyDataStore(store, fileName, scope, this)
 
         val scoped = ScopedDataStore(wrappedStore, scope, job)
@@ -200,13 +202,16 @@ class ProfileDataStoreFactory @Inject constructor(
         return scoped
     }
 
-    internal fun writeShadowCopy(fileName: String, preferences: Preferences) {
-        val sourceFile = File(File(context.filesDir, "datastore"), "$fileName.preferences_pb")
-        val backupFile = File(File(context.filesDir, "datastore"), "$fileName.preferences_pb.bak")
+    internal fun writeShadowCopy(
+        fileName: String,
+        preferences: Preferences,
+        skipIfUpToDate: Boolean = false
+    ) {
+        val dataStoreDir = File(context.filesDir, "datastore")
+        val sourceFile = File(dataStoreDir, "$fileName.preferences_pb")
+        val backupFile = File(dataStoreDir, "$fileName.preferences_pb.bak")
         try {
-            if (sourceFile.exists() && sourceFile.length() > 0) {
-                sourceFile.copyTo(backupFile, overwrite = true)
-            }
+            syncShadowCopy(sourceFile, backupFile, skipIfUpToDate = skipIfUpToDate)
         } catch (e: Exception) {
             Log.w("ProfileDataStoreFactory", "Failed to write shadow copy for $fileName: ${e.message}")
         }
@@ -232,6 +237,43 @@ class ProfileDataStoreFactory @Inject constructor(
 }
 
 
+internal fun syncShadowCopy(
+    sourceFile: File,
+    backupFile: File,
+    skipIfUpToDate: Boolean
+): Boolean {
+    if (!sourceFile.exists()) return false
+    val sourceLength = sourceFile.length()
+    if (sourceLength <= 0L) return false
+    val sourceLastModified = sourceFile.lastModified()
+    if (skipIfUpToDate &&
+        sourceLastModified > 0L &&
+        backupFile.exists() &&
+        backupFile.length() == sourceLength &&
+        backupFile.lastModified() == sourceLastModified
+    ) {
+        return false
+    }
+    val tempFile = File(backupFile.parentFile, "${backupFile.name}.tmp")
+    try {
+        sourceFile.copyTo(tempFile, overwrite = true)
+        if (sourceLastModified > 0L) {
+            tempFile.setLastModified(sourceLastModified)
+        }
+        if (!tempFile.renameTo(backupFile)) {
+            sourceFile.copyTo(backupFile, overwrite = true)
+            tempFile.delete()
+            if (sourceLastModified > 0L) {
+                backupFile.setLastModified(sourceLastModified)
+            }
+        }
+        return true
+    } catch (e: Exception) {
+        tempFile.delete()
+        throw e
+    }
+}
+
 /**
  * Thin wrapper around a DataStore that writes a shadow copy of the underlying
  * preferences file after the first successful read and after each edit.
@@ -247,6 +289,7 @@ private class ShadowCopyDataStore(
     @Volatile
     private var shadowWritten = false
     private val shadowCopyInFlight = AtomicBoolean(false)
+    private val shadowWriteLock = Any()
 
     override val data: kotlinx.coroutines.flow.Flow<Preferences>
         get() = delegate.data.also {
@@ -255,7 +298,9 @@ private class ShadowCopyDataStore(
                     try {
                         val prefs = delegate.data.first()
                         if (prefs != emptyPreferences()) {
-                            factory.writeShadowCopy(fileName, prefs)
+                            synchronized(shadowWriteLock) {
+                                factory.writeShadowCopy(fileName, prefs, skipIfUpToDate = true)
+                            }
                             shadowWritten = true
                         }
                     } catch (_: Exception) {
@@ -272,7 +317,9 @@ private class ShadowCopyDataStore(
         val result = delegate.updateData(transform)
         scope.launch(Dispatchers.IO) {
             try {
-                factory.writeShadowCopy(fileName, result)
+                synchronized(shadowWriteLock) {
+                    factory.writeShadowCopy(fileName, result, skipIfUpToDate = false)
+                }
                 shadowWritten = true
             } catch (_: Exception) { }
         }
