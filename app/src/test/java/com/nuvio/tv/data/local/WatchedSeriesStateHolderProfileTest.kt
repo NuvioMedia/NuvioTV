@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 
@@ -103,6 +104,68 @@ class WatchedSeriesStateHolderProfileTest {
         assertEquals(setOf("tt_p2"), holder.fullyWatchedSeriesIds.value)
         assertFalse(holder.hasBeenValidated("tt_new"))
         assertEquals(setOf("tt_p2"), factory.get(2, "watched_series_cache").data.first()[idsKey])
+    }
+
+    @Test
+    fun `validation refreshes the exact stored deadline without changing ids only when requested`() = runTest(dispatcher) {
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_details"), mapOf("tt_target" to 1L)))
+        stores[1] = store
+        holder.loadFromDisk(1)
+        val deadlines = mapOf("tt_target" to Long.MAX_VALUE)
+        holder.updateIdsWithValidation(setOf("tt_target"), 1, deadlines) { it }
+        runCurrent()
+        assertFalse(holder.isSeriesValidationFresh("tt_target"))
+        assertEquals(0, store.updates)
+
+        holder.updateIdsWithValidation(setOf("tt_target"), 1, deadlines, forceValidation = true) { it }
+        runCurrent()
+        assertEquals(setOf("tt_details"), holder.fullyWatchedSeriesIds.value)
+        assertTrue(holder.isSeriesValidationFresh("tt_target"))
+        assertEquals(setOf("tt_details"), store.value[WATCHED_SERIES_IDS_KEY])
+        assertEquals(com.google.gson.Gson().toJson(deadlines), store.value[WATCHED_SERIES_REVALIDATE_KEY])
+    }
+
+    @Test
+    fun `a successful mark invalidates only its aliases' permanent deadlines during a disk read`() = runTest(dispatcher) {
+        val deadlines = setOf("tt_a", "tt_x", "tmdb:123").associateWith { Long.MAX_VALUE }
+        val store = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_a"), deadlines), holdFirstRead = true)
+        stores[1] = store
+        val read = launch { holder.loadFromDisk(1) }
+        runCurrent()
+        val toggle = checkNotNull(holder.beginSeriesToggle("tmdb:123", watched = true))
+        assertTrue(holder.includeCanonicalId(toggle, "tt_x"))
+        assertNull(holder.beginSeriesToggle("tt_x", watched = false))
+        holder.finishSeriesToggle(toggle, succeeded = true)
+        store.releaseFirstRead()
+        read.join()
+        runCurrent()
+
+        assertEquals(deadlines.keys, holder.fullyWatchedSeriesIds.value)
+        assertEquals(deadlines.keys, store.value[WATCHED_SERIES_IDS_KEY])
+        assertFalse(holder.hasBeenValidated("tt_x"))
+        assertFalse(holder.hasBeenValidated("tmdb:123"))
+        assertTrue(holder.isSeriesValidationFresh("tt_a"))
+        assertEquals(com.google.gson.Gson().toJson(mapOf("tt_a" to Long.MAX_VALUE)), store.value[WATCHED_SERIES_REVALIDATE_KEY])
+    }
+
+    @Test
+    fun `a click just after a switch belongs to the new profile before its follower runs`() = runTest(dispatcher) {
+        val first = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_a")))
+        val second = HookedPreferencesStore(savedWatchedPrefs(setOf("tt_b")))
+        stores[1] = first
+        stores[2] = second
+        holder.loadFromDisk(1)
+        activeProfileFlow.value = 2
+        val mark = checkNotNull(holder.beginSeriesToggle("tt_x", watched = true))
+        assertEquals(2, mark.profileId)
+        assertEquals(setOf("tt_x"), holder.fullyWatchedSeriesIds.value)
+        holder.loadFromDisk(2)
+        assertEquals(setOf("tt_b"), holder.confirmedSeriesIds.value)
+        assertEquals(setOf("tt_b", "tt_x"), holder.fullyWatchedSeriesIds.value)
+        holder.finishSeriesToggle(mark, succeeded = true)
+        runCurrent()
+        assertEquals(setOf("tt_a"), first.value[WATCHED_SERIES_IDS_KEY])
+        assertEquals(setOf("tt_b", "tt_x"), second.value[WATCHED_SERIES_IDS_KEY])
     }
 
     @Test

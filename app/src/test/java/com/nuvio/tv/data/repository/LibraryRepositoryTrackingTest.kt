@@ -250,7 +250,7 @@ class LibraryRepositoryTrackingTest {
             addonEventDispatcher = mockk(relaxed = true),
             watchProgressPreferences = mockk { every { observeAllProgress(1) } returns flowOf(progress) },
             watchedItemsPreferences = mockk { coEvery { getAllItems(1) } returns emptyList() },
-            watchedSeriesStateHolder = mockk { every { fullyWatchedSeriesIds } returns MutableStateFlow(emptySet()) }
+            watchedSeriesStateHolder = mockk { every { confirmedSeriesIds } returns MutableStateFlow(emptySet()) }
         )
     }
 
