@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -75,6 +76,7 @@ fun PosterListPickerDialog(
     val sourceRequesters = remember(sources) { sources.associate { (sourceId, _) -> sourceId to FocusRequester() } }
     val firstItemRequester = remember { FocusRequester() }
     val listFocusRequester = remember { FocusRequester() }
+    val saveRequester = remember { FocusRequester() }
     val initialFocusRequester = if (isSplit) sourceRequesters.getValue(initialSourceId) else firstItemRequester
 
     LaunchedEffect(initialFocusRequester) {
@@ -135,7 +137,8 @@ fun PosterListPickerDialog(
                         .weight(1f)
                         .focusRequester(listFocusRequester)
                         .focusRestorer(firstItemRequester),
-                    firstItemModifier = Modifier.focusRequester(firstItemRequester)
+                    firstItemModifier = Modifier.focusRequester(firstItemRequester),
+                    endRequester = saveRequester
                 )
             }
         } else {
@@ -148,7 +151,8 @@ fun PosterListPickerDialog(
                     .fillMaxWidth()
                     .heightIn(max = 300.dp)
                     .weight(1f, fill = false),
-                firstItemModifier = Modifier.focusRequester(firstItemRequester)
+                firstItemModifier = Modifier.focusRequester(firstItemRequester),
+                endRequester = saveRequester
             )
         }
 
@@ -158,6 +162,7 @@ fun PosterListPickerDialog(
             Button(
                 onClick = onSave,
                 enabled = !isPending,
+                modifier = Modifier.focusRequester(saveRequester),
                 colors = ButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
@@ -225,7 +230,8 @@ private fun ListOptions(
     isPending: Boolean,
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
-    firstItemModifier: Modifier = Modifier
+    firstItemModifier: Modifier = Modifier,
+    endRequester: FocusRequester = FocusRequester.Default
 ) {
     LazyColumn(
         modifier = modifier,
@@ -238,6 +244,7 @@ private fun ListOptions(
                 enabled = !isPending,
                 modifier = (if (tab.key == tabs.firstOrNull()?.key) firstItemModifier else Modifier)
                     .fillMaxWidth()
+                    .focusProperties { end = endRequester }
                     .semantics {
                         role = Role.Checkbox
                         toggleableState = if (isChecked) ToggleableState.On else ToggleableState.Off
