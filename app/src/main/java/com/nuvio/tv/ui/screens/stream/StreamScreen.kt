@@ -40,7 +40,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
@@ -1263,14 +1265,14 @@ private fun StreamsList(
     }
 
     // Load more streams when scrolling near the bottom of the current page.
-    val lastVisibleIndex = remember(streamListState) {
-        androidx.compose.runtime.derivedStateOf {
+    val currentOnExpandStreams by rememberUpdatedState(onExpandStreams)
+    LaunchedEffect(streamListState, streams.size) {
+        snapshotFlow {
             streamListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        }
-    }
-    LaunchedEffect(lastVisibleIndex.value, streams.size) {
-        if (lastVisibleIndex.value >= streams.size - 20) {
-            onExpandStreams()
+        }.collect { lastVisibleIndex ->
+            if (lastVisibleIndex >= streams.size - 20) {
+                currentOnExpandStreams()
+            }
         }
     }
 

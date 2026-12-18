@@ -175,12 +175,16 @@ private fun PauseMetadataView(
             if (!logo.isNullOrBlank()) {
                 var logoFailed by remember(logo) { mutableStateOf(false) }
                 if (!logoFailed) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
+                    val context = LocalContext.current
+                    val logoRequest = remember(context, logo) {
+                        ImageRequest.Builder(context)
                             .data(logo)
                             .memoryCacheKey(logo)
                             .crossfade(true)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = logoRequest,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.BottomStart,
@@ -331,11 +335,15 @@ private fun CastDetailView(
             verticalAlignment = Alignment.Top
         ) {
             if (!member.photo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val photoRequest = remember(context, member.photo) {
+                    ImageRequest.Builder(context)
                         .data(member.photo)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = photoRequest,
                     contentDescription = member.name,
                     modifier = Modifier
                         .size(width = 160.dp, height = 240.dp)
