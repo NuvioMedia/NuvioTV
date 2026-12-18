@@ -213,7 +213,9 @@
 <string name="episodes_season_actions">Azioni stagione</string>
 
 <string name="detail_added_to_library">Aggiunto alla libreria</string>
+<string name="cd_in_library">Nella libreria</string>
 <string name="detail_removed_from_library">Rimosso dalla libreria</string>
+<string name="library_added_to_status">Aggiunto a %1$s</string>
 <string name="detail_episode_marked_watched">Episodio segnato come visto</string>
 <string name="detail_episode_marked_unwatched">Episodio segnato come non visto</string>
 <string name="detail_lists_updated">Liste aggiornate</string>
@@ -432,6 +434,9 @@
 <string name="settings_layout">Aspetto</string>
 <string name="settings_content_discovery">Contenuti e scoperta</string>
 <string name="settings_content_discovery_subtitle">Add-on, plugin, cataloghi e sorgenti di scoperta</string>
+<string name="settings_content_discovery_addons_list_subtitle">Installa, rimuovi e ordina i tuoi addon</string>
+<string name="settings_content_discovery_section_sources">Sorgenti</string>
+<string name="settings_content_discovery_section_home">Home</string>
 <string name="settings_content_discovery_plugins_subtitle">Gestisci repository e provider di stream</string>
 <string name="settings_plugins">Plugin</string>
 <string name="settings_plugins_subtitle">Repository e provider</string>
@@ -741,6 +746,7 @@
 <string name="audio_trailer_section">Trailer</string>
 <string name="audio_autoplay_trailers">Riproduzione automatica trailer</string>
 <string name="audio_autoplay_trailers_sub">Riproduci automaticamente i trailer nella schermata dei dettagli dopo un periodo di inattività</string>
+<string name="audio_autoplay_trailers_sub_direct_only">Riproduci automaticamente i trailer nelle schermate dei dettagli e di fine riproduzione. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="audio_trailer_delay">Ritardo trailer</string>
 <string name="audio_section">Audio</string>
 <string name="audio_lang_default">Predefinito (file multimediale)</string>
@@ -926,6 +932,8 @@
 <string name="layout_section_content_desc">Controlla cosa appare nella home e nella ricerca.</string>
 <string name="layout_collapse_sidebar">Riduci barra laterale</string>
 <string name="layout_collapse_sidebar_sub">Nascondi la barra laterale per impostazione predefinita; mostrala quando è a fuoco.</string>
+<string name="layout_hide_calendar">Nascondi Calendario</string>
+<string name="layout_hide_calendar_sub">Rimuovi il Calendario dalla barra laterale.</string>
 <string name="layout_modern_sidebar">Barra laterale Moderna</string>
 <string name="layout_modern_sidebar_sub">Abilita la navigazione con barra laterale fluttuante.</string>
 <string name="layout_modern_sidebar_blur">Sfocatura barra laterale Moderna</string>
@@ -990,6 +998,8 @@
 <string name="layout_next_up_furthest_episode_sub">Mostra l\'episodio successivo basandosi su quello più avanti nella visione. Disattiva per i rewatch per usare invece l\'episodio guardato più di recente.</string>
 <string name="layout_show_unaired_next_up">Mostra episodi non ancora trasmessi</string>
 <string name="layout_show_unaired_next_up_sub">Includi i prossimi episodi in \"Continua a guardare\" prima della loro messa in onda.</string>
+<string name="layout_show_premieres_in_cw">Mostra le prime visioni in Continua a guardare</string>
+<string name="layout_show_premieres_in_cw_sub">Mostra il primo episodio delle nuove serie della tua libreria in \"Continua a guardare\".</string>
 <string name="layout_cw_card_style_card">Scheda</string>
 <string name="layout_cw_card_style_wide">Larga</string>
 <string name="layout_cw_card_style_poster">Locandina</string>
@@ -1017,7 +1027,9 @@
 <string name="layout_autoplay_trailer">Riproduzione automatica trailer</string>
 <string name="layout_autoplay_trailer_expanded">Riproduci trailer in scheda espansa</string>
 <string name="layout_autoplay_trailer_sub">Riproduci l\'anteprima del trailer per il contenuto a fuoco quando disponibile.</string>
+<string name="layout_autoplay_trailer_sub_direct_only">Riproduci l\'anteprima del trailer per il contenuto a fuoco quando disponibile. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="layout_autoplay_trailer_expanded_sub">Riproduci il trailer all\'interno dello sfondo espanso quando disponibile.</string>
+<string name="layout_autoplay_trailer_expanded_sub_direct_only">Riproduci il trailer all\'interno dello sfondo espanso quando disponibile. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="layout_trailer_muted">Riproduci trailer senza audio</string>
 <string name="layout_trailer_muted_sub_preview">Disattiva l\'audio del trailer durante l\'anteprima automatica.</string>
 <string name="layout_trailer_muted_sub_expanded">Disattiva l\'audio del trailer nelle schede espanse.</string>
@@ -1695,6 +1707,7 @@
 <string name="stream_info_filename">Nome file</string>
 <string name="stream_info_size">Dimensione</string>
 <string name="stream_info_codec">Codec</string>
+<string name="stream_info_dolby_vision">Dolby Vision</string>
 <string name="stream_info_resolution">Risoluzione</string>
 <string name="stream_info_frame_rate">Frequenza fotogrammi</string>
 <string name="stream_info_bitrate">Bitrate</string>
@@ -3265,6 +3278,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">Consigliati TV</string>
     <string name="layout_always_show_landscape_clearlogo">Mostra sempre lo sfondo con il logo per le locandine orizzontali</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignora la locandina orizzontale dell\'addon e usa invece lo sfondo con il logo trasparente sovrapposto.</string>
+    <string name="layout_show_library_badge">Mostra il badge \"Nella libreria\"</string>
+    <string name="layout_show_library_badge_sub">Contrassegna con un badge segnalibro le locandine dei titoli presenti nella tua libreria.</string>
     <string name="web_custom_poster_title">Sorgente locandine personalizzata</string>
     <string name="web_custom_poster_subtitle">Incolla qui sotto uno schema URL per le locandine e premi Salva.</string>
     <string name="web_custom_poster_label">Schema URL</string>
@@ -3601,11 +3616,33 @@
     <string name="usenet_fallback_description">Se uno stream Usenet non funziona, prova le sorgenti Usenet successive fino al limite di tentativi configurato. Gli stream torrent e gli altri non cambiano mai automaticamente.</string>
     <string name="autosync_status_title">Stato sincronizzazione automatica</string>
     <string name="autosync_status_synced">Sincronizzati</string>
+    <string name="autosync_status_partial">Sincronizzati in parte</string>
     <string name="autosync_status_not_needed">Non necessaria</string>
     <string name="autosync_status_in_progress">In corso</string>
     <string name="autosync_status_no_fit">Potrebbero non corrispondere</string>
     <string name="autosync_status_no_reference">Nessun sottotitolo integrato</string>
     <string name="autosync_status_failed">Non riuscita</string>
+    <string name="autosync_status_disabled">Disattivata</string>
+    <string name="subtitle_sync_panel_title">Sincronizzazione sottotitoli</string>
+    <string name="subtitle_sync_force_audio">Sincronizza con l\'audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignora i sottotitoli incorporati e allinea questo sottotitolo ai dialoghi</string>
+    <string name="subtitle_sync_use_embedded">Sincronizza con i sottotitoli incorporati</string>
+    <string name="subtitle_sync_use_embedded_desc">Torna alla temporizzazione abbinata ai sottotitoli del video</string>
+    <string name="subtitle_sync_disable">Disattiva la sincronizzazione automatica</string>
+    <string name="subtitle_sync_disable_desc">Mostra questo sottotitolo con la sua temporizzazione originale</string>
+    <string name="subtitle_sync_enable">Attiva la sincronizzazione automatica</string>
+    <string name="subtitle_sync_enable_desc">Sincronizza di nuovo questo sottotitolo</string>
+    <string name="subtitle_sync_stat_source">Sincronizzato con</string>
+    <string name="subtitle_sync_source_embedded">Sottotitoli incorporati</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Spostamento attuale</string>
+    <string name="subtitle_sync_stat_offset_kept">Spostamento misurato (non applicato)</string>
+    <string name="subtitle_sync_stat_speed">Correzione della velocità</string>
+    <string name="subtitle_sync_stat_segments">Parti con spostamenti diversi</string>
+    <string name="subtitle_sync_stat_coverage">Righe allineate</string>
+    <string name="subtitle_sync_stat_user_delay">Il tuo ritardo</string>
+    <string name="player_subtitles_turned_on">Sottotitoli attivati</string>
+    <string name="player_subtitles_turned_off">Sottotitoli disattivati</string>
     <string name="player_disc_titles">Titoli del disco</string>
     <string name="player_disc_title_feature">Film principale · %1$d min</string>
     <string name="player_disc_title_extra">Contenuto extra · %1$d min</string>
