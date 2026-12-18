@@ -161,6 +161,15 @@ internal fun resolveSeasonPosters(meta: Meta, seasons: List<Int>): Map<Int, Stri
     return posters.takeIf { it.isNotEmpty() }
 }
 
+/** Map of season number -> addon-provided display name (e.g. "ซับไทย"/"พากย์ไทย"
+ *  when an addon splits audio tracks into pseudo-seasons). */
+internal fun seasonNameMap(videos: List<Video>): Map<Int, String> =
+    videos.mapNotNull { video ->
+        val season = video.season ?: return@mapNotNull null
+        val name = video.seasonName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        season to name
+    }.toMap()
+
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SeasonTabs(
@@ -172,7 +181,8 @@ fun SeasonTabs(
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     isFocusEnabled: Boolean = true,
-    posterStyle: SeasonPosterTabsStyle? = null
+    posterStyle: SeasonPosterTabsStyle? = null,
+    seasonNames: Map<Int, String> = emptyMap()
 ) {
     // Move season 0 (specials) to the end
     val sortedSeasons = remember(seasons) { seasonTabOrder(seasons) }
@@ -288,6 +298,7 @@ fun SeasonTabs(
                 }
                 SeasonTab(
                     season = season,
+                    labelOverride = seasonNames[season],
                     isSelected = isSelected,
                     isLeftEdge = if (isRtl) season == sortedSeasons.last() else season == sortedSeasons.first(),
                     isRightEdge = if (isRtl) season == sortedSeasons.first() else season == sortedSeasons.last(),
@@ -311,6 +322,7 @@ fun SeasonTabs(
 @Composable
 private fun SeasonTab(
     season: Int,
+    labelOverride: String?,
     isSelected: Boolean,
     isLeftEdge: Boolean,
     isRightEdge: Boolean,
@@ -349,7 +361,8 @@ private fun SeasonTab(
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
-    val label = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season)
+    val label = labelOverride
+        ?: if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season)
     val isHighlighted = isFocused || (isSelected && !rowHasFocus)
     val containerColor by animateColorAsState(
         targetValue = if (isSelected) NuvioTheme.colors.SurfaceVariant else NuvioTheme.colors.BackgroundCard,
@@ -1341,6 +1354,7 @@ private fun EpisodeCard(
 @Composable
 fun SeasonOptionsDialog(
     season: Int,
+    seasonName: String? = null,
     isFullyWatched: Boolean,
     hasPreviousSeasons: Boolean = false,
     onDismiss: () -> Unit,
@@ -1356,7 +1370,8 @@ fun SeasonOptionsDialog(
 
     NuvioDialog(
         onDismiss = onDismiss,
-        title = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
+        title = seasonName
+            ?: if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
         subtitle = stringResource(R.string.episodes_season_actions)
     ) {
         Button(

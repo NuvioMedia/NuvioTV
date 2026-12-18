@@ -647,6 +647,7 @@ private fun EpisodeCommentPickerDialog(
     val sortedSeasons = remember(seasons) {
         seasons.filter { it > 0 }.sorted() + seasons.filter { it == 0 }
     }
+    val seasonNames = remember(episodes) { seasonNameMap(episodes) }
 
     LaunchedEffect(season, selectedEpisodeId, episodes, sortedSeasons) {
         season?.let { activeSeason ->
@@ -713,11 +714,12 @@ private fun EpisodeCommentPickerDialog(
                             )
                         ) {
                             Text(
-                                text = if (seasonNumber == 0) {
-                                    stringResource(R.string.episodes_specials)
-                                } else {
-                                    stringResource(R.string.episodes_season, seasonNumber)
-                                }
+                                text = seasonNames[seasonNumber]
+                                    ?: if (seasonNumber == 0) {
+                                        stringResource(R.string.episodes_specials)
+                                    } else {
+                                        stringResource(R.string.episodes_season, seasonNumber)
+                                    }
                             )
                         }
                     }
