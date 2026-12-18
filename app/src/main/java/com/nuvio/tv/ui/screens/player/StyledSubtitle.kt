@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -71,10 +74,23 @@ internal fun rememberSubtitleTypeface(fontId: String): Typeface? {
 internal fun rememberSubtitleFontFamily(fontId: String): FontFamily {
     val context = LocalContext.current
     val store = remember(context) { SubtitleFontStore.get(context) }
-    val typeface = rememberSubtitleTypeface(fontId)
-    return remember(fontId, typeface) {
-        typeface?.let { store.fontFile(fontId) }?.let { FontFamily(Font(it)) } ?: builtInSubtitleFontFamily(fontId)
-    }
+    val fonts by store.fonts.collectAsState()
+    return produceState<FontFamily>(builtInSubtitleFontFamily(fontId), fontId, fonts) {
+        value = withContext(Dispatchers.IO) {
+            val members = if (SubtitleFonts.isCustom(fontId)) store.fontFamilyMembers(fontId) else emptyList()
+            if (members.isEmpty()) {
+                builtInSubtitleFontFamily(fontId)
+            } else {
+                FontFamily(members.map { member ->
+                    Font(
+                        member.file,
+                        FontWeight(member.weight),
+                        if (member.italic) FontStyle.Italic else FontStyle.Normal
+                    )
+                })
+            }
+        }
+    }.value
 }
 
 @Composable
