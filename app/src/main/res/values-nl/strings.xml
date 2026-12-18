@@ -218,6 +218,7 @@
     <string name="detail_added_to_library">Toegevoegd aan bibliotheek</string>
     <string name="cd_in_library">In bibliotheek</string>
     <string name="detail_removed_from_library">Verwijderd uit bibliotheek</string>
+    <string name="library_added_to_status">Toegevoegd aan %1$s</string>
     <string name="detail_episode_marked_watched">Aflevering gemarkeerd als bekeken</string>
     <string name="detail_episode_marked_unwatched">Aflevering gemarkeerd als onbekeken</string>
     <string name="detail_episode_marked_rewatched">Aflevering gemarkeerd als opnieuw bekeken</string>
@@ -3595,6 +3596,7 @@
     <string name="autosync_label_synced">Automatisch gesynchroniseerd</string>
     <string name="autosync_status_title">Status automatische synchronisatie</string>
     <string name="autosync_status_synced">Gesynchroniseerd</string>
+    <string name="autosync_status_partial">Gedeeltelijk gesynchroniseerd</string>
     <string name="autosync_status_not_needed">Niet nodig</string>
     <string name="autosync_status_in_progress">Bezig</string>
     <string name="autosync_status_no_fit">Komt mogelijk niet overeen</string>
