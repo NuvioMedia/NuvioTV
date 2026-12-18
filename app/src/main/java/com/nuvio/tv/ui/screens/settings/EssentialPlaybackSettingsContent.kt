@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,13 @@ fun EssentialPlaybackSettingsContent(
     val settings = playerSettings
 
     val listState = rememberLazyListState()
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        listState.scrollToSearchLazyKey(
+            orderedKeys = listOf("header", "playback_basics", "subtitles_audio"),
+            targetKey = deepLinkRequest?.lazyItemKey
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -76,11 +84,9 @@ fun EssentialPlaybackSettingsContent(
                             coroutineScope.launch { viewModel.setStreamAutoPlayMode(next) }
                         },
                         enabled = settings != null,
-                        modifier = if (initialFocusRequester != null) {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_STREAM_SELECTION),
+                        modifier = Modifier
+                            .then(if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.essential_autoplay_next_episode),
@@ -92,7 +98,8 @@ fun EssentialPlaybackSettingsContent(
                                 viewModel.setStreamAutoPlayNextEpisodeEnabled(!current.streamAutoPlayNextEpisodeEnabled)
                             }
                         },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_AUTOPLAY_NEXT)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.autoplay_post_play_recommendations),
@@ -104,7 +111,8 @@ fun EssentialPlaybackSettingsContent(
                                 viewModel.setPostPlayRecommendationsEnabled(!current.postPlayRecommendationsEnabled)
                             }
                         },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_POST_PLAY)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.essential_p2p_streams),
@@ -118,7 +126,8 @@ fun EssentialPlaybackSettingsContent(
                                 showP2pConsentDialog = true
                             }
                         },
-                        enabled = torrentSettings != null
+                        enabled = torrentSettings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_P2P)
                     )
                 }
             }
@@ -129,7 +138,8 @@ fun EssentialPlaybackSettingsContent(
                         subtitle = stringResource(R.string.essential_subtitle_language_subtitle),
                         value = settings?.let { subtitleLanguageLabel(it.subtitleStyle) },
                         onClick = { showSubtitleLanguageDialog = true },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_SUBTITLE_LANG)
                     )
                     SettingsToggleRow(
                         title = stringResource(R.string.sub_use_forced_subtitles),
@@ -139,21 +149,24 @@ fun EssentialPlaybackSettingsContent(
                             val current = settings ?: return@SettingsToggleRow
                             coroutineScope.launch { viewModel.setUseForcedSubtitles(!current.subtitleStyle.useForcedSubtitles) }
                         },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_FORCED_SUBS)
                     )
                     SettingsActionRow(
                         title = stringResource(R.string.essential_audio_language),
                         subtitle = stringResource(R.string.essential_audio_language_subtitle),
                         value = settings?.let { audioLanguageLabel(it.preferredAudioLanguage) },
                         onClick = { showAudioLanguageDialog = true },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_AUDIO_LANG)
                     )
                     SettingsActionRow(
                         title = stringResource(R.string.audio_decoder_priority),
                         subtitle = stringResource(R.string.audio_decoder_controls),
                         value = settings?.let { decoderPriorityLabel(it.decoderPriority) },
                         onClick = { showDecoderPriorityDialog = true },
-                        enabled = settings != null
+                        enabled = settings != null,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ESSENTIAL_DECODER_PRIORITY)
                     )
                 }
             }
