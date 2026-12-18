@@ -144,6 +144,15 @@
     <string name="cw_new_episode">Nuevo episodio</string>
     <string name="cw_new_episode_short">Nuevo</string>
     <string name="cw_new_season">Nueva temporada</string>
+    <string name="cw_premiere">Estreno</string>
+    <string name="cw_premiere_date">Se estrena %1$s</string>
+    <string name="cw_premiere_today">Se estrena hoy</string>
+    <string name="cw_premiere_tomorrow">Se estrena mañana</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Se estrena en %d día</item>
+        <item quantity="many">Se estrena en %d días</item>
+        <item quantity="other">Se estrena en %d días</item>
+    </plurals>
     <string name="cw_resume">Reanudar</string>
     <string name="cw_percent_watched">%1$d%% visto</string>
     <string name="cw_hours_min_left">%1$dh %2$dm restantes</string>
@@ -195,9 +204,12 @@
     <string name="episodes_specials">Especiales</string>
     <string name="episodes_episode">Episodio</string>
     <string name="episodes_cd_watched">Visto</string>
+    <string name="episodes_cd_rewatched">Vuelto a ver</string>
     <string name="episodes_dialog_subtitle">Acciones del episodio</string>
     <string name="episodes_mark_watched">Marcar como visto</string>
     <string name="episodes_mark_unwatched">Marcar como no visto</string>
+    <string name="episodes_mark_rewatched">Marcar como vuelto a ver</string>
+    <string name="episodes_mark_not_rewatched">Marcar como no vuelto a ver</string>
     <string name="episodes_mark_season_watched">Marcar temporada como vista</string>
     <string name="episodes_mark_season_unwatched">Marcar temporada como no vista</string>
     <string name="episodes_mark_previous_watched">Marcar anteriores en esta temporada como visto</string>
@@ -208,9 +220,15 @@
     <string name="episodes_season_actions">Acciones de la temporada</string>
 
     <string name="detail_added_to_library">Añadido a la biblioteca</string>
+    <string name="cd_in_library">En la biblioteca</string>
     <string name="detail_removed_from_library">Eliminado de la biblioteca</string>
+    <string name="library_added_to_status">Añadido a %1$s</string>
     <string name="detail_episode_marked_watched">Episodio marcado como visto</string>
     <string name="detail_episode_marked_unwatched">Episodio marcado como no visto</string>
+    <string name="detail_episode_marked_rewatched">Episodio marcado como vuelto a ver</string>
+    <string name="detail_episode_marked_not_rewatched">Episodio marcado como no vuelto a ver</string>
+    <string name="detail_rewatch_too_soon">Simkl no registró este nuevo visionado: el episodio se vio hace menos de 48 horas.</string>
+    <string name="detail_rewatch_not_recorded">Simkl no registró este nuevo visionado.</string>
     <string name="detail_lists_updated">Listas actualizadas</string>
     <string name="detail_movie_marked_watched">Marcado como visto</string>
     <string name="detail_movie_marked_unwatched">Marcado como no visto</string>
@@ -420,6 +438,8 @@
     <string name="about_update_auto_install_subtitle">Descarga nuevas versiones en segundo plano y las instala mientras el dispositivo está inactivo</string>
     <string name="about_update_auto_install_notice_title">Notificar tras actualizaciones automáticas</string>
     <string name="about_update_auto_install_notice_subtitle">Muestra un aviso en el siguiente inicio después de que la aplicación se actualice</string>
+    <string name="about_update_optimize_install_title">Optimizar actualizaciones durante la instalación</string>
+    <string name="about_update_optimize_install_subtitle">Primer inicio más rápido tras una actualización, pero la aplicación se cierra durante aproximadamente un minuto mientras se instala. Desactívalo para usar la pantalla del instalador de Android</string>
     <string name="about_update_channel_title">Canal de actualización</string>
     <string name="about_update_channel_subtitle">Elige el tipo de actualizaciones de la aplicación que quieres recibir</string>
     <string name="about_check_updates">Buscar actualizaciones</string>
@@ -474,6 +494,9 @@
     <string name="settings_layout">Diseño</string>
     <string name="settings_content_discovery">Contenido &amp; descubrimiento</string>
     <string name="settings_content_discovery_subtitle">Complementos, catálogos y fuentes de descubrimiento</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Instala, elimina y ordena tus complementos</string>
+    <string name="settings_content_discovery_section_sources">Fuentes</string>
+    <string name="settings_content_discovery_section_home">Inicio</string>
     <string name="settings_content_discovery_plugins_subtitle">Administra repositorios y proveedores de transmisión</string>
     <string name="settings_plugins">Complementos</string>
     <string name="settings_plugins_subtitle">Repositorios y proveedores</string>
@@ -496,6 +519,27 @@
     <string name="tracking_simkl_anime_id_mal">Preferir MyAnimeList</string>
     <string name="tracking_simkl_anime_id_kitsu">Preferir Kitsu</string>
     <string name="tracking_simkl_anime_id_tvdb">Preferir TVDB</string>
+    <string name="settings_tracking_completion_title">Umbral de visto</string>
+    <string name="settings_tracking_completion_subtitle">Porcentaje de reproducción necesario para marcar un título como visto. Los marcadores de créditos finales tienen prioridad cuando están disponibles.</string>
+    <string name="settings_tracking_completion_value">%1$s%%</string>
+    <string name="settings_tracking_rewatch_title">Registrar nuevos visionados</string>
+    <string name="settings_tracking_rewatch_subtitle">Registra los nuevos visionados de títulos terminados hace más de 2 días como sesiones de nuevo visionado separadas en Simkl, y sigue las sesiones activas en Continuar viendo.</string>
+    <string name="settings_tracking_rewatch_dialog_title">Registrar nuevos visionados</string>
+    <string name="settings_tracking_rewatch_dialog_subtitle">Las sesiones de nuevo visionado requieren Simkl PRO o VIP y solo se crean para títulos que ya has terminado.</string>
+    <string name="settings_tracking_rewatch_off">Desactivado</string>
+    <string name="settings_tracking_rewatch_off_subtitle">No registrar los nuevos visionados en Simkl ni mostrar las sesiones de nuevo visionado activas en Continuar viendo.</string>
+    <string name="settings_tracking_rewatch_semi">Semiautomático</string>
+    <string name="settings_tracking_rewatch_semi_subtitle">Preguntar una vez antes de iniciar una nueva sesión de nuevo visionado. Una vez activa, los episodios restantes se registran automáticamente.</string>
+    <string name="settings_tracking_rewatch_automatic">Automático</string>
+    <string name="settings_tracking_rewatch_automatic_subtitle">Iniciar automáticamente una sesión de nuevo visionado y registrar los nuevos visionados cada vez que vuelvas a reproducir un título terminado.</string>
+    <string name="settings_tracking_rewatch_pro_title">El registro de nuevos visionados requiere Simkl PRO o VIP.</string>
+    <string name="settings_tracking_rewatch_pro_description">Simkl solo registra los nuevos visionados en cuentas PRO o VIP. Las sesiones que ya están en tu cuenta de Simkl se conservan si cambia tu plan.</string>
+    <string name="settings_tracking_rewatch_pro_upgrade">Mejorar plan</string>
+    <string name="settings_tracking_rewatch_pro_not_now">Ahora no</string>
+    <string name="rewatch_prompt_title">Ya has terminado este título.</string>
+    <string name="rewatch_prompt_subtitle">¿Iniciar una sesión de nuevo visionado en Simkl?</string>
+    <string name="rewatch_prompt_confirm">Sí</string>
+    <string name="rewatch_prompt_dismiss">No</string>
     <string name="tracking_status_connected">Conectado</string>
     <string name="tracking_status_disconnected">No conectado</string>
     <string name="tracking_status_waiting">Esperando aprobación</string>
@@ -627,6 +671,8 @@
     <string name="advanced_nuvio_focus_scroll_subtitle">Usa la animación y el posicionamiento personalizados de desplazamiento de enfoque global de Nuvio.</string>
     <string name="advanced_rgb565">Decodificación de imágenes RGB565</string>
     <string name="advanced_rgb565_subtitle">Usa color de 16 bits de menor consumo de memoria para imágenes opacas compatibles. Cambiar esto reinicia la app.</string>
+    <string name="advanced_hardware_bitmaps">Decodificación de imágenes por hardware</string>
+    <string name="advanced_hardware_bitmaps_subtitle">Mantiene las imágenes decodificadas solo en la memoria gráfica. Usa menos RAM, pero la carga de imágenes nuevas puede dar tirones en GPU poco potentes.</string>
     <string name="advanced_memory_only_vertical_scroll">Desplazamiento vertical solo en memoria</string>
     <string name="advanced_memory_only_vertical_scroll_subtitle">Omite solicitudes de imágenes de disco y red al desplazarte verticalmente por las filas de inicio.</string>
     <string name="advanced_compose_highlighter">Resaltador de Compose</string>
@@ -653,6 +699,7 @@
     <string name="settings_mdblist_subtitle">Proveedores de calificaciones externas</string>
     <string name="settings_animeskip_subtitle">Marcas de tiempo de salto de intro/outro de anime</string>
     <string name="settings_debrid_subtitle">Fuentes experimentales de cuentas en la nube</string>
+    <string name="settings_usenet_subtitle">Proveedores, indexadores, reproducción y diagnóstico</string>
 
     <string name="playback_title">Configuración de reproducción</string>
     <string name="playback_subtitle">Configura opciones de reproducción de vídeo y subtítulos</string>
@@ -779,6 +826,18 @@
     <string name="playback_engine_mvplayer">Libmpv (Beta)</string>
     <string name="playback_auto_switch_internal_player_on_error">Cambiar de motor automáticamente ante error de inicio</string>
     <string name="playback_auto_switch_internal_player_on_error_sub">Si falla el inicio de la transmisión, cambia automáticamente entre ExoPlayer y libmpv.</string>
+    <string name="playback_auto_switch_internal_player_blocked_by_fallback">Desactiva la alternativa a la siguiente fuente coincidente para usar esta opción.</string>
+    <string name="autoplay_fallback_next_source">Probar la siguiente fuente coincidente si falla</string>
+    <string name="autoplay_fallback_next_source_sub">Si la fuente seleccionada automáticamente falla o no se inicia a tiempo, prueba en silencio las siguientes fuentes coincidentes.</string>
+    <string name="autoplay_fallback_max_sources">Fuentes que probar si falla</string>
+    <string name="autoplay_fallback_max_sources_sub">Cuántas fuentes coincidentes más probar antes de mostrar el error.</string>
+    <string name="autoplay_fallback_startup_timeout">Tiempo para que se inicie una fuente</string>
+    <string name="autoplay_fallback_startup_timeout_sub">Cuánto esperar a que una fuente se inicie antes de probar la siguiente.</string>
+    <string name="autoplay_fallback_startup_timeout_value">%1$d s</string>
+    <string name="autoplay_fallback_next_source_blocked_by_engine_switch">Desactiva el cambio automático de motor ante un error de inicio para usar esta opción.</string>
+    <string name="player_error_source_startup_timeout">La fuente no se inició en %1$d segundos.</string>
+    <string name="playback_release_decoder_on_background">Liberar el decodificador en segundo plano</string>
+    <string name="playback_release_decoder_on_background_sub">Libera el decodificador de vídeo cuando Nuvio pasa a segundo plano. Actívalo si la reproducción falla con un error del decodificador al volver a la aplicación. El reproductor se recarga al volver, también después del salvapantallas</string>
     <string name="playback_external_forward_subtitles">Reenviar subtítulos al reproductor externo</string>
     <string name="playback_external_forward_subtitles_sub">Obtiene subtítulos en tu idioma preferido desde los complementos y los envía al reproductor externo.</string>
     <string name="playback_external_send_skip_segments">Enviar marcas de tiempo de intro y outro</string>
@@ -813,9 +872,12 @@
     <string name="playback_true_black_letterbox_sub">Deja sin pintar las barras alrededor de la imagen para que el HDR mantenga un negro puro. Mantén esto desactivado si aparece una línea brillante en las barras.</string>
     <string name="playback_exo_chapters_title">Mostrar capítulos</string>
     <string name="playback_exo_chapters_sub">Lee los capítulos de los archivos MKV para marcarlos en la barra de progreso y saltar entre ellos.</string>
+    <string name="playback_chapter_title_title">Mostrar título del capítulo</string>
+    <string name="playback_chapter_title_sub">Muestra el nombre del capítulo actual encima de la barra de progreso.</string>
     <string name="audio_trailer_section">Tráiler</string>
     <string name="audio_autoplay_trailers">Reproducción automática de tráilers</string>
     <string name="audio_autoplay_trailers_sub">Reproduce automáticamente tráilers en la pantalla de detalles después de un período de inactividad</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">Reproduce automáticamente los tráileres en las pantallas de detalles y de fin de reproducción. Requiere un complemento de metadatos que devuelva transmisiones directas de tráileres; los tráileres de YouTube no son compatibles en esta versión.</string>
     <string name="audio_trailer_delay">Retraso del tráiler</string>
     <string name="audio_section">Audio</string>
     <string name="audio_lang_default">Predeterminado (archivo de medios)</string>
@@ -825,6 +887,17 @@
     <string name="audio_preferred_lang">Idioma de audio preferido</string>
     <string name="audio_skip_silence">Saltar silencio</string>
     <string name="audio_skip_silence_sub">Salta las partes silenciosas del audio durante la reproducción</string>
+    <string name="audio_night_mode">Modo nocturno</string>
+    <string name="audio_night_mode_sub">Realza los diálogos y los sonidos suaves para que puedas mantener el volumen bajo</string>
+    <string name="audio_night_mode_desc">Realza los diálogos y los sonidos suaves; las escenas fuertes se quedan como se mezclaron. Funciona con el audio que decodifica la aplicación. El Dolby y el DTS enviados a un receptor o barra de sonido en passthrough se dejan como están.</string>
+    <string name="audio_night_mode_value">Modo nocturno: %1$s</string>
+    <string name="audio_night_mode_off">Desactivado</string>
+    <string name="audio_night_mode_light">Suave</string>
+    <string name="audio_night_mode_light_desc">Realce ligero, hasta +6 dB</string>
+    <string name="audio_night_mode_medium">Medio</string>
+    <string name="audio_night_mode_medium_desc">Diálogos claramente realzados, hasta +10 dB</string>
+    <string name="audio_night_mode_strong">Fuerte</string>
+    <string name="audio_night_mode_strong_desc">Hasta +15 dB, para ver de noche con el volumen bajo</string>
     <string name="audio_remember_delay_per_device">Recordar retraso de audio por dispositivo</string>
     <string name="audio_remember_delay_per_device_sub">Guarda y restaura el retraso de audio del reproductor para la ruta de salida de audio actual</string>
     <string name="audio_advanced_section">Audio avanzado</string>
@@ -856,6 +929,8 @@
     <string name="dv7_mode_strip_dv_desc">Elimina la capa RPU de Dolby Vision de todas las transmisiones.</string>
     <string name="audio_dv5_to_dv81_title">Convertir DV5 a DV8.1</string>
     <string name="audio_dv5_to_dv81_sub">Señala las transmisiones de Profile 5 como Profile 8.1 para salida compatible con HDR10. Ayuda en dispositivos que no tienen un decodificador DV5 nativo.</string>
+    <string name="audio_zero_dovi_l5_title">Ignorar los metadatos de bandas negras de Dolby Vision (L5)</string>
+    <string name="audio_zero_dovi_l5_sub">Pone a cero los desplazamientos del área activa L5 de Dolby Vision durante la reproducción. Corrige las bandas más oscuras o translúcidas en los bordes de las bandas negras en archivos con metadatos L5 defectuosos.</string>
     <string name="audio_strip_hdr10plus_title">Eliminar metadatos HDR10+</string>
     <string name="audio_strip_hdr10plus_sub">Elimina los metadatos dinámicos HDR10+ de las transmisiones. Cuando Convertir a DV8.1 también está habilitado, la eliminación se ejecuta después de la conversión.</string>
     <string name="audio_dv7_preserve_mapping_title">Preservar mapeo DV (DV7 a DV8.1)</string>
@@ -902,6 +977,7 @@
     <string name="sub_use_forced_subtitles_desc">Preferir subtítulos forzados cuando el audio coincida con el idioma de subtítulos; si no están disponibles, no seleccionar nada</string>
     <string name="sub_show_only_preferred_languages">Mostrar solo idiomas preferidos</string>
     <string name="sub_show_only_preferred_languages_desc">Ocultar todos los demás idiomas de subtítulos de la lista de selección</string>
+    <string name="sub_show_only_preferred_languages_needs_language">Elige primero un idioma de subtítulos preferido o secundario</string>
     <string name="sub_strip_sdh">Eliminar subtítulos SDH</string>
     <string name="sub_strip_sdh_desc">Oculta descripciones de sonido y etiquetas de hablante de los subtítulos de texto</string>
     <string name="sub_organization">Organización de subtítulos</string>
@@ -914,12 +990,35 @@
     <string name="sub_outline">Contorno</string>
     <string name="sub_outline_sub">Añade contorno alrededor del texto del subtítulo para mejor visibilidad</string>
     <string name="sub_outline_color">Color del contorno</string>
+    <string name="sub_outline_width">Grosor del contorno</string>
     <string name="sub_hdr_style">Estilo independiente para HDR / Dolby Vision</string>
     <string name="sub_hdr_style_sub">Usa un color de texto diferente y un brillo más tenue para los subtítulos en vídeos con HDR y Dolby Vision</string>
     <string name="sub_hdr_text_color">Color de texto en HDR</string>
     <string name="sub_hdr_brightness">Brillo HDR</string>
     <string name="sub_hdr_dim_player_controls">Atenuar los controles del reproductor en HDR</string>
     <string name="sub_hdr_dim_player_controls_sub">Aplica el brillo HDR a los controles y menús del reproductor que se muestran sobre vídeo HDR y Dolby Vision</string>
+    <string name="sub_appearance">Apariencia de los subtítulos</string>
+    <string name="sub_appearance_desc">Fuente, colores, fondo y sombra</string>
+    <string name="sub_appearance_hint">Se aplica a los subtítulos de texto. Los subtítulos ASS con estilo y los subtítulos de imagen conservan su apariencia original.</string>
+    <string name="sub_preview">Vista previa</string>
+    <string name="sub_preview_text">Toda historia empieza con un poco de curiosidad.</string>
+    <string name="sub_font">Fuente</string>
+    <string name="sub_font_default">Predeterminada</string>
+    <string name="sub_font_serif">Serif</string>
+    <string name="sub_font_mono">Monoespaciada</string>
+    <string name="sub_font_import">Importar desde el teléfono</string>
+    <string name="sub_font_import_desc">Añade una fuente .ttf u .otf de hasta 10 MB. Las fuentes importadas se quedan en este televisor.</string>
+    <string name="sub_font_import_qr">Escanea con tu teléfono para añadir una fuente .ttf u .otf</string>
+    <string name="sub_font_missing">La fuente no está disponible en este dispositivo. Se usa la fuente predeterminada.</string>
+    <string name="sub_font_remove">Eliminar %1$s</string>
+    <string name="sub_background">Fondo</string>
+    <string name="sub_bg_opacity">Opacidad del fondo</string>
+    <string name="sub_bg_roundness">Redondeo de las esquinas</string>
+    <string name="sub_shadow">Sombra</string>
+    <string name="sub_shadow_desc">Separa el texto de las escenas claras</string>
+    <string name="sub_shadow_opacity">Opacidad de la sombra</string>
+    <string name="sub_shadow_size">Tamaño de la sombra</string>
+    <string name="sub_reset_appearance">Restablecer apariencia</string>
     <string name="sub_advanced_section">Renderizado avanzado de subtítulos</string>
     <string name="sub_libass">Usar libass para subtítulos ASS/SSA</string>
     <string name="sub_libass_sub">Renderizado avanzado ASS/SSA (estilos, posicionamiento, animaciones)</string>
@@ -1025,6 +1124,8 @@
     <string name="layout_section_custom_poster_desc">Usa imágenes de un servicio externo de pósteres.</string>
     <string name="layout_collapse_sidebar">Colapsar barra lateral</string>
     <string name="layout_collapse_sidebar_sub">Oculta barra lateral por defecto; muestra cuando se enfoca.</string>
+    <string name="layout_hide_calendar">Ocultar Calendario</string>
+    <string name="layout_hide_calendar_sub">Quita el Calendario de la barra lateral.</string>
     <string name="layout_hide_floating_pill">Ocultar píldora flotante</string>
     <string name="layout_hide_floating_pill_sub">Oculta el indicador de navegación flotante en la pantalla de inicio.</string>
     <string name="layout_modern_sidebar">Barra lateral moderna</string>
@@ -1047,6 +1148,7 @@
     <string name="layout_discover_location_in_sidebar_desc">Descubrir obtiene su propio elemento en la barra lateral.</string>
     <string name="layout_poster_labels">Mostrar etiquetas de póster</string>
     <string name="layout_poster_labels_sub">Muestra títulos bajo pósters en filas, cuadrícula y ver todo.</string>
+    <string name="layout_modern_poster_labels_sub">Muestra el título y el año debajo de los pósteres en las filas de Inicio.</string>
     <string name="layout_addon_name">Mostrar nombre del complemento</string>
     <string name="layout_addon_name_sub">Muestra nombre de fuente bajo títulos de catálogo.</string>
     <string name="layout_catalog_type">Mostrar tipo de catálogo</string>
@@ -1071,6 +1173,10 @@
     <string name="layout_cw_enabled_sub">Muestra la fila Continuar viendo en la pantalla de inicio.</string>
     <string name="layout_use_episode_thumbnails_cw">Usar miniaturas de episodio en Continuar viendo</string>
     <string name="layout_use_episode_thumbnails_cw_sub">Usa las miniaturas de episodio como imagen predeterminada. Cuando está desactivado, usa la imagen de fondo.</string>
+    <string name="layout_use_episode_thumbnails_calendar">Usar miniaturas de episodios en el Calendario</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">Las tarjetas de póster no muestran miniaturas de episodios, por lo que esto solo se aplica al calendario de episodios. Si está desactivado, usa la imagen de fondo.</string>
+    <string name="layout_season_posters">Pósteres de temporada</string>
+    <string name="layout_season_posters_sub">Muestra las temporadas como pósteres en lugar de pestañas de texto cuando estén disponibles.</string>
     <string name="layout_blur_unwatched">Desenfocar episodios no vistos</string>
     <string name="layout_blur_unwatched_sub">Desenfoca miniaturas de episodios hasta que se vean para evitar spoilers.</string>
     <string name="layout_episode_options_overlay">Superposición de opciones de episodio</string>
@@ -1083,10 +1189,14 @@
     <string name="layout_episode_options_overlay_blur_desc">Usa el diseño a pantalla completa con ilustración de episodio desenfocada.</string>
     <string name="layout_blur_cw_next_up">Desenfocar no vistos en Continuar viendo</string>
     <string name="layout_blur_cw_next_up_sub">Desenfoca las miniaturas de episodios no vistos en Continuar viendo para evitar spoilers.</string>
+    <string name="layout_blur_calendar">Difuminar no vistos en el Calendario</string>
+    <string name="layout_blur_calendar_sub">Las tarjetas de póster no muestran miniaturas de episodios, por lo que esto solo se aplica al calendario de episodios.</string>
     <string name="layout_next_up_furthest_episode">Siguiente basado en el episodio más avanzado</string>
     <string name="layout_next_up_furthest_episode_sub">Muestra el siguiente episodio según el episodio más avanzado visto. Desactívalo si estás volviendo a ver la serie, para usar en su lugar el episodio visto más recientemente.</string>
     <string name="layout_show_unaired_next_up">Mostrar episodios siguientes sin transmitir</string>
     <string name="layout_show_unaired_next_up_sub">Incluye próximos episodios en Continuar viendo antes de que se transmitan.</string>
+    <string name="layout_show_premieres_in_cw">Mostrar estrenos en Continuar viendo</string>
+    <string name="layout_show_premieres_in_cw_sub">Muestra el primer episodio de las series nuevas de tu biblioteca en Continuar viendo.</string>
     <string name="layout_cw_card_style_card">Tarjeta</string>
     <string name="layout_cw_card_style_wide">Ancha</string>
     <string name="layout_cw_card_style_poster">Póster</string>
@@ -1098,6 +1208,14 @@
     <string name="layout_cw_sort_streaming_desc">Elementos estrenados primero, próximos al final</string>
     <string name="layout_cw_sort_split_upcoming">Fila separada de próximos</string>
     <string name="layout_cw_sort_split_upcoming_desc">Mueve los episodios sin transmitir a una fila separada de Próximamente</string>
+    <string name="layout_cw_click_action">Al seleccionar</string>
+    <string name="layout_cw_click_action_sub">Qué se abre al seleccionar un elemento de Continuar viendo</string>
+    <string name="layout_cw_click_stream">Abrir transmisión</string>
+    <string name="layout_cw_click_stream_desc">Elige una fuente o reanuda la reproducción</string>
+    <string name="layout_cw_click_details">Abrir detalles</string>
+    <string name="layout_cw_click_details_desc">Abre la página de detalles del título</string>
+    <string name="layout_cw_click_details_upcoming">Detalles solo para próximos</string>
+    <string name="layout_cw_click_details_upcoming_desc">Abre los detalles de los episodios que aún no se han emitido y la transmisión para el resto</string>
     <string name="upcoming_section_title">Próximamente</string>
     <string name="layout_trailer_button">Mostrar botón de tráiler</string>
     <string name="layout_trailer_button_sub">Muestra botón de tráiler en página de detalles (solo cuando el tráiler está disponible).</string>
@@ -1107,6 +1225,8 @@
     <string name="layout_trailer_pause_on_scroll_sub">Pausa el tráiler al desplazarte hacia abajo y lo reanuda al volver a la parte superior.</string>
     <string name="layout_trailer_4k">Tráileres en 4K</string>
     <string name="layout_trailer_4k_sub">Reproduce tráileres en resoluciones superiores a 1080p cuando estén disponibles. Consume mucha más memoria; desactivado por defecto en dispositivos con 2 GB de RAM o menos.</string>
+    <string name="layout_trailer_subtitles">Subtítulos del tráiler</string>
+    <string name="layout_trailer_subtitles_sub">Muestra subtítulos en los tráileres en tu idioma de subtítulos preferido, cuando estén disponibles.</string>
     <string name="layout_detail_group_episodes">Episodios</string>
     <string name="layout_detail_group_trailers">Tráileres</string>
     <string name="layout_detail_group_metadata">Metadatos</string>
@@ -1123,10 +1243,14 @@
     <string name="layout_autoplay_trailer">Reproducción automática de tráiler</string>
     <string name="layout_autoplay_trailer_expanded">Reproducción automática de tráiler en tarjeta expandida</string>
     <string name="layout_autoplay_trailer_sub">Reproduce vista previa de tráiler para contenido enfocado cuando esté disponible.</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">Reproduce la vista previa del tráiler del contenido enfocado cuando esté disponible. Requiere un complemento de metadatos que devuelva transmisiones directas de tráileres; los tráileres de YouTube no son compatibles en esta versión.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Reproduce el tráiler dentro del fondo expandido cuando esté disponible.</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">Reproduce el tráiler dentro del fondo ampliado cuando esté disponible. Requiere un complemento de metadatos que devuelva transmisiones directas de tráileres; los tráileres de YouTube no son compatibles en esta versión.</string>
     <string name="layout_trailer_muted">Reproducir tráiler silenciado</string>
     <string name="layout_trailer_muted_sub_preview">Silencia audio de tráiler durante vista previa de reproducción automática.</string>
     <string name="layout_trailer_muted_sub_expanded">Silencia audio de tráiler en tarjetas expandidas.</string>
+    <string name="layout_trailer_continue_in_details">Continuar el tráiler en los detalles</string>
+    <string name="layout_trailer_continue_in_details_sub">Mantiene el tráiler en reproducción al abrir la página de detalles.</string>
     <string name="layout_section_card_style">Tarjeta de póster</string>
     <string name="layout_section_card_style_desc">Ajusta ancho de tarjeta y radio de esquina.</string>
     <string name="settings_card_depth_title">Efecto de profundidad de tarjeta</string>
@@ -1162,6 +1286,7 @@
     <string name="layout_trailer_location_sub">Elige dónde se reproduce la vista previa de tráiler en inicio moderno.</string>
     <string name="layout_trailer_expanded_card">Tarjeta expandida</string>
     <string name="layout_trailer_hero_media">Cabecera destacada</string>
+    <string name="layout_trailer_hero_media_no_expand">Contenido destacado (sin ampliar)</string>
     <string name="layout_preset_compact">Compacto</string>
     <string name="layout_preset_dense">Denso</string>
     <string name="layout_preset_standard">Estándar</string>
@@ -1200,6 +1325,10 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Usar siempre fondo con logotipo para pósteres horizontales</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignora el póster horizontal del complemento y usa en su lugar el fondo con el logotipo superpuesto.</string>
+    <string name="layout_show_library_badge">Mostrar la insignia \"En la biblioteca\"</string>
+    <string name="layout_show_library_badge_sub">Marca con una insignia de marcador los pósteres de los títulos de tu biblioteca.</string>
+    <string name="layout_hero_description_auto_scroll">Desplazar descripciones automáticamente</string>
+    <string name="layout_hero_description_auto_scroll_sub">Desplaza lentamente las descripciones largas en la pantalla de Inicio en lugar de cortarlas.</string>
 
     <!-- Custom Poster Web Page -->
     <string name="web_custom_poster_title">Fuente de póster personalizada</string>
@@ -1218,6 +1347,13 @@
     <string name="web_custom_poster_none">Sin patrón establecido</string>
     <string name="web_custom_poster_loading">Cargando…</string>
     <string name="web_custom_poster_placeholders_info">Marcadores de posición: {id} pasa todos los IDs de contenido. {imdb_id}, {tmdb_id}, {tvdb_id}, {kitsu_id} apuntan a un único tipo de ID; si no está disponible, se conserva el póster original. {imdb_id|tmdb_id|kitsu_id} declara los tipos de ID admitidos; se usa el que coincida, o se conserva el póster original. Añade ? para hacer que un marcador de posición sea opcional, resolviéndose a vacío en lugar de omitirse: {imdb_id?}. Otros marcadores de posición: {id_type}, {typed_id}, {type}, {shape}.</string>
+    <string name="web_subtitle_font_title">Fuentes de subtítulos</string>
+    <string name="web_subtitle_font_subtitle">Elige un archivo .ttf u .otf para usarlo en los subtítulos de tu televisor.</string>
+    <string name="web_subtitle_font_choose">Elegir archivo de fuente</string>
+    <string name="web_subtitle_font_uploading">Subiendo…</string>
+    <string name="web_subtitle_font_added">Añadida a tu televisor</string>
+    <string name="web_subtitle_font_error">No se pudo importar esta fuente. Elige un archivo .ttf u .otf válido de menos de 10 MB.</string>
+    <string name="web_subtitle_font_connection_error">Error de conexión</string>
 
 
     <string name="mdblist_name">MDBList</string>
@@ -1241,6 +1377,7 @@
     <string name="mdblist_rate_limited">Se ha alcanzado el límite de solicitudes de MDBList. La sincronización se reanudará cuando se restablezca el límite.</string>
     <string name="mdblist_revoke_failed">Desconectado en este dispositivo. Elimina esta aplicación en la configuración de tu cuenta de MDBList para revocar su acceso.</string>
     <string name="mdblist_title">Calificaciones de MDBList</string>
+    <string name="mdblist_subtitle">Configura las calificaciones externas que se muestran en la sección destacada de detalles</string>
     <string name="mdblist_enable_title">Habilitar calificaciones de MDBList</string>
     <string name="mdblist_enable_subtitle">Obtén calificaciones de proveedores externos en pantalla de detalles de metadatos</string>
     <string name="mdblist_api_key_title">Clave API</string>
@@ -1267,6 +1404,7 @@
     <string name="mdblist_show_on_hero_title">Usar valoraciones en la cabecera</string>
     <string name="mdblist_show_on_hero_subtitle">Muestra las valoraciones de MDBList en el carrusel de cabecera (moderno y clásico/cuadrícula)</string>
     <string name="mdblist_rating_order_title">Orden de valoraciones</string>
+    <string name="mdblist_rating_order_subtitle">Se muestran en la sección destacada moderna las 3 primeras calificaciones activadas y disponibles. Usa el botón de reordenar para cambiar su orden.</string>
     <string name="mdblist_dialog_title">Clave API de MDBList</string>
     <string name="mdblist_dialog_subtitle">Introduce tu clave API para obtener calificaciones externas</string>
     <string name="mdblist_dialog_placeholder">Introduce clave API de MDBList</string>
@@ -1407,6 +1545,8 @@
     <string name="debrid_formatter_configure">Abrir editor web</string>
     <string name="debrid_formatter_reset_title">Restablecer formato</string>
     <string name="debrid_formatter_reset_subtitle">Restaura el formato de fuente predeterminado.</string>
+    <string name="debrid_format_server_results">Usar para servidores multimedia</string>
+    <string name="debrid_format_server_results_description">Muestra los resultados de los servidores multimedia con estas plantillas en lugar de sus detalles habituales.</string>
     <string name="debrid_formatter_qr_instruction">Escanea este código QR con tu teléfono para configurar los ajustes de fuentes de Debrid.</string>
     <string name="settings_stream_badges_section">Estilo Fusion</string>
     <string name="settings_stream_size_badges_title">Etiquetas de tamaño</string>
@@ -1483,6 +1623,8 @@
     <string name="tmdb_networks_subtitle">Redes con logotipos de TMDB</string>
     <string name="tmdb_episodes_title">Episodios</string>
     <string name="tmdb_episodes_subtitle">Títulos de episodios, descripciones, miniaturas y duración de TMDB</string>
+    <string name="tmdb_season_posters_title">Pósteres de temporada</string>
+    <string name="tmdb_season_posters_subtitle">Pósteres de temporada de TMDB para las pestañas de temporada de la página de detalles</string>
     <string name="tmdb_trailers_title">Tráilers</string>
     <string name="tmdb_trailers_subtitle">Tráilers candidatos de los vídeos de TMDB para la sección de tráiler de detalles</string>
     <string name="tmdb_more_like_this_title">Más parecido a esto</string>
@@ -1726,6 +1868,13 @@
     <string name="addon_installing">Instalando</string>
     <string name="addon_install_btn">Instalar</string>
     <string name="addon_install_success">Instalado %1$s</string>
+    <string name="addon_tracking_consent_title">Complemento de seguimiento</string>
+    <string name="addon_tracking_consent_body">%1$s es un complemento de seguimiento. Nuvio le enviará tu actividad: lo que reproduces, pausas y detienes junto con la posición de reproducción, lo que añades o quitas de tu biblioteca, y lo que marcas como visto o no visto. Estos datos salen de Nuvio y los gestionan el desarrollador del complemento y el servicio al que se conecta.</string>
+    <string name="addon_tracking_consent_checkbox">Acepto compartir mi actividad de visionado y mi biblioteca con este complemento</string>
+    <string name="addon_tracking_consent_checked">Marcado</string>
+    <string name="addon_tracking_consent_unchecked">Sin marcar</string>
+    <string name="addon_tracking_consent_cancel">Cancelar</string>
+    <string name="addon_tracking_consent_install">Instalar</string>
     <string name="addon_error_invalid_url">Introduce una URL de complemento válida</string>
     <string name="addon_error_invalid_scheme">La URL del complemento debe comenzar con http o https</string>
     <string name="addon_installed_section">Instalado</string>
@@ -1773,6 +1922,9 @@
     <string name="catalog_order_disabled_on_home">Deshabilitado en inicio</string>
     <string name="catalog_order_enable">Habilitar</string>
     <string name="catalog_order_disable">Deshabilitar</string>
+    <string name="catalog_order_pinned">Fijado</string>
+    <string name="catalog_order_pinned_to_top">Fijado arriba</string>
+    <string name="catalog_order_pin_to_move_toast">Quita la fijación arriba de la colección para moverla</string>
 
 
     <string name="stream_retry">Reintentar</string>
@@ -1813,6 +1965,8 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="settings_p2p_profile_fast_description">Usa más conexiones entre pares para torrents difíciles o con alta tasa de bits</string>
     <string name="settings_p2p_cache_size_title">Tamaño de caché de torrents</string>
     <string name="settings_p2p_cache_size_description">Datos descargados de torrents guardados en este dispositivo para reanudaciones más rápidas</string>
+    <string name="settings_p2p_cache_memory_only">Solo memoria</string>
+    <string name="settings_p2p_cache_memory_only_description">Los datos del torrent se quedan en la RAM y nunca se escriben en el almacenamiento. Al retroceder se vuelven a descargar.</string>
     <string name="settings_p2p_cache_none">Sin caché persistente</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -1882,6 +2036,8 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="player_error_title">Error de reproducción</string>
     <string name="player_go_back">Volver</string>
     <string name="player_switch_to_mpv">Cambiar a reproductor MPV</string>
+    <string name="player_play_without_audio">Reproducir de todos modos sin audio</string>
+    <string name="player_audio_unavailable_hint">La pista de audio de esta transmisión no se puede descifrar porque falta su clave DRM. Aún puedes ver el vídeo sin audio.</string>
     <string name="player_report_issue">Reportar problema</string>
     <string name="player_report_issue_sending">Enviando informe de reproducción...</string>
     <string name="player_report_issue_sending_button">Enviando...</string>
@@ -1909,6 +2065,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="stream_info_filename">Nombre de archivo</string>
     <string name="stream_info_size">Tamaño</string>
     <string name="stream_info_codec">Códec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Resolución</string>
     <string name="stream_info_frame_rate">Velocidad de fotogramas</string>
     <string name="stream_info_bitrate">Velocidad de bits</string>
@@ -1964,10 +2121,17 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="audio_center_mix_unavailable">La mezcla central solo está disponible cuando el downmix de FFmpeg está activo.</string>
     <string name="audio_maintain_original_audio_on_downmix_title">Mantener audio original en downmix</string>
     <string name="audio_maintain_original_audio_on_downmix_subtitle">Cuando está desactivado, la normalización del downmix puede reducir el volumen general.</string>
+    <string name="audio_downmix_lfe_level">Nivel de LFE en la mezcla reducida</string>
+    <string name="audio_downmix_lfe_level_sub">Mezcla el canal del subwoofer (LFE) en los demás altavoces en lugar de descartarlo. Solo para distribuciones sin LFE, como 2.0.</string>
+    <string name="audio_downmix_lfe_level_desc">Se usa cuando la distribución de la mezcla reducida no tiene canal LFE. Se aplica a partir de la siguiente reproducción.</string>
+    <string name="audio_downmix_lfe_level_off">Desactivado</string>
+    <string name="audio_downmix_lfe_level_half">50%</string>
+    <string name="audio_downmix_lfe_level_full">100%</string>
 
     <string name="subtitle_dialog_title">Subtítulos</string>
     <string name="subtitle_no_builtin">No hay subtítulos incorporados disponibles</string>
     <string name="subtitle_loading_addon">Cargando subtítulos de complementos\u2026</string>
+    <string name="subtitle_no_subtitles_found">No se encontraron subtítulos</string>
     <string name="subtitle_text_color">Color del texto</string>
     <string name="subtitle_outline_color">Color del contorno</string>
     <string name="subtitle_reset_defaults">Restablecer valores predeterminados</string>
@@ -1990,6 +2154,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="subtitle_off">Desactivado</string>
     <string name="subtitle_style_title">Estilo de subtítulo</string>
     <string name="subtitle_style_customize">Personalizar</string>
+    <string name="subtitle_style_customize_ass">Personalizar el estilo ASS/SSA</string>
     <string name="subtitle_style_color">Color</string>
     <string name="subtitle_style_reset">Restablecer</string>
     <string name="subtitle_style_font_size">Tamaño de fuente</string>
@@ -2067,6 +2232,27 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
 
     <string name="library_syncing">Sincronizando biblioteca de Trakt\u2026</string>
     <string name="library_title">Biblioteca</string>
+    <string name="calendar_title">Calendario</string>
+    <string name="calendar_today">Hoy</string>
+    <string name="calendar_tomorrow">Mañana</string>
+    <string name="calendar_yesterday">Ayer</string>
+    <string name="calendar_updating">Actualizando…</string>
+    <string name="calendar_empty_title">No hay próximos episodios</string>
+    <string name="calendar_empty_subtitle">Aquí aparecen los nuevos episodios de las series de tu biblioteca y de las series que estás viendo</string>
+    <string name="calendar_view_month">Mes</string>
+    <string name="calendar_view_agenda">Agenda</string>
+    <string name="calendar_previous_month">Mes anterior</string>
+    <string name="calendar_next_month">Mes siguiente</string>
+    <string name="calendar_day_empty">No se emite nada</string>
+    <string name="calendar_aired">Emitido</string>
+    <string name="calendar_upcoming">Próximamente</string>
+    <string name="calendar_premiere">Estreno</string>
+    <string name="calendar_next_airing">Siguiente: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episodio</item>
+        <item quantity="many">%d episodios</item>
+        <item quantity="other">%d episodios</item>
+    </plurals>
     <string name="library_filter_list">Lista</string>
     <string name="library_filter_type">Tipo</string>
     <string name="library_filter_sort">Ordenar</string>
@@ -2156,6 +2342,10 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="library_status_dropped">Abandonado</string>
     <string name="library_syncing_library">Sincronizando biblioteca\u2026</string>
     <string name="library_type_all">Todos</string>
+    <string name="library_empty_title">No hay elementos que mostrar</string>
+    <string name="library_empty_local_hint">Cambia los filtros o empieza a guardar tus favoritos para verlos aquí</string>
+    <string name="library_empty_trakt_hint">Cambia los filtros o usa + en los detalles para añadir elementos a la lista de seguimiento o a listas</string>
+    <string name="library_empty_simkl_hint">Cambia los filtros o usa + en los detalles para añadir elementos a un estado de Simkl</string>
     <string name="library_empty_trakt_not_auth_title">Trakt no conectado</string>
     <string name="library_empty_trakt_not_auth_subtitle">Conecta tu cuenta de Trakt en Configuración para ver tu biblioteca de Trakt</string>
     <string name="library_empty_simkl_not_auth_title">Simkl no conectado</string>
@@ -2372,6 +2562,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="cast_detail_error">Algo salió mal</string>
     <string name="cast_detail_retry">Reintentar</string>
     <string name="cast_detail_filmography">Filmografía</string>
+    <string name="cast_detail_filter_all">Todo</string>
     <string name="cast_detail_born">Nacido: %1$s</string>
     <string name="cast_detail_born_died">Nacido: %1$s — †%2$s</string>
     <string name="cast_detail_age">edad %1$d</string>
@@ -2441,6 +2632,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="nav_discover">Descubrir</string>
     <string name="nav_search">Buscar</string>
     <string name="nav_library">Biblioteca</string>
+    <string name="nav_calendar">Calendario</string>
     <string name="nav_addons">Complementos</string>
     <string name="nav_movies">Películas</string>
     <string name="nav_series">Series</string>
@@ -2452,11 +2644,17 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="update_checking">Buscando actualizaciones…</string>
     <string name="update_waiting_for_stable">Recibirás la próxima versión estable cuando esté disponible</string>
     <string name="update_download_complete">Descarga completada. Listo para instalar.</string>
+    <string name="update_ready_closes">Descarga completada. La aplicación se cierra mientras se instala la actualización, lo que puede tardar un minuto. Vuelve a abrirla después.</string>
+    <string name="update_ready_closes_and_reopens">Descarga completada. La aplicación se cierra mientras se instala la actualización y se vuelve a abrir sola, lo que puede tardar un minuto.</string>
     <string name="update_installed_automatically">Actualizado automáticamente mientras el dispositivo estaba inactivo</string>
     <string name="update_up_to_date">El sistema está actualizado. Últimos cambios:</string>
     <string name="update_close">Cerrar</string>
     <string name="update_open_settings">Abrir configuración</string>
     <string name="update_install">Instalar</string>
+    <string name="update_optimized_install_title">La aplicación se cierra durante esta actualización</string>
+    <string name="update_optimized_install_message">Con las instalaciones optimizadas activadas, la aplicación se cierra mientras Android instala y optimiza la actualización, y no se puede abrir hasta que termine. Esto puede tardar aproximadamente un minuto. Es normal: espera y vuelve a abrir la aplicación.</string>
+    <string name="update_optimized_install_message_reopens">Con las instalaciones optimizadas activadas, la aplicación se cierra mientras Android instala y optimiza la actualización, y no se puede abrir hasta que termine. Esto puede tardar aproximadamente un minuto. Es normal: la aplicación se vuelve a abrir sola cuando termina.</string>
+    <string name="update_use_system_installer">Usar el instalador de Android sin optimización</string>
     <string name="update_ignore">Ignorar</string>
 
     <!-- Update flow errors -->
@@ -2490,6 +2688,10 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="plugin_repo_added_with_providers">Añadido %1$s con %2$d proveedores</string>
     <string name="plugin_repo_removed">Repositorio eliminado</string>
     <string name="plugin_repo_refreshed">Repositorio actualizado</string>
+    <string name="plugin_repo_delete_confirm_title">¿Eliminar el repositorio?</string>
+    <string name="plugin_repo_delete_confirm_message">¿Seguro que quieres eliminarlo?</string>
+    <string name="plugin_repo_delete_no">No</string>
+    <string name="plugin_repo_delete_yes">Sí</string>
 
     <!-- Trakt errors -->
 
@@ -2560,6 +2762,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="cd_loading_logo">Cargando logotipo</string>
     <string name="cd_move_up">Mover arriba</string>
     <string name="cd_move_down">Mover abajo</string>
+    <string name="cd_reorder">Reordenar</string>
     <string name="cd_edit">Editar</string>
     <string name="cd_delete">Eliminar</string>
     <string name="cd_qr_code">Código QR</string>
@@ -2631,10 +2834,21 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="collections_valid_summary">%1$d colección(es), %2$d carpeta(s)</string>
     <string name="collections_confirm_import">Confirmar importación</string>
     <string name="collections_folder_count">%1$d carpeta(s)</string>
+    <string name="collections_pinned">Fijado</string>
 
     <!-- Collection Editor -->
     <string name="collections_editor_row_title">Título de fila</string>
     <string name="collections_editor_save">Guardar</string>
+    <string name="collections_editor_unsaved_title">¿Guardar los cambios?</string>
+    <string name="collections_editor_unsaved_subtitle">Tienes cambios sin guardar en esta colección.</string>
+    <string name="collections_editor_unsaved_incomplete_title">Cambios sin guardar</string>
+    <string name="collections_editor_unsaved_missing_title_and_folder">Introduce un título y añade al menos una carpeta para guardar esta colección.</string>
+    <string name="collections_editor_unsaved_missing_title">Introduce un título para la colección para guardar los cambios.</string>
+    <string name="collections_editor_unsaved_missing_folder">Añade al menos una carpeta para guardar esta colección.</string>
+    <string name="collections_editor_folder_unsaved_title">¿Guardar los cambios de la carpeta?</string>
+    <string name="collections_editor_folder_unsaved_subtitle">Tienes cambios sin guardar en esta carpeta.</string>
+    <string name="collections_editor_folder_unsaved_incomplete_title">Cambios sin guardar en la carpeta</string>
+    <string name="collections_editor_folder_unsaved_missing_source">Añade al menos una fuente para guardar esta carpeta.</string>
     <string name="collections_editor_backdrop">Imagen de fondo</string>
     <string name="collections_editor_pin_above">Fijar sobre los catálogos</string>
     <string name="collections_editor_pin_above_desc">Muestra esta colección por encima de todos los catálogos normales de inicio. Varias colecciones fijadas siguen el orden de creación de la colección.</string>
@@ -3223,6 +3437,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="web_debrid_min_size_gb">Tamaño mín. GB</string>
     <string name="web_debrid_max_size_gb">Tamaño máx. GB</string>
     <string name="web_debrid_restore_default">Restaurar valores predeterminados</string>
+    <string name="web_debrid_preset_detailed">Ajuste predefinido detallado</string>
     <string name="web_debrid_save_settings">Guardar ajustes</string>
     <string name="web_debrid_status_load_error">No se pudieron cargar los ajustes de Debrid</string>
 
@@ -3381,6 +3596,13 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="stream_test_error_prefix">Error: %1$s</string>
     <string name="stream_test_video_bitrate">Tasa de bits de vídeo media: %1$s</string>
     <string name="stream_test_error_connection">Error de conexión. Es posible que el enlace de la última transmisión reproducida haya caducado o no sea accesible. Reproduce el vídeo de nuevo e inténtalo otra vez.</string>
+    <string name="player_finding_next_stream">Buscando la siguiente transmisión…</string>
+    <string name="player_trying_next_stream">Probando la siguiente transmisión (intento %1$d)…</string>
+    <string name="player_stream_fallback_exhausted">No hay más transmisiones que funcionen. Elige otra fuente o vuelve a intentarlo.</string>
+    <string name="usenet_builtin_addon_title">Usenet integrado</string>
+    <string name="usenet_builtin_addon_desc">Resultados de tus propios proveedores NNTP e indexadores Newznab. Muévelo para elegir dónde se muestran.</string>
+    <string name="usenet_fallback">Alternativa automática de Usenet</string>
+    <string name="usenet_fallback_description">Si una transmisión de Usenet falla, prueba las siguientes fuentes de Usenet hasta el límite de intentos configurado. Las transmisiones de torrent y otras nunca cambian automáticamente.</string>
 
     <string name="random_episode_title">Aleatorio</string>
     <string name="layout_random_episode_sub">Reproduce aleatoriamente episodios de cualquier serie. Si desactivas esta opción, se pausa la reproducción aleatoria.</string>
@@ -3414,7 +3636,46 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="autosync_thorough_title">Búsqueda exhaustiva de sincronización automática</string>
     <string name="autosync_thorough_description">Continúa comparando otros subtítulos y pistas integradas para lograr un ajuste más preciso antes de sincronizar. Si está desactivada, se utiliza antes la primera coincidencia clara. Solo se aplican coincidencias fiables.</string>
     <string name="autosync_label_synced">Sincronizado automáticamente</string>
+    <string name="autosync_status_title">Estado de la sincronización automática</string>
+    <string name="autosync_status_synced">Sincronizados</string>
+    <string name="autosync_status_partial">Sincronizados en parte</string>
+    <string name="autosync_status_not_needed">No necesaria</string>
+    <string name="autosync_status_in_progress">En curso</string>
+    <string name="autosync_status_no_fit">Puede que no coincidan</string>
+    <string name="autosync_status_no_reference">Sin subtítulos integrados</string>
+    <string name="autosync_status_failed">Fallida</string>
+    <string name="autosync_status_disabled">Desactivada</string>
+    <string name="subtitle_sync_panel_title">Sincronización de subtítulos</string>
+    <string name="subtitle_sync_force_audio">Sincronizar con el audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignora los subtítulos integrados y ajusta este subtítulo a los diálogos</string>
+    <string name="subtitle_sync_use_embedded">Sincronizar con los subtítulos integrados</string>
+    <string name="subtitle_sync_use_embedded_desc">Vuelve a la sincronización ajustada con los subtítulos del vídeo</string>
+    <string name="subtitle_sync_disable">Desactivar la sincronización automática</string>
+    <string name="subtitle_sync_disable_desc">Muestra este subtítulo con su sincronización original</string>
+    <string name="subtitle_sync_enable">Activar la sincronización automática</string>
+    <string name="subtitle_sync_enable_desc">Vuelve a sincronizar este subtítulo</string>
+    <string name="subtitle_sync_stat_source">Sincronizado con</string>
+    <string name="subtitle_sync_source_embedded">Subtítulos integrados</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Desfase actual</string>
+    <string name="subtitle_sync_stat_offset_kept">Desfase medido (no aplicado)</string>
+    <string name="subtitle_sync_stat_speed">Corrección de velocidad</string>
+    <string name="subtitle_sync_stat_segments">Partes con desfases distintos</string>
+    <string name="subtitle_sync_stat_coverage">Líneas coincidentes</string>
+    <string name="subtitle_sync_stat_user_delay">Tu retraso</string>
+    <string name="player_subtitles_turned_on">Subtítulos activados</string>
+    <string name="player_subtitles_turned_off">Subtítulos desactivados</string>
     <string name="stream_resume_from_time">Reanudar desde %1$s</string>
     <string name="stream_resume_from_percent">Reanudar desde %1$d%%</string>
+    <string name="player_disc_titles">Títulos del disco</string>
+    <string name="player_disc_title_feature">Película · %1$d min</string>
+    <string name="player_disc_title_extra">Extra · %1$d min</string>
+    <string name="player_disc_title_subtitles">Subtítulos %1$s</string>
+    <string name="player_disc_title_failed">No se pudo reproducir este título</string>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d clip</item>
+        <item quantity="many">%d clips</item>
+        <item quantity="other">%d clips</item>
+    </plurals>
 
 </resources>
