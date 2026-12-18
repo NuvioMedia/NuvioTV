@@ -252,7 +252,6 @@
     <string name="audio_lang_original_hint">Wymaga włączonego wzbogacania TMDB</string>
     <string name="audio_preferred_lang">Preferowany język audio</string>
     <string name="audio_skip_silence">Pomijaj ciszę</string>
-    <string name="audio_advanced_section">Zaawansowane audio</string>
     <string name="audio_advanced_warning">Te ustawienia mogą powodować problemy na niektórych urządzeniach. Zmieniaj tylko jeśli wiesz co robisz.</string>
     <string name="audio_decoder_device_only">Tylko dekodery urządzenia</string>
     <string name="audio_decoder_prefer_device">Preferuj dekodery urządzenia</string>
@@ -1217,7 +1216,6 @@
     <string name="profile_edit_title_id">Edytuj profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Przepuszczanie audio (TrueHD, DTS, AC-3 itp.) jest automatyczne. Po podlaczeniu do kompatybilnego amplitunera lub soundbara przez HDMI, bezstratne audio jest przesylane bez dekodowania.</string>
 
     <!-- SidebarNavigation / MainActivity -->
     <string name="nav_home">Główna</string>

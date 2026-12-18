@@ -832,7 +832,6 @@
     <string name="audio_night_mode_strong">Forte</string>
     <string name="audio_night_mode_strong_desc">Até +15 dB para assistir à noite com o volume baixo</string>
     <string name="audio_remember_delay_per_device">Lembrar atraso de áudio por dispositivo</string>
-    <string name="audio_advanced_section">Áudio avançado</string>
     <string name="audio_advanced_warning">Pode causar problemas. Alterar com cuidado</string>
     <string name="audio_number_of_channels">Canais de áudio</string>
     <string name="audio_number_of_channels_desc">Define a configuração de canais para a mixagem de áudio (downmix).</string>
@@ -2433,7 +2432,6 @@
     <string name="profile_edit_title_id">Editar Perfil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">A passagem direta de áudio (passthrough) para TrueHD, DTS e AC-3 é automática. Se a sua Soundbar/Receiver for compatível, o áudio será enviado sem perdas e sem decodificação prévia.</string>
     <string name="audio_dv_title">DV7 - Compatibilidade HEVC</string>
     <string name="audio_dv_sub">Converte o formato Dolby Vision (Perfil 7) para vídeo padrão (HEVC) em aparelhos sem suporte nativo.</string>
 

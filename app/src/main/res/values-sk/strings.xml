@@ -625,7 +625,6 @@
     <string name="audio_preferred_lang">Preferovaný jazyk audia</string>
     <string name="audio_skip_silence">Preskočiť ticho</string>
     <string name="audio_remember_delay_per_device">Zapamätať oneskorenie audia pre zariadenie</string>
-    <string name="audio_advanced_section">Pokročilé audio</string>
     <string name="audio_advanced_warning">Tieto nastavenia môžu na niektorých zariadeniach spôsobiť problémy. Meňte ich len vtedy, ak viete, čo robíte.</string>
     <string name="audio_number_of_channels">Počet kanálov</string>
     <string name="audio_number_of_channels_desc">Nastavuje rozloženie reproduktorov používané pre FFmpeg downmix.</string>
@@ -1780,7 +1779,6 @@
     <string name="profile_edit_title_id">Upraviť profil %1$d</string>
 
     
-    <string name="audio_passthrough_info">Priechod zvuku (TrueHD, DTS, AC-3 atď.) funguje automaticky. Pri pripojení ku kompatibilnému AV prijímaču alebo soundbaru cez HDMI sa bezstratový zvuk odosiela bez dekódovania.</string>
     <string name="audio_dv_title">DV7 - HEVC fallback</string>
 
     

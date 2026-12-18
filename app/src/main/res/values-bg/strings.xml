@@ -820,7 +820,6 @@
     <string name="audio_preferred_lang">Предпочитан език за звука</string>
     <string name="audio_skip_silence">Пропускане на тишината</string>
     <string name="audio_remember_delay_per_device">Запомняне на аудио забавянето за всяко устройство</string>
-    <string name="audio_advanced_section">Разширено аудио</string>
     <string name="audio_advanced_warning">Тези настройки може да причинят проблеми на някои устройства. Променяйте ги само ако знаете какво правите.</string>
     <string name="audio_number_of_channels">Брой канали</string>
     <string name="audio_number_of_channels_desc">Задава разположението на високоговорителите, използвано за FFmpeg downmixing.</string>
@@ -2406,7 +2405,6 @@
     <string name="profile_edit_title_id">Редактиране на профил %1$d</string>
 
 <!-- PlaybackAudioSettings --> 
-    <string name="audio_passthrough_info">Преминаването на аудио (TrueHD, DTS, AC-3 и др.) е автоматично. Когато е свързан към съвместим AV приемник или саундбар чрез HDMI, звукът без загуби се изпраща такъв, какъвто е, без декодиране.</string>
     <string name="audio_dv_title">DV7 - резервен HEVC</string>
     <string name="audio_dv_sub">Съпоставяне на Dolby Vision Profile 7 със стандартен HEVC за устройства без хардуерна DV поддръжка</string>
 

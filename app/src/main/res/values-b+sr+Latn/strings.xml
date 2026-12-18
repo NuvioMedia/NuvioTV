@@ -893,7 +893,6 @@
     <string name="audio_night_mode_strong">Jako</string>
     <string name="audio_night_mode_strong_desc">Do +15 dB, za kasnonoćno gledanje uz tihi zvuk</string>
     <string name="audio_remember_delay_per_device">Zapamti kašnjenje zvuka po uređaju</string>
-    <string name="audio_advanced_section">Napredni zvuk</string>
     <string name="audio_advanced_warning">Ova podešavanja mogu izazvati probleme na nekim uređajima. Menjajte samo ako znate šta radite.</string>
     <string name="audio_number_of_channels">Broj kanala</string>
     <string name="audio_number_of_channels_desc">Podešava raspored zvučnika koji se koristi za FFmpeg miksovanje na manje kanala (downmix).</string>
@@ -2598,7 +2597,6 @@
     <string name="profile_edit_title_id">Uređivanje profila %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Audio passthrough (TrueHD, DTS, AC-3, itd.) je automatski. Kada je uređaj povezan sa kompatibilnim AV prijemnikom ili zvučnom trakom (soundbar) putem HDMI-ja, zvuk bez gubitaka se šalje u izvornom obliku bez dekodiranja.</string>
     <string name="audio_dv_title">DV7 - HEVC rezervni režim (Fallback)</string>
     <string name="audio_dv_sub">Mape sa Dolby Vision Profile 7 na standardni HEVC za uređaje bez hardverske DV podrške</string>
 

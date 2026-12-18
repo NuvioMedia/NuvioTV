@@ -891,7 +891,6 @@
     <string name="audio_night_mode_strong">חזק</string>
     <string name="audio_night_mode_strong_desc">עד &#x200E;+15 dB, לצפייה בשעות הלילה המאוחרות בעוצמת קול נמוכה</string>
     <string name="audio_remember_delay_per_device">זכירת עיכוב שמע לפי מכשיר</string>
-    <string name="audio_advanced_section">שמע מתקדם</string>
     <string name="audio_advanced_warning">הגדרות אלה עלולות לגרום לבעיות בחלק מהמכשירים. מומלץ לשנות רק אם יודעים בדיוק מה משנים.</string>
     <string name="audio_number_of_channels">מספר ערוצים</string>
     <string name="audio_number_of_channels_desc">קובע את פריסת הרמקולים המשמשת ל-downmix של FFmpeg.</string>
@@ -2589,7 +2588,6 @@
     <string name="profile_edit_title_id">עריכת פרופיל %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">העברת שמע (Passthrough) של TrueHD, DTS, AC-3 ועוד מתבצעת אוטומטית. כשהמכשיר מחובר בחיבור HDMI למקלט AV או לסאונדבר תואם, השמע ללא אובדן נשלח כפי שהוא, ללא פענוח.</string>
     <string name="audio_dv_title">DV7 - חלופת HEVC</string>
     <string name="audio_dv_sub">המרת פרופיל 7 של Dolby Vision ל-HEVC סטנדרטי במכשירים ללא תמיכת חומרה ב-DV</string>
 

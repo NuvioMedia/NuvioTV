@@ -610,7 +610,6 @@
     <string name="audio_preferred_lang">Бажана мова аудіо</string>
     <string name="audio_skip_silence">Пропуск тиші</string>
     <string name="audio_remember_delay_per_device">Запам\'ятовувати затримку аудіо для кожного пристрою</string>
-    <string name="audio_advanced_section">Розширені налаштування аудіо</string>
     <string name="audio_advanced_warning">Ці налаштування можуть спричинити проблеми на деяких пристроях. Змінюйте їх, тільки якщо знаєте, що робите.</string>
     <string name="audio_number_of_channels">Кількість каналів</string>
     <string name="audio_number_of_channels_desc">Задає розкладку динаміків для мікшування FFmpeg.</string>
@@ -1836,7 +1835,6 @@
     <string name="profile_edit_title_id">Редагувати профіль %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Прохід звуку (TrueHD, DTS, AC-3 тощо) працює автоматично. При підключенні до сумісного AV-ресивера або саундбару через HDMI звук без втрат надсилається «як є» без декодування.</string>
     <string name="audio_dv_title">DV7 - Перехід на HEVC</string>
     <string name="audio_dv_sub">Конвертувати Dolby Vision Profile 7 в стандартний HEVC для пристроїв без апаратної підтримки DV</string>
 

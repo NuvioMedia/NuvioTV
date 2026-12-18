@@ -762,7 +762,6 @@
   <string name="audio_night_mode_strong">Ισχυρή</string>
   <string name="audio_night_mode_strong_desc">Έως +15 dB, για προβολή αργά το βράδυ σε χαμηλή ένταση</string>
   <string name="audio_remember_delay_per_device">Απομνημόνευση καθυστέρησης ήχου ανά συσκευή</string>
-  <string name="audio_advanced_section">Για προχωρημένους ήχος</string>
   <string name="audio_advanced_warning">Αυτές οι ρυθμίσεις μπορεί να προκαλέσουν προβλήματα σε ορισμένες συσκευές. Αλλάξτε μόνο αν ξέρετε τι κάνετε.</string>
   <string name="audio_number_of_channels">Αριθμός καναλιών</string>
   <string name="audio_number_of_channels_desc">Ορίζει τη διάταξη ηχείων που χρησιμοποιείται για downmix FFmpeg.</string>
@@ -2362,7 +2361,6 @@
   <!-- ProfileSettingsContent -->
   <string name="profile_edit_title_id">Επεξεργασία προφίλ %1$d</string>
   <!-- PlaybackAudioSettings -->
-  <string name="audio_passthrough_info">Το passthrough ήχου (TrueHD, DTS, AC-3 κ.λπ.) είναι αυτόματο. Όταν συνδέεστε σε συμβατό AV receiver ή soundbar μέσω HDMI, ο lossless ήχος αποστέλλεται ως έχει χωρίς αποκωδικοποίηση.</string>
   <string name="audio_dv_title">DV7 - Εναλλακτική HEVC</string>
   <!-- SidebarNavigation / MainActivity -->
   <string name="nav_home">Αρχική</string>

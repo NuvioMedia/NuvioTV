@@ -468,7 +468,6 @@
     <string name="audio_lang_original_hint">Требуется включенное обогащение TMDB</string>
     <string name="audio_preferred_lang">Предпочитаемый язык аудио</string>
     <string name="audio_skip_silence">Пропуск тишины</string>
-    <string name="audio_advanced_section">Расширенные настройки аудио</string>
     <string name="audio_advanced_warning">Эти настройки могут вызвать проблемы на некоторых устройствах. Меняйте их, только если знаете, что делаете.</string>
     <string name="audio_decoder_device_only">Только декодеры устройства</string>
     <string name="audio_decoder_prefer_device">Предпочитать декодеры устройства</string>
@@ -1519,7 +1518,6 @@
     <string name="profile_edit_title_id">Редактировать профиль %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Проброс звука (TrueHD, DTS, AC-3 и т.д.) работает автоматически. При подключении к совместимому AV-ресиверу или саундбару через HDMI звук без потерь отправляется «как есть» без декодирования.</string>
     <string name="audio_dv_title">DV7 - Переход на HEVC</string>
 
     <!-- SidebarNavigation / MainActivity -->

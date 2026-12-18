@@ -892,7 +892,6 @@
     <string name="audio_night_mode_strong">Fort</string>
     <string name="audio_night_mode_strong_desc">Jusqu’à +15 dB, pour regarder tard le soir à faible volume</string>
     <string name="audio_remember_delay_per_device">Mémoriser le délai audio par appareil</string>
-    <string name="audio_advanced_section">Audio avancé</string>
     <string name="audio_advanced_warning">Ces paramètres peuvent causer des problèmes sur certains appareils. Ne les modifiez que si vous savez ce que vous faites.</string>
     <string name="audio_number_of_channels">Nombre de canaux</string>
     <string name="audio_number_of_channels_desc">Définit la disposition des haut-parleurs utilisée pour le downmix FFmpeg.</string>
@@ -2604,7 +2603,6 @@
     <string name="profile_edit_title_id">Modifier le profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Le passthrough audio (TrueHD, DTS, AC-3, etc.) est automatique. Lorsque l’appareil est connecté en HDMI à un récepteur AV ou à une barre de son compatible, l’audio sans perte est transmis tel quel, sans décodage.</string>
     <string name="audio_dv_title">DV7 – Repli HEVC</string>
     <string name="audio_dv_sub">Associe Dolby Vision profil 7 à du HEVC standard pour les appareils sans prise en charge matérielle de la DV.</string>
 

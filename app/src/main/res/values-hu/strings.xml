@@ -891,7 +891,6 @@
     <string name="audio_night_mode_strong">Erős</string>
     <string name="audio_night_mode_strong_desc">Legfeljebb +15 dB, késő esti nézéshez alacsony hangerőn</string>
     <string name="audio_remember_delay_per_device">Hangkésleltetés megjegyzése eszközönként</string>
-    <string name="audio_advanced_section">Speciális hangbeállítások</string>
     <string name="audio_advanced_warning">Ezek a beállítások problémákat okozhatnak bizonyos eszközökön. Csak akkor módosítsd, ha tudod, mit csinálsz.</string>
     <string name="audio_number_of_channels">Csatornák száma</string>
     <string name="audio_number_of_channels_desc">Beállítja az FFmpeg lekeveréshez használt hangszóró elrendezést.</string>
@@ -2596,7 +2595,6 @@
     <string name="profile_edit_title_id">%1$d. profil szerkesztése</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">A hangátvitel (passthrough – TrueHD, DTS, AC-3 stb.) automatikus. Kompatibilis erősítőhöz vagy soundbarhoz HDMI-n csatlakozva a veszteségmentes hang dekódolás nélkül továbbítódik.</string>
     <string name="audio_dv_title">DV7 → HEVC-tartalék</string>
     <string name="audio_dv_sub">Dolby Vision Profile 7 leképzése szabványos HEVC-re a DV-t nem támogató eszközökön</string>
 

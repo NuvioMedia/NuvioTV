@@ -771,7 +771,6 @@
     <string name="audio_preferred_lang">পছন্দের অডিও ভাষা</string>
     <string name="audio_skip_silence">সাইলেন্স স্কিপ করুন</string>
     <string name="audio_remember_delay_per_device">প্রতিটি ডিভাইসের জন্য অডিও ডিলে মনে রাখুন</string>
-    <string name="audio_advanced_section">অ্যাডভান্সড অডিও</string>
     <string name="audio_advanced_warning">এই সেটিংসের কারণে কিছু ডিভাইসে সমস্যা হতে পারে। আপনি কী করছেন তা জানলেই কেবল পরিবর্তন করুন।</string>
     <string name="audio_number_of_channels">চ্যানেলের সংখ্যা</string>
     <string name="audio_number_of_channels_desc">FFmpeg ডাউনমিক্সের জন্য ব্যবহৃত স্পিকার লেআউট সেট করে।</string>
@@ -2252,7 +2251,6 @@
     <string name="discover_empty_no_content_title">কোনো কন্টেন্ট পাওয়া যায়নি</string>
     <string name="discover_empty_no_content_subtitle">ভিন্ন একটি জনরা বা ক্যাটালগ চেষ্টা করুন</string>
     <string name="profile_edit_title_id">প্রোফাইল %1$d সম্পাদনা করুন</string>
-    <string name="audio_passthrough_info">অডিও পাসথ্রু (TrueHD, DTS, AC-3 ইত্যাদি) স্বয়ংক্রিয়ভাবে ঘটে। HDMI-এর মাধ্যমে কোনো সামঞ্জস্যপূর্ণ AV রিসিভার বা সাউন্ডবারের সাথে কানেক্ট করা হলে, ডিকোডিং ছাড়াই লসলেস অডিও অপরিবর্তিতভাবে পাঠানো হয়।</string>
     <string name="audio_dv_title">DV7 - HEVC ফলব্যাক</string>
     <string name="audio_dv_sub">হার্ডওয়্যার DV সাপোর্ট ছাড়া ডিভাইসের জন্য ডলবি ভিশন প্রোফাইল 7-কে স্ট্যান্ডার্ড HEVC-তে ম্যাপ করুন</string>
     <string name="nav_home">হোম</string>

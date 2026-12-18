@@ -825,7 +825,6 @@
     <string name="audio_preferred_lang">Idioma de audio preferido</string>
     <string name="audio_skip_silence">Saltar silencio</string>
     <string name="audio_remember_delay_per_device">Recordar retraso de audio por dispositivo</string>
-    <string name="audio_advanced_section">Audio avanzado</string>
     <string name="audio_advanced_warning">Estos ajustes pueden causar problemas en algunos dispositivos. Cambiar solo si sabes lo que haces.</string>
     <string name="audio_number_of_channels">Número de canales</string>
     <string name="audio_number_of_channels_desc">Establece la disposición de altavoces usada para el downmix de FFmpeg.</string>
@@ -2430,7 +2429,6 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="profile_edit_title_id">Editar perfil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">El audio pasthrough (TrueHD, DTS, AC-3, etc.) es automático. Cuando está conectado a un receptor AV o barra de sonido compatible vía HDMI, el audio sin pérdida se envía tal cual sin decodificación.</string>
     <string name="audio_dv_title">DV7 - Alternativa HEVC</string>
     <string name="audio_dv_sub">Convierte Dolby Vision Profile 7 a HEVC estándar para dispositivos sin soporte de hardware DV</string>
 

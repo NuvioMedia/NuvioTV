@@ -894,7 +894,6 @@
     <string name="audio_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
     <string name="audio_remember_delay_per_device">Remember audio delay per device</string>
     <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route. Cannot be used with Tunneled Playback.</string>
-    <string name="audio_advanced_section">Advanced Audio</string>
     <string name="audio_advanced_warning">These settings may cause issues on some devices. Change only if you know what you\'re doing.</string>
     <string name="audio_number_of_channels">Number of channels</string>
     <string name="audio_number_of_channels_desc">Sets the speaker layout used for FFmpeg downmix.</string>
@@ -927,6 +926,12 @@
     <string name="audio_force_optical_passthrough">Force AC-3 Transcoding (Optical/SPDIF)</string>
     <string name="audio_force_optical_passthrough_sub">Transcodes multichannel formats (TrueHD, DTS, AAC, etc.) to Dolby Digital 5.1 in real-time for Optical/SPDIF connections.</string>
     <string name="audio_surround_header">Surround Sound</string>
+    <string name="audio_section_language">Language</string>
+    <string name="audio_section_decoding">Decoding &amp; Downmix</string>
+    <string name="audio_section_sound">Sound</string>
+    <string name="audio_section_tunneling">Tunneling</string>
+    <string name="audio_section_troubleshooting">Troubleshooting</string>
+    <string name="audio_tunneling_note">While Tunneled Playback is on, Night Mode and per-device audio delay are unavailable.</string>
     <string name="audio_surround_reset_iec_probe">Clear IEC Probe Decision</string>
     <string name="audio_surround_reset_iec_probe_sub">Test IEC 61937 output again. Use this if lossless formats fall back to PCM after changing receiver or input.</string>
     <string name="audio_surround_iec_probe_checking">Checking lossless passthrough.</string>
@@ -2672,7 +2677,6 @@
     <string name="profile_edit_title_id">Edit Profile %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Audio passthrough (TrueHD, DTS, AC-3, etc.) is automatic. When connected to a compatible AV receiver or soundbar via HDMI, lossless audio is sent as-is without decoding.</string>
     <string name="audio_dv_title">DV7 - HEVC Fallback</string>
     <string name="audio_dv_sub">Map Dolby Vision Profile 7 to standard HEVC for devices without hardware DV support</string>
 

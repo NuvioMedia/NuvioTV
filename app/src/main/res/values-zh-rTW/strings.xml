@@ -775,7 +775,6 @@
     <string name="audio_preferred_lang">偏好音訊語言</string>
     <string name="audio_skip_silence">跳過靜音</string>
     <string name="audio_remember_delay_per_device">為每個裝置記住音訊延遲</string>
-    <string name="audio_advanced_section">進階音訊</string>
     <string name="audio_advanced_warning">這些設定可能會在某些裝置上造成問題。只有在您了解作用時才進行變更。</string>
     <string name="audio_number_of_channels">聲道數量</string>
     <string name="audio_number_of_channels_desc">設定用於 FFmpeg 混音下轉的喇叭佈局。</string>
@@ -2283,7 +2282,6 @@
     <string name="profile_edit_title_id">編輯個人資料 %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">音訊穿透 (TrueHD、DTS、AC-3 等) 是自動的。當透過 HDMI 連線至相容的 AV 接收器或 Soundbar 時，無損音訊會原樣傳送，不進行解碼。</string>
     <string name="audio_dv_title">DV7 - HEVC 備用</string>
     <string name="audio_dv_sub">對於沒有硬體 DV 支援的裝置，將 Dolby Vision Profile 7 對應至標準 HEVC</string>
 

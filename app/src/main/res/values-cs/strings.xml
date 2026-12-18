@@ -653,7 +653,6 @@
     <string name="audio_preferred_lang">Preferovaný jazyk audia</string>
     <string name="audio_skip_silence">Přeskočit ticho</string>
     <string name="audio_remember_delay_per_device">Pamatovat si zpoždění zvuku podle zařízení</string>
-    <string name="audio_advanced_section">Pokročilé audio</string>
     <string name="audio_advanced_warning">Tato nastavení mohou způsobit problémy na některých zařízeních. Měníte na vlastní riziko.</string>
     <string name="audio_number_of_channels">Počet kanálů</string>
     <string name="audio_number_of_channels_desc">Nastavuje rozložení reproduktorů použité pro downmix FFmpeg.</string>
@@ -1946,7 +1945,6 @@
     <string name="profile_edit_title_id">Upravit profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Zvukový passthrough (TrueHD, DTS, AC-3 atd.) je automatický. Při připojení ke kompatibilnímu AV receiveru nebo soundbaru přes HDMI je bezztrátový zvuk odesílán tak, jak je, bez dekódování.</string>
     <string name="audio_dv_title">DV7 - HEVC fallback</string>
     <string name="audio_dv_sub">Namapovat Dolby Vision Profile 7 na standardní HEVC pro zařízení bez hardwarové podpory DV</string>
 

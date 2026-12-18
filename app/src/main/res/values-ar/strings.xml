@@ -756,7 +756,6 @@
     <string name="audio_night_mode_strong">قوي</string>
     <string name="audio_night_mode_strong_desc">حتى +15 ديسيبل، للمشاهدة في وقت متأخر بصوت منخفض</string>
     <string name="audio_remember_delay_per_device">تذكر تأخير الصوت لكل جهاز</string>
-    <string name="audio_advanced_section">إعدادات صوتية متقدمة</string>
     <string name="audio_advanced_warning">هذه الإعدادات قد تسبب مشاكل في بعض الأجهزة. غيرها فقط إذا كنت تعرف ما تفعله.</string>
     <string name="audio_number_of_channels">عدد قنوات الصوت</string>
     <string name="audio_number_of_channels_desc">يحدد تخطيط السماعات المستخدم لدمج قنوات FFmpeg.</string>
@@ -2312,7 +2311,6 @@
     <string name="profile_edit_title_id">تعديل الملف الشخصي %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">تمرير الصوت (TrueHD, DTS, AC-3، إلخ) تلقائي. عند التوصيل بجهاز استقبال AV أو شريط صوتي متوافق عبر HDMI، يُرسل الصوت كما هو دون فك ترميزه.</string>
     <string name="audio_dv_title">DV7 — بديل HEVC</string>
     <string name="audio_dv_sub">يحوّل Dolby Vision Profile 7 إلى HEVC القياسي للأجهزة التي لا تدعم DV عتاديًا.</string>
 

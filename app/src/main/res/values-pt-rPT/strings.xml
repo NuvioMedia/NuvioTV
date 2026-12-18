@@ -850,7 +850,6 @@
     <string name="audio_night_mode_strong">Forte</string>
     <string name="audio_night_mode_strong_desc">Até +15 dB, para ver à noite com volume baixo</string>
     <string name="audio_remember_delay_per_device">Memorizar atraso de áudio por dispositivo</string>
-    <string name="audio_advanced_section">Áudio avançado</string>
     <string name="audio_advanced_warning">Estas definições podem causar problemas nalguns dispositivos. Altera-as apenas se souberes o que estás a fazer.</string>
     <string name="audio_number_of_channels">Número de canais</string>
     <string name="audio_number_of_channels_desc">Define a disposição das colunas usada para a mistura descendente (downmix) do FFmpeg.</string>
@@ -2517,7 +2516,6 @@
     <string name="profile_edit_title_id">Editar perfil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">O passthrough de áudio (TrueHD, DTS, AC-3, etc.) é automático. Quando ligado a um recetor AV ou barra de som compatível via HDMI, o áudio sem perdas é enviado tal como está, sem descodificação.</string>
     <string name="audio_dv_title">DV7 - Alternativa HEVC</string>
     <string name="audio_dv_sub">Mapear Dolby Vision Perfil 7 para HEVC padrão para dispositivos sem suporte de hardware para DV</string>
 

@@ -85,8 +85,14 @@ internal fun PlaybackAudioSection(
     val enabled = settings.playerPreference != PlayerPreference.EXTERNAL
     val isExoEngine = settings.usesExoPlayerEngine
 
-    SettingsNote(text = stringResource(R.string.audio_passthrough_info))
+    val selectedPassthroughOutput = when {
+        settings.forceOpticalPassthrough && settings.decoderPriority != 0 -> PassthroughOutputMode.OPTICAL_AC3
+        settings.forceAudioPassthrough && settings.decoderPriority != 2 -> PassthroughOutputMode.FORCE_PASSTHROUGH
+        settings.useSystemPassthrough -> PassthroughOutputMode.ANDROID_SYSTEM
+        else -> PassthroughOutputMode.NUVIO_IEC_MAT
+    }
 
+    SettingsSectionLabel(text = stringResource(R.string.audio_section_language))
     SettingsActionRow(
         title = stringResource(R.string.audio_preferred_lang),
         subtitle = null,
@@ -101,6 +107,97 @@ internal fun PlaybackAudioSection(
         enabled = enabled,
         onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) }
     )
+    if (isExoEngine) {
+        SettingsSectionLabel(text = stringResource(R.string.audio_surround_header))
+        SettingsNote(text = stringResource(R.string.audio_advanced_warning), tone = SettingsNoteTone.Warning)
+
+        SurroundPassthroughOutputRow(
+            selectedMode = selectedPassthroughOutput,
+            enabled = enabled,
+            forcePassthroughEnabled = enabled && settings.decoderPriority != 2,
+            opticalEnabled = enabled && settings.decoderPriority != 0,
+            onSelect = { mode ->
+                when (mode) {
+                    PassthroughOutputMode.NUVIO_IEC_MAT -> onUpdate { setNuvioIecPassthrough() }
+                    PassthroughOutputMode.OPTICAL_AC3 -> onUpdate { setForceOpticalPassthrough(true) }
+                    PassthroughOutputMode.ANDROID_SYSTEM -> onUpdate { setUseSystemPassthrough(true) }
+                    PassthroughOutputMode.FORCE_PASSTHROUGH -> onUpdate { setForceAudioPassthrough(true) }
+                }
+            }
+        )
+
+        SettingsActionRow(
+            title = stringResource(R.string.audio_surround_format_mode),
+            subtitle = null,
+            value = surroundFormatModeLabel(settings.surroundFormatMode),
+            enabled = enabled,
+            onClick = { onOpenDialog(PlaybackDialog.SURROUND_FORMAT_MODE) }
+        )
+
+        if (settings.surroundFormatMode == SurroundFormatMode.MANUAL) {
+            val switchesEnabled = enabled && settings.decoderPriority != 0
+            val deviceOnly = settings.decoderPriority == 0
+            SurroundPassthroughFormatsRow(
+                settings = settings,
+                enabled = switchesEnabled,
+                deviceOnly = deviceOnly,
+                onUpdate = onUpdate
+            )
+            SurroundBlockedOutputRow(
+                selectedHandling = settings.deniedCodecHandling.availableOutput(),
+                enabled = switchesEnabled,
+                onSelect = { handling -> onUpdate { setDeniedCodecHandling(handling) } }
+            )
+        }
+
+        SettingsSectionLabel(text = stringResource(R.string.audio_section_decoding))
+
+        SettingsActionRow(
+            title = stringResource(R.string.audio_decoder_priority),
+            subtitle = null,
+            value = decoderPriorityLabel(settings.decoderPriority),
+            enabled = enabled,
+            onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) }
+        )
+        SurroundChannelTargetRow(
+            selectedTarget = settings.surroundChannelTarget,
+            enabled = enabled && settings.decoderPriority != 0,
+            onSelect = { target -> onUpdate { setSurroundChannelTarget(target) } }
+        )
+
+        SettingsToggleRow(
+            title = stringResource(R.string.audio_enable_downmix_title),
+            subtitle = stringResource(R.string.audio_enable_downmix_subtitle),
+            checked = settings.effectiveDownmixEnabled,
+            onToggle = { onUpdate { setDownmixEnabled(!settings.effectiveDownmixEnabled) } },
+            enabled = enabled && settings.isPreferAppDecoder
+        )
+        if (settings.effectiveDownmixEnabled) {
+            SettingsActionRow(
+                title = stringResource(R.string.audio_number_of_channels),
+                subtitle = null,
+                value = settings.audioOutputChannels.displayLabel,
+                enabled = enabled,
+                onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) }
+            )
+            SettingsToggleRow(
+                title = stringResource(R.string.audio_maintain_original_audio_on_downmix_title),
+                subtitle = stringResource(R.string.audio_maintain_original_audio_on_downmix_subtitle),
+                checked = settings.maintainOriginalAudioOnDownmix,
+                onToggle = { onUpdate { setMaintainOriginalAudioOnDownmix(!settings.maintainOriginalAudioOnDownmix) } },
+                enabled = enabled
+            )
+        }
+        SettingsActionRow(
+            title = stringResource(R.string.audio_downmix_lfe_level),
+            subtitle = stringResource(R.string.audio_downmix_lfe_level_sub),
+            value = downmixLfeLevelLabel(settings.downmixLfeLevel),
+            enabled = enabled && !settings.audioOutputChannels.hasLfe,
+            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) }
+        )
+    }
+
+    SettingsSectionLabel(text = stringResource(R.string.audio_section_sound))
     if (isExoEngine) {
         val tunneled = settings.effectiveTunnelingEnabled
         SettingsToggleRow(
@@ -132,39 +229,9 @@ internal fun PlaybackAudioSection(
     )
 
     if (isExoEngine) {
-        SettingsSectionLabel(text = stringResource(R.string.audio_advanced_section))
-        SettingsNote(text = stringResource(R.string.audio_advanced_warning), tone = SettingsNoteTone.Warning)
+        SettingsSectionLabel(text = stringResource(R.string.audio_section_tunneling))
+        SettingsNote(text = stringResource(R.string.audio_tunneling_note))
 
-        SettingsActionRow(
-            title = stringResource(R.string.audio_decoder_priority),
-            subtitle = null,
-            value = decoderPriorityLabel(settings.decoderPriority),
-            enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) }
-        )
-        SettingsToggleRow(
-            title = stringResource(R.string.audio_enable_downmix_title),
-            subtitle = stringResource(R.string.audio_enable_downmix_subtitle),
-            checked = settings.effectiveDownmixEnabled,
-            onToggle = { onUpdate { setDownmixEnabled(!settings.effectiveDownmixEnabled) } },
-            enabled = enabled && settings.isPreferAppDecoder
-        )
-        if (settings.effectiveDownmixEnabled) {
-            SettingsActionRow(
-                title = stringResource(R.string.audio_number_of_channels),
-                subtitle = null,
-                value = settings.audioOutputChannels.displayLabel,
-                enabled = enabled,
-                onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) }
-            )
-            SettingsToggleRow(
-                title = stringResource(R.string.audio_maintain_original_audio_on_downmix_title),
-                subtitle = stringResource(R.string.audio_maintain_original_audio_on_downmix_subtitle),
-                checked = settings.maintainOriginalAudioOnDownmix,
-                onToggle = { onUpdate { setMaintainOriginalAudioOnDownmix(!settings.maintainOriginalAudioOnDownmix) } },
-                enabled = enabled
-            )
-        }
         SettingsToggleRow(
             title = stringResource(R.string.audio_tunneled),
             subtitle = stringResource(R.string.audio_tunneled_sub),
@@ -181,6 +248,16 @@ internal fun PlaybackAudioSection(
                 enabled = enabled
             )
         }
+
+        SettingsSectionLabel(text = stringResource(R.string.audio_section_troubleshooting))
+
+        SettingsActionRow(
+            title = stringResource(R.string.audio_surround_reset_iec_probe),
+            subtitle = stringResource(R.string.audio_surround_reset_iec_probe_sub),
+            value = null,
+            enabled = enabled && selectedPassthroughOutput == PassthroughOutputMode.NUVIO_IEC_MAT,
+            onClick = { onUpdate { resetIecPassthroughProbe() } }
+        )
 
         var stallMemoCleared by remember { mutableStateOf(false) }
         val stallClasses = if (stallMemoCleared) {
@@ -210,75 +287,6 @@ internal fun PlaybackAudioSection(
                     ).show()
                 }
             }
-        )
-
-        SettingsSectionLabel(text = stringResource(R.string.audio_surround_header))
-
-        SettingsActionRow(
-            title = stringResource(R.string.audio_surround_format_mode),
-            subtitle = null,
-            value = surroundFormatModeLabel(settings.surroundFormatMode),
-            enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.SURROUND_FORMAT_MODE) }
-        )
-
-        if (settings.surroundFormatMode == SurroundFormatMode.MANUAL) {
-            val switchesEnabled = enabled && settings.decoderPriority != 0
-            val deviceOnly = settings.decoderPriority == 0
-            SurroundPassthroughFormatsRow(
-                settings = settings,
-                enabled = switchesEnabled,
-                deviceOnly = deviceOnly,
-                onUpdate = onUpdate
-            )
-            SurroundBlockedOutputRow(
-                selectedHandling = settings.deniedCodecHandling.availableOutput(),
-                enabled = switchesEnabled,
-                onSelect = { handling -> onUpdate { setDeniedCodecHandling(handling) } }
-            )
-        }
-
-        val selectedPassthroughOutput = when {
-            settings.forceOpticalPassthrough && settings.decoderPriority != 0 -> PassthroughOutputMode.OPTICAL_AC3
-            settings.forceAudioPassthrough && settings.decoderPriority != 2 -> PassthroughOutputMode.FORCE_PASSTHROUGH
-            settings.useSystemPassthrough -> PassthroughOutputMode.ANDROID_SYSTEM
-            else -> PassthroughOutputMode.NUVIO_IEC_MAT
-        }
-        SurroundPassthroughOutputRow(
-            selectedMode = selectedPassthroughOutput,
-            enabled = enabled,
-            forcePassthroughEnabled = enabled && settings.decoderPriority != 2,
-            opticalEnabled = enabled && settings.decoderPriority != 0,
-            onSelect = { mode ->
-                when (mode) {
-                    PassthroughOutputMode.NUVIO_IEC_MAT -> onUpdate { setNuvioIecPassthrough() }
-                    PassthroughOutputMode.OPTICAL_AC3 -> onUpdate { setForceOpticalPassthrough(true) }
-                    PassthroughOutputMode.ANDROID_SYSTEM -> onUpdate { setUseSystemPassthrough(true) }
-                    PassthroughOutputMode.FORCE_PASSTHROUGH -> onUpdate { setForceAudioPassthrough(true) }
-                }
-            }
-        )
-
-        SettingsActionRow(
-            title = stringResource(R.string.audio_surround_reset_iec_probe),
-            subtitle = stringResource(R.string.audio_surround_reset_iec_probe_sub),
-            value = null,
-            enabled = enabled && selectedPassthroughOutput == PassthroughOutputMode.NUVIO_IEC_MAT,
-            onClick = { onUpdate { resetIecPassthroughProbe() } }
-        )
-
-        SurroundChannelTargetRow(
-            selectedTarget = settings.surroundChannelTarget,
-            enabled = enabled && settings.decoderPriority != 0,
-            onSelect = { target -> onUpdate { setSurroundChannelTarget(target) } }
-        )
-
-        SettingsActionRow(
-            title = stringResource(R.string.audio_downmix_lfe_level),
-            subtitle = stringResource(R.string.audio_downmix_lfe_level_sub),
-            value = downmixLfeLevelLabel(settings.downmixLfeLevel),
-            enabled = enabled && !settings.audioOutputChannels.hasLfe,
-            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) }
         )
     }
 }

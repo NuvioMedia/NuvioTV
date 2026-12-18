@@ -325,7 +325,6 @@
     <string name="audio_lang_device">Enhetsspråk</string>
     <string name="audio_preferred_lang">Foretrukket lydspråk</string>
     <string name="audio_skip_silence">Hopp over stillhet</string>
-    <string name="audio_advanced_section">Avansert lyd</string>
     <string name="audio_advanced_warning">Disse innstillingene kan forårsake problemer på noen enheter. Endre bare hvis du vet hva du gjør.</string>
     <string name="audio_decoder_device_only">Kun enhetsdekodere</string>
     <string name="audio_decoder_prefer_device">Foretrekk enhetsdekodere</string>
@@ -1088,7 +1087,6 @@
     <string name="profile_edit_title_id">Rediger profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Lydgjennomgang (TrueHD, DTS, AC-3, osv.) er automatisk. Når den er koblet til en kompatibel AV-mottaker eller høyttaler via HDMI, sendes lyd som-er uten dekoding.</string>
 
     <!-- SidebarNavigation / MainActivity -->
     <string name="nav_home">Hjem</string>

@@ -860,7 +860,6 @@
     <string name="audio_night_mode_strong_desc">+15 dB\'ye kadar, gece geç saatlerde düşük sesle izlemek için</string>
     <string name="audio_remember_delay_per_device">Her Cihaz İçin Ses Gecikmesini Hatırla</string>
     <string name="audio_remember_delay_per_device_sub">Mevcut ses çıkış cihazı için oynatıcıdaki ses gecikmesini kaydet ve geri yükle. Tünelli Oynatma ile birlikte kullanılamaz.</string>
-    <string name="audio_advanced_section">Gelişmiş Ses</string>
     <string name="audio_advanced_warning">Bu ayarlar bazı cihazlarda sorunlara neden olabilir. Yalnızca ne yaptığınızı biliyorsanız değiştirin.</string>
     <string name="audio_number_of_channels">Kanal sayısı</string>
     <string name="audio_number_of_channels_desc">FFmpeg downmix için kullanılacak hoparlör düzenini belirler.</string>
@@ -2546,7 +2545,6 @@
     <string name="profile_edit_title_id">Profili Düzenle: %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Yüksek kaliteli ses geçidi (TrueHD, DTS, AC-3) desteklenen HDMI veya uyumlu ses alıcı / arayüz bar donanımlarına bağlanıldığında yazılımın çözümüne bırakılmadan direkt doğrudan iletilir.</string>
     <string name="audio_dv_title">DV7 - HEVC Geri Çekilme</string>
     <string name="audio_dv_sub">Donanımsal DV desteği olmayan cihazlar için Dolby Vision Profile 7\'yi standart HEVC\'ye dönüştürür</string>
 
