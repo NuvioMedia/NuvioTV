@@ -26,6 +26,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.torrent.TorrentCacheClearResult
 import com.nuvio.tv.core.torrent.TorrentSettingsData
 import com.nuvio.tv.core.torrent.TorrentState
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
+import com.nuvio.tv.data.local.Hdr10PlusToDv81Mode
 import com.nuvio.tv.data.local.PlayerSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,6 +55,8 @@ fun PlaybackSettingsContent(
     val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle(initialValue = PlayerSettings())
     val transparentLetterbox by viewModel.transparentLetterbox.collectAsStateWithLifecycle(initialValue = false)
     val zeroDoviLevel5 by viewModel.zeroDoviLevel5.collectAsStateWithLifecycle(initialValue = false)
+    val dv7FelFallbackMode by viewModel.dv7FelFallbackMode.collectAsStateWithLifecycle(initialValue = Dv7FelFallbackMode.OFF)
+    val hdr10PlusToDv81Mode by viewModel.hdr10PlusToDv81Mode.collectAsStateWithLifecycle(initialValue = Hdr10PlusToDv81Mode.OFF)
     val releaseDecoderOnBackground by viewModel.releaseDecoderOnBackground.collectAsStateWithLifecycle(initialValue = false)
     val torrentSettings by viewModel.torrentSettingsFlow.collectAsStateWithLifecycle(initialValue = TorrentSettingsData())
     val torrentCacheState by viewModel.torrentCacheState.collectAsStateWithLifecycle()
@@ -111,6 +115,8 @@ fun PlaybackSettingsContent(
                 p2p = p2p,
                 transparentLetterbox = transparentLetterbox,
                 zeroDoviLevel5 = zeroDoviLevel5,
+                dv7FelFallbackMode = dv7FelFallbackMode,
+                hdr10PlusToDv81Mode = hdr10PlusToDv81Mode,
                 releaseDecoderOnBackground = releaseDecoderOnBackground,
                 onUpdate = onUpdate,
                 onOpenDialog = { openDialog = it },
@@ -144,6 +150,8 @@ fun PlaybackSettingsContent(
     PlaybackSettingsDialogs(
         dialog = openDialog,
         settings = playerSettings,
+        dv7FelFallbackMode = dv7FelFallbackMode,
+        hdr10PlusToDv81Mode = hdr10PlusToDv81Mode,
         p2p = p2p,
         installedAddonNames = installedAddonNames,
         enabledPluginNames = enabledPluginNames,

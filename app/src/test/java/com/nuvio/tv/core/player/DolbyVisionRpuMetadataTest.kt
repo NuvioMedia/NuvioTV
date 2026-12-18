@@ -157,9 +157,28 @@ class DolbyVisionRpuMetadataTest {
         )
 
         assertEquals(
-            "Profile 7 FEL → HDR10 · CMv4.0",
+            "Profile 7 FEL (CMv4.0) → HDR10 base",
             DolbyVisionMetadataFormatter.formatStreamInfoLabel(
                 rpuMetadata = p7FelCmv40,
+                sourceProfile = 7,
+                blSignalCompatibilityId = 6,
+                activeVideoMimeType = MimeTypes.VIDEO_H265,
+                activeVideoCodecs = "hvc1.2.4.L153.B0",
+                colorTransfer = C.COLOR_TRANSFER_ST2084,
+                convertedToDv81 = false,
+                playingBaseLayerFallback = true
+            )
+        )
+
+        // When CM version is absent on base-layer fallback, omit empty parentheses.
+        assertEquals(
+            "Profile 7 FEL → HDR10 base",
+            DolbyVisionMetadataFormatter.formatStreamInfoLabel(
+                rpuMetadata = DolbyVisionRpuMetadata(
+                    profile = 7,
+                    enhancementLayer = DolbyVisionEnhancementLayer.FEL,
+                    cmVersion = null
+                ),
                 sourceProfile = 7,
                 blSignalCompatibilityId = 6,
                 activeVideoMimeType = MimeTypes.VIDEO_H265,
@@ -186,9 +205,9 @@ class DolbyVisionRpuMetadataTest {
             )
         )
 
-        // When Profile 8 falls back to a non-DV HEVC decoder, surface the HDR10 fallback suffix.
+        // When Profile 8 falls back to a non-DV HEVC decoder, surface the HDR10 base-layer fallback suffix.
         assertEquals(
-            "Profile 8.1 → HDR10 · CMv4.0",
+            "Profile 8.1 (CMv4.0) → HDR10 base",
             DolbyVisionMetadataFormatter.formatStreamInfoLabel(
                 rpuMetadata = p8Cmv40,
                 sourceProfile = null,
@@ -204,7 +223,7 @@ class DolbyVisionRpuMetadataTest {
 
         // Profile 8.4 falling back to HEVC without colorTransfer infers HLG from blSignalCompatibilityId=4.
         assertEquals(
-            "Profile 8.4 → HLG · CMv4.0",
+            "Profile 8.4 (CMv4.0) → HLG base",
             DolbyVisionMetadataFormatter.formatStreamInfoLabel(
                 rpuMetadata = p8Cmv40,
                 sourceProfile = null,
