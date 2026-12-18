@@ -2283,7 +2283,8 @@ private fun MetaDetailsContent(
         byEpisodeId.keys.retainAll(episodesForSeason.map { it.id }.toSet())
         byEpisodeId
     }
-    val seasonDownFocusRequester = remember(selectedSeason, episodesForSeason, seasonEpisodeFocusRequesters, lastFocusedEpisodeIdBySeason[selectedSeason], nextToWatch, defaultSeriesVideo, pendingRestoreType, pendingRestoreEpisodeId) {
+    val episodeRowLandingFocusRequesters = remember(meta.id) { mutableMapOf<Int, FocusRequester>() }
+    fun resolveSeasonEpisodeFocusRequester(): FocusRequester? {
         val nextEpisodeId = if (pendingRestoreType == RestoreTarget.EPISODE) {
             null
         } else {
@@ -2293,8 +2294,13 @@ private fun MetaDetailsContent(
         }
         val preferredEpisodeId = lastFocusedEpisodeIdBySeason[selectedSeason]
             ?: nextEpisodeId?.takeIf { episodesForSeason.any { ep -> ep.id == it } }
-        (preferredEpisodeId?.let { seasonEpisodeFocusRequesters[it] })
+        return (preferredEpisodeId?.let { seasonEpisodeFocusRequesters[it] })
             ?: episodesForSeason.firstOrNull()?.id?.let { seasonEpisodeFocusRequesters[it] }
+    }
+    val seasonDownFocusRequester = if (episodesForSeason.isEmpty()) {
+        null
+    } else {
+        episodeRowLandingFocusRequesters.getOrPut(selectedSeason) { FocusRequester() }
     }
 
     val activePeopleTabFocusRequester = visiblePeopleTabItems
@@ -2918,6 +2924,9 @@ private fun MetaDetailsContent(
                         } else {
                             null
                         }
+                        val rowLandingFocusRequester = remember(rowSeason) {
+                            episodeRowLandingFocusRequesters.getOrPut(rowSeason) { FocusRequester() }
+                        }
                         Box(
                             modifier = Modifier
                                 .onSizeChanged { episodesRowHeightPx = it.height }
@@ -2930,6 +2939,15 @@ private fun MetaDetailsContent(
                                         native.repeatCount == 0 &&
                                         focusHeroFromOffscreen()
                                 }
+                                .focusRequester(rowLandingFocusRequester)
+                                .focusProperties {
+                                    onEnter = {
+                                        if (isCurrentRow) {
+                                            resolveSeasonEpisodeFocusRequester()?.requestFocus()
+                                        }
+                                    }
+                                }
+                                .focusGroup()
                         ) {
                             EpisodesRow(
                                 episodes = rowEpisodes,
