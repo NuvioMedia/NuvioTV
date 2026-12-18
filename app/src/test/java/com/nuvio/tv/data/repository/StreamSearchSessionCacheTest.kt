@@ -7,12 +7,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -114,6 +116,41 @@ class StreamSearchSessionCacheTest {
             "A",
             cache.peek(mediaKey(searchMode = "", priorityBingeGroup = "local-plugin-a"))?.single()?.addonName
         )
+    }
+
+    @Test
+    fun `clear drops held results and cancels running searches`() = runTest {
+        val cache = StreamSearchSessionCache()
+        val heldKey = mediaKey(searchMode = "", priorityBingeGroup = "")
+        cache.observe(heldKey, forceRefresh = false) {
+            flow { emit(NetworkResult.Success(listOf(AddonStreams("Example", null, emptyList())))) }
+        }.first { it is NetworkResult.Success }
+        val runningStarted = CompletableDeferred<Unit>()
+        val runningCancelled = CompletableDeferred<Unit>()
+        val collector = launch {
+            cache.observe(heldKey.copy(episode = 7), forceRefresh = false) {
+                flow {
+                    emit(NetworkResult.Loading)
+                    runningStarted.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        runningCancelled.complete(Unit)
+                    }
+                }
+            }.collect { }
+        }
+        runningStarted.await()
+
+        cache.clear()
+
+        assertNull(cache.peek(heldKey))
+        withContext(Dispatchers.IO) {
+            withTimeout(2_000) {
+                runningCancelled.await()
+                collector.join()
+            }
+        }
     }
 
     private fun mediaKey(searchMode: String, priorityBingeGroup: String) = StreamSearchRequestKey(

@@ -177,6 +177,10 @@ class StreamRepositoryImpl @Inject constructor(
         buildStreamSearchRequestKey(captureSourceConfiguration(), type, videoId, season, episode)
     )
 
+    override suspend fun clearCachedStreams() {
+        streamSearchSessions.clear()
+    }
+
     private fun buildStreamSearchRequestKey(
         sourceConfiguration: StreamSourceConfigurationSnapshot,
         type: String,
