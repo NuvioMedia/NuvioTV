@@ -3,6 +3,7 @@ package com.nuvio.tv.core.server
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import fi.iki.elonen.NanoHTTPD
 import java.util.UUID
 
@@ -185,5 +186,8 @@ object PlaybackStateSnapshot {
         return GSON.toJson(root)
     }
 
-    private val GSON = Gson()
+    // serializeNulls keeps the JSON schema stable: consumers see explicit
+    // nulls (e.g. "subtitles": null when no subtitle is on) instead of
+    // missing keys.
+    private val GSON = GsonBuilder().serializeNulls().create()
 }
