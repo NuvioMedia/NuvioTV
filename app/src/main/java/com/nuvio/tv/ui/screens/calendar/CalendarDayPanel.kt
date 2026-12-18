@@ -70,6 +70,8 @@ import com.nuvio.tv.ui.util.computeAirDateBadgeTextShort
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.nuvio.tv.ui.util.contentTextDirection
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 private val ThumbnailWidth = 104.dp
 private const val THUMBNAIL_ASPECT = 16f / 9f
@@ -265,15 +267,18 @@ private fun CalendarEpisodeRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = info.name,
-                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.align(info.name.contentTextDirection().toAbsoluteAlignment()),
+                    style = MaterialTheme.typography.titleSmall.copy(textDirection = info.name.contentTextDirection()),
                     fontWeight = FontWeight.SemiBold,
                     color = NuvioTheme.colors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val episodeTitleDirection = (info.episodeTitle?.takeIf { it.isNotBlank() } ?: info.name).contentTextDirection()
                 Text(
                     text = episodeLine(info),
-                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(episodeTitleDirection.toAbsoluteAlignment()),
+                    style = MaterialTheme.typography.labelMedium.copy(textDirection = episodeTitleDirection),
                     color = NuvioTheme.colors.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

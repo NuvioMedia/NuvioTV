@@ -92,6 +92,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch as coroutineLaunch
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -959,7 +960,8 @@ private fun EpisodeItem(
             ) {
                 Text(
                     text = episodeTitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.align(episodeTitle.contentTextDirection().toAbsoluteAlignment()),
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = episodeTitle.contentTextDirection()),
                     color = NuvioTheme.colors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
