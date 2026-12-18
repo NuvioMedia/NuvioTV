@@ -143,6 +143,14 @@
     <string name="cw_new_episode">新着エピソード</string>
     <string name="cw_new_episode_short">新着</string>
     <string name="cw_new_season">新シーズン</string>
+    <string name="cw_premiere">初回放送</string>
+    <string name="cw_premiere_date">%1$s 初回放送</string>
+    <string name="cw_premiere_today">本日初回放送</string>
+    <string name="cw_premiere_tomorrow">明日初回放送</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">%d日後に初回放送</item>
+        <item quantity="other">%d日後に初回放送</item>
+    </plurals>
     <string name="cw_resume">再開</string>
     <string name="cw_percent_watched">%1$d%% 視聴済み</string>
     <string name="cw_hours_min_left">残り%1$d時間%2$d分</string>
@@ -192,9 +200,12 @@
     <string name="episodes_specials">スペシャル</string>
     <string name="episodes_episode">エピソード</string>
     <string name="episodes_cd_watched">視聴済み</string>
+    <string name="episodes_cd_rewatched">再視聴済み</string>
     <string name="episodes_dialog_subtitle">エピソードの操作</string>
     <string name="episodes_mark_watched">視聴済みにする</string>
     <string name="episodes_mark_unwatched">未視聴にする</string>
+    <string name="episodes_mark_rewatched">再視聴済みにする</string>
+    <string name="episodes_mark_not_rewatched">再視聴済みを解除</string>
     <string name="episodes_mark_season_watched">シーズンを視聴済みにする</string>
     <string name="episodes_mark_season_unwatched">シーズンを未視聴にする</string>
     <string name="episodes_mark_previous_watched">このシーズンの前のエピソードを視聴済みにする</string>
@@ -205,9 +216,15 @@
     <string name="episodes_season_actions">シーズンの操作</string>
 
     <string name="detail_added_to_library">ライブラリに追加しました</string>
+    <string name="cd_in_library">ライブラリ内</string>
     <string name="detail_removed_from_library">ライブラリから削除しました</string>
+    <string name="library_added_to_status">%1$s に追加しました</string>
     <string name="detail_episode_marked_watched">エピソードを視聴済みにしました</string>
     <string name="detail_episode_marked_unwatched">エピソードを未視聴にしました</string>
+    <string name="detail_episode_marked_rewatched">エピソードを再視聴済みにしました</string>
+    <string name="detail_episode_marked_not_rewatched">エピソードの再視聴済みを解除しました</string>
+    <string name="detail_rewatch_too_soon">Simkl はこの再視聴を記録しませんでした: このエピソードは48時間以内に視聴されています。</string>
+    <string name="detail_rewatch_not_recorded">Simkl はこの再視聴を記録しませんでした。</string>
     <string name="detail_lists_updated">リストを更新しました</string>
     <string name="detail_movie_marked_watched">視聴済みにしました</string>
     <string name="detail_movie_marked_unwatched">未視聴にしました</string>
@@ -417,6 +434,8 @@
     <string name="about_update_auto_install_subtitle">新しいバージョンをバックグラウンドでダウンロードし、デバイスがアイドル状態のときにインストール</string>
     <string name="about_update_auto_install_notice_title">自動アップデート後に通知</string>
     <string name="about_update_auto_install_notice_subtitle">アプリが自己アップデートした後の次回起動時にバナーを表示</string>
+    <string name="about_update_optimize_install_title">インストール時にアップデートを最適化</string>
+    <string name="about_update_optimize_install_subtitle">アップデート後の初回起動が速くなりますが、インストール中は約1分間アプリが終了します。オフにすると Android のインストーラー画面を使用します</string>
     <string name="about_update_channel_title">アップデートチャンネル</string>
     <string name="about_update_channel_subtitle">受け取るアプリアップデートの種類を選択</string>
     <string name="about_check_updates">アップデートを確認</string>
@@ -471,6 +490,9 @@
     <string name="settings_layout">レイアウト</string>
     <string name="settings_content_discovery">コンテンツ &amp; ディスカバー</string>
     <string name="settings_content_discovery_subtitle">アドオン、プラグイン、カタログ、発見ソース</string>
+    <string name="settings_content_discovery_addons_list_subtitle">アドオンのインストール、削除、並べ替え</string>
+    <string name="settings_content_discovery_section_sources">ソース</string>
+    <string name="settings_content_discovery_section_home">ホーム</string>
     <string name="settings_content_discovery_plugins_subtitle">リポジトリとストリームプロバイダーを管理</string>
     <string name="settings_plugins">プラグイン</string>
     <string name="settings_plugins_subtitle">リポジトリとプロバイダー</string>
@@ -493,6 +515,27 @@
     <string name="tracking_simkl_anime_id_mal">MyAnimeListを優先</string>
     <string name="tracking_simkl_anime_id_kitsu">Kitsuを優先</string>
     <string name="tracking_simkl_anime_id_tvdb">TVDBを優先</string>
+    <string name="settings_tracking_completion_title">視聴済みのしきい値</string>
+    <string name="settings_tracking_completion_subtitle">タイトルを視聴済みにするのに必要な再生の割合。エンドクレジットのマーカーがある場合はそちらが優先されます。</string>
+    <string name="settings_tracking_completion_value">%1$s%%</string>
+    <string name="settings_tracking_rewatch_title">再視聴を記録</string>
+    <string name="settings_tracking_rewatch_subtitle">2日以上前に見終えたタイトルの繰り返し視聴を Simkl の別の再視聴セッションとして記録し、進行中のセッションを「視聴を続ける」で追跡します。</string>
+    <string name="settings_tracking_rewatch_dialog_title">再視聴を記録</string>
+    <string name="settings_tracking_rewatch_dialog_subtitle">再視聴セッションには Simkl PRO または VIP が必要で、既に見終えたタイトルに対してのみ作成されます。</string>
+    <string name="settings_tracking_rewatch_off">オフ</string>
+    <string name="settings_tracking_rewatch_off_subtitle">繰り返し視聴を Simkl に記録せず、進行中の再視聴セッションを「視聴を続ける」に表示しません。</string>
+    <string name="settings_tracking_rewatch_semi">半自動</string>
+    <string name="settings_tracking_rewatch_semi_subtitle">新しい再視聴セッションを始める前に一度確認します。開始後は、残りのエピソードが自動的に記録されます。</string>
+    <string name="settings_tracking_rewatch_automatic">自動</string>
+    <string name="settings_tracking_rewatch_automatic_subtitle">見終えたタイトルを再生するたびに、自動的に再視聴セッションを開始して繰り返し視聴を記録します。</string>
+    <string name="settings_tracking_rewatch_pro_title">再視聴の記録には Simkl PRO または VIP が必要です。</string>
+    <string name="settings_tracking_rewatch_pro_description">Simkl は Pro または VIP アカウントでのみ再視聴を記録します。プランが変わっても、Simkl アカウントにある既存のセッションはそのまま残ります。</string>
+    <string name="settings_tracking_rewatch_pro_upgrade">アップグレード</string>
+    <string name="settings_tracking_rewatch_pro_not_now">今はしない</string>
+    <string name="rewatch_prompt_title">このタイトルは既に見終えています。</string>
+    <string name="rewatch_prompt_subtitle">Simkl で再視聴セッションを開始しますか？</string>
+    <string name="rewatch_prompt_confirm">はい</string>
+    <string name="rewatch_prompt_dismiss">いいえ</string>
     <string name="tracking_status_connected">接続済み</string>
     <string name="tracking_status_disconnected">未接続</string>
     <string name="tracking_status_waiting">承認待ち</string>
@@ -624,6 +667,8 @@
     <string name="advanced_nuvio_focus_scroll_subtitle">Nuvioのカスタムグローバルフォーカススクロールアニメーションと位置決めを使用します。</string>
     <string name="advanced_rgb565">RGB565画像デコード</string>
     <string name="advanced_rgb565_subtitle">対象となる不透明画像に低メモリの16ビットカラーを使用。変更するとアプリが再起動します。</string>
+    <string name="advanced_hardware_bitmaps">ハードウェア画像デコード</string>
+    <string name="advanced_hardware_bitmaps_subtitle">デコードした画像をグラフィックメモリにのみ保持します。RAM の使用量は減りますが、性能の低い GPU では新しい画像の読み込みがカクつくことがあります。</string>
     <string name="advanced_memory_only_vertical_scroll">メモリのみの垂直スクロール</string>
     <string name="advanced_memory_only_vertical_scroll_subtitle">ホーム行を垂直スクロール中にディスクやネットワークの画像リクエストをスキップします。</string>
     <string name="advanced_compose_highlighter">Composeハイライター</string>
@@ -650,6 +695,7 @@
     <string name="settings_mdblist_subtitle">外部評価プロバイダー</string>
     <string name="settings_animeskip_subtitle">アニメのイントロ/アウトロスキップのタイムスタンプ</string>
     <string name="settings_debrid_subtitle">実験的なクラウドアカウントソース</string>
+    <string name="settings_usenet_subtitle">プロバイダー、インデクサー、再生、診断</string>
 
     <string name="playback_title">再生設定</string>
     <string name="playback_subtitle">動画再生と字幕オプションを設定</string>
@@ -775,6 +821,16 @@
     <string name="playback_engine_mvplayer">Libmpv (ベータ)</string>
     <string name="playback_auto_switch_internal_player_on_error">起動エラー時にエンジンを自動切り替え</string>
     <string name="playback_auto_switch_internal_player_on_error_sub">ストリーム起動に失敗した場合、ExoPlayerとlibmpvを自動で切り替えます。</string>
+    <string name="playback_auto_switch_internal_player_blocked_by_fallback">これを使うには「次の一致するソースにフォールバック」をオフにしてください。</string>
+    <string name="autoplay_fallback_next_source">失敗時に次の一致するソースにフォールバック</string>
+    <string name="autoplay_fallback_next_source_sub">自動選択されたソースが失敗するか時間内に開始しない場合、次の一致するソースを自動で試します。</string>
+    <string name="autoplay_fallback_max_sources">失敗時に試すソース数</string>
+    <string name="autoplay_fallback_max_sources_sub">エラーを表示する前に、一致するソースをあといくつ試すか。</string>
+    <string name="autoplay_fallback_startup_timeout">ソースの開始待ち時間</string>
+    <string name="autoplay_fallback_startup_timeout_sub">次のソースを試す前に、ソースの開始をどれだけ待つか。</string>
+    <string name="autoplay_fallback_startup_timeout_value">%1$d秒</string>
+    <string name="autoplay_fallback_next_source_blocked_by_engine_switch">これを使うには「起動エラー時にエンジンを自動切り替え」をオフにしてください。</string>
+    <string name="player_error_source_startup_timeout">ソースが %1$d 秒以内に開始しませんでした。</string>
     <string name="playback_release_decoder_on_background">バックグラウンドでデコーダーを解放</string>
     <string name="playback_release_decoder_on_background_sub">Nuvioがバックグラウンドに行ったときにビデオデコーダーを解放します。アプリに戻った後にデコーダーエラーで再生が失敗する場合にオンにしてください。プレーヤーは戻ったとき、スクリーンセーバー後にもリロードされます</string>
     <string name="playback_external_forward_subtitles">外部プレーヤーに字幕を転送</string>
@@ -811,9 +867,12 @@
     <string name="playback_true_black_letterbox_sub">映像の周囲のバーを描画しないでHDRが真の黒のままになるようにします。バーに明るい線が現れる場合はオフのままにしてください。</string>
     <string name="playback_exo_chapters_title">チャプターを表示</string>
     <string name="playback_exo_chapters_sub">MKVファイルのチャプターを読み取って進行バーにマークし、それらの間をスキップします。</string>
+    <string name="playback_chapter_title_title">チャプタータイトルを表示</string>
+    <string name="playback_chapter_title_sub">進行状況バーの上に現在のチャプター名を表示します。</string>
     <string name="audio_trailer_section">予告編</string>
     <string name="audio_autoplay_trailers">予告編の自動再生</string>
     <string name="audio_autoplay_trailers_sub">詳細画面で一定時間操作がない場合に自動で予告編を再生</string>
+    <string name="audio_autoplay_trailers_sub_direct_only">詳細画面と再生後の画面で予告編を自動再生します。予告編の直接ストリームを返すメタアドオンが必要です。このバージョンでは YouTube の予告編には対応していません。</string>
     <string name="audio_trailer_delay">予告編の遅延</string>
     <string name="audio_section">音声</string>
     <string name="audio_lang_default">デフォルト(メディアファイル)</string>
@@ -865,6 +924,8 @@
     <string name="dv7_mode_strip_dv_desc">すべてのストリームからDolby Vision RPUレイヤーを削除します。</string>
     <string name="audio_dv5_to_dv81_title">DV5をDV8.1に変換</string>
     <string name="audio_dv5_to_dv81_sub">Profile 5ストリームをProfile 8.1としてHDR10互換出力用に変換。ネイティブDV5デコーダーがないデバイスに有効。</string>
+    <string name="audio_zero_dovi_l5_title">Dolby Vision のレターボックスメタデータ (L5) を無視</string>
+    <string name="audio_zero_dovi_l5_sub">再生中に Dolby Vision L5 のアクティブエリアのオフセットをゼロにします。L5 メタデータが壊れたファイルで、レターボックスの縁に暗い帯や半透明の帯が出る問題を修正します。</string>
     <string name="audio_strip_hdr10plus_title">HDR10+メタデータを削除</string>
     <string name="audio_strip_hdr10plus_sub">ストリームからHDR10+動的メタデータを削除。「DV8.1に変換」も有効な場合、変換後に削除が実行されます。</string>
     <string name="audio_dv7_preserve_mapping_title">DVマッピングを保持(DV7→DV8.1)</string>
@@ -911,6 +972,7 @@
     <string name="sub_use_forced_subtitles_desc">音声が字幕言語と一致する場合は強制字幕を優先し、利用できない場合は何も選択しません</string>
     <string name="sub_show_only_preferred_languages">優先言語のみ表示</string>
     <string name="sub_show_only_preferred_languages_desc">選択リストから他のすべての字幕言語を非表示にする</string>
+    <string name="sub_show_only_preferred_languages_needs_language">先に優先またはセカンダリの字幕言語を選択してください</string>
     <string name="sub_strip_sdh">SDH字幕を削除</string>
     <string name="sub_strip_sdh_desc">テキスト字幕から音声説明とスピーカーラベルを非表示にする</string>
     <string name="sub_organization">字幕の整理</string>
@@ -923,12 +985,35 @@
     <string name="sub_outline">アウトライン</string>
     <string name="sub_outline_sub">視認性向上のため字幕テキストにアウトラインを追加</string>
     <string name="sub_outline_color">アウトラインの色</string>
+    <string name="sub_outline_width">縁取りの太さ</string>
     <string name="sub_hdr_style">HDR / Dolby Vision用スタイルを分ける</string>
     <string name="sub_hdr_style_sub">HDRとDolby Visionビデオの字幕に異なるテキスト色と暗めの明るさを使用</string>
     <string name="sub_hdr_text_color">HDR文字色</string>
     <string name="sub_hdr_brightness">HDR明るさ</string>
     <string name="sub_hdr_dim_player_controls">HDRでプレーヤーコントロールを暗くする</string>
     <string name="sub_hdr_dim_player_controls_sub">HDRとDolby Visionビデオ上に表示されるプレーヤーコントロールとメニューにHDR明るさを適用</string>
+    <string name="sub_appearance">字幕の外観</string>
+    <string name="sub_appearance_desc">フォント、色、背景、影</string>
+    <string name="sub_appearance_hint">テキスト字幕に適用されます。スタイル付きの ASS 字幕と画像字幕は元の外観のままです。</string>
+    <string name="sub_preview">プレビュー</string>
+    <string name="sub_preview_text">どんな物語も、ちょっとした好奇心から始まる。</string>
+    <string name="sub_font">フォント</string>
+    <string name="sub_font_default">デフォルト</string>
+    <string name="sub_font_serif">セリフ</string>
+    <string name="sub_font_mono">等幅</string>
+    <string name="sub_font_import">スマートフォンからインポート</string>
+    <string name="sub_font_import_desc">10 MB までの .ttf または .otf フォントを追加します。インポートしたフォントはこの TV に保存されます。</string>
+    <string name="sub_font_import_qr">スマートフォンでスキャンして .ttf または .otf フォントを追加</string>
+    <string name="sub_font_missing">このデバイスではフォントを使用できません。デフォルトのフォントを使用します。</string>
+    <string name="sub_font_remove">%1$s を削除</string>
+    <string name="sub_background">背景</string>
+    <string name="sub_bg_opacity">背景の不透明度</string>
+    <string name="sub_bg_roundness">角の丸み</string>
+    <string name="sub_shadow">ドロップシャドウ</string>
+    <string name="sub_shadow_desc">明るいシーンでも文字を見やすくします</string>
+    <string name="sub_shadow_opacity">影の不透明度</string>
+    <string name="sub_shadow_size">影のサイズ</string>
+    <string name="sub_reset_appearance">外観をリセット</string>
     <string name="sub_advanced_section">高度な字幕レンダリング</string>
     <string name="sub_libass">ASS/SSA字幕にlibassを使用</string>
     <string name="sub_libass_sub">実験的: 高度なASS/SSAレンダリング(スタイル・位置・アニメーション)</string>
@@ -1034,6 +1119,8 @@
     <string name="layout_section_custom_poster_desc">外部ポスターサービスからアートワークを使用。</string>
     <string name="layout_collapse_sidebar">サイドバーを折りたたむ</string>
     <string name="layout_collapse_sidebar_sub">デフォルトでサイドバーを非表示にし、フォーカス時に表示</string>
+    <string name="layout_hide_calendar">カレンダーを非表示</string>
+    <string name="layout_hide_calendar_sub">サイドバーからカレンダーを削除します。</string>
     <string name="layout_hide_floating_pill">フローティングピルを非表示</string>
     <string name="layout_hide_floating_pill_sub">ホーム画面のフローティングナビゲーションインジケーターを非表示にします。</string>
     <string name="layout_modern_sidebar">モダンサイドバー</string>
@@ -1056,6 +1143,7 @@
     <string name="layout_discover_location_in_sidebar_desc">ディスカバーがサイドパネルに独自の項目を持ちます。</string>
     <string name="layout_poster_labels">ポスターラベルを表示</string>
     <string name="layout_poster_labels_sub">行、グリッド、全表示のポスター下にタイトルを表示</string>
+    <string name="layout_modern_poster_labels_sub">ホームの行でポスターの下にタイトルと年を表示します。</string>
     <string name="layout_addon_name">アドオン名を表示</string>
     <string name="layout_addon_name_sub">カタログタイトルの下にソース名を表示</string>
     <string name="layout_catalog_type">カタログタイプを表示</string>
@@ -1080,6 +1168,10 @@
     <string name="layout_cw_enabled_sub">ホーム画面に視聴を続ける行を表示します。</string>
     <string name="layout_use_episode_thumbnails_cw">視聴を続けるでエピソードサムネイルを使用</string>
     <string name="layout_use_episode_thumbnails_cw_sub">デフォルト画像としてエピソードサムネイルを使用。無効にするとバックドロップを使用。</string>
+    <string name="layout_use_episode_thumbnails_calendar">カレンダーでエピソードのサムネイルを使用</string>
+    <string name="layout_use_episode_thumbnails_calendar_sub">ポスターカードにはエピソードのサムネイルが表示されないため、エピソードカレンダーにのみ適用されます。オフの場合は背景画像を使用します。</string>
+    <string name="layout_season_posters">シーズンポスター</string>
+    <string name="layout_season_posters_sub">利用可能な場合、シーズンをテキストタブではなくポスターで表示します。</string>
     <string name="layout_blur_unwatched">未視聴エピソードをぼかす</string>
     <string name="layout_blur_unwatched_sub">ネタバレを避けるため、視聴済みになるまでエピソードサムネイルをぼかす</string>
     <string name="layout_episode_options_overlay">エピソードオプションオーバーレイ</string>
@@ -1092,10 +1184,14 @@
     <string name="layout_episode_options_overlay_blur_desc">エピソードアートワークをぼかしたフルスクリーンレイアウトを使用。</string>
     <string name="layout_blur_cw_next_up">視聴を続けるの未視聴エピソードをぼかす</string>
     <string name="layout_blur_cw_next_up_sub">ネタバレを避けるため、視聴を続けるの次エピソードサムネイルをぼかす</string>
+    <string name="layout_blur_calendar">カレンダーで未視聴をぼかす</string>
+    <string name="layout_blur_calendar_sub">ポスターカードにはエピソードのサムネイルが表示されないため、エピソードカレンダーにのみ適用されます。</string>
     <string name="layout_next_up_furthest_episode">次のエピソードを最も進んだエピソードから</string>
     <string name="layout_next_up_furthest_episode_sub">最も進んだ視聴済みエピソードに基づいて次のエピソードを表示します。再視聴の場合は、代わりに最新の視聴済みエピソードを使用するために無効にします。</string>
     <string name="layout_show_unaired_next_up">未放送の次のエピソードを表示</string>
     <string name="layout_show_unaired_next_up_sub">放送前の次のエピソードを視聴を続けるに含める</string>
+    <string name="layout_show_premieres_in_cw">「視聴を続ける」に初回放送を表示</string>
+    <string name="layout_show_premieres_in_cw_sub">ライブラリにある新しいシリーズの第1話を「視聴を続ける」に表示します。</string>
     <string name="layout_cw_card_style_card">カード</string>
     <string name="layout_cw_card_style_wide">ワイド</string>
     <string name="layout_cw_card_style_poster">ポスター</string>
@@ -1107,6 +1203,14 @@
     <string name="layout_cw_sort_streaming_desc">公開済みアイテムを先に、未公開を最後に</string>
     <string name="layout_cw_sort_split_upcoming">近日公開を行として分離</string>
     <string name="layout_cw_sort_split_upcoming_desc">未放送のエピソードを別の近日公開行に移動</string>
+    <string name="layout_cw_click_action">選択時の動作</string>
+    <string name="layout_cw_click_action_sub">「視聴を続ける」の項目を選択したときに開くもの</string>
+    <string name="layout_cw_click_stream">ストリームを開く</string>
+    <string name="layout_cw_click_stream_desc">ソースを選ぶか再生を再開します</string>
+    <string name="layout_cw_click_details">詳細を開く</string>
+    <string name="layout_cw_click_details_desc">タイトルの詳細ページを開きます</string>
+    <string name="layout_cw_click_details_upcoming">未放送のみ詳細</string>
+    <string name="layout_cw_click_details_upcoming_desc">まだ放送されていないエピソードは詳細を、それ以外はストリームを開きます</string>
     <string name="upcoming_section_title">近日公開</string>
     <string name="layout_trailer_button">予告編ボタンを表示</string>
     <string name="layout_trailer_button_sub">詳細ページに予告編ボタンを表示(予告編がある場合のみ)</string>
@@ -1116,6 +1220,8 @@
     <string name="layout_trailer_pause_on_scroll_sub">下にスクロールしたときに予告編を一時停止し、一番上に戻ったときに再開します。</string>
     <string name="layout_trailer_4k">4K予告編</string>
     <string name="layout_trailer_4k_sub">利用可能な場合は1080p以上の予告編を再生します。メモリ使用量が大幅に増えます。RAM 2GB以下のデバイスではデフォルトでオフです。</string>
+    <string name="layout_trailer_subtitles">予告編の字幕</string>
+    <string name="layout_trailer_subtitles_sub">利用可能な場合、優先する字幕言語で予告編に字幕を表示します。</string>
     <string name="layout_detail_group_episodes">エピソード</string>
     <string name="layout_detail_group_trailers">予告編</string>
     <string name="layout_detail_group_metadata">メタデータ</string>
@@ -1132,10 +1238,14 @@
     <string name="layout_autoplay_trailer">予告編の自動再生</string>
     <string name="layout_autoplay_trailer_expanded">拡大カードで予告編を自動再生</string>
     <string name="layout_autoplay_trailer_sub">利用可能な場合、フォーカス中のコンテンツの予告編プレビューを再生</string>
+    <string name="layout_autoplay_trailer_sub_direct_only">利用可能な場合、フォーカス中のコンテンツの予告編プレビューを再生します。予告編の直接ストリームを返すメタアドオンが必要です。このバージョンでは YouTube の予告編には対応していません。</string>
     <string name="layout_autoplay_trailer_expanded_sub">利用可能な場合、拡大バックドロップ内で予告編を再生</string>
+    <string name="layout_autoplay_trailer_expanded_sub_direct_only">利用可能な場合、展開した背景画像の中で予告編を再生します。予告編の直接ストリームを返すメタアドオンが必要です。このバージョンでは YouTube の予告編には対応していません。</string>
     <string name="layout_trailer_muted">予告編をミュートで再生</string>
     <string name="layout_trailer_muted_sub_preview">自動再生プレビュー中の予告編音声をミュート</string>
     <string name="layout_trailer_muted_sub_expanded">拡大カードの予告編音声をミュート</string>
+    <string name="layout_trailer_continue_in_details">詳細画面でも予告編を続ける</string>
+    <string name="layout_trailer_continue_in_details_sub">詳細ページを開いても予告編の再生を続けます。</string>
     <string name="layout_section_card_style">ポスターカード</string>
     <string name="layout_section_card_style_desc">カードの幅と角の丸みを調整</string>
     <string name="settings_card_depth_title">カード深度エフェクト</string>
@@ -1171,6 +1281,7 @@
     <string name="layout_trailer_location_sub">モダンホームで予告編プレビューを再生する場所を選択</string>
     <string name="layout_trailer_expanded_card">拡大カード</string>
     <string name="layout_trailer_hero_media">ヒーローメディア</string>
+    <string name="layout_trailer_hero_media_no_expand">ヒーローメディア (展開なし)</string>
     <string name="layout_preset_compact">コンパクト</string>
     <string name="layout_preset_dense">密集</string>
     <string name="layout_preset_standard">標準</string>
@@ -1209,6 +1320,10 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">横向きポスターで常にロゴ付きバックドロップを表示</string>
     <string name="layout_always_show_landscape_clearlogo_sub">アドオンからの横向きポスターを無視し、代わりにクリアロゴオーバーレイ付きのバックドロップを使用します。</string>
+    <string name="layout_show_library_badge">「ライブラリ内」バッジを表示</string>
+    <string name="layout_show_library_badge_sub">ライブラリにあるタイトルのポスターにブックマークバッジを付けます。</string>
+    <string name="layout_hero_description_auto_scroll">説明を自動スクロール</string>
+    <string name="layout_hero_description_auto_scroll_sub">ホーム画面で長い説明を途中で切らずにゆっくりスクロールします。</string>
     <string name="web_custom_poster_title">カスタムポスターソース</string>
     <string name="web_custom_poster_subtitle">下にポスターURLパターンを貼り付けて保存を押してください。</string>
     <string name="web_custom_poster_label">URLパターン</string>
@@ -1225,6 +1340,13 @@
     <string name="web_custom_poster_none">パターン未設定</string>
     <string name="web_custom_poster_loading">読み込み中…</string>
     <string name="web_custom_poster_placeholders_info">プレースホルダー: {id}はすべてのコンテンツIDを渡します。{imdb_id}、{tmdb_id}、{tvdb_id}、{kitsu_id}は単一のIDタイプを対象とします - 利用できない場合は元のポスターが保持されます。{imdb_id|tmdb_id|kitsu_id}はサポートするIDタイプを宣言します - 一致するものが使用されるか、元のポスターが保持されます。プレースホルダーをオプションにするには ? を追加します(スキップする代わりに空に解決されます): {imdb_id?}。その他のプレースホルダー: {id_type}、{typed_id}、{type}、{shape}。</string>
+    <string name="web_subtitle_font_title">字幕フォント</string>
+    <string name="web_subtitle_font_subtitle">.ttf または .otf ファイルを選ぶと、TV の字幕に使用できます。</string>
+    <string name="web_subtitle_font_choose">フォントファイルを選択</string>
+    <string name="web_subtitle_font_uploading">アップロード中…</string>
+    <string name="web_subtitle_font_added">TV に追加しました</string>
+    <string name="web_subtitle_font_error">このフォントをインポートできませんでした。10 MB 未満の有効な .ttf または .otf ファイルを選択してください。</string>
+    <string name="web_subtitle_font_connection_error">接続エラー</string>
 
     
     <string name="mdblist_name">MDBList</string>
@@ -1248,6 +1370,7 @@
     <string name="mdblist_rate_limited">MDBListのリクエスト制限に達しました。制限がリセットされた後に同期が再開されます。</string>
     <string name="mdblist_revoke_failed">このデバイスでは切断されました。アクセスを取り消すには、MDBListアカウント設定でこのアプリを削除してください。</string>
     <string name="mdblist_title">MDBList評価</string>
+    <string name="mdblist_subtitle">詳細のヒーローに表示する外部評価を設定</string>
     <string name="mdblist_enable_title">MDBList評価を有効にする</string>
     <string name="mdblist_enable_subtitle">メタデータ詳細画面で外部プロバイダーから評価を取得</string>
     <string name="mdblist_api_key_title">APIキー</string>
@@ -1274,6 +1397,7 @@
     <string name="mdblist_show_on_hero_title">ヒーローで評価を使用</string>
     <string name="mdblist_show_on_hero_subtitle">ヒーローカルーセルでMDBList評価を表示(モダンとクラシック/グリッド)</string>
     <string name="mdblist_rating_order_title">評価の順序</string>
+    <string name="mdblist_rating_order_subtitle">有効で利用可能な最初の3つの評価がモダンヒーローに表示されます。並べ替えボタンで順番を変更できます。</string>
     <string name="mdblist_dialog_title">MDBList APIキー</string>
     <string name="mdblist_dialog_subtitle">外部評価を取得するためにAPIキーを入力</string>
     <string name="mdblist_dialog_placeholder">MDBList APIキーを入力</string>
@@ -1414,6 +1538,8 @@
     <string name="debrid_formatter_configure">Webエディターを開く</string>
     <string name="debrid_formatter_reset_title">フォーマットをリセット</string>
     <string name="debrid_formatter_reset_subtitle">デフォルトのソースフォーマットを復元します。</string>
+    <string name="debrid_format_server_results">メディアサーバーに使用</string>
+    <string name="debrid_format_server_results_description">メディアサーバーの結果を、通常の詳細ではなくこれらのテンプレートで表示します。</string>
     <string name="debrid_formatter_qr_instruction">スマートフォンでこのQRコードをスキャンしてDebridソース設定を構成します。</string>
     <string name="settings_stream_badges_section">フュージョンスタイル</string>
     <string name="settings_stream_size_badges_title">サイズバッジ</string>
@@ -1490,6 +1616,8 @@
     <string name="tmdb_networks_subtitle">TMDBのロゴ付きネットワーク</string>
     <string name="tmdb_episodes_title">エピソード</string>
     <string name="tmdb_episodes_subtitle">TMDBのエピソードタイトル、概要、サムネイル、上映時間</string>
+    <string name="tmdb_season_posters_title">シーズンポスター</string>
+    <string name="tmdb_season_posters_subtitle">詳細ページのシーズンタブに TMDB のシーズンポスターを使用</string>
     <string name="tmdb_trailers_title">予告編</string>
     <string name="tmdb_trailers_subtitle">詳細予告編セクション用のTMDBビデオから予告編候補</string>
     <string name="tmdb_more_like_this_title">関連作品</string>
@@ -1733,6 +1861,13 @@
     <string name="addon_installing">インストール中</string>
     <string name="addon_install_btn">インストール</string>
     <string name="addon_install_success">%1$s をインストールしました</string>
+    <string name="addon_tracking_consent_title">トラッキングアドオン</string>
+    <string name="addon_tracking_consent_body">%1$s はトラッキングアドオンです。Nuvio はあなたのアクティビティをこのアドオンに送信します: 再生・一時停止・停止したものとその再生位置、ライブラリへの追加や削除、視聴済み・未視聴にしたもの。このデータは Nuvio の外に送られ、アドオンの開発者と接続先のサービスによって扱われます。</string>
+    <string name="addon_tracking_consent_checkbox">視聴アクティビティとライブラリをこのアドオンと共有することに同意します</string>
+    <string name="addon_tracking_consent_checked">オン</string>
+    <string name="addon_tracking_consent_unchecked">オフ</string>
+    <string name="addon_tracking_consent_cancel">キャンセル</string>
+    <string name="addon_tracking_consent_install">インストール</string>
     <string name="addon_error_invalid_url">有効なアドオンURLを入力してください</string>
     <string name="addon_error_invalid_scheme">アドオンURLはhttpまたはhttpsで始まる必要があります</string>
     <string name="addon_installed_section">インストール済み</string>
@@ -1780,6 +1915,9 @@
     <string name="catalog_order_disabled_on_home">ホームで無効</string>
     <string name="catalog_order_enable">有効にする</string>
     <string name="catalog_order_disable">無効にする</string>
+    <string name="catalog_order_pinned">固定</string>
+    <string name="catalog_order_pinned_to_top">先頭に固定</string>
+    <string name="catalog_order_pin_to_move_toast">移動するには、コレクションの先頭固定を解除してください</string>
 
     
     <string name="stream_retry">再試行</string>
@@ -1812,6 +1950,8 @@
     <string name="settings_p2p_profile_fast_description">困難または高ビットレートのトレント向けにピア接続を増加</string>
     <string name="settings_p2p_cache_size_title">トレントキャッシュサイズ</string>
     <string name="settings_p2p_cache_size_description">より高速な再生のためにこのデバイスに保持されるダウンロード済みトレントデータ</string>
+    <string name="settings_p2p_cache_memory_only">メモリのみ</string>
+    <string name="settings_p2p_cache_memory_only_description">トレントのデータは RAM にのみ保持され、ストレージには書き込まれません。巻き戻すと再度ダウンロードします。</string>
     <string name="settings_p2p_cache_none">永続キャッシュなし</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -1881,6 +2021,8 @@
     <string name="player_error_title">再生エラー</string>
     <string name="player_go_back">戻る</string>
     <string name="player_switch_to_mpv">MPVプレーヤーに切り替え</string>
+    <string name="player_play_without_audio">音声なしで再生</string>
+    <string name="player_audio_unavailable_hint">このストリームの音声トラックは DRM キーがないため復号できません。音声なしで映像を視聴することはできます。</string>
     <string name="player_report_issue">問題を報告</string>
     <string name="player_report_issue_sending">再生レポートを送信中...</string>
     <string name="player_report_issue_sending_button">送信中...</string>
@@ -1908,6 +2050,7 @@
     <string name="stream_info_filename">Filename</string>
     <string name="stream_info_size">Size</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Resolution</string>
     <string name="stream_info_frame_rate">Frame Rate</string>
     <string name="stream_info_bitrate">Bitrate</string>
@@ -1973,6 +2116,7 @@
     <string name="subtitle_dialog_title">字幕</string>
     <string name="subtitle_no_builtin">内蔵字幕はありません</string>
     <string name="subtitle_loading_addon">アドオンの字幕を読み込み中\u2026</string>
+    <string name="subtitle_no_subtitles_found">字幕が見つかりません</string>
     <string name="subtitle_text_color">文字色</string>
     <string name="subtitle_outline_color">アウトラインの色</string>
     <string name="subtitle_reset_defaults">デフォルトにリセット</string>
@@ -1995,6 +2139,7 @@
     <string name="subtitle_off">オフ</string>
     <string name="subtitle_style_title">字幕スタイル</string>
     <string name="subtitle_style_customize">カスタマイズ</string>
+    <string name="subtitle_style_customize_ass">ASS/SSA のスタイルをカスタマイズ</string>
     <string name="subtitle_style_color">色</string>
     <string name="subtitle_style_reset">リセット</string>
     <string name="subtitle_style_font_size">フォントサイズ</string>
@@ -2072,6 +2217,26 @@
 
     <string name="library_syncing">Traktライブラリを同期中\u2026</string>
     <string name="library_title">ライブラリ</string>
+    <string name="calendar_title">カレンダー</string>
+    <string name="calendar_today">今日</string>
+    <string name="calendar_tomorrow">明日</string>
+    <string name="calendar_yesterday">昨日</string>
+    <string name="calendar_updating">更新中…</string>
+    <string name="calendar_empty_title">今後のエピソードはありません</string>
+    <string name="calendar_empty_subtitle">ライブラリにあるシリーズや視聴中の番組の新しいエピソードがここに表示されます</string>
+    <string name="calendar_view_month">月</string>
+    <string name="calendar_view_agenda">予定</string>
+    <string name="calendar_previous_month">前の月</string>
+    <string name="calendar_next_month">次の月</string>
+    <string name="calendar_day_empty">放送予定なし</string>
+    <string name="calendar_aired">放送済み</string>
+    <string name="calendar_upcoming">放送予定</string>
+    <string name="calendar_premiere">初回放送</string>
+    <string name="calendar_next_airing">次回: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d エピソード</item>
+        <item quantity="other">%d エピソード</item>
+    </plurals>
     <string name="library_filter_list">リスト</string>
     <string name="library_filter_type">タイプ</string>
     <string name="library_filter_sort">並び替え</string>
@@ -2161,6 +2326,10 @@
     <string name="library_status_dropped">中断</string>
     <string name="library_syncing_library">ライブラリを同期中\u2026</string>
     <string name="library_type_all">すべて</string>
+    <string name="library_empty_title">表示するアイテムがありません</string>
+    <string name="library_empty_local_hint">フィルターを変更するか、お気に入りを保存するとここに表示されます</string>
+    <string name="library_empty_trakt_hint">フィルターを変更するか、詳細画面の + でウォッチリストやリストに追加してください</string>
+    <string name="library_empty_simkl_hint">フィルターを変更するか、詳細画面の + で Simkl のステータスに追加してください</string>
     <string name="library_empty_trakt_not_auth_title">Traktが接続されていません</string>
     <string name="library_empty_trakt_not_auth_subtitle">設定でTraktアカウントを接続してTraktライブラリを表示</string>
     <string name="library_empty_simkl_not_auth_title">Simklが接続されていません</string>
@@ -2377,6 +2546,7 @@
     <string name="cast_detail_error">エラーが発生しました</string>
     <string name="cast_detail_retry">再試行</string>
     <string name="cast_detail_filmography">出演作品</string>
+    <string name="cast_detail_filter_all">すべて</string>
     <string name="cast_detail_born">生年月日: %1$s</string>
     <string name="cast_detail_born_died">生年月日: %1$s — †%2$s</string>
     <string name="cast_detail_age">%1$d歳</string>
@@ -2446,6 +2616,7 @@
     <string name="nav_discover">ディスカバー</string>
     <string name="nav_search">検索</string>
     <string name="nav_library">ライブラリ</string>
+    <string name="nav_calendar">カレンダー</string>
     <string name="nav_addons">アドオン</string>
     <string name="nav_movies">映画</string>
     <string name="nav_series">シリーズ</string>
@@ -2457,11 +2628,17 @@
     <string name="update_checking">アップデートを確認中…</string>
     <string name="update_waiting_for_stable">次回の安定版リリースが利用可能になった時点で受け取ります</string>
     <string name="update_download_complete">ダウンロード完了。インストールの準備ができました</string>
+    <string name="update_ready_closes">ダウンロードが完了しました。アップデートのインストール中はアプリが終了し、1分ほどかかることがあります。終わったら再度開いてください。</string>
+    <string name="update_ready_closes_and_reopens">ダウンロードが完了しました。アップデートのインストール中はアプリが終了し、その後自動的に再び開きます。1分ほどかかることがあります。</string>
     <string name="update_installed_automatically">デバイスがアイドル状態の間に自動更新されました</string>
     <string name="update_up_to_date">システムは最新です。最新の変更内容:</string>
     <string name="update_close">閉じる</string>
     <string name="update_open_settings">設定を開く</string>
     <string name="update_install">インストール</string>
+    <string name="update_optimized_install_title">このアップデート中はアプリが終了します</string>
+    <string name="update_optimized_install_message">最適化インストールがオンの場合、Android がアップデートをインストールして最適化する間アプリは終了し、完了するまで開けません。約1分かかることがあります。これは正常な動作です。少し待ってから、もう一度アプリを開いてください。</string>
+    <string name="update_optimized_install_message_reopens">最適化インストールがオンの場合、Android がアップデートをインストールして最適化する間アプリは終了し、完了するまで開けません。約1分かかることがあります。これは正常な動作です。完了するとアプリは自動的に再び開きます。</string>
+    <string name="update_use_system_installer">最適化せずに Android のインストーラーを使用</string>
     <string name="update_ignore">無視</string>
 
     <!-- Update flow errors -->
@@ -2495,6 +2672,10 @@
     <string name="plugin_repo_added_with_providers">%1$s を %2$d 個のプロバイダーと共に追加しました</string>
     <string name="plugin_repo_removed">リポジトリを削除しました</string>
     <string name="plugin_repo_refreshed">リポジトリを更新しました</string>
+    <string name="plugin_repo_delete_confirm_title">リポジトリを削除しますか？</string>
+    <string name="plugin_repo_delete_confirm_message">本当に削除しますか？</string>
+    <string name="plugin_repo_delete_no">いいえ</string>
+    <string name="plugin_repo_delete_yes">はい</string>
 
     <!-- Trakt errors -->
 
@@ -2565,6 +2746,7 @@
     <string name="cd_loading_logo">ロゴ読み込み中</string>
     <string name="cd_move_up">上に移動</string>
     <string name="cd_move_down">下に移動</string>
+    <string name="cd_reorder">並べ替え</string>
     <string name="cd_edit">編集</string>
     <string name="cd_delete">削除</string>
     <string name="cd_qr_code">QRコード</string>
@@ -2636,10 +2818,21 @@
     <string name="collections_valid_summary">%1$d個のコレクション、%2$d個のフォルダー</string>
     <string name="collections_confirm_import">インポートを確認</string>
     <string name="collections_folder_count">%1$d個のフォルダー</string>
+    <string name="collections_pinned">固定</string>
 
     <!-- Collection Editor -->
     <string name="collections_editor_row_title">行タイトル</string>
     <string name="collections_editor_save">保存</string>
+    <string name="collections_editor_unsaved_title">変更を保存しますか？</string>
+    <string name="collections_editor_unsaved_subtitle">このコレクションに保存されていない変更があります。</string>
+    <string name="collections_editor_unsaved_incomplete_title">保存されていない変更</string>
+    <string name="collections_editor_unsaved_missing_title_and_folder">このコレクションを保存するには、タイトルを入力し、フォルダーを1つ以上追加してください。</string>
+    <string name="collections_editor_unsaved_missing_title">変更を保存するには、コレクションのタイトルを入力してください。</string>
+    <string name="collections_editor_unsaved_missing_folder">このコレクションを保存するには、フォルダーを1つ以上追加してください。</string>
+    <string name="collections_editor_folder_unsaved_title">フォルダーの変更を保存しますか？</string>
+    <string name="collections_editor_folder_unsaved_subtitle">このフォルダーに保存されていない変更があります。</string>
+    <string name="collections_editor_folder_unsaved_incomplete_title">保存されていないフォルダーの変更</string>
+    <string name="collections_editor_folder_unsaved_missing_source">このフォルダーを保存するには、ソースを1つ以上追加してください。</string>
     <string name="collections_editor_backdrop">背景画像</string>
     <string name="collections_editor_pin_above">カタログの上に固定</string>
     <string name="collections_editor_pin_above_desc">このコレクションをすべての通常のホームカタログの上に表示します。複数の固定コレクションは作成順に従います。</string>
@@ -3227,6 +3420,7 @@
     <string name="web_debrid_min_size_gb">最小サイズGB</string>
     <string name="web_debrid_max_size_gb">最大サイズGB</string>
     <string name="web_debrid_restore_default">デフォルトに復元</string>
+    <string name="web_debrid_preset_detailed">詳細プリセット</string>
     <string name="web_debrid_save_settings">設定を保存</string>
     <string name="web_debrid_status_load_error">Debrid設定を読み込めませんでした</string>
 
@@ -3385,6 +3579,13 @@
     <string name="stream_test_error_prefix">エラー: %1$s</string>
     <string name="stream_test_video_bitrate">平均ビデオビットレート: %1$s</string>
     <string name="stream_test_error_connection">接続に失敗しました。最後に再生したストリームリンクの有効期限が切れたか、到達不能の可能性があります。ビデオを再度再生して再試行してください。</string>
+    <string name="player_finding_next_stream">次のストリームを探しています…</string>
+    <string name="player_trying_next_stream">次のストリームを試しています (%1$d 回目)…</string>
+    <string name="player_stream_fallback_exhausted">使用できるストリームがもうありません。別のソースを選ぶか、再試行してください。</string>
+    <string name="usenet_builtin_addon_title">内蔵 Usenet</string>
+    <string name="usenet_builtin_addon_desc">自分の NNTP プロバイダーと Newznab インデクサーからの結果です。移動すると表示される位置を選べます。</string>
+    <string name="usenet_fallback">Usenet の自動フォールバック</string>
+    <string name="usenet_fallback_description">Usenet のストリームが失敗した場合、設定した試行回数の上限まで次の Usenet ソースを試します。トレントやその他のストリームには自動で切り替わりません。</string>
 
     <string name="random_episode_title">シャッフル</string>
     <string name="layout_random_episode_sub">任意のシリーズからエピソードをシャッフルします。オフにするとシャッフルが一時停止します。</string>
@@ -3418,6 +3619,44 @@
     <string name="autosync_thorough_title">徹底的な自動同期検索</string>
     <string name="autosync_thorough_description">同期する前に、他の字幕と埋め込みトラックを比較し続けてより近い一致を探します。オフの場合は最初の強い一致がより早く使用されます。確実な一致のみが適用されます。</string>
     <string name="autosync_label_synced">自動同期済み</string>
+    <string name="autosync_status_title">自動同期のステータス</string>
+    <string name="autosync_status_synced">同期済み</string>
+    <string name="autosync_status_partial">一部同期済み</string>
+    <string name="autosync_status_not_needed">不要</string>
+    <string name="autosync_status_in_progress">処理中</string>
+    <string name="autosync_status_no_fit">一致しない可能性あり</string>
+    <string name="autosync_status_no_reference">埋め込み字幕なし</string>
+    <string name="autosync_status_failed">失敗</string>
+    <string name="autosync_status_disabled">オフ</string>
+    <string name="subtitle_sync_panel_title">字幕の同期</string>
+    <string name="subtitle_sync_force_audio">音声に同期</string>
+    <string name="subtitle_sync_force_audio_desc">埋め込み字幕を無視して、この字幕を台詞に合わせます</string>
+    <string name="subtitle_sync_use_embedded">埋め込み字幕に同期</string>
+    <string name="subtitle_sync_use_embedded_desc">動画内の字幕に合わせたタイミングに戻します</string>
+    <string name="subtitle_sync_disable">自動同期をオフ</string>
+    <string name="subtitle_sync_disable_desc">この字幕を元のタイミングで表示します</string>
+    <string name="subtitle_sync_enable">自動同期をオン</string>
+    <string name="subtitle_sync_enable_desc">この字幕を再度同期します</string>
+    <string name="subtitle_sync_stat_source">同期先</string>
+    <string name="subtitle_sync_source_embedded">埋め込み字幕</string>
+    <string name="subtitle_sync_source_audio">音声</string>
+    <string name="subtitle_sync_stat_offset">現在のずれ</string>
+    <string name="subtitle_sync_stat_offset_kept">測定したずれ (未適用)</string>
+    <string name="subtitle_sync_stat_speed">速度補正</string>
+    <string name="subtitle_sync_stat_segments">ずれが異なる部分</string>
+    <string name="subtitle_sync_stat_coverage">一致した行</string>
+    <string name="subtitle_sync_stat_user_delay">あなたの遅延設定</string>
+    <string name="player_subtitles_turned_on">字幕オン</string>
+    <string name="player_subtitles_turned_off">字幕オフ</string>
     <string name="stream_resume_from_time">%1$s から再開</string>
     <string name="stream_resume_from_percent">%1$d%% から再開</string>
+    <string name="player_disc_titles">ディスクのタイトル</string>
+    <string name="player_disc_title_feature">本編 · %1$d分</string>
+    <string name="player_disc_title_extra">特典 · %1$d分</string>
+    <string name="player_disc_title_subtitles">字幕 %1$s</string>
+    <string name="player_disc_title_failed">このタイトルは再生できませんでした</string>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d クリップ</item>
+        <item quantity="other">%d クリップ</item>
+    </plurals>
 </resources>
