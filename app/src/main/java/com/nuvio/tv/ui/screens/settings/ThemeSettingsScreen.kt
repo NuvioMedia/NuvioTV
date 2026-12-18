@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
@@ -446,17 +445,8 @@ private fun ThemeSwatchChip(
                     isFocused = nowFocused
                 }
             },
-        colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
-        ),
-        border = CardDefaults.border(
-            border = Border.None,
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = chipShape
-            )
-        ),
+        colors = settingsOptionCardColors(isSelected),
+        border = settingsOptionCardBorder(chipShape),
         shape = CardDefaults.shape(chipShape),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
@@ -523,20 +513,8 @@ private fun SettingsStyleOptionCard(
                 role = Role.RadioButton
                 this.selected = isSelected
             },
-        colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
-        ),
-        border = CardDefaults.border(
-            border = if (isSelected) Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.hairline),
-                shape = cardShape
-            ) else Border.None,
-            focusedBorder = Border(
-                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                shape = cardShape
-            )
-        ),
+        colors = settingsOptionCardColors(isSelected),
+        border = settingsOptionCardBorder(cardShape),
         shape = CardDefaults.shape(cardShape),
         scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
@@ -570,7 +548,7 @@ private fun SettingsStyleOptionCard(
             Text(
                 text = style.localizedDescription(),
                 style = MaterialTheme.typography.bodySmall,
-                color = NuvioTheme.colors.TextTertiary,
+                color = if (isSelected) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.TextTertiary,
                 maxLines = 2
             )
         }

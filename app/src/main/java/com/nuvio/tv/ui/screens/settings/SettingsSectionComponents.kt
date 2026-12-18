@@ -173,18 +173,15 @@ internal fun SettingsResetButton(
         shape = ButtonDefaults.shape(shape = shape),
         colors = ButtonDefaults.colors(
             containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = if (flat) settingsFocusFillColor() else NuvioTheme.colors.Background
+            focusedContainerColor = NuvioTheme.colors.Background
         ),
-        border = if (flat) {
-            ButtonDefaults.border(border = Border.None, focusedBorder = Border.None)
-        } else {
-            ButtonDefaults.border(
-                focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = shape
-                )
+        border = ButtonDefaults.border(
+            border = Border.None,
+            focusedBorder = Border(
+                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                shape = shape
             )
-        },
+        ),
         scale = ButtonDefaults.scale(focusedScale = 1f, pressedScale = 1f)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
