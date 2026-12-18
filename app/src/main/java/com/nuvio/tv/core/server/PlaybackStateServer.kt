@@ -1,11 +1,15 @@
 package com.nuvio.tv.core.server
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import fi.iki.elonen.NanoHTTPD
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Serves the currently playing item as JSON over LAN HTTP so external
@@ -42,11 +46,32 @@ class PlaybackStateServer(
         if (!tokenMatches(token, provided)) {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Invalid token")
         }
-        return newFixedLengthResponse(
-            Response.Status.OK,
-            "application/json; charset=utf-8",
-            snapshotProvider()
-        )
+        val json = snapshotOnMain()
+            ?: return newFixedLengthResponse(
+                Response.Status.SERVICE_UNAVAILABLE,
+                MIME_PLAINTEXT,
+                "Player did not respond in time"
+            )
+        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json)
+    }
+
+    /**
+     * Media3 players are single-threaded and the snapshot reads their current
+     * tracks, so it must be built on the application thread, while HTTP
+     * handling runs on NanoHTTPD worker threads. The hop is bounded by
+     * [MAIN_THREAD_TIMEOUT_MS] so a stuck player answers 503 instead of
+     * hanging the request.
+     */
+    private fun snapshotOnMain(): String? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return runCatching(snapshotProvider).getOrNull()
+        val latch = CountDownLatch(1)
+        var result: String? = null
+        val posted = Handler(Looper.getMainLooper()).post {
+            result = runCatching(snapshotProvider).getOrNull()
+            latch.countDown()
+        }
+        if (!posted || !latch.await(MAIN_THREAD_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return null
+        return result
     }
 
     private fun tokenHeader(session: IHTTPSession): String? =
@@ -54,6 +79,7 @@ class PlaybackStateServer(
 
     companion object {
         const val DEFAULT_PORT = 8095
+        private const val MAIN_THREAD_TIMEOUT_MS = 2000L
         private const val TAG = "PlaybackStateServer"
         private const val PREFS_NAME = "playback_state_server"
         private const val PREF_TOKEN = "token"
