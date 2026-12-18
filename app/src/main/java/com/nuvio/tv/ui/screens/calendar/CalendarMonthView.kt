@@ -72,6 +72,7 @@ import com.nuvio.tv.ui.screens.home.NextUpInfo
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
+import com.nuvio.tv.ui.util.isRtlLayout
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -337,6 +338,7 @@ private fun MonthGrid(
 ) {
     val slideDistancePx = with(LocalDensity.current) { MonthSlideDistance.toPx() }
     val slide = remember { Animatable(0f) }
+    val slideSign = if (isRtlLayout()) -1f else 1f
     var shownMonth by remember { mutableStateOf(month) }
     LaunchedEffect(month) {
         val direction = month.compareTo(shownMonth).sign
@@ -349,7 +351,7 @@ private fun MonthGrid(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationX = slide.value * slideDistancePx
+                translationX = slide.value * slideDistancePx * slideSign
                 alpha = 1f - abs(slide.value) * 0.6f
             },
         verticalArrangement = Arrangement.spacedBy(CellGap)
