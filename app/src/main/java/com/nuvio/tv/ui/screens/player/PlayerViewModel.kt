@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.core.debrid.DirectDebridResolver
+import com.nuvio.tv.core.server.PlaybackStateServer
 import com.nuvio.tv.core.debrid.DirectDebridStreamPreparer
 import com.nuvio.tv.core.cloud.CloudLibraryPlaybackSessionStore
 import com.nuvio.tv.core.cloud.CloudLibraryPlaybackProgressStore
@@ -163,6 +164,8 @@ class PlayerViewModel @Inject constructor(
 
     init {
         controller.bindParty()
+        // LAN playback-state endpoint for external automation (token-gated).
+        PlaybackStateServer.acquire(context) { controller.playbackStateJson() }
     }
 
     val party: com.nuvio.tv.core.party.PartyRepository
@@ -317,6 +320,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        PlaybackStateServer.release()
         postPlayRecommendationController.stop()
         controller.onCleared()
         // Allow the trailer player to be re-created when returning to home screen.
