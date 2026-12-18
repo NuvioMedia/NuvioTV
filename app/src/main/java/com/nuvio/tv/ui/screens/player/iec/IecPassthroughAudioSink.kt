@@ -636,11 +636,10 @@ internal class IecPassthroughAudioSink(
             if (frameReady) {
                 while (matPacker.hasFrame()) {
                     val mat = matPacker.pollFrame()!!
-                    pendingFrames.add(
+                    queueFrame(
                         if (iecTrack?.payload == HbrPayload.MAT) mat
                         else Iec61937Packer.packTrueHdInPlace(mat)
                     )
-                    noteFrameQueued()
                 }
             }
         }
@@ -716,9 +715,11 @@ internal class IecPassthroughAudioSink(
         val frameUs = trueHdLeadInFrameUs(frame)
         if (leadUs <= 0L || leadUs > MAX_TRUEHD_LEAD_IN_US || frameUs <= 0L) return none
         val frames = ((leadUs + frameUs / 2) / frameUs).toInt()
-        repeat(frames) {
-            pendingFrames.add(frame.copyOf())
-            sourcesOnFrame.add(0)
+        synchronized(writeLock) {
+            repeat(frames) {
+                pendingFrames.add(frame.copyOf())
+                sourcesOnFrame.add(0)
+            }
         }
         return frames to frames * frameUs
     }
@@ -824,8 +825,7 @@ internal class IecPassthroughAudioSink(
             recycleFrame(burst)
             return fallbackToWrappedSink("dts_core_too_big size=${buffer.remaining()} burst=$burstBytes")
         }
-        pendingFrames.add(burst)
-        noteFrameQueued()
+        queueFrame(burst)
         return true
     }
 
@@ -849,14 +849,10 @@ internal class IecPassthroughAudioSink(
         val auSize = buffer.remaining()
         val burst = acquireDtsBurst(period shl 2)
         when (Iec61937Packer.packDtsHdCheckedInto(buffer, period, burst)) {
-            DtsHdPackResult.PACKED -> {
-                pendingFrames.add(burst)
-                noteFrameQueued()
-            }
+            DtsHdPackResult.PACKED -> queueFrame(burst)
             DtsHdPackResult.PACKED_CORE_ONLY -> {
                 onDiagnosticEvent?.invoke("iec_dts_burst_core_strip size=$auSize period=$period")
-                pendingFrames.add(burst)
-                noteFrameQueued()
+                queueFrame(burst)
             }
             DtsHdPackResult.DROPPED_OVERFLOW -> {
                 recycleFrame(burst)
@@ -878,9 +874,11 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun discardLastUncommittedSource() {
-        if (sourcesSinceFrame > 0 && uncommitted.isNotEmpty()) {
-            uncommitted.removeLast()
-            sourcesSinceFrame--
+        synchronized(writeLock) {
+            if (sourcesSinceFrame > 0 && uncommitted.isNotEmpty()) {
+                uncommitted.removeLast()
+                sourcesSinceFrame--
+            }
         }
     }
 
@@ -954,15 +952,17 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun acquireDtsBurst(size: Int): ByteArray {
-        val pooled = dtsBurstPool.poll()
+        val pooled = synchronized(writeLock) { dtsBurstPool.poll() }
         return if (pooled != null && pooled.size == size) pooled else ByteArray(size)
     }
 
     private fun recycleFrame(frame: ByteArray) {
         if (mode == Mode.TRUEHD) {
             matPacker.recycleFrame(frame)
-        } else if (dtsBurstPool.size < FRAME_POOL_LIMIT) {
-            dtsBurstPool.add(frame)
+        } else {
+            synchronized(writeLock) {
+                if (dtsBurstPool.size < FRAME_POOL_LIMIT) dtsBurstPool.add(frame)
+            }
         }
     }
 
@@ -1625,8 +1625,17 @@ internal class IecPassthroughAudioSink(
         val bytes = ByteArray(size)
         val view = buffer.duplicate()
         view.get(bytes)
-        uncommitted.add(UncommittedAu(bytes, ptsUs, count))
-        sourcesSinceFrame++
+        synchronized(writeLock) {
+            uncommitted.add(UncommittedAu(bytes, ptsUs, count))
+            sourcesSinceFrame++
+        }
+    }
+
+    private fun queueFrame(frame: ByteArray) {
+        synchronized(writeLock) {
+            pendingFrames.add(frame)
+            noteFrameQueued()
+        }
     }
 
     private fun noteFrameQueued() {
@@ -1635,27 +1644,31 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun noteFrameWritten() {
-        if (sourcesOnFrame.isEmpty()) return
-        var drop = sourcesOnFrame.removeFirst()
-        while (drop > 0 && uncommitted.isNotEmpty()) {
-            uncommitted.removeFirst()
-            drop--
+        synchronized(writeLock) {
+            if (sourcesOnFrame.isEmpty()) return
+            var drop = sourcesOnFrame.removeFirst()
+            while (drop > 0 && uncommitted.isNotEmpty()) {
+                uncommitted.removeFirst()
+                drop--
+            }
         }
     }
 
     private fun clearUncommitted() {
-        uncommitted.clear()
-        sourcesOnFrame.clear()
-        sourcesSinceFrame = 0
+        synchronized(writeLock) {
+            uncommitted.clear()
+            sourcesOnFrame.clear()
+            sourcesSinceFrame = 0
+        }
     }
 
     private fun resetIecState(keepTrack: Boolean, keepCounters: Boolean = false) {
         clearUncommitted()
         matPacker.reset()
-        while (pendingFrames.isNotEmpty()) recycleFrame(pendingFrames.removeFirst())
-        clearWrittenHistory()
-        pendingOffset = 0
         synchronized(writeLock) {
+            while (pendingFrames.isNotEmpty()) recycleFrame(pendingFrames.removeFirst())
+            clearWrittenHistory()
+            pendingOffset = 0
             activeResumedFrame = null
             resumeSanitizeRemaining = 0
         }
