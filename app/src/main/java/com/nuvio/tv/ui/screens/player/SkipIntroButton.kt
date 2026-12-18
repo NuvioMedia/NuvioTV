@@ -53,6 +53,8 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
+import com.nuvio.tv.ui.components.FixedMotionDurationScale
+import kotlinx.coroutines.withContext
 
 /**
  * Skip Intro/Outro/Recap button for the player.
@@ -114,10 +116,12 @@ fun SkipIntroButton(
     // Auto-hide after 10 seconds — pause countdown while controls are visible
     LaunchedEffect(shouldShow, autoHidden, controlsVisible) {
         if (shouldShow && !autoHidden && !controlsVisible) {
-            progress.animateTo(1f, animationSpec = tween(
-                durationMillis = skipIntroAutoHideRemainingMs(progress.value),
-                easing = LinearEasing
-            ))
+            withContext(FixedMotionDurationScale) {
+                progress.animateTo(1f, animationSpec = tween(
+                    durationMillis = skipIntroAutoHideRemainingMs(progress.value),
+                    easing = LinearEasing
+                ))
+            }
             autoHidden = true
         }
     }

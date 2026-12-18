@@ -19,9 +19,9 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryShowAddDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktHistoryShowRemoveDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktMovieDto
-import com.nuvio.tv.data.repository.EpisodeMappingEntry
 import com.nuvio.tv.data.repository.TraktAuthService
 import com.nuvio.tv.data.repository.TraktEpisodeMappingService
+import com.nuvio.tv.data.repository.TraktEpisodeResolution
 import com.nuvio.tv.data.repository.hasAnyId
 import com.nuvio.tv.data.repository.parseContentIds
 import com.nuvio.tv.data.repository.toTraktIds
@@ -47,15 +47,17 @@ class TraktHistoryService @Inject constructor(
 ) {
     suspend fun markAsWatched(progress: WatchProgress, title: String?, year: Int?) {
         val initial = if (progress.isSeriesEpisode()) {
-            val remapped = resolveTraktEpisode(progress)
-            if (remapped != null && (remapped.season != progress.season || remapped.episode != progress.episode)) {
-                progress.copy(
-                    season = remapped.season,
-                    episode = remapped.episode,
-                    videoId = remapped.videoId ?: progress.videoId
+            when (val resolution = resolveTraktEpisode(progress)) {
+                TraktEpisodeResolution.Unchanged -> progress
+                is TraktEpisodeResolution.Mapped -> progress.copy(
+                    season = resolution.entry.season,
+                    episode = resolution.entry.episode,
+                    videoId = resolution.entry.videoId ?: progress.videoId
                 )
-            } else {
-                progress
+                TraktEpisodeResolution.Unavailable -> {
+                    Log.w(TAG, "markAsWatched: Trakt episode unknown for ${progress.contentId}")
+                    throw IllegalStateException(appContext.getString(R.string.trakt_error_request_failed))
+                }
             }
         } else {
             progress
@@ -69,50 +71,25 @@ class TraktHistoryService @Inject constructor(
             traktApi.addHistory(auth, historyAddRequest(initial, ids, title, year))
         } ?: throw IllegalStateException(appContext.getString(R.string.trakt_error_request_failed))
 
-        var body = response.body()
-        var responseCode = response.code()
-        val initialFailure = !response.isSuccessful || body.hasNotFound()
-        var recovered = false
-        var effective = initial
-        if (initial.isSeriesEpisode() && (initialFailure || !body.hasAdded())) {
-            val remapped = resolveTraktEpisode(progress)
-            if (remapped != null && (remapped.season != progress.season || remapped.episode != progress.episode)) {
-                val retryProgress = progress.copy(season = remapped.season, episode = remapped.episode)
-                val retry = runCatching {
-                    authService.executeAuthorizedWriteRequest { auth ->
-                        traktApi.addHistory(auth, historyAddRequest(retryProgress, ids, title, year))
-                    }
-                }.getOrElse { error ->
-                    if (error is CancellationException) throw error
-                    Log.w(TAG, "markAsWatched: remapped retry failed", error)
-                    null
-                }
-                if (retry != null) {
-                    body = retry.body()
-                    responseCode = retry.code()
-                    recovered = retry.isSuccessful && !body.hasNotFound() && body.hasAdded()
-                    if (recovered) effective = retryProgress
-                }
-            }
+        val body = response.body()
+        if (!response.isSuccessful || body.hasNotFound()) {
+            throw IllegalStateException(appContext.getString(R.string.trakt_error_mark_watched_failed, response.code()))
         }
-        if (initialFailure && !recovered) {
-            throw IllegalStateException(appContext.getString(R.string.trakt_error_mark_watched_failed, responseCode))
-        }
-        if (!recovered && !body.hasAdded()) {
+        if (!body.hasAdded()) {
             syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
         }
 
         val media = TraktSyncMedia(ids.toSyncIds() ?: return, title, year)
-        val receipt = if (effective.isSeriesEpisode()) {
+        val receipt = if (initial.isSeriesEpisode()) {
             TraktMutationReceipt.HistoryAdded(
-                shows = listOf(TraktReceiptShow(media, listOf(effective.season!! to effective.episode!!))),
-                watchedAtMs = effective.lastWatched.takeIf { it > 0L } ?: System.currentTimeMillis()
+                shows = listOf(TraktReceiptShow(media, listOf(initial.season!! to initial.episode!!))),
+                watchedAtMs = initial.lastWatched.takeIf { it > 0L } ?: System.currentTimeMillis()
             )
         } else {
             TraktMutationReceipt.HistoryAdded(
                 movies = listOf(media),
-                watchedAtMs = effective.lastWatched.takeIf { it > 0L } ?: System.currentTimeMillis()
+                watchedAtMs = initial.lastWatched.takeIf { it > 0L } ?: System.currentTimeMillis()
             )
         }
         commitAndRefresh(receipt)
@@ -131,7 +108,11 @@ class TraktHistoryService @Inject constructor(
         val episodes = progressList.mapNotNull { item ->
             val season = item.season ?: return@mapNotNull null
             val episode = item.episode ?: return@mapNotNull null
-            season to episode
+            traktEpisode(item.contentId, item.contentType, item.videoId, season, episode, item.episodeTitle)
+        }.distinct()
+        if (episodes.isEmpty()) {
+            syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+            return
         }
         val response = authService.executeAuthorizedWriteRequest { auth ->
             traktApi.addHistory(auth, showHistoryAddRequest(ids, title, episodes, watchedAtMs))
@@ -139,42 +120,14 @@ class TraktHistoryService @Inject constructor(
         if (response?.isSuccessful != true) {
             throw IllegalStateException("Trakt batch mark watched failed (${response?.code()})")
         }
-        val body = response.body()
-        val initialAdded = (body?.added?.episodes ?: 0) > 0
-        val committed = if (initialAdded) episodes.toMutableList() else mutableListOf()
-        if (body.hasNotFound() || !initialAdded) {
-            val remapped = progressList.mapNotNull { item ->
-                val season = item.season ?: return@mapNotNull null
-                val episode = item.episode ?: return@mapNotNull null
-                val mapped = episodeMappingService.resolveEpisodeMapping(
-                    contentId = item.contentId,
-                    contentType = item.contentType,
-                    videoId = item.videoId,
-                    season = season,
-                    episode = episode
-                ) ?: return@mapNotNull null
-                if (mapped.season == season && mapped.episode == episode) return@mapNotNull null
-                (season to episode) to (mapped.season to mapped.episode)
-            }
-            if (remapped.isNotEmpty()) {
-                val retry = authService.executeAuthorizedWriteRequest { auth ->
-                    traktApi.addHistory(auth, showHistoryAddRequest(ids, title, remapped.map { it.second }, watchedAtMs))
-                }
-                if (retry?.isSuccessful == true && (retry.body()?.added?.episodes ?: 0) > 0) {
-                    val replaced = remapped.toMap()
-                    committed.removeAll(replaced.keys)
-                    committed += replaced.values
-                }
-            }
-        }
-        if (committed.isEmpty()) {
+        if ((response.body()?.added?.episodes ?: 0) <= 0) {
             syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
         }
         val media = TraktSyncMedia(ids.toSyncIds() ?: return, title)
         commitAndRefresh(
             TraktMutationReceipt.HistoryAdded(
-                shows = listOf(TraktReceiptShow(media, committed)),
+                shows = listOf(TraktReceiptShow(media, episodes)),
                 watchedAtMs = watchedAtMs
             )
         )
@@ -201,25 +154,13 @@ class TraktHistoryService @Inject constructor(
             }
             return
         }
-        val response = authService.executeAuthorizedWriteRequest { auth ->
-            traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, listOf(season to episode)))
-        }
-        var removed: Pair<Int, Int>? = (season to episode).takeIf { response.deletedEpisodes() > 0 }
-        if (removed == null) {
-            val remapped = episodeMappingService.resolveEpisodeMapping(
-                contentId = contentId,
-                contentType = "series",
-                videoId = videoId,
-                season = season,
-                episode = episode
-            )
-            if (remapped != null && (remapped.season != season || remapped.episode != episode)) {
-                val retry = authService.executeAuthorizedWriteRequest { auth ->
-                    traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, listOf(remapped.season to remapped.episode)))
-                }
-                if (retry.deletedEpisodes() > 0) removed = remapped.season to remapped.episode
+        val target = traktEpisode(contentId, "series", videoId, season, episode)
+        val response = target?.let {
+            authService.executeAuthorizedWriteRequest { auth ->
+                traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, listOf(target)))
             }
         }
+        val removed = target?.takeIf { response.deletedEpisodes() > 0 }
         if (removed == null) {
             syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
@@ -236,29 +177,15 @@ class TraktHistoryService @Inject constructor(
             Log.w(TAG, "removeSeasonFromHistoryBatch: no Trakt ids for $contentId")
             return
         }
-        val response = authService.executeAuthorizedWriteRequest { auth ->
-            traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, episodes))
-        }
-        var removed = episodes.takeIf { response.deletedEpisodes() > 0 }.orEmpty()
-        if (removed.isEmpty()) {
-            val remapped = episodes.mapNotNull { (season, episode) ->
-                val mapped = episodeMappingService.resolveEpisodeMapping(
-                    contentId = contentId,
-                    contentType = "series",
-                    videoId = null,
-                    season = season,
-                    episode = episode
-                ) ?: return@mapNotNull null
-                if (mapped.season == season && mapped.episode == episode) return@mapNotNull null
-                mapped.season to mapped.episode
-            }
-            if (remapped.isNotEmpty()) {
-                val retry = authService.executeAuthorizedWriteRequest { auth ->
-                    traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, remapped))
-                }
-                if (retry.deletedEpisodes() > 0) removed = remapped
+        val targets = episodes.mapNotNull { (season, episode) ->
+            traktEpisode(contentId, "series", null, season, episode)
+        }.distinct()
+        val response = targets.takeIf { it.isNotEmpty() }?.let {
+            authService.executeAuthorizedWriteRequest { auth ->
+                traktApi.removeHistory(auth, showHistoryRemoveRequest(ids, targets))
             }
         }
+        val removed = targets.takeIf { response.deletedEpisodes() > 0 }.orEmpty()
         if (removed.isEmpty()) {
             syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
@@ -313,8 +240,8 @@ class TraktHistoryService @Inject constructor(
         syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
     }
 
-    private suspend fun resolveTraktEpisode(progress: WatchProgress): EpisodeMappingEntry? =
-        episodeMappingService.resolveEpisodeMapping(
+    private suspend fun resolveTraktEpisode(progress: WatchProgress): TraktEpisodeResolution =
+        episodeMappingService.resolveTraktEpisode(
             contentId = progress.contentId,
             contentType = progress.contentType,
             videoId = progress.videoId,
@@ -322,6 +249,23 @@ class TraktHistoryService @Inject constructor(
             episode = progress.episode,
             episodeTitle = progress.episodeTitle
         )
+
+    private suspend fun traktEpisode(
+        contentId: String,
+        contentType: String,
+        videoId: String?,
+        season: Int,
+        episode: Int,
+        episodeTitle: String? = null
+    ): Pair<Int, Int>? =
+        when (val resolution = episodeMappingService.resolveTraktEpisode(contentId, contentType, videoId, season, episode, episodeTitle)) {
+            TraktEpisodeResolution.Unchanged -> season to episode
+            is TraktEpisodeResolution.Mapped -> resolution.entry.season to resolution.entry.episode
+            TraktEpisodeResolution.Unavailable -> {
+                Log.w(TAG, "Trakt episode unknown for $contentId S${season}E$episode")
+                null
+            }
+        }
 
     private suspend fun resolveHistoryIds(progress: WatchProgress): TraktIdsDto {
         val contentIds = enrichWithImdb(toTraktIds(parseContentIds(progress.contentId)), progress.contentType)

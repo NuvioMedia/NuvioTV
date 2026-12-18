@@ -56,6 +56,8 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.util.RtlKeyUtils
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.components.CwNewSeasonBadgeColor
 import com.nuvio.tv.ui.components.CwPremiereBadgeColor
 import com.nuvio.tv.ui.components.LightweightCard
@@ -96,6 +98,8 @@ internal fun CalendarDayPanel(
 ) {
     val items = day?.items.orEmpty()
     val restoreRequester = remember { FocusRequester() }
+    // The grid sits before the panel, so it is on the panel's left in LTR and its right in RTL.
+    val exitKeyCode = RtlKeyUtils.startDpadKey(isRtlLayout())
     val restoreIndex = items.indexOfFirst { it.calendarKey == restoreKey }
     LaunchedEffect(restoreKey, items) {
         if (restoreKey == null) return@LaunchedEffect
@@ -112,7 +116,7 @@ internal fun CalendarDayPanel(
             .padding(NuvioTheme.spacing.md)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
-                if (native.keyCode != AndroidKeyEvent.KEYCODE_DPAD_LEFT) return@onPreviewKeyEvent false
+                if (native.keyCode != exitKeyCode) return@onPreviewKeyEvent false
                 if (native.action == AndroidKeyEvent.ACTION_UP) onExitToGrid()
                 true
             }

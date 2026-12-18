@@ -99,6 +99,28 @@ class SubtitleCharsetDetectorTest {
     }
 
     @Test
+    fun decodesSerbianLatinWindows1250WithLanguageHint() {
+        val serbianLatinText = "1\n00:00:01,000 --> 00:00:03,500\nŠta ćeš da radiš sutra?\n\n" +
+            "2\n00:00:04,000 --> 00:00:06,000\nIdem kod Đorđa, pa na žurku. Čuješ li me?\n"
+        val win1250Charset = Charset.forName("windows-1250")
+        val rawBytes = serbianLatinText.toByteArray(win1250Charset)
+
+        assertEquals(serbianLatinText, SubtitleCharsetDetector.decode(rawBytes, languageHint = "srp"))
+        assertEquals(serbianLatinText, SubtitleCharsetDetector.decode(rawBytes, languageHint = "sr"))
+    }
+
+    @Test
+    fun decodesSerbianCyrillicWindows1251WithLanguageHint() {
+        val serbianCyrillicText = "1\n00:00:01,000 --> 00:00:03,500\n<i>Шта ћеш да радиш сутра?</i>\n\n" +
+            "2\n00:00:04,000 --> 00:00:06,000\nИдем код Ђорђа, па на журку. Чујеш ли ме?\n"
+        val win1251Charset = Charset.forName("windows-1251")
+        val rawBytes = serbianCyrillicText.toByteArray(win1251Charset)
+
+        val decoded = SubtitleCharsetDetector.decode(rawBytes, languageHint = "srp")
+        assertEquals(serbianCyrillicText, decoded)
+    }
+
+    @Test
     fun decodesGreekWindows1253WithLanguageHint() {
         val greekText = "Γεια σου κόσμε! Ελληνικοί υπότιτλοι."
         val win1253Charset = Charset.forName("windows-1253")

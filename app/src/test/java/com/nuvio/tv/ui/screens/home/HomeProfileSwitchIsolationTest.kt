@@ -89,6 +89,25 @@ class HomeProfileSwitchIsolationTest {
     }
 
     @Test
+    fun `catalog reconciliation keeps a Details change after the observer took its snapshot`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            withViewModel(newViewModel(profileManagerMock())) { vm ->
+                val holder = vm.watchedSeriesStateHolder
+                holder.loadFromDisk(1)
+                holder.update(setOf("tt_catalog", "tt_old"))
+                val snapshot = holder.fullyWatchedSeriesIds.value
+                vm.cwBadgeEpisodeCache["series:tt_catalog"] = setOf(1 to 1)
+                holder.updateIdsWithValidation(setOf("tt_old", "tt_details"), 1) { it - "tt_old" + "tt_details" }
+
+                val result = vm.reconcileFullyWatchedFromLocalItems(snapshot, emptyList(), listOf("tt_catalog"), 1)
+
+                assertEquals(setOf("tt_details"), result)
+                assertEquals(result, holder.fullyWatchedSeriesIds.value)
+                assertTrue(holder.isSeriesValidationFresh("tt_catalog"))
+            }
+        }
+
+    @Test
     fun `CW disk-snapshot restore publishes nothing once another profile is active, before Home's switch handler runs`() =
         runTest(mainDispatcherRule.dispatcher) {
             val activeProfileId = QueuedSwitchProfileFlow(1)

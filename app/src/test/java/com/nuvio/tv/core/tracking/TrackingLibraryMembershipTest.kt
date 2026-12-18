@@ -20,14 +20,20 @@ class TrackingLibraryMembershipTest {
     private val completed = statusTab("completed", setOf("movie", "series"), false)
     private val tabs = listOf(watching, planned, completed)
 
+    private val localWatching = localLibraryStatusKey(TrackingListStatus.WATCHING)
+    private val localPlanned = localLibraryStatusKey(TrackingListStatus.PLAN_TO_WATCH)
+    private val localCompleted = localLibraryStatusKey(TrackingListStatus.COMPLETED)
+    private val allTabs = localLibraryStatusTabs + tabs
+
     @Test
-    fun `merge keeps local membership with provider destinations`() {
+    fun `merge keeps local statuses with provider destinations`() {
         val result = mergeTrackingMembershipWithTabs(
-            tabs,
-            mapOf(LOCAL_LIBRARY_LIST_KEY to true, planned.key to true, "stale" to true)
+            allTabs,
+            mapOf(localWatching to true, planned.key to true, "stale" to true)
         )
 
-        assertTrue(result.getValue(LOCAL_LIBRARY_LIST_KEY))
+        assertTrue(result.getValue(localWatching))
+        assertFalse(result.getValue(localPlanned))
         assertTrue(result.getValue(planned.key))
         assertFalse(result.getValue(watching.key))
         assertFalse("stale" in result)
@@ -71,16 +77,52 @@ class TrackingLibraryMembershipTest {
     }
 
     @Test
-    fun `local membership toggles independently`() {
+    fun `picking a local status clears the other local statuses only`() {
         val result = toggleTrackingMembershipSelection(
-            tabs = tabs,
-            membership = mapOf(planned.key to true, LOCAL_LIBRARY_LIST_KEY to false),
-            listKey = LOCAL_LIBRARY_LIST_KEY,
+            tabs = allTabs,
+            membership = mapOf(planned.key to true, localPlanned to true),
+            listKey = localCompleted,
             contentType = "movie"
         )
 
-        assertEquals(true, result?.get(LOCAL_LIBRARY_LIST_KEY))
+        assertEquals(true, result?.get(localCompleted))
+        assertEquals(false, result?.get(localPlanned))
         assertEquals(true, result?.get(planned.key))
+    }
+
+    @Test
+    fun `picking the selected local status removes it`() {
+        val result = toggleTrackingMembershipSelection(
+            tabs = allTabs,
+            membership = localLibraryMembership(TrackingListStatus.WATCHING),
+            listKey = localWatching,
+            contentType = "series"
+        )
+
+        assertEquals(false, result?.get(localWatching))
+        assertNull(selectedLocalLibraryStatus(result.orEmpty()))
+    }
+
+    @Test
+    fun `movie cannot pick local watching`() {
+        val result = toggleTrackingMembershipSelection(
+            tabs = allTabs,
+            membership = emptyMap(),
+            listKey = localWatching,
+            contentType = "movie"
+        )
+
+        assertNull(result)
+    }
+
+    @Test
+    fun `local membership round trips the status`() {
+        TrackingListStatus.entries.forEach { status ->
+            assertEquals(status, selectedLocalLibraryStatus(localLibraryMembership(status)))
+        }
+        assertTrue(localLibraryMembership(null).values.none { it })
+        assertNull(selectedLocalLibraryStatus(mapOf("simkl:status:watching" to true)))
+        assertEquals(TrackingListStatus.entries, localLibraryStatusTabs.map { it.status })
     }
 
     @Test

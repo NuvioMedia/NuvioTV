@@ -1,5 +1,7 @@
 package com.nuvio.tv.domain.model
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
+
 data class SavedLibraryItem(
     val id: String,
     val type: String,
@@ -13,8 +15,13 @@ data class SavedLibraryItem(
     val genres: List<String>,
     val addonBaseUrl: String?,
     val logo: String? = null,
-    val addedAt: Long = 0L
+    val addedAt: Long = 0L,
+    val status: TrackingListStatus? = null,
+    val statusUpdatedAt: Long = 0L
 ) {
+    val effectiveStatus: TrackingListStatus
+        get() = status ?: TrackingListStatus.PLAN_TO_WATCH
+
     fun toMetaPreview(): MetaPreview {
         return MetaPreview(
             id = id,

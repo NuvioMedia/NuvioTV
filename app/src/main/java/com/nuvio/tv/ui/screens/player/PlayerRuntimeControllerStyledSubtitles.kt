@@ -21,4 +21,8 @@ internal fun PlayerRuntimeController.syncMpvStyledSubtitles() {
 
 private fun PlayerRuntimeController.canStyleExoSubtitles(): Boolean =
     _uiState.value.subtitleStyle.usesStyledRenderer &&
-        !PlayerSubtitleUtils.isAssOrSsaSelected(_exoPlayer?.currentTracks, activeSidecarSubtitleKey)
+        !PlayerSubtitleUtils.isAssOrSsaSelected(
+            tracks = _exoPlayer?.currentTracks,
+            sidecarKey = activeSidecarSubtitleKey,
+            hasExternalLibassTrack = activeLibassExternalSubtitleKey != null
+        )

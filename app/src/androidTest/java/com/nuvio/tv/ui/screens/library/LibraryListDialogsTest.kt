@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.library
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -12,12 +13,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.tv.R
-import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
+import com.nuvio.tv.core.tracking.TrackingListStatus
+import com.nuvio.tv.core.tracking.localLibraryMembership
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
 import com.nuvio.tv.core.tracking.TrackingListManagementCapabilities
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.model.LibraryListTab
@@ -36,7 +37,7 @@ class LibraryListDialogsTest {
     private val mdblist = TrackingListManagementCapabilities(listOf(LibraryListPrivacy.PRIVATE, LibraryListPrivacy.PUBLIC))
 
     @Test
-    fun remoteSelectionDistinguishesTraktAndMdbListWatchlists() {
+    fun pickerSplitsSourcesAndSwitchesListsWithFocus() {
         var selected: String? = null
         val tabs = listOf(
             LibraryListTab("watchlist", "Watchlist", LibraryListTab.Type.WATCHLIST, trackingProviderId = "trakt"),
@@ -47,28 +48,75 @@ class LibraryListDialogsTest {
                 PosterListPickerDialog("Lists", tabs, emptyMap(), false, null, { selected = it }, {}, {})
             }
         }
-        val watchlist = context.getString(R.string.library_watchlist)
-        composeRule.onNodeWithText("${context.getString(R.string.trakt_name)} · $watchlist")
-            .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        composeRule.onNodeWithText(context.getString(R.string.trakt_name))
             .assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
-        composeRule.onNodeWithText("${context.getString(R.string.mdblist_name)} · $watchlist")
+        composeRule.onNodeWithText(context.getString(R.string.mdblist_name))
+            .assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNode(hasText(context.getString(R.string.library_watchlist)) and isToggleable())
             .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
         composeRule.runOnIdle { assertEquals("mdblist:watchlist", selected) }
     }
 
     @Test
-    fun pickerMarksSavedListsAsChecked() {
-        val tabs = listOf(
-            LibraryListTab(LOCAL_LIBRARY_LIST_KEY, "Nuvio", LibraryListTab.Type.WATCHLIST),
+    fun pickerShowsSavedChoicesForEverySource() {
+        val library = context.getString(R.string.library_title)
+        val trakt = context.getString(R.string.trakt_name)
+        val planToWatch = context.getString(R.string.library_status_plan_to_watch)
+        val tabs = localLibraryStatusTabs +
             LibraryListTab("favorites", "Favorites", LibraryListTab.Type.PERSONAL, trackingProviderId = "trakt")
+        composeRule.setContent {
+            NuvioTheme {
+                PosterListPickerDialog(
+                    "Lists",
+                    tabs,
+                    localLibraryMembership(TrackingListStatus.PLAN_TO_WATCH) + ("favorites" to true),
+                    false,
+                    null,
+                    {},
+                    {},
+                    {}
+                )
+            }
+        }
+        composeRule.onNode(hasText(library) and hasText(planToWatch)).assertIsFocused()
+        composeRule.onNode(hasText(trakt) and hasText("Favorites")).assertExists()
+        composeRule.onNode(hasText(planToWatch) and isToggleable()).assertIsOn()
+        composeRule.onNode(hasText(context.getString(R.string.library_status_watching)) and isToggleable()).assertIsOff()
+        composeRule.onNode(hasText("Favorites") and isToggleable()).assertDoesNotExist()
+        composeRule.onNode(hasText(library) and hasText(planToWatch)).performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNode(hasText("Favorites") and isToggleable()).assertIsOn()
+    }
+
+    @Test
+    fun singleSourcePickerListsPlainStatuses() {
+        composeRule.setContent {
+            NuvioTheme {
+                PosterListPickerDialog("Lists", localLibraryStatusTabs, emptyMap(), false, null, {}, {}, {})
+            }
+        }
+        composeRule.onNode(hasText(context.getString(R.string.library_status_watching)) and isToggleable()).assertIsFocused()
+        composeRule.onAllNodes(isToggleable()).assertCountEquals(localLibraryStatusTabs.size)
+        composeRule.onNodeWithText(context.getString(R.string.library_title)).assertDoesNotExist()
+        composeRule.onNode(hasText("Nuvio", substring = true)).assertDoesNotExist()
+    }
+
+    @Test
+    fun pickerOpensOnThePreferredSource() {
+        val tabs = localLibraryStatusTabs + LibraryListTab(
+            "simkl:status:watching",
+            "watching",
+            LibraryListTab.Type.STATUS,
+            trackingProviderId = "simkl",
+            selectionGroup = "simkl:status",
+            status = TrackingListStatus.WATCHING
         )
         composeRule.setContent {
             NuvioTheme {
-                PosterListPickerDialog("Lists", tabs, mapOf(LOCAL_LIBRARY_LIST_KEY to true, "favorites" to false), false, null, {}, {}, {})
+                PosterListPickerDialog("Lists", tabs, emptyMap(), false, null, {}, {}, {}, preferredSourceId = "simkl")
             }
         }
-        composeRule.onNode(hasText("Nuvio", substring = true) and isToggleable()).assertIsOn()
-        composeRule.onNode(hasText("Favorites", substring = true) and isToggleable()).assertIsOff()
+        composeRule.onNodeWithText(context.getString(R.string.simkl_name)).assertIsFocused()
+        composeRule.onAllNodes(isToggleable()).assertCountEquals(1)
     }
 
     @Test
