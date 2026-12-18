@@ -1087,4 +1087,45 @@ class BuiltInUsenetServiceTest {
         coVerify(exactly = 0) { client.search(any(), match { it.imdbId != null || it.tvdbId != null || it.tmdbId != null }, any(), any()) }
         coVerify(exactly = 0) { client.search(any(), match { it.title != null }, any(), any()) }
     }
+
+    @Test fun `a free-text search lists what the indexers found, unchecked by any title`() = runTest {
+        val one = UsenetIndexer(id = "one", name = "One", apiUrl = "https://one.test/api")
+        val two = UsenetIndexer(id = "two", name = "Two", apiUrl = "https://two.test/api", fetchResultsLimit = 50)
+        val config = UsenetSourceConfiguration(enabled = true,
+            providers = listOf(UsenetProvider(name = "News", host = "news.test")), indexers = listOf(one, two))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        coEvery { client.query(one, "ufc 310", any(), any()) } returns listOf(
+            UsenetRelease("UFC.310.Pantoja.vs.Asakura.PPV.1080p.WEB.h264-GRP", "https://one.test/nzb/1", size = 6_000_000_000))
+        coEvery { client.query(two, "ufc 310", any(), any()) } returns listOf(
+            UsenetRelease("UFC.310.Prelims.720p.WEB.h264-GRP", "https://two.test/nzb/2", size = 2_000_000_000))
+        // No metadata is looked up: strict mocks would fail the search if TMDB were asked.
+        val streams = BuiltInUsenetService(client, mockk(), mockk()).searchQuery(config, " ufc 310 ")
+            .toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
+        assertEquals(setOf("https://one.test/nzb/1", "https://two.test/nzb/2"), streams.map { it.nzbUrl }.toSet())
+        assertTrue(streams.all { it.isUsenet() && it.usenetSeason == null && it.usenetEpisode == null })
+        assertEquals(setOf("One", "Two"), streams.map { it.addonName }.toSet())
+        coVerify { client.query(one, "ufc 310", any(), config.indexerResults(one)) }
+        coVerify { client.query(two, "ufc 310", any(), 50) }
+        coVerify(exactly = 0) { client.search(any(), any(), any(), any()) }
+    }
+
+    @Test fun `a free-text search reports a failed indexer without its message and asks nothing when not ready`() = runTest {
+        val good = UsenetIndexer(id = "good", name = "Good", apiUrl = "https://good.test/api")
+        val bad = UsenetIndexer(id = "bad", name = "Bad", apiUrl = "https://bad.test/api")
+        val config = UsenetSourceConfiguration(enabled = true,
+            providers = listOf(UsenetProvider(name = "News", host = "news.test")), indexers = listOf(good, bad))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(good) } returns NewznabCapabilities()
+        coEvery { client.capabilities(bad) } throws IllegalStateException("secret-api-key")
+        coEvery { client.query(good, any(), any(), any()) } returns listOf(
+            UsenetRelease("Concert.Live.2026.1080p-GRP", "https://good.test/nzb/1", size = 3_000_000_000))
+        val service = BuiltInUsenetService(client, mockk(), mockk())
+        val results = service.searchQuery(config, "concert live").toList()
+        assertEquals(1, results.count { it.failure != null })
+        assertFalse(results.mapNotNull { it.failure }.joinToString().contains("secret-api-key"))
+        assertEquals("https://good.test/nzb/1", results.mapNotNull { it.groups }.last().flattenInSearchOrder().single().nzbUrl)
+        assertTrue(service.searchQuery(config.copy(enabled = false), "concert live").toList().isEmpty())
+        assertTrue(service.searchQuery(config, "   ").toList().isEmpty())
+    }
 }

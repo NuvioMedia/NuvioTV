@@ -1325,7 +1325,17 @@ private fun PlaybackNavHost(
                         Screen.CatalogSeeAll.createRoute(catalogId, addonId, type, fromSearch = true)
                     )
                 },
-                onOpenDiscover = { navController.navigate(Screen.Discover.route) }
+                onOpenDiscover = { navController.navigate(Screen.Discover.route) },
+                onSearchUsenet = { query ->
+                    navController.navigate(
+                        Screen.Stream.createRoute(
+                            videoId = com.nuvio.tv.core.usenet.UsenetQuery.videoId(query),
+                            contentType = com.nuvio.tv.core.usenet.UsenetQuery.CONTENT_TYPE,
+                            title = query.trim(),
+                            manualSelection = true
+                        )
+                    )
+                }
             )
         }
 

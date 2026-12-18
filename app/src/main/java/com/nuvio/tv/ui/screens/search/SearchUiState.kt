@@ -47,7 +47,9 @@ data class SearchUiState(
     val posterCardHeightDp: Int = 189,
     val posterCardCornerRadiusDp: Int = 12,
     val recentSearches: List<String> = emptyList(),
-    val suggestions: List<String> = emptyList()
+    val suggestions: List<String> = emptyList(),
+    /** Whether the built-in Usenet sources can be searched for the typed text itself. */
+    val usenetSearchAvailable: Boolean = false
 )
 
 @Immutable
