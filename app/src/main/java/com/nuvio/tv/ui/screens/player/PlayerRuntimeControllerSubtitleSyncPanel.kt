@@ -103,8 +103,10 @@ internal fun PlayerRuntimeController.applySubtitleSyncAction(action: SubtitleSyn
 }
 
 private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtitle: Subtitle) {
-    val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return
+    val player = _exoPlayer ?: return
+    val assHandler = player.getAssHandlerCompat() ?: return
     if (PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) != MimeTypes.TEXT_SSA) return
+    val useExternalTrack = activeLibassExternalSubtitleKey != null
     val body = try {
         downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
     } catch (cancel: CancellationException) {
@@ -112,12 +114,25 @@ private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtit
     } catch (error: Exception) {
         return
     }
-    AutoSyncLibassSubtitles.restoreOriginal(
+    if (_exoPlayer !== player || _uiState.value.selectedAddonSubtitle?.url != subtitle.url) return
+    val committed = AutoSyncLibassSubtitles.restoreOriginal(
         assHandler = assHandler,
         trackId = activeLibassAutoSyncTrackId ?: buildAddonSubtitleTrackId(subtitle),
         originalText = SubtitleMojibakeSanitizer.sanitize(body).toString(),
+        preferExternalTrack = useExternalTrack,
+        shouldCommit = {
+            _exoPlayer === player &&
+                _uiState.value.selectedAddonSubtitle?.url == subtitle.url &&
+                (!useExternalTrack || activeLibassExternalSubtitleKey == subtitle.url)
+        },
+        onCommitted = {
+            if (useExternalTrack) cancelLibassAddonSubtitleLoad()
+        },
     )
-    activeLibassAutoSyncTrackId = null
+    if (committed) {
+        invalidateLibassOverlay()
+        activeLibassAutoSyncTrackId = null
+    }
 }
 
 internal fun PlayerRuntimeController.selectInternalSubtitleByUser(index: Int) {
