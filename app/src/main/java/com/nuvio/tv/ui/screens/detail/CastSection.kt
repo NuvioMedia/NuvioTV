@@ -88,7 +88,7 @@ fun CastSection(
     restorePersonId: Int? = null,
     restoreFocusToken: Int = 0,
     blockDefaultRestore: Boolean = false,
-    lastFocusedPersonKey: String? = null,
+    lastFocusedPersonKey: () -> String? = { null },
     onLastFocusedPersonKeyChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onCastMemberFocused: (MetaCastMember) -> Unit = {},
@@ -107,15 +107,14 @@ fun CastSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreTargetRequester by remember { mutableStateOf(firstItemFocusRequester) }
-    val lastFocusedRequester = remember(lastFocusedPersonKey, leadingCast, cast) {
+    fun lastFocusedRequester(): FocusRequester =
         resolveCastFocusRequester(
-            key = lastFocusedPersonKey,
+            key = lastFocusedPersonKey(),
             leadingCast = leadingCast,
             cast = cast,
             firstItemFocusRequester = firstItemFocusRequester,
             itemFocusRequesters = itemFocusRequesters
         )
-    }
 
     LaunchedEffect(cast, leadingCast) {
         val validKeys = buildSet {
@@ -253,7 +252,7 @@ fun CastSection(
                     when {
                         restorePending -> restoreTargetRequester
                         blockDefaultRestore -> FocusRequester.Cancel
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),
