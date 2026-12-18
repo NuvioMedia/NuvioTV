@@ -661,7 +661,7 @@
     <string name="sub_not_set">Nenastavené</string>
     <string name="sub_forced_lang">Vynútené</string>
     <string name="sub_preferred_lang">Preferovaný jazyk titulkov</string>
-    <string name="sub_secondary_lang">Sekundárny jazyk titulkov</string>
+    <string name="sub_secondary_lang">Sekundárny preferovaný jazyk</string>
     <string name="sub_use_forced_subtitles">Použiť vynútené titulky</string>
     <string name="sub_use_forced_subtitles_desc">Uprednostniť vynútené titulky, keď sa jazyk audia zhoduje s jazykom titulkov; ak nie sú dostupné, nevyberať nič.</string>
     <string name="sub_show_only_preferred_languages">Zobraziť iba preferované jazyky</string>
@@ -3680,4 +3680,26 @@
     <string name="subtitle_sync_stat_user_delay">Váš posun</string>
     <string name="player_subtitles_turned_on">Titulky zapnuté</string>
     <string name="player_subtitles_turned_off">Titulky vypnuté</string>
+
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premiéra o %d deň</item>
+        <item quantity="few">Premiéra o %d dni</item>
+        <item quantity="many">Premiéra o %d dní</item>
+        <item quantity="other">Premiéra o %d dní</item>
+    </plurals>
+    <string name="library_added_to_status">Pridané do %1$s</string>
+    <plurals name="player_report_loading_issue_prompt">
+        <item quantity="one">Stále sa načítava po %1$d sekunde</item>
+        <item quantity="other">Stále sa načítava po %1$d sekundách</item>
+    </plurals>
+    <plurals name="debrid_selection_count_value">
+        <item quantity="one">Vybraté: %d</item>
+        <item quantity="other">Vybraté: %d</item>
+    </plurals>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d klip</item>
+        <item quantity="few">%d klipy</item>
+        <item quantity="many">%d klipov</item>
+        <item quantity="other">%d klipov</item>
+    </plurals>
 </resources>
