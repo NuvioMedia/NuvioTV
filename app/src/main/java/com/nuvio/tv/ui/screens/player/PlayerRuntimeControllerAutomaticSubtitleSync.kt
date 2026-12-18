@@ -759,6 +759,18 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                     shouldCommit = ::isOwnerValid,
                                 )
                                 if (!committed) return@AutoSyncProgressiveSession false
+                                if (!isOwnerValid()) {
+                                    // Cancelled right after the write: like the external-track
+                                    // branch, keep the sidecar and turn the ASS off again, unless a
+                                    // newer selection already replaced the sidecar.
+                                    if (_exoPlayer === player && activeSidecarSubtitleKey == expectedKey.url) {
+                                        player.trackSelectionParameters = player.trackSelectionParameters
+                                            .buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                            .build()
+                                    }
+                                    return@AutoSyncProgressiveSession false
+                                }
                                 stopSidecarAddonSubtitle(clearView = true, clearAutoSync = false)
                                 invalidateLibassOverlay()
                                 activeLibassTrackId = targetTrackId
@@ -813,6 +825,10 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                 shouldCommit = ::isOwnerValid,
                             )
                             if (!committed) return@AutoSyncProgressiveSession false
+                            // A cancel can land right after the write. The copy stays on screen,
+                            // but the run must not report it: onApplied would reset the delay or
+                            // the selection that cancelled it.
+                            if (!isOwnerValid()) return@AutoSyncProgressiveSession false
                             invalidateLibassOverlay()
                             activeLibassAutoSyncTrackId = targetTrackId
                             true
@@ -826,7 +842,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                     retimedText = prepared.retimedText,
                                     shouldCommit = ::isOwnerValid,
                                 )
-                                if (!committed) return@AutoSyncProgressiveSession false
+                                if (!committed || !isOwnerValid()) return@AutoSyncProgressiveSession false
                                 invalidateLibassOverlay()
                                 activeLibassTrackId = targetTrackId
                                 activeLibassAutoSyncTrackId = targetTrackId
@@ -840,7 +856,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
                                     preRegister = true,
                                     shouldCommit = ::isOwnerValid,
                                 )
-                                if (!committed) return@AutoSyncProgressiveSession false
+                                if (!committed || !isOwnerValid()) return@AutoSyncProgressiveSession false
                                 invalidateLibassOverlay()
                                 activeLibassAutoSyncTrackId = activeLibassTrackId
                             }
