@@ -739,7 +739,11 @@ fun MetaDetailsScreen(
                 val loadingTrailerRendering = loadingTrailerUrl != null &&
                     rootBackgroundTrailerController?.isRendering(loadingTrailerUrl) == true
                 val loadingBackdropAlpha by animateFloatAsState(
-                    targetValue = if (loadingTrailerRendering) 0f else 1f,
+                    targetValue = when {
+                        loadingTrailerRendering -> 0f
+                        entryEpisodeFocus != null -> 0.15f
+                        else -> 1f
+                    },
                     animationSpec = tween(durationMillis = 800),
                     label = "loadingBackdropFade"
                 )
@@ -1656,6 +1660,21 @@ private fun MetaDetailsContent(
         }
     }
 
+    suspend fun scrollToEpisodeRow() {
+        listState.scrollToItem(1)
+        val episodesItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "episodes" }
+        if (episodesItem != null && seasonTabsHeightPx > 0 && episodesRowHeightPx > 0) {
+            val distance = detailPageBringIntoViewSpec.calculateScrollDistance(
+                offset = (episodesItem.offset - seasonTabsHeightPx).toFloat(),
+                size = (seasonTabsHeightPx + episodesRowHeightPx).toFloat(),
+                containerSize = listState.layoutInfo.viewportSize.height.toFloat()
+            )
+            if (kotlin.math.abs(distance) > 1f) {
+                listState.scrollBy(distance)
+            }
+        }
+    }
+
     fun capturePageScroll() {
         savedRestoreScrollIndex = listState.firstVisibleItemIndex
         savedRestoreScrollOffset = listState.firstVisibleItemScrollOffset
@@ -2007,7 +2026,7 @@ private fun MetaDetailsContent(
                     restoreFocusToken += 1
                     if (seasons.isNotEmpty()) {
                         // Ensure the episodes row is composed before requesting focus on a card.
-                        listState.scrollToItem(1)
+                        scrollToEpisodeRow()
                     }
                 }
                 ReturnFocusStep.Idle -> Unit
@@ -2246,18 +2265,7 @@ private fun MetaDetailsContent(
 
         // Keep late watch-progress updates from replacing the focused row on entry.
         onEntryEpisodeSeasonSelected(entryFocusSeason)
-        listState.scrollToItem(1)
-        val episodesItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "episodes" }
-        if (episodesItem != null && seasonTabsHeightPx > 0 && episodesRowHeightPx > 0) {
-            val distance = detailPageBringIntoViewSpec.calculateScrollDistance(
-                offset = (episodesItem.offset - seasonTabsHeightPx).toFloat(),
-                size = (seasonTabsHeightPx + episodesRowHeightPx).toFloat(),
-                containerSize = listState.layoutInfo.viewportSize.height.toFloat()
-            )
-            if (kotlin.math.abs(distance) > 1f) {
-                listState.scrollBy(distance)
-            }
-        }
+        scrollToEpisodeRow()
         entryEpisodeFocusPending = false
         initialHeroFocusRequested = true
         initialEpisodeScrollDone = true
