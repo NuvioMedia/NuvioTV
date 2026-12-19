@@ -56,7 +56,7 @@ class SimklTrackingHistoryWriter @Inject constructor(
         val accountType = authRepository.state.value.accountType
         val resolved = pushableItems.map { item ->
             val catalogue = snapshot.enrichMediaReference(item.media, entryIndex)
-            val enriched = catalogue.resolveAnimeEpisodeForSimkl()
+            val enriched = catalogue.resolveAnimeEpisodeForSimkl(snapshot.entries)
             val repeatViewing = snapshot.priorWatchForMark(catalogue, enriched).wasWatched ||
                 snapshot.markContinuesRunningRewatch(enriched)
             if (
@@ -175,7 +175,8 @@ class SimklTrackingHistoryWriter @Inject constructor(
         val entryIndex = syncRepository.currentEntryIndex()
         return service.removeFromHistory(
             items.map { ref ->
-                snapshot.enrichMediaReference(ref, entryIndex).resolveAnimeEpisodeForSimkl()
+                snapshot.enrichMediaReference(ref, entryIndex)
+                    .resolveAnimeEpisodeForSimkl(snapshot.entries)
             }
         )
     }
@@ -199,7 +200,7 @@ class SimklTrackingHistoryWriter @Inject constructor(
         // found with.
         val candidates = items.map { ref ->
             val enriched = snapshot.enrichMediaReference(ref)
-            enriched to enriched.resolveAnimeEpisodeForSimkl()
+            enriched to enriched.resolveAnimeEpisodeForSimkl(snapshot.entries)
         }
         val (media, resolved) = candidates.singleOrNull() ?: return null
         val episode = media.episode ?: return null

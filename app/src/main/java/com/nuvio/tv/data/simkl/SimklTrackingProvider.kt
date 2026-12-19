@@ -61,10 +61,11 @@ class SimklTrackingScrobbler @Inject constructor(
         }
         syncRepository.ensureLoaded()
         val entryIndex = syncRepository.currentEntryIndex()
+        val snapshot = syncRepository.state.value.snapshot
         val enrichedEvent = event.copy(
-            media = syncRepository.state.value.snapshot
+            media = snapshot
                 .enrichMediaReference(event.media, entryIndex)
-                .resolveAnimeEpisodeForSimkl()
+                .resolveAnimeEpisodeForSimkl(snapshot.entries)
         )
         Log.d(
             TRACKING_SCROBBLE_DIAGNOSTIC_TAG,
@@ -188,7 +189,7 @@ class SimklTrackingScrobbler @Inject constructor(
         syncRepository.ensureLoaded()
         val snapshot = syncRepository.state.value.snapshot
         val enriched = snapshot.enrichMediaReference(media)
-        val resolved = enriched.resolveAnimeEpisodeForSimkl()
+        val resolved = enriched.resolveAnimeEpisodeForSimkl(snapshot.entries)
         val runningSessionId = snapshot.rewatchSessions.activeRewatchSessionId(resolved, library = snapshot.entries)
         if (runningSessionId != null) {
             rewatchConsentRepository.releaseGrant(resolved)
