@@ -11,7 +11,7 @@
     <string name="type_channel">Channel</string>
     <string name="type_radio">Radio</string>
     <string name="type_music">Music</string>
-    <string name="type_podcasts">Podcasts</string>
+    <string name="type_podcast">Podcast</string>
     <string name="type_other">Other</string>
 
     <string name="web_manage_addons_title">Manage Addons</string>

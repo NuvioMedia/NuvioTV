@@ -21,7 +21,7 @@ fun localizedContentType(context: Context, contentType: String?): String = when 
     "channel" -> context.getString(R.string.type_channel)
     "radio" -> context.getString(R.string.type_radio)
     "music" -> context.getString(R.string.type_music)
-    "podcast", "podcasts" -> context.getString(R.string.type_podcasts)
+    "podcast", "podcasts" -> context.getString(R.string.type_podcast)
     "other" -> context.getString(R.string.type_other)
     "unknown" -> context.getString(R.string.type_unknown)
     else -> contentType?.let { formatAddonTypeLabel(it) } ?: ""

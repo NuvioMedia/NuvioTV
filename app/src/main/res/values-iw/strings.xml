@@ -11,7 +11,7 @@
     <string name="type_channel">ערוץ</string>
     <string name="type_radio">רדיו</string>
     <string name="type_music">מוזיקה</string>
-    <string name="type_podcasts">פודקאסטים</string>
+    <string name="type_podcast">פודקאסט</string>
     <string name="type_other">אחר</string>
 
     <string name="web_manage_addons_title">ניהול תוספים</string>
