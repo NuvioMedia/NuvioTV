@@ -8,6 +8,7 @@ import com.nuvio.tv.data.mediaserver.ServerStreams
 import com.nuvio.tv.data.mediaserver.ServersUiState
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.AddonResource
+import com.nuvio.tv.domain.model.PluginRepository
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
@@ -49,6 +50,9 @@ class PlaybackAvailabilityViewModelTest {
             val pluginDataStore = mockk<PluginDataStore>()
             val metaRepository = mockk<MetaRepository>()
             every { addonRepository.getInstalledAddons() } returns addons
+            every { pluginDataStore.repositories } returns MutableStateFlow(
+                listOf(PluginRepository(id = "repo", name = "Repository", url = "https://repo.example"))
+            )
             every { pluginDataStore.scrapers } returns scrapers
             every { pluginDataStore.pluginsEnabled } returns pluginsEnabled
             every { metaRepository.getCachedMeta(any(), any()) } returns null
@@ -66,7 +70,8 @@ class PlaybackAvailabilityViewModelTest {
                 metaRepository,
                 usenetSettings,
                 serverRepository,
-                serverStreams
+                serverStreams,
+                mockk()
             )
             viewModelStore.put("availability", viewModel)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -122,6 +127,7 @@ class PlaybackAvailabilityViewModelTest {
             val pluginDataStore = mockk<PluginDataStore>()
             val metaRepository = mockk<MetaRepository>()
             every { addonRepository.getInstalledAddons() } returns MutableStateFlow(emptyList())
+            every { pluginDataStore.repositories } returns MutableStateFlow(emptyList())
             every { pluginDataStore.scrapers } returns MutableStateFlow(emptyList())
             every { pluginDataStore.pluginsEnabled } returns MutableStateFlow(true)
             every { metaRepository.getCachedMeta(any(), any()) } returns null
@@ -139,7 +145,8 @@ class PlaybackAvailabilityViewModelTest {
                 every { canServe("movie", "server-item") } returns true
             }
             val viewModel = PlaybackAvailabilityViewModel(
-                addonRepository, pluginDataStore, metaRepository, usenetSettings, serverRepository, serverStreams
+                addonRepository, pluginDataStore, metaRepository, usenetSettings, serverRepository, serverStreams,
+                mockk()
             )
             viewModelStore.put("availability", viewModel)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

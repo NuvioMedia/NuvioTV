@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.streams.resolveAlternateStreamVideoId
+import com.nuvio.tv.core.streams.supportsStreamResourceOrAlternate
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.data.local.StreamAutoPlaySource
@@ -450,8 +452,13 @@ private suspend fun PlayerRuntimeController.updateSourceChipsForFetchStart(
     videoId: String,
     installedAddons: List<com.nuvio.tv.domain.model.Addon>
 ) {
+    val alternateVideoId = resolveAlternateStreamVideoId(
+        type = type,
+        videoId = videoId,
+        tmdbToImdb = tmdbService::tmdbToImdb,
+    )
     val addonNames = installedAddons
-        .filter { it.supportsStreamResourceForChip(type, videoId) }
+        .filter { it.supportsStreamResourceOrAlternate(type, videoId, alternateVideoId) }
         .map { it.displayName }
 
     val pluginNames = try {
@@ -543,8 +550,13 @@ private suspend fun PlayerRuntimeController.updateEpisodeSourceChipsForFetchStar
     videoId: String,
     installedAddons: List<com.nuvio.tv.domain.model.Addon>
 ) {
+    val alternateVideoId = resolveAlternateStreamVideoId(
+        type = type,
+        videoId = videoId,
+        tmdbToImdb = tmdbService::tmdbToImdb,
+    )
     val addonNames = installedAddons
-        .filter { it.supportsStreamResourceForChip(type, videoId) }
+        .filter { it.supportsStreamResourceOrAlternate(type, videoId, alternateVideoId) }
         .map { it.displayName }
 
     val pluginNames = try {
@@ -611,18 +623,6 @@ private fun PlayerRuntimeController.markRemainingEpisodeSourceChipsAsError() {
                 episodeSourceChips = state.episodeSourceChips.filterNot { it.status == SourceChipStatus.ERROR }
             )
         }
-    }
-}
-
-private fun com.nuvio.tv.domain.model.Addon.supportsStreamResourceForChip(type: String, videoId: String): Boolean {
-    return resources.any { resource ->
-        resource.name == "stream" &&
-            (resource.types.isEmpty() || resource.types.any { it.equals(type, ignoreCase = true) }) &&
-            run {
-                val prefixes = resource.idPrefixes?.takeIf { it.isNotEmpty() }
-                    ?: idPrefixes.takeIf { it.isNotEmpty() }
-                prefixes == null || prefixes.any { prefix -> videoId.startsWith(prefix) }
-            }
     }
 }
 

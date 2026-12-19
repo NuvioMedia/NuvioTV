@@ -163,6 +163,7 @@ import com.nuvio.tv.ui.components.PlayManualOverrideDialog
 import com.nuvio.tv.ui.components.SynopsisOverlay
 import com.nuvio.tv.ui.components.TrailerPlayer
 import com.nuvio.tv.ui.components.posteroptions.TrackingRemovalConfirmationDialog
+import com.nuvio.tv.core.streams.alternateStreamVideoId
 import com.nuvio.tv.core.tracking.supportsMembershipFor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -853,7 +854,14 @@ fun MetaDetailsScreen(
                     formatDetailYearRange(meta.releaseInfo)
                 }
                 val playEpisode: (Video) -> Unit = playEpisode@{ video ->
-                    if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
+                    if (!playbackAvailability.canStream(
+                            meta.apiType,
+                            video.id,
+                            meta.id,
+                            video,
+                            alternateVideoId = meta.alternateStreamVideoId(meta.apiType, video.id, parentMetaId = meta.id)
+                        )
+                    ) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@playEpisode
                     }
@@ -875,7 +883,14 @@ fun MetaDetailsScreen(
                     )
                 }
                 val playEpisodeManually: (Video) -> Unit = playEpisodeManually@{ video ->
-                    if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
+                    if (!playbackAvailability.canStream(
+                            meta.apiType,
+                            video.id,
+                            meta.id,
+                            video,
+                            alternateVideoId = meta.alternateStreamVideoId(meta.apiType, video.id, parentMetaId = meta.id)
+                        )
+                    ) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@playEpisodeManually
                     }
@@ -897,7 +912,13 @@ fun MetaDetailsScreen(
                     )
                 }
                 val playTitle: (String) -> Unit = playTitle@{ videoId ->
-                    if (!playbackAvailability.canStream(meta.apiType, videoId, meta.id)) {
+                    if (!playbackAvailability.canStream(
+                            meta.apiType,
+                            videoId,
+                            meta.id,
+                            alternateVideoId = meta.alternateStreamVideoId(meta.apiType, videoId, parentMetaId = meta.id)
+                        )
+                    ) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@playTitle
                     }
@@ -919,7 +940,13 @@ fun MetaDetailsScreen(
                     )
                 }
                 val playTitleManually: (String) -> Unit = playTitleManually@{ videoId ->
-                    if (!playbackAvailability.canStream(meta.apiType, videoId, meta.id)) {
+                    if (!playbackAvailability.canStream(
+                            meta.apiType,
+                            videoId,
+                            meta.id,
+                            alternateVideoId = meta.alternateStreamVideoId(meta.apiType, videoId, parentMetaId = meta.id)
+                        )
+                    ) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@playTitleManually
                     }
@@ -969,7 +996,15 @@ fun MetaDetailsScreen(
                         playOnLoadReturnObserved.value = true
                         return@LaunchedEffect
                     }
-                    if (!playbackAvailability.canStream(meta.apiType, playOnLoadVideo?.id ?: meta.id, meta.id, playOnLoadVideo)) {
+                    val playOnLoadVideoId = playOnLoadVideo?.id ?: meta.id
+                    if (!playbackAvailability.canStream(
+                            meta.apiType,
+                            playOnLoadVideoId,
+                            meta.id,
+                            playOnLoadVideo,
+                            alternateVideoId = meta.alternateStreamVideoId(meta.apiType, playOnLoadVideoId, parentMetaId = meta.id)
+                        )
+                    ) {
                         playOnLoadReturnObserved.value = true
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@LaunchedEffect
@@ -1063,7 +1098,14 @@ fun MetaDetailsScreen(
                     onPlayClick = playTitle,
                     onPlayManuallyClick = playTitleManually,
                     onEpisodeStartFromBeginningClick = onEpisodeStartFromBeginningClick@{ video ->
-                        if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
+                        if (!playbackAvailability.canStream(
+                                meta.apiType,
+                                video.id,
+                                meta.id,
+                                video,
+                                alternateVideoId = meta.alternateStreamVideoId(meta.apiType, video.id, parentMetaId = meta.id)
+                            )
+                        ) {
                             Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                             return@onEpisodeStartFromBeginningClick
                         }
@@ -1085,7 +1127,13 @@ fun MetaDetailsScreen(
                         )
                     },
                     onPlayStartFromBeginningClick = onPlayStartFromBeginningClick@{ videoId ->
-                        if (!playbackAvailability.canStream(meta.apiType, videoId, meta.id)) {
+                        if (!playbackAvailability.canStream(
+                                meta.apiType,
+                                videoId,
+                                meta.id,
+                                alternateVideoId = meta.alternateStreamVideoId(meta.apiType, videoId, parentMetaId = meta.id)
+                            )
+                        ) {
                             Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                             return@onPlayStartFromBeginningClick
                         }
@@ -1487,9 +1535,24 @@ private fun MetaDetailsContent(
             episodesForSeason = episodesForSeason
         )
     }
-    val isPlayEnabled = playbackAvailability.canStream(meta.apiType, heroVideo?.id ?: meta.id, meta.id, heroVideo)
-    val canPlayEpisode = remember(playbackAvailability, meta.apiType, meta.id) {
-        { video: Video -> playbackAvailability.canStream(meta.apiType, video.id, meta.id, video) }
+    val heroVideoId = heroVideo?.id ?: meta.id
+    val isPlayEnabled = playbackAvailability.canStream(
+        meta.apiType,
+        heroVideoId,
+        meta.id,
+        heroVideo,
+        alternateVideoId = meta.alternateStreamVideoId(meta.apiType, heroVideoId, parentMetaId = meta.id)
+    )
+    val canPlayEpisode = remember(playbackAvailability, meta.apiType, meta.id, meta.imdbId) {
+        { video: Video ->
+            playbackAvailability.canStream(
+                meta.apiType,
+                video.id,
+                meta.id,
+                video,
+                alternateVideoId = meta.alternateStreamVideoId(meta.apiType, video.id, parentMetaId = meta.id)
+            )
+        }
     }
     val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
     val detailCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }

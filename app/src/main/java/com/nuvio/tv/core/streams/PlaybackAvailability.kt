@@ -27,18 +27,30 @@ internal data class PlaybackAvailability(
     /** True when the built-in Usenet sources are enabled and have a provider and an indexer. */
     val usenetReady: Boolean = false,
     private val cachedMeta: (String, String) -> Meta? = { _, _ -> null },
+    private val cachedTmdbImdb: (Int, String) -> String? = { _, _ -> null },
     private val serverStreams: (String, String) -> Boolean = { _, _ -> false }
 ) {
     fun canStream(
         type: String,
         videoId: String,
         contentId: String = videoId,
-        video: Video? = null
-    ): Boolean = video?.takeIf { it.id == videoId }?.streams?.isNotEmpty() == true ||
-        cachedMeta(type, contentId)?.videos?.any { it.id == videoId && it.streams.isNotEmpty() } == true ||
-        addons.any { it.enabled && it.supportsStreamResource(type, videoId) } ||
-        scrapers.any { it.enabled && it.supportsType(type) } ||
-        // Built-in sources are searched on play, so a title can play even with no addon installed.
-        (usenetReady && builtInUsenetCanSearch(type, videoId)) ||
-        serverStreams(type, videoId)
+        video: Video? = null,
+        alternateVideoId: String? = null
+    ): Boolean {
+        val cached = cachedMeta(type, contentId)
+        val resolvedAlternate = alternateVideoId ?: cachedAlternateStreamVideoId(
+            type = type,
+            videoId = videoId,
+            parentMetaId = contentId,
+            meta = cached,
+            cachedTmdbToImdb = cachedTmdbImdb
+        )
+        return video?.takeIf { it.id == videoId }?.streams?.isNotEmpty() == true ||
+            cached?.videos?.any { it.id == videoId && it.streams.isNotEmpty() } == true ||
+            addons.any { it.enabled && it.supportsStreamResourceOrAlternate(type, videoId, resolvedAlternate) } ||
+            scrapers.any { it.enabled && it.supportsType(type) } ||
+            // Built-in sources are searched on play, so a title can play even with no addon installed.
+            (usenetReady && builtInUsenetCanSearch(type, videoId)) ||
+            serverStreams(type, videoId)
+    }
 }

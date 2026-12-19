@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.PlaybackAvailability
+import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
 import com.nuvio.tv.data.local.PluginDataStore
 import com.nuvio.tv.data.mediaserver.ServerRepository
@@ -37,7 +38,8 @@ internal class PlaybackAvailabilityViewModel @Inject constructor(
     metaRepository: MetaRepository,
     usenetSettings: UsenetSourceSettings,
     serverRepository: ServerRepository,
-    serverStreams: ServerStreams
+    serverStreams: ServerStreams,
+    tmdbService: TmdbService
 ) : ViewModel() {
     private val enabledScrapers = if (AppFeaturePolicy.pluginsEnabled) {
         combine(
@@ -69,6 +71,7 @@ internal class PlaybackAvailabilityViewModel @Inject constructor(
             isLoaded = true,
             usenetReady = usenet,
             cachedMeta = metaRepository::getCachedMeta,
+            cachedTmdbImdb = tmdbService::cachedImdbId,
             serverStreams = serverStreams::canServe
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackAvailability())

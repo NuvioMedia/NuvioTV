@@ -32,7 +32,8 @@ import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.ScraperInfo
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBehaviorHints
-import com.nuvio.tv.core.streams.supportsStreamResource
+import com.nuvio.tv.core.streams.resolveAlternateStreamVideoId
+import com.nuvio.tv.core.streams.streamRequestVideoId
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.StreamRepository
@@ -131,6 +132,17 @@ class StreamRepositoryImpl @Inject constructor(
             priorityBingeGroup
         )
 
+        val alternateVideoId = if (isNativeServerRequest) {
+            null
+        } else {
+            resolveAlternateStreamVideoId(
+                type = type,
+                videoId = videoId,
+                parentMetaId = contentId,
+                tmdbToImdb = tmdbService::tmdbToImdb,
+            )
+        }
+
         emitAll(
             streamSearchSessions.observe(
                 key = requestKey,
@@ -139,6 +151,7 @@ class StreamRepositoryImpl @Inject constructor(
                 fetchStreamsFromAllSources(
                     type = type,
                     videoId = videoId,
+                    alternateVideoId = alternateVideoId,
                     season = season,
                     episode = episode,
                     addons = if (isNativeServerRequest) emptyList() else sourceConfiguration.addons,
@@ -251,6 +264,7 @@ class StreamRepositoryImpl @Inject constructor(
     private fun fetchStreamsFromAllSources(
         type: String,
         videoId: String,
+        alternateVideoId: String? = null,
         season: Int?,
         episode: Int?,
         addons: List<Addon>,
@@ -271,13 +285,14 @@ class StreamRepositoryImpl @Inject constructor(
             val streamAddons = if (continuePluginOnly) {
                 emptyList()
             } else {
-                addons.filter { addon ->
-                    addon.supportsStreamResource(type, videoId)
+                addons.mapNotNull { addon ->
+                    addon.streamRequestVideoId(type, videoId, alternateVideoId)
+                        ?.let { requestVideoId -> addon to requestVideoId }
                 }
             }
 
             val usenetAddonName = usenetSources.customAddonName.ifBlank { BuiltInUsenetService.GROUP_NAME }
-            val attemptedAddonNames = streamAddons.map { it.displayName } + serverSources.map { it.name } +
+            val attemptedAddonNames = streamAddons.map { it.first.displayName } + serverSources.map { it.name } +
                 if (usenetSources.ready) listOf(usenetAddonName) else emptyList()
             val attemptedFailures = java.util.Collections.synchronizedList(
                 mutableListOf<StreamAttemptFailure>()
@@ -319,10 +334,10 @@ class StreamRepositoryImpl @Inject constructor(
                 }
 
                 // Launch addon jobs
-                streamAddons.forEach { addon ->
+                streamAddons.forEach { (addon, requestVideoId) ->
                     launch {
                         try {
-                            val streamsResult = getStreamsFromAddon(addon, type, videoId)
+                            val streamsResult = getStreamsFromAddon(addon, type, requestVideoId)
                             when (streamsResult) {
                                 is NetworkResult.Success -> {
                                     if (streamsResult.data.isNotEmpty()) {
@@ -340,7 +355,7 @@ class StreamRepositoryImpl @Inject constructor(
                                         // Stream endpoint returned empty - try inline
                                         // streams from meta response as fallback.
                                         val inlineStreams = fetchInlineStreamsFromMeta(
-                                            addon, type, videoId
+                                            addon, type, requestVideoId
                                         )
                                         if (inlineStreams.isNotEmpty()) {
                                             resultChannel.send(

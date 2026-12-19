@@ -281,6 +281,10 @@ class TmdbService @Inject constructor(
     fun cachedTmdbId(imdbId: String): Int? =
         imdbToTmdbCache["$imdbId:movie"] ?: imdbToTmdbCache["$imdbId:tv"]
 
+    /** Returns the cached IMDB ID for a TMDB ID without making any network call. */
+    fun cachedImdbId(tmdbId: Int, mediaType: String): String? =
+        tmdbToImdbCache["$tmdbId:${normalizeMediaType(mediaType)}"]
+
     fun apiKey(): String = TMDB_API_KEY
 
     /**
