@@ -1,8 +1,11 @@
 package com.nuvio.tv.data.mdblist
 
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
 import java.time.Instant
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,8 +29,8 @@ class MdbListScrobbleService @Inject constructor(
             val nowEpochMs = System.currentTimeMillis()
             val response = try {
                 api.post(
-                    "/scrobble/${action.wireValue}",
-                    target.scrobbleBody(progress).toString(),
+                    "/v2/scrobble/${action.wireValue}",
+                    target.scrobbleBody(progress).withScrobbleApp().toString(),
                     scope,
                     query = mapOf(MDBLIST_MIN_PROGRESS_QUERY_KEY to completionThresholdPercent.toString())
                 )
@@ -74,3 +77,11 @@ class MdbListScrobbleService @Inject constructor(
 }
 
 internal const val MDBLIST_MIN_PROGRESS_QUERY_KEY = "min_progress"
+internal const val MDBLIST_SCROBBLE_APP_NAME = "NuvioTV"
+
+private fun JsonObject.withScrobbleApp(): JsonObject = JsonObject(
+    this + mapOf(
+        "app_name" to JsonPrimitive(MDBLIST_SCROBBLE_APP_NAME),
+        "app_version" to JsonPrimitive(BuildConfig.VERSION_NAME.ifBlank { "dev" })
+    )
+)
