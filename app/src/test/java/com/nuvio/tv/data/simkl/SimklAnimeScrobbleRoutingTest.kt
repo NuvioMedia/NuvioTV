@@ -146,7 +146,65 @@ class SimklAnimeScrobbleRoutingTest {
         assertNull(episode["season"])
     }
 
-    private fun assertSeasonShowBody(body: JsonObject) {
+    @Test
+    fun `a split-cour season selects the Simkl row that maps the episode and its flat number`() {
+        val snapshot = SimklSyncSnapshot(
+            entries = listOf(animeEntry(), splitCourSecondEntry())
+        )
+        val reference = imdbEpisodeReference(season = 1, episode = 13)
+
+        val body = scrobbleBody(snapshot, reference)
+
+        assertTrue("anime" in body)
+        assertFalse("show" in body)
+        val animeIds = body.getValue("anime").jsonObject.getValue("ids").jsonObject
+        assertEquals(SPLIT_COUR_SECOND_SIMKL_ID, animeIds.getValue("simkl").jsonPrimitive.content.toLong())
+        assertEquals(SPLIT_COUR_SECOND_MAL_ID, animeIds.getValue("mal").jsonPrimitive.content.toLong())
+        // The first cour's anime-only IDs must not ride along with the second cour's entry.
+        assertNull(animeIds["anilist"])
+        val episode = body.getValue("episode").jsonObject
+        assertEquals(1, episode.getValue("number").jsonPrimitive.content.toInt())
+        assertNull(episode["season"])
+    }
+
+    @Test
+    fun `a split-cour episode whose Simkl row is absent keeps the season-based show write`() {
+        // Only the first cour is in the user's Simkl library. Episode 13 belongs to the missing
+        // second cour, so the write must not be flattened onto the first cour's entry.
+        val snapshot = SimklSyncSnapshot(entries = listOf(animeEntry()))
+        val reference = imdbEpisodeReference(season = 1, episode = 13)
+
+        val body = scrobbleBody(snapshot, reference)
+
+        assertSeasonShowBody(body, episodeNumber = 13)
+        val showIds = body.getValue("show").jsonObject.getValue("ids").jsonObject
+        assertNull(showIds["simkl"])
+        assertNull(showIds["mal"])
+        assertNull(showIds["anilist"])
+    }
+
+    @Test
+    fun `an anime episode without a tvdb mapping keeps the season-based show write`() {
+        val noMappingEntry = animeEntry().copy(
+            seasons = listOf(
+                SimklSeason(
+                    number = 1,
+                    episodes = (1..12).map { number -> SimklEpisode(number = number) }
+                )
+            )
+        )
+        val snapshot = SimklSyncSnapshot(entries = listOf(noMappingEntry))
+
+        val body = scrobbleBody(snapshot, imdbEpisodeReference())
+
+        assertSeasonShowBody(body, episodeNumber = 8)
+        val showIds = body.getValue("show").jsonObject.getValue("ids").jsonObject
+        assertNull(showIds["simkl"])
+        assertNull(showIds["mal"])
+        assertNull(showIds["anilist"])
+    }
+
+    private fun assertSeasonShowBody(body: JsonObject, episodeNumber: Int = 8) {
         assertTrue("show" in body)
         assertFalse("anime" in body)
         val showIds = body.getValue("show").jsonObject.getValue("ids").jsonObject
@@ -154,7 +212,7 @@ class SimklAnimeScrobbleRoutingTest {
         assertEquals(SERIES_TVDB_ID, showIds.getValue("tvdb").jsonPrimitive.content)
         val episode = body.getValue("episode").jsonObject
         assertEquals(1, episode.getValue("season").jsonPrimitive.content.toInt())
-        assertEquals(8, episode.getValue("number").jsonPrimitive.content.toInt())
+        assertEquals(episodeNumber, episode.getValue("number").jsonPrimitive.content.toInt())
     }
 
     private fun scrobbleBody(
@@ -199,14 +257,17 @@ class SimklAnimeScrobbleRoutingTest {
         return Json.parseToJsonElement(engine.bodies.single()).jsonObject
     }
 
-    private fun imdbEpisodeReference(): TrackingMediaReference = buildTrackingMediaReference(
+    private fun imdbEpisodeReference(
+        season: Int = 1,
+        episode: Int = 8
+    ): TrackingMediaReference = buildTrackingMediaReference(
         contentType = "series",
         parentMetaId = SERIES_IMDB_ID,
-        videoId = "$SERIES_IMDB_ID:1:8",
+        videoId = "$SERIES_IMDB_ID:$season:$episode",
         title = SERIES_TITLE,
         releaseInfo = "2026",
-        seasonNumber = 1,
-        episodeNumber = 8
+        seasonNumber = season,
+        episodeNumber = episode
     )
 
     private fun animeEntry(): SimklLibraryEntry = SimklLibraryEntry(
@@ -231,6 +292,34 @@ class SimklAnimeScrobbleRoutingTest {
                     SimklEpisode(
                         number = number,
                         tvdb = SimklEpisodeMapping(season = 1, episode = number)
+                    )
+                }
+            )
+        )
+    )
+
+    private fun splitCourSecondEntry(): SimklLibraryEntry = SimklLibraryEntry(
+        mediaType = SimklMediaType.ANIME,
+        animeType = "tv",
+        status = SimklListStatus.WATCHING,
+        show = SimklMedia(
+            title = "$SERIES_TITLE Part 2",
+            year = 2026,
+            ids = buildJsonObject {
+                put("simkl", SPLIT_COUR_SECOND_SIMKL_ID)
+                put("imdb", SERIES_IMDB_ID)
+                put("tvdb", SERIES_TVDB_ID)
+                put("mal", SPLIT_COUR_SECOND_MAL_ID)
+            }
+        ),
+        seasons = listOf(
+            SimklSeason(
+                number = 1,
+                episodes = (1..13).map { number ->
+                    // TVDB S1E13.. maps to flat episodes 1..13 of the second cour's entry.
+                    SimklEpisode(
+                        number = number,
+                        tvdb = SimklEpisodeMapping(season = 1, episode = 12 + number)
                     )
                 }
             )
@@ -276,6 +365,8 @@ class SimklAnimeScrobbleRoutingTest {
         const val ANIME_ANILIST_ID = 198765L
         const val SECOND_ANIME_SIMKL_ID = 1234568L
         const val SECOND_ANIME_MAL_ID = 61235L
+        const val SPLIT_COUR_SECOND_SIMKL_ID = 1234569L
+        const val SPLIT_COUR_SECOND_MAL_ID = 61236L
         const val TV_SIMKL_ID = 7654321L
     }
 }
