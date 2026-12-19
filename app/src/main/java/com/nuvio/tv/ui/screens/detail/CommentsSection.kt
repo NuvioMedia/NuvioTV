@@ -156,7 +156,7 @@ fun CommentsSection(
         lazyKeyAt = { index -> comments.getOrNull(index)?.id },
         resetKey = "${windowResetKey.orEmpty()}:$commentsScrollResetKey"
     )
-    val visibleFirstCommentId = anchoredCommentId?.toLongOrNull()
+    val visibleFirstCommentId = anchoredCommentId()?.toLongOrNull()
         ?: comments.getOrNull(max(listState.firstVisibleItemIndex, 0))?.id
     val hasFocusableCommentContent = isLoading || !error.isNullOrBlank() || comments.isNotEmpty()
     val commentsFocusTargetId = if (!hasFocusableCommentContent) {

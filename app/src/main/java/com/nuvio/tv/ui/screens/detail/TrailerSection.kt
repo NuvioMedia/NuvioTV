@@ -61,7 +61,7 @@ fun TrailerSection(
     sectionFocusRequester: FocusRequester? = null,
     restoreTrailerId: String? = null,
     restoreFocusToken: Int = 0,
-    lastFocusedTrailerId: String? = null,
+    lastFocusedTrailerId: () -> String? = { null },
     onLastFocusedTrailerIdChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onTrailerFocused: (MetaTrailer) -> Unit = {},
@@ -126,12 +126,13 @@ fun TrailerSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val lastFocusedRequester = remember(lastFocusedTrailerId, trailerItems, restoreTrailerId) {
-        when {
-            lastFocusedTrailerId == null -> firstItemFocusRequester
-            lastFocusedTrailerId == restoreTrailerId -> restoreFocusRequester
-            lastFocusedTrailerId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
-            else -> itemFocusRequesters.getOrPut(lastFocusedTrailerId) { FocusRequester() }
+    fun lastFocusedRequester(): FocusRequester {
+        val lastFocusedId = lastFocusedTrailerId()
+        return when {
+            lastFocusedId == null -> firstItemFocusRequester
+            lastFocusedId == restoreTrailerId -> restoreFocusRequester
+            lastFocusedId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
+            else -> itemFocusRequesters.getOrPut(lastFocusedId) { FocusRequester() }
         }
     }
 
@@ -185,7 +186,7 @@ fun TrailerSection(
                 .focusRestorer {
                     when {
                         restorePending -> restoreFocusRequester
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),
