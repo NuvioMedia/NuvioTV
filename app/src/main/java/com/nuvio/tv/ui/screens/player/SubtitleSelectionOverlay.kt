@@ -527,9 +527,10 @@ internal fun SubtitleSelectionOverlay(
                         optionEntryLanguageKey = languageKey
                         activeRail = OverlayFocusRail.LANGUAGE
                         if (languageKey == SubtitleOffLanguageKey) {
+                            val subtitlesAlreadyOff = selectedAddonSubtitle == null && selectedInternalIndex < 0
                             selectedOptionId = null
                             revealStyleRail = false
-                            onDisableSubtitles()
+                            if (!subtitlesAlreadyOff) onDisableSubtitles()
                         } else {
                             val nextOptions = buildSessionOptions(languageKey, selectedOptionId)
                             val nextSelectedId = selectedOptionId?.takeIf { id ->
@@ -584,21 +585,23 @@ internal fun SubtitleSelectionOverlay(
                         onMoveLeft = ::moveFocusToLanguageRail,
                         onMoveRight = ::moveFocusToStyleRail,
                         onInternalTrackSelected = { optionId, trackIndex ->
+                            val alreadySelected = optionId == selectedOptionId
                             selectedOptionId = optionId
                             optionFocusMemory = optionFocusMemory + (selectedLanguageKey to optionId)
                             styleEntryOptionId = optionId
                             activeOptionFocusId = optionId
                             activeRail = OverlayFocusRail.OPTION
-                            onInternalTrackSelected(trackIndex)
+                            if (!alreadySelected) onInternalTrackSelected(trackIndex)
                             revealStyleRail = true
                         },
                         onAddonSubtitleSelected = { optionId, subtitle ->
+                            val alreadySelected = optionId == selectedOptionId
                             selectedOptionId = optionId
                             optionFocusMemory = optionFocusMemory + (selectedLanguageKey to optionId)
                             styleEntryOptionId = optionId
                             activeOptionFocusId = optionId
                             activeRail = OverlayFocusRail.OPTION
-                            onAddonSubtitleSelected(subtitle)
+                            if (!alreadySelected) onAddonSubtitleSelected(subtitle)
                             revealStyleRail = true
                         },
                         onOptionLongPressed = { optionId ->
