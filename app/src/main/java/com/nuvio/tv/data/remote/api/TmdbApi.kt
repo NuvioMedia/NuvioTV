@@ -527,7 +527,14 @@ data class TmdbMovieReleaseDateCountry(
 
 @JsonClass(generateAdapter = true)
 data class TmdbMovieReleaseDateItem(
-    @Json(name = "certification") val certification: String? = null
+    @Json(name = "certification") val certification: String? = null,
+    // TMDB release types: 1 Premiere, 2 Theatrical (limited), 3 Theatrical,
+    // 4 Digital, 5 Physical (Blu-ray/DVD), 6 TV.
+    @Json(name = "type") val type: Int? = null,
+    // The wire field on /movie/{id}/release_dates is "release_date" (not
+    // "released_at"); the wrong name silently yields null dates on real responses.
+    @Json(name = "release_date") val releasedAt: String? = null,
+    @Json(name = "note") val note: String? = null
 )
 
 @JsonClass(generateAdapter = true)
