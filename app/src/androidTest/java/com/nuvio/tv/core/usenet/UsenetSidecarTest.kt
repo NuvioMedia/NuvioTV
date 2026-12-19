@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class UsenetSidecarTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private val prefs get() = context.getSharedPreferences("usenet_performance", android.content.Context.MODE_PRIVATE)
+    private val prefs get() = UsenetSettings.playbackPreferences(context)
     private var savedToggles = emptyMap<String, Boolean?>()
 
     @Before fun enablePreparationForTests() {
@@ -80,7 +80,7 @@ class UsenetSidecarTest {
     }
 
     @Test fun prewarmHonorsSettingAndVisibility() = runBlocking {
-        val prefs = context.getSharedPreferences("usenet_performance", android.content.Context.MODE_PRIVATE)
+        val prefs = UsenetSettings.playbackPreferences(context)
         val previous = prefs.getBoolean("prewarmOnLaunch", false)
         val present = prefs.contains("prewarmOnLaunch")
         val sidecar = UsenetSidecar.get(context)
