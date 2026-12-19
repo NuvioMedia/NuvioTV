@@ -42,6 +42,7 @@ sealed interface PostPlayMode {
         val searching: Boolean = false,
         val sourceName: String? = null,
         val countdownSec: Int? = null,
+        val waitForPlaybackEnd: Boolean = false,
     ) : PostPlayMode
 
     data class StillWatching(

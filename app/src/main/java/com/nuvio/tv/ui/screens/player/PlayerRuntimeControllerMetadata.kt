@@ -385,7 +385,11 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         }
         return
     }
-    if (state.postPlayMode != null || state.postPlayDismissedForCurrentEpisode) return
+    val mode = state.postPlayMode
+    val waitingForPlaybackEnd = mode is PostPlayMode.AutoPlay && mode.waitForPlaybackEnd
+    if (state.postPlayDismissedForCurrentEpisode ||
+        (mode != null && (!waitingForPlaybackEnd || mode.blocksNaturalCompletion()))
+    ) return
 
     val effectiveDuration = effectiveDurationEarly
 
@@ -414,22 +418,33 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         }
     }
 
-    val shouldShow = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-        positionMs = positionMs,
-        durationMs = effectiveDuration,
-        skipIntervals = skipIntervals,
-        thresholdMode = nextEpisodeThresholdModeSetting,
-        thresholdPercent = nextEpisodeThresholdPercentSetting,
-        thresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEndSetting
-    )
+    fun nextEpisodeCardDue(wasOutroAutoSkipped: (SkipInterval) -> Boolean = { false }) =
+        PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
+            positionMs = positionMs,
+            durationMs = effectiveDuration,
+            skipIntervals = skipIntervals,
+            thresholdMode = nextEpisodeThresholdModeSetting,
+            thresholdPercent = nextEpisodeThresholdPercentSetting,
+            thresholdMinutesBeforeEnd = nextEpisodeThresholdMinutesBeforeEndSetting,
+            wasOutroAutoSkipped = wasOutroAutoSkipped
+        )
 
-    if (!shouldShow) return
+    val shouldShow = nextEpisodeCardDue()
+    val showAfterAutoSkip = !shouldShow && autoSkippedIntervalKeys.isNotEmpty() &&
+        nextEpisodeCardDue { it.autoSkipKey() in autoSkippedIntervalKeys }
+
+    if (waitingForPlaybackEnd) {
+        if (showAfterAutoSkip) return
+        _uiState.update { it.copy(postPlayMode = null) }
+    }
+    if (!shouldShow && !showAfterAutoSkip) return
 
     if (_uiState.value.postPlayDismissedForCurrentEpisode) return
 
+    val canAutoPlay = shouldShow && streamAutoPlayNextEpisodeEnabledSetting
     val shouldEnterStillWatching = shouldEnterStillWatchingPrompt(
         stillWatchingEnabled = stillWatchingEnabledSetting,
-        autoPlayNextEpisodeEnabled = streamAutoPlayNextEpisodeEnabledSetting,
+        autoPlayNextEpisodeEnabled = canAutoPlay,
         nextEpisodeHasAired = state.nextEpisode.hasAired,
         consecutiveAutoPlayCount = consecutiveAutoPlayCount,
         threshold = stillWatchingEpisodeThresholdSetting,
@@ -444,9 +459,14 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         if (isUnplayable) return
 
         _uiState.update {
-            it.copy(postPlayMode = PostPlayMode.AutoPlay(nextEpisode = state.nextEpisode))
+            it.copy(
+                postPlayMode = PostPlayMode.AutoPlay(
+                    nextEpisode = ne,
+                    waitForPlaybackEnd = showAfterAutoSkip
+                )
+            )
         }
-        if (streamAutoPlayNextEpisodeEnabledSetting) {
+        if (canAutoPlay) {
             playNextEpisode()
         }
     }
