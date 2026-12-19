@@ -6,6 +6,13 @@
     <string name="type_series">סדרה</string>
     <string name="type_series_plural">סדרות</string>
     <string name="type_unknown">לא ידוע</string>
+    <string name="type_tv">טלוויזיה</string>
+    <string name="type_anime">אנימה</string>
+    <string name="type_channel">ערוץ</string>
+    <string name="type_radio">רדיו</string>
+    <string name="type_music">מוזיקה</string>
+    <string name="type_podcasts">פודקאסטים</string>
+    <string name="type_other">אחר</string>
 
     <string name="web_manage_addons_title">ניהול תוספים</string>
     <string name="web_manage_addons_subtitle">ניהול תוספים, קטלוגים ואוספים</string>

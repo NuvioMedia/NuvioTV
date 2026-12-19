@@ -6,6 +6,13 @@
     <string name="type_series">Series</string>
     <string name="type_series_plural">Series</string>
     <string name="type_unknown">Unknown</string>
+    <string name="type_tv">TV</string>
+    <string name="type_anime">Anime</string>
+    <string name="type_channel">Channel</string>
+    <string name="type_radio">Radio</string>
+    <string name="type_music">Music</string>
+    <string name="type_podcasts">Podcasts</string>
+    <string name="type_other">Other</string>
 
     <string name="web_manage_addons_title">Manage Addons</string>
     <string name="web_manage_addons_subtitle">Manage addons, catalogs, and collections</string>
