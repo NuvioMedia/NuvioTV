@@ -30,9 +30,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -75,20 +73,10 @@ internal fun rememberSubtitleFontFamily(fontId: String): FontFamily {
     val context = LocalContext.current
     val store = remember(context) { SubtitleFontStore.get(context) }
     val fonts by store.fonts.collectAsState()
-    return produceState<FontFamily>(builtInSubtitleFontFamily(fontId), fontId, fonts) {
+    val initialFamily = store.cachedFontFamily(fontId) ?: builtInSubtitleFontFamily(fontId)
+    return produceState<FontFamily>(initialFamily, fontId, fonts) {
         value = withContext(Dispatchers.IO) {
-            val members = if (SubtitleFonts.isCustom(fontId)) store.fontFamilyMembers(fontId) else emptyList()
-            if (members.isEmpty()) {
-                builtInSubtitleFontFamily(fontId)
-            } else {
-                FontFamily(members.map { member ->
-                    Font(
-                        member.file,
-                        FontWeight(member.weight),
-                        if (member.italic) FontStyle.Italic else FontStyle.Normal
-                    )
-                })
-            }
+            store.fontFamily(fontId) ?: builtInSubtitleFontFamily(fontId)
         }
     }.value
 }
