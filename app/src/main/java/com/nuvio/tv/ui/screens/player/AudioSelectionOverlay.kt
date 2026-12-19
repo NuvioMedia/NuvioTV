@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +76,7 @@ internal fun AudioSelectionOverlay(
     tracks: List<TrackInfo>,
     selectedIndex: Int,
     audioDelayMs: Int,
+    isAudioDelayAvailable: Boolean = true,
     audioAmplificationDb: Int,
     isAmplificationAvailable: Boolean,
     centerMixLevelDb: Int,
@@ -82,6 +84,7 @@ internal fun AudioSelectionOverlay(
     nightMode: NightMode,
     isNightModeAvailable: Boolean,
     persistAmplification: Boolean,
+    isTunnelingEnabled: Boolean = false,
     onTrackSelected: (Int) -> Unit,
     onAudioDelayChange: (Int) -> Unit,
     onAmplificationChange: (Int) -> Unit,
@@ -102,14 +105,25 @@ internal fun AudioSelectionOverlay(
     val persistFocusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val currentDelayMs = audioDelayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
-    val canDecreaseDelay = currentDelayMs > AUDIO_DELAY_MIN_MS
-    val canIncreaseDelay = currentDelayMs < AUDIO_DELAY_MAX_MS
+    val canDecreaseDelay = isAudioDelayAvailable && currentDelayMs > AUDIO_DELAY_MIN_MS
+    val canIncreaseDelay = isAudioDelayAvailable && currentDelayMs < AUDIO_DELAY_MAX_MS
     val currentDb = audioAmplificationDb.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
     val canDecreaseAmp = isAmplificationAvailable && currentDb > AUDIO_AMPLIFICATION_MIN_DB
     val canIncreaseAmp = isAmplificationAvailable && currentDb < AUDIO_AMPLIFICATION_MAX_DB
     val currentCenterMixDb = centerMixLevelDb.coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
     val canDecreaseCenterMix = isCenterMixAvailable && currentCenterMixDb > CENTER_MIX_LEVEL_MIN_DB
     val canIncreaseCenterMix = isCenterMixAvailable && currentCenterMixDb < CENTER_MIX_LEVEL_MAX_DB
+    val firstControlFocusRequester = when {
+        canDecreaseDelay -> delayMinusFocusRequester
+        canIncreaseDelay -> delayPlusFocusRequester
+        canDecreaseAmp -> ampMinusFocusRequester
+        canIncreaseAmp -> ampPlusFocusRequester
+        canDecreaseCenterMix -> centerMinusFocusRequester
+        canIncreaseCenterMix -> centerPlusFocusRequester
+        isNightModeAvailable -> nightModeFocusRequester
+        isAmplificationAvailable -> persistFocusRequester
+        else -> null
+    }
 
     var lastFocusedAudioIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var pendingControlFocusTarget by rememberSaveable {
@@ -126,16 +140,9 @@ internal fun AudioSelectionOverlay(
             runCatching { tracksFocusRequester.requestFocus() }
         } else {
             delay(120)
-            val initialControlsFocusRequester = when {
-                canDecreaseDelay -> delayMinusFocusRequester
-                canIncreaseDelay -> delayPlusFocusRequester
-                canDecreaseAmp -> ampMinusFocusRequester
-                canIncreaseAmp -> ampPlusFocusRequester
-                canDecreaseCenterMix -> centerMinusFocusRequester
-                canIncreaseCenterMix -> centerPlusFocusRequester
-                else -> persistFocusRequester
+            firstControlFocusRequester?.let { requester ->
+                runCatching { requester.requestFocus() }
             }
-            runCatching { initialControlsFocusRequester.requestFocus() }
         }
     }
 
@@ -149,7 +156,7 @@ internal fun AudioSelectionOverlay(
             AudioControlFocusTarget.AmpPlus -> canIncreaseAmp
             AudioControlFocusTarget.CenterMinus -> canDecreaseCenterMix
             AudioControlFocusTarget.CenterPlus -> canIncreaseCenterMix
-            AudioControlFocusTarget.Persist -> true
+            AudioControlFocusTarget.Persist -> isAmplificationAvailable
         }
         if (!targetCanFocus) return@LaunchedEffect
         val controlFocusRequester = when (target) {
@@ -200,15 +207,7 @@ internal fun AudioSelectionOverlay(
                         selectedIndex = selectedIndex,
                         listState = listState,
                         initialFocusRequester = tracksFocusRequester,
-                        rightFocusRequester = when {
-                            canDecreaseDelay -> delayMinusFocusRequester
-                            canIncreaseDelay -> delayPlusFocusRequester
-                            canDecreaseAmp -> ampMinusFocusRequester
-                            canIncreaseAmp -> ampPlusFocusRequester
-                            canDecreaseCenterMix -> centerMinusFocusRequester
-                            canIncreaseCenterMix -> centerPlusFocusRequester
-                            else -> persistFocusRequester
-                        },
+                        rightFocusRequester = firstControlFocusRequester,
                         onTrackFocused = { lastFocusedAudioIndex = it },
                         onTrackSelected = onTrackSelected
                     )
@@ -216,6 +215,7 @@ internal fun AudioSelectionOverlay(
                 Column(modifier = Modifier.width(268.dp)) {
                     AudioControlsContent(
                         audioDelayMs = audioDelayMs,
+                        isAudioDelayAvailable = isAudioDelayAvailable,
                         audioAmplificationDb = audioAmplificationDb,
                         isAmplificationAvailable = isAmplificationAvailable,
                         centerMixLevelDb = centerMixLevelDb,
@@ -223,6 +223,7 @@ internal fun AudioSelectionOverlay(
                         nightMode = nightMode,
                         isNightModeAvailable = isNightModeAvailable,
                         persistAmplification = persistAmplification,
+                        isTunnelingEnabled = isTunnelingEnabled,
                         delayMinusFocusRequester = delayMinusFocusRequester,
                         delayPlusFocusRequester = delayPlusFocusRequester,
                         ampMinusFocusRequester = ampMinusFocusRequester,
@@ -253,7 +254,7 @@ private fun AudioTracksContent(
     selectedIndex: Int,
     listState: androidx.compose.foundation.lazy.LazyListState,
     initialFocusRequester: FocusRequester,
-    rightFocusRequester: FocusRequester,
+    rightFocusRequester: FocusRequester?,
     onTrackFocused: (Int) -> Unit,
     onTrackSelected: (Int) -> Unit
 ) {
@@ -303,7 +304,7 @@ private fun AudioTrackCard(
     isSelected: Boolean,
     onFocused: () -> Unit,
     onClick: () -> Unit,
-    rightFocusRequester: FocusRequester,
+    rightFocusRequester: FocusRequester?,
     focusRequester: FocusRequester?
 ) {
     val metadata = listOfNotNull(
@@ -321,7 +322,7 @@ private fun AudioTrackCard(
                 this.selected = isSelected
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .focusProperties { end = rightFocusRequester }
+            .focusProperties { end = rightFocusRequester ?: FocusRequester.Cancel }
             .onFocusChanged { if (it.isFocused) onFocused() },
         colors = CardDefaults.colors(
             containerColor = if (isSelected) NuvioTheme.colors.Secondary else Color.Transparent,
@@ -398,6 +399,7 @@ private fun AudioTrackCard(
 @Composable
 private fun AudioControlsContent(
     audioDelayMs: Int,
+    isAudioDelayAvailable: Boolean,
     audioAmplificationDb: Int,
     isAmplificationAvailable: Boolean,
     centerMixLevelDb: Int,
@@ -405,6 +407,7 @@ private fun AudioControlsContent(
     nightMode: NightMode,
     isNightModeAvailable: Boolean,
     persistAmplification: Boolean,
+    isTunnelingEnabled: Boolean,
     delayMinusFocusRequester: FocusRequester,
     delayPlusFocusRequester: FocusRequester,
     ampMinusFocusRequester: FocusRequester,
@@ -421,24 +424,26 @@ private fun AudioControlsContent(
     onPersistAmplificationChange: (Boolean) -> Unit
 ) {
     val currentDelayMs = audioDelayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
-    val canDecreaseDelay = currentDelayMs > AUDIO_DELAY_MIN_MS
-    val canIncreaseDelay = currentDelayMs < AUDIO_DELAY_MAX_MS
+    val canDecreaseDelay = isAudioDelayAvailable && currentDelayMs > AUDIO_DELAY_MIN_MS
+    val canIncreaseDelay = isAudioDelayAvailable && currentDelayMs < AUDIO_DELAY_MAX_MS
     val currentDb = audioAmplificationDb.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
     val canDecreaseAmp = isAmplificationAvailable && currentDb > AUDIO_AMPLIFICATION_MIN_DB
     val canIncreaseAmp = isAmplificationAvailable && currentDb < AUDIO_AMPLIFICATION_MAX_DB
     val currentCenterMixDb = centerMixLevelDb.coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
     val canDecreaseCenterMix = isCenterMixAvailable && currentCenterMixDb > CENTER_MIX_LEVEL_MIN_DB
     val canIncreaseCenterMix = isCenterMixAvailable && currentCenterMixDb < CENTER_MIX_LEVEL_MAX_DB
+    val canPersistAmp = isAmplificationAvailable
+    val showNightMode = isNightModeAvailable || isTunnelingEnabled
 
-    val belowCenterFocusRequester = if (isNightModeAvailable) {
-        nightModeFocusRequester
-    } else {
-        persistFocusRequester
+    val belowCenterFocusRequester = when {
+        isNightModeAvailable -> nightModeFocusRequester
+        canPersistAmp -> persistFocusRequester
+        else -> null
     }
-    val firstDelayFocusRequester = if (canDecreaseDelay) {
-        delayMinusFocusRequester
-    } else {
-        delayPlusFocusRequester
+    val firstDelayFocusRequester = when {
+        canDecreaseDelay -> delayMinusFocusRequester
+        canIncreaseDelay -> delayPlusFocusRequester
+        else -> null
     }
     val firstAmpFocusRequester = when {
         canDecreaseAmp -> ampMinusFocusRequester
@@ -452,13 +457,19 @@ private fun AudioControlsContent(
         canIncreaseCenterMix -> centerPlusFocusRequester
         else -> belowCenterFocusRequester
     }
-    val persistUpFocusRequester = when {
+    val aboveNightModeFocusRequester = when {
         canDecreaseCenterMix -> centerMinusFocusRequester
         canIncreaseCenterMix -> centerPlusFocusRequester
         canDecreaseAmp -> ampMinusFocusRequester
         canIncreaseAmp -> ampPlusFocusRequester
         canDecreaseDelay -> delayMinusFocusRequester
-        else -> delayPlusFocusRequester
+        canIncreaseDelay -> delayPlusFocusRequester
+        else -> null
+    }
+    val persistUpFocusRequester = if (isNightModeAvailable) {
+        nightModeFocusRequester
+    } else {
+        aboveNightModeFocusRequester
     }
     val delayPlusLeftFocusRequester = if (canDecreaseDelay) {
         delayMinusFocusRequester
@@ -482,6 +493,15 @@ private fun AudioControlsContent(
         canDecreaseAmp -> ampMinusFocusRequester
         else -> leftFocusRequester
     }
+    val delayHelperText = if (!isAudioDelayAvailable && isTunnelingEnabled) {
+        stringResource(R.string.audio_unavailable_tunneled)
+    } else {
+        stringResource(
+            R.string.audio_delay_range,
+            AUDIO_DELAY_MIN_MS / 1000f,
+            AUDIO_DELAY_MAX_MS / 1000f
+        )
+    }
     val centerHelperText = if (isCenterMixAvailable) {
         stringResource(R.string.audio_center_mix_help)
     } else {
@@ -489,7 +509,7 @@ private fun AudioControlsContent(
     }
 
     val amplificationHelperText = when {
-        !isAmplificationAvailable -> stringResource(R.string.audio_mix_unavailable)
+        !isAmplificationAvailable && !isTunnelingEnabled -> stringResource(R.string.audio_mix_unavailable)
         persistAmplification -> stringResource(
             R.string.audio_mix_range_saved,
             AUDIO_AMPLIFICATION_MIN_DB,
@@ -512,12 +532,9 @@ private fun AudioControlsContent(
     ) {
         AdjustmentSection(
             title = stringResource(R.string.audio_delay_label),
-            valueText = formatAudioDelay(currentDelayMs),
-            helperText = stringResource(
-                R.string.audio_delay_range,
-                AUDIO_DELAY_MIN_MS / 1000f,
-                AUDIO_DELAY_MAX_MS / 1000f
-            ),
+            valueText = formatAudioDelay(if (isAudioDelayAvailable) currentDelayMs else 0),
+            helperText = delayHelperText,
+            enabled = isAudioDelayAvailable,
             canDecrease = canDecreaseDelay,
             canIncrease = canIncreaseDelay,
             minusFocusRequester = delayMinusFocusRequester,
@@ -562,8 +579,12 @@ private fun AudioControlsContent(
         ) {
             AdjustmentSection(
                 title = stringResource(R.string.audio_mix_label),
-                valueText = stringResource(R.string.audio_mix_value_db, currentDb),
+                valueText = stringResource(
+                    R.string.audio_mix_value_db,
+                    if (isAmplificationAvailable) currentDb else AUDIO_AMPLIFICATION_MIN_DB
+                ),
                 helperText = amplificationHelperText,
+                enabled = isAmplificationAvailable,
                 canDecrease = canDecreaseAmp,
                 canIncrease = canIncreaseAmp,
                 minusFocusRequester = ampMinusFocusRequester,
@@ -602,6 +623,7 @@ private fun AudioControlsContent(
                 title = stringResource(R.string.audio_center_mix_label),
                 valueText = stringResource(R.string.audio_center_mix_value_db, currentCenterMixDb),
                 helperText = centerHelperText,
+                enabled = isCenterMixAvailable,
                 canDecrease = canDecreaseCenterMix,
                 canIncrease = canIncreaseCenterMix,
                 minusFocusRequester = centerMinusFocusRequester,
@@ -626,67 +648,107 @@ private fun AudioControlsContent(
                 }
             )
 
-            if (isNightModeAvailable) {
-                val nightModeOn = nightMode != NightMode.OFF
+            if (showNightMode) {
+                val displayedNightMode = if (isNightModeAvailable) nightMode else NightMode.OFF
+                val nightModeOn = isNightModeAvailable && displayedNightMode != NightMode.OFF
                 Card(
                     onClick = {
-                        val levels = NightMode.entries
-                        onNightModeChange(levels[(levels.indexOf(nightMode) + 1) % levels.size])
+                        if (isNightModeAvailable) {
+                            val levels = NightMode.entries
+                            onNightModeChange(levels[(levels.indexOf(nightMode) + 1) % levels.size])
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(nightModeFocusRequester)
+                        .semantics {
+                            if (!isNightModeAvailable) disabled()
+                        }
                         .focusProperties {
+                            canFocus = isNightModeAvailable
                             start = persistLeftFocusRequester
-                            up = persistUpFocusRequester
-                            down = persistFocusRequester
+                            aboveNightModeFocusRequester?.let { up = it }
+                            if (canPersistAmp) down = persistFocusRequester
                         },
                     colors = CardDefaults.colors(
-                        containerColor = if (nightModeOn) NuvioTheme.colors.Secondary else Color.Transparent,
-                        focusedContainerColor = if (nightModeOn) NuvioTheme.colors.Secondary else Color.Transparent
+                        containerColor = when {
+                            !isNightModeAvailable -> Color.White.copy(alpha = 0.06f)
+                            nightModeOn -> NuvioTheme.colors.Secondary
+                            else -> Color.Transparent
+                        },
+                        focusedContainerColor = when {
+                            !isNightModeAvailable -> Color.White.copy(alpha = 0.06f)
+                            nightModeOn -> NuvioTheme.colors.Secondary
+                            else -> Color.Transparent
+                        }
                     ),
                     shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
                     border = CardDefaults.border(
                         border = Border(
-                            border = BorderStroke(NuvioTheme.spacing.xxs, Color.White.copy(alpha = 0.18f)),
+                            border = BorderStroke(
+                                NuvioTheme.spacing.xxs,
+                                if (isNightModeAvailable) Color.White.copy(alpha = 0.18f) else Color.Transparent
+                            ),
                             shape = RoundedCornerShape(NuvioTheme.radii.md)
                         ),
                         focusedBorder = Border(
-                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                            border = NuvioTheme.focusRing.border(
+                                width = NuvioTheme.spacing.xxs,
+                                alpha = if (isNightModeAvailable) 1f else 0f
+                            ),
                             shape = RoundedCornerShape(NuvioTheme.radii.md)
                         )
                     ),
                     scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
                 ) {
                     Text(
-                        text = stringResource(R.string.audio_night_mode_value, nightModeLevelLabel(nightMode)),
+                        text = stringResource(R.string.audio_night_mode_value, nightModeLevelLabel(displayedNightMode)),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (nightModeOn) NuvioTheme.colors.OnSecondary else Color.White,
+                        color = when {
+                            !isNightModeAvailable -> Color.White.copy(alpha = 0.38f)
+                            nightModeOn -> NuvioTheme.colors.OnSecondary
+                            else -> Color.White
+                        },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
             }
 
+            val persistOn = canPersistAmp && persistAmplification
             Card(
-                onClick = { onPersistAmplificationChange(!persistAmplification) },
+                onClick = {
+                    if (canPersistAmp) {
+                        onPersistAmplificationChange(!persistAmplification)
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(persistFocusRequester)
                     .semantics {
+                        if (!canPersistAmp) disabled()
                         role = Role.Switch
-                        toggleableState = if (persistAmplification) {
+                        toggleableState = if (persistOn) {
                             ToggleableState.On
                         } else {
                             ToggleableState.Off
                         }
                     }
                     .focusProperties {
+                        canFocus = canPersistAmp
                         start = persistLeftFocusRequester
-                        up = if (isNightModeAvailable) nightModeFocusRequester else persistUpFocusRequester
+                        persistUpFocusRequester?.let { up = it }
                     },
                 colors = CardDefaults.colors(
-                    containerColor = if (persistAmplification) NuvioTheme.colors.Secondary else Color.Transparent,
-                    focusedContainerColor = if (persistAmplification) NuvioTheme.colors.Secondary else Color.Transparent
+                    containerColor = when {
+                        !canPersistAmp -> Color.White.copy(alpha = 0.06f)
+                        persistOn -> NuvioTheme.colors.Secondary
+                        else -> Color.Transparent
+                    },
+                    focusedContainerColor = when {
+                        !canPersistAmp -> Color.White.copy(alpha = 0.06f)
+                        persistOn -> NuvioTheme.colors.Secondary
+                        else -> Color.Transparent
+                    }
                 ),
                 shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
                 border = CardDefaults.border(
@@ -695,20 +757,27 @@ private fun AudioControlsContent(
                         shape = RoundedCornerShape(NuvioTheme.radii.md)
                     ),
                     focusedBorder = Border(
-                        border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
+                        border = NuvioTheme.focusRing.border(
+                            width = NuvioTheme.spacing.xxs,
+                            alpha = if (canPersistAmp) 1f else 0f
+                        ),
                         shape = RoundedCornerShape(NuvioTheme.radii.md)
                     )
                 ),
                 scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 1f)
             ) {
                 Text(
-                    text = if (persistAmplification) {
+                    text = if (persistOn) {
                         stringResource(R.string.audio_mix_persist_on)
                     } else {
                         stringResource(R.string.audio_mix_persist_off)
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (persistAmplification) NuvioTheme.colors.OnSecondary else Color.White,
+                    color = when {
+                        !canPersistAmp -> Color.White.copy(alpha = 0.38f)
+                        persistOn -> NuvioTheme.colors.OnSecondary
+                        else -> Color.White
+                    },
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                 )
             }
@@ -721,6 +790,7 @@ private fun AdjustmentSection(
     title: String,
     valueText: String,
     helperText: String,
+    enabled: Boolean = true,
     canDecrease: Boolean,
     canIncrease: Boolean,
     minusFocusRequester: FocusRequester,
@@ -741,14 +811,14 @@ private fun AdjustmentSection(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.92f)
+            color = Color.White.copy(alpha = if (enabled) 0.92f else 0.38f)
         )
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White
+                color = Color.White.copy(alpha = if (enabled) 1f else 0.4f)
             )
         }
 
@@ -783,7 +853,7 @@ private fun AdjustmentSection(
         Text(
             text = helperText,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.66f)
+            color = Color.White.copy(alpha = if (enabled) 0.66f else 0.45f)
         )
     }
 }

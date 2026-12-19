@@ -123,8 +123,10 @@ internal fun PlayerRuntimeController.releasePlayer(
     currentBitrateAwareLoadControl = null
     currentParallelChunkOverheadMb = 0
     ffmpegAudioRenderer = null
+    isTunnelingActiveForCurrentPlayback = false
     updateAudioControlAvailability()
     playbackSpeedAwareAudioSink = null
+    debugAudioTrack = null
     resetPlaybackTimeline()
     isReleasingPlayer = false
 }
