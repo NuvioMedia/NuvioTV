@@ -411,12 +411,16 @@ private fun watchedKey(
  * - episode number=7 (not 20)
  * - no season (flat/absolute numbering)
  *
- * Returns the reference unchanged if:
- * - Not anime
- * - No catalog videoId
- * - VideoId doesn't have an anime-tracker prefix with episode number
+ * An episode whose video ID has no anime-tracker prefix (for example an IMDb-based catalogue's
+ * `tt...:1:8`) is resolved with the [libraryEntries] the reference was enriched from: an anime
+ * listed only in Simkl's anime catalog keeps its anime IDs and flat episode number, while an anime
+ * with a separate TV entry keeps the season-based write that targets that TV entry.
+ *
+ * Returns the reference unchanged if it is not anime, or if its episode already has no season.
  */
-fun TrackingMediaReference.resolveAnimeEpisodeForSimkl(): TrackingMediaReference {
+fun TrackingMediaReference.resolveAnimeEpisodeForSimkl(
+    libraryEntries: List<SimklLibraryEntry> = emptyList()
+): TrackingMediaReference {
     if (kind != TrackingMediaKind.ANIME) return this
     if (episode == null) {
         val videoId = catalog?.videoId
@@ -425,9 +429,9 @@ fun TrackingMediaReference.resolveAnimeEpisodeForSimkl(): TrackingMediaReference
             return copy(episode = TrackingEpisode(season = null, number = 1))
         }
     }
-    val videoId = catalog?.videoId ?: return stripAnimeIdsIfSeasoned()
-    val parsed = parseSimklAnimeVideoId(videoId) ?: return stripAnimeIdsIfSeasoned()
-    val videoEpisodeNumber = parsed.episodeNumber ?: return stripAnimeIdsIfSeasoned()
+    val videoId = catalog?.videoId ?: return resolveSeasonalEpisodeForSimkl(libraryEntries)
+    val parsed = parseSimklAnimeVideoId(videoId) ?: return resolveSeasonalEpisodeForSimkl(libraryEntries)
+    val videoEpisodeNumber = parsed.episodeNumber ?: return resolveSeasonalEpisodeForSimkl(libraryEntries)
 
     // Override IDs: use ONLY the anime-specific ID from videoId.
     // Clear all other IDs to prevent Simkl from matching a wrong entry
@@ -452,6 +456,81 @@ fun TrackingMediaReference.resolveAnimeEpisodeForSimkl(): TrackingMediaReference
             ?: TrackingEpisode(season = null, number = videoEpisodeNumber)
     )
 }
+
+/**
+ * Resolves a seasoned anime reference whose catalogue video ID has no anime-tracker episode
+ * (for example an IMDb-based catalogue's `tt...:1:8`).
+ *
+ * Simkl lists most anime as their own entries, numbered flat from 1. When the library holds an
+ * anime entry and no separate TV entry for the same title, a seasonal `show` write has no TV
+ * record to land on, so the write target has to stay the anime entry: keep its anime IDs and use
+ * its flat episode number. When a separate TV entry exists, the existing season-based write is
+ * kept because it targets that TV entry; the anime IDs are still stripped so Simkl does not
+ * match one of the franchise's per-season anime entries instead.
+ */
+private fun TrackingMediaReference.resolveSeasonalEpisodeForSimkl(
+    libraryEntries: List<SimklLibraryEntry>
+): TrackingMediaReference {
+    val requestedEpisode = episode ?: return this
+    val requestedSeason = requestedEpisode.season ?: return this
+    if (requestedSeason <= 0) return this
+    val animeEntries = libraryEntries.filter { entry ->
+        entry.mediaType == SimklMediaType.ANIME &&
+            entry.media?.toTrackingExternalIds()?.sharesIdentityWith(ids) == true
+    }
+    if (animeEntries.isEmpty()) return stripAnimeIdsIfSeasoned()
+    val hasSeparateTvEntry = libraryEntries.any { entry ->
+        entry.mediaType == SimklMediaType.SHOWS &&
+            entry.media?.toTrackingExternalIds()?.sharesIdentityWith(ids) == true
+    }
+    if (hasSeparateTvEntry) return stripAnimeIdsIfSeasoned()
+
+    val mapped = animeEntries.firstNotNullOfOrNull { entry ->
+        entry.flatEpisodeNumberFor(requestedSeason, requestedEpisode.number)
+            ?.let { number -> entry to number }
+    }
+    val targetEntry = mapped?.first
+        ?: animeEntries.singleOrNull()
+        ?: animeEntries.firstOrNull { entry ->
+            entry.media?.toTrackingExternalIds()?.simkl?.let { it == ids.simkl } == true
+        }
+        ?: animeEntries.first()
+    val targetMedia = targetEntry.media
+    val targetIds = targetMedia?.toTrackingExternalIds()
+    // Anime IDs name the one entry the write lands on; none from another season's row may ride along.
+    val resolvedIds = targetIds?.let { entryIds ->
+        TrackingExternalIds(
+            imdb = ids.imdb ?: entryIds.imdb,
+            tmdb = ids.tmdb ?: entryIds.tmdb,
+            tvdb = ids.tvdb ?: entryIds.tvdb,
+            trakt = ids.trakt ?: entryIds.trakt,
+            simkl = entryIds.simkl,
+            mal = entryIds.mal,
+            anidb = entryIds.anidb,
+            anilist = entryIds.anilist,
+            kitsu = entryIds.kitsu,
+            mdblist = ids.mdblist ?: entryIds.mdblist
+        )
+    } ?: ids
+    return copy(
+        title = targetMedia?.title?.takeIf(String::isNotBlank) ?: title,
+        year = targetMedia?.year ?: year,
+        ids = resolvedIds,
+        episode = requestedEpisode.copy(
+            season = null,
+            number = mapped?.second ?: requestedEpisode.number
+        )
+    )
+}
+
+private fun SimklLibraryEntry.flatEpisodeNumberFor(season: Int, episodeNumber: Int): Int? =
+    seasons.asSequence()
+        .flatMap { seasonRows -> seasonRows.episodes.asSequence() }
+        .firstOrNull { episode ->
+            val tvdb = episode.tvdb
+            tvdb?.season == season && tvdb.episode == episodeNumber
+        }
+        ?.number
 
 /**
  * If this anime reference uses TVDB-style season coordinates, strip anime-specific IDs
