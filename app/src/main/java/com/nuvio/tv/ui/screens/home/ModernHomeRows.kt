@@ -1390,6 +1390,7 @@ private fun ModernCarouselCard(
 
     val renderCard: @Composable () -> Unit = {
         LightweightBoxCard(
+            onPointerLongClick = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false
