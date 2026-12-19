@@ -46,28 +46,50 @@ endforeach()
 
 find_library(android_log_lib log)
 find_library(android_lib android)
+find_library(egl_lib EGL)
+find_library(gles_lib GLESv2)
 find_library(z_lib z)
 find_library(m_lib m)
+find_library(dl_lib dl)
 
 add_library(ffmpegJNI
             SHARED
-            ffmpeg_jni.cc)
+            ffmpeg_jni.cc
+            ffmpeg_ahb_pool.cc
+            ffmpeg_video_gl.cc
+            ffmpeg_vc1_pool.cc
+            ffmpeg_gop_pool.cc
+            ffmpeg_vc1_sync.c
+            ffmpeg_vc1_neon.cc)
 
 # FFmpeg ships a top-level file named VERSION. On case-insensitive hosts a
 # regular -I for the FFmpeg root can shadow libc++'s <version> header. Search
 # the FFmpeg root only after the toolchain's system include directories.
 target_compile_options(ffmpegJNI PRIVATE
+                       "-O3"
                        "-idirafter"
                        "${ffmpeg_include_dir}")
 
+if(ANDROID_ABI STREQUAL "armeabi-v7a")
+    set_source_files_properties(ffmpeg_vc1_neon.cc PROPERTIES COMPILE_OPTIONS "-mfpu=neon;-marm;-fomit-frame-pointer")
+    target_compile_options(ffmpegJNI PRIVATE "-flto=thin" "-fomit-frame-pointer")
+    target_link_options(ffmpegJNI PRIVATE "-flto=thin" "-Wl,--lto-O3")
+elseif(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_options(ffmpegJNI PRIVATE "-flto=thin" "-fomit-frame-pointer")
+    target_link_options(ffmpegJNI PRIVATE "-flto=thin" "-Wl,--lto-O3")
+endif()
+
 target_link_libraries(ffmpegJNI
                       PRIVATE ${android_lib}
+                      PRIVATE ${egl_lib}
+                      PRIVATE ${gles_lib}
                       PRIVATE swresample
                       PRIVATE avcodec
                       PRIVATE avutil
                       PRIVATE ${android_log_lib}
                       PRIVATE ${z_lib}
-                      PRIVATE ${m_lib})
+                      PRIVATE ${m_lib}
+                      PRIVATE ${dl_lib})
 
 # Additional flags needed for "arm64-v8a" from NDK 23.1.7779620 and above.
 # See https://github.com/google/ExoPlayer/issues/9933#issuecomment-1029775358.

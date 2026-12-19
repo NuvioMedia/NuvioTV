@@ -69,6 +69,7 @@ import com.nuvio.tv.core.player.BitrateAwareLoadControl
 import com.nuvio.tv.core.player.DolbyVisionConversionConfig
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DolbyVisionExtractorsFactory
+import com.nuvio.tv.core.player.asf.AsfExtractorsFactory
 import com.nuvio.tv.core.player.DoviBridge
 import com.nuvio.tv.core.player.LastPlaybackDiagnostics
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
@@ -866,9 +867,11 @@ internal fun PlayerRuntimeController.initializePlayer(
             }
 
             // ── Extractors & DV Hook ──
-            val extractorsFactory = DefaultExtractorsFactory()
-                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
-                .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+            val extractorsFactory: ExtractorsFactory = AsfExtractorsFactory(
+                DefaultExtractorsFactory()
+                    .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
+                    .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+            )
 
             // Manual Convert-to-DV8.1 uses mode 2; if a prior attempt at this stream
             // failed to play, force mode 1 this time (before the HDR10 fallback).
@@ -903,7 +906,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             isMapDv7ToHevcActiveForCurrentPlayback = mapDv7ToHevcEnabled
             val convertToDv81Active = !mapDv7ToHevcEnabled &&
                     dv7AutoResult?.decision == DolbyVisionBaseLayerPolicy.Decision.CONVERT_TO_DV81
-            val codecSelector = createDolbyVisionFallbackCodecSelector(convertToDv81Active = convertToDv81Active)
+            val dolbyVisionCodecSelector = createDolbyVisionFallbackCodecSelector(
+                convertToDv81Active = convertToDv81Active
+            )
             scope.launch(kotlinx.coroutines.Dispatchers.Default) { softwareOnlyDecoderNames }
             // Bluetooth media sink (A2DP / LE Audio): Media3 only advertises PCM. Do not attempt
             // optical/HDMI passthrough — decode to PCM and let the BT stack encode SBC/AAC/aptX/LDAC.
@@ -924,6 +929,12 @@ internal fun PlayerRuntimeController.initializePlayer(
             } else {
                 playerSettings.decoderPriority
             }
+            val codecSelector = Vc1DecoderSelector.wrap(
+                base = dolbyVisionCodecSelector,
+                softwareRendererAvailable =
+                    effectiveDecoderPriority != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF,
+                forceSoftware = vc1SoftwareDecodeStreamUrls.contains(url)
+            )
             // A2DP is stereo; force a clean 2.0 downmix so surround content is audible and balanced.
             val bluetoothStereoDownmix = isBluetoothAudioOutput
             val effectiveDownmixEnabled = playerSettings.effectiveDownmixEnabled || bluetoothStereoDownmix
@@ -1616,6 +1627,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                                 currentStreamName = _uiState.value.currentStreamName ?: streamName ?: currentFilename
                             )
                         ) {
+                            if (!isInBackground && tryVc1DecoderStartRecovery(error)) return
                             handleVc1PlaybackFailure(errorMessage = detailedError)
                             return
                         }
@@ -1890,6 +1902,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         initializationDurationMs: Long
                     ) {
                         currentVideoDecoderName = decoderName
+                        syncExoVideoSurfaceFormat(decoderName = decoderName)
                         currentDiagnostics = currentDiagnostics.copy(dv81DecoderName = decoderName)
                         playbackAnalyticsDiagnostics.onVideoDecoderInitialized(
                             eventTime = eventTime,
@@ -1907,6 +1920,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
                         if (currentVideoDecoderName == decoderName) {
                             currentVideoDecoderName = null
+                            syncExoVideoSurfaceFormat(decoderName = null)
                         }
                         playbackAnalyticsDiagnostics.onVideoDecoderReleased(eventTime, decoderName)
                     }
@@ -2382,9 +2396,32 @@ private class SubtitleOffsetRenderersFactory(
                     .setEventListener(eventListener)
                     .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
                     .setMapDV7ToHevc(mapDv7ToHevc)
-                out.add(HardwareFirstVideoRenderer(builder, isInBackgroundProvider))
+                out.add(DecodeOrderPtsVideoRenderer(builder, isInBackgroundProvider))
             } else {
                 out.add(renderer)
+            }
+        }
+        if (videoExtensionMode != EXTENSION_RENDERER_MODE_OFF &&
+            out.none { it.javaClass.simpleName.contains("FfmpegVideo") }
+        ) {
+            runCatching {
+                val clazz = Class.forName(
+                    "androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer"
+                )
+                val ctor = clazz.getConstructor(
+                    Long::class.javaPrimitiveType,
+                    Handler::class.java,
+                    VideoRendererEventListener::class.java,
+                    Int::class.javaPrimitiveType
+                )
+                out.add(
+                    ctor.newInstance(
+                        allowedVideoJoiningTimeMs,
+                        eventHandler,
+                        eventListener,
+                        50
+                    ) as Renderer
+                )
             }
         }
     }
@@ -2805,6 +2842,35 @@ private fun friendlyVideoHdrType(
         // Native DV passthrough.
         isDolbyVisionMime -> "Dolby Vision"
         else -> fromTransfer()
+    }
+}
+
+/**
+ * Applies opaque RGBX_8888 to the ExoPlayer SurfaceView only while the FFmpeg software video
+ * decoder is active, leaving HDR and tunneled MediaCodec playbacks on the default surface format.
+ */
+internal fun PlayerRuntimeController.syncExoVideoSurfaceFormat(
+    playerView: PlayerView? = exoPlayerView,
+    decoderName: String? = currentVideoDecoderName
+) {
+    val surfaceView = playerView?.videoSurfaceView as? android.view.SurfaceView ?: return
+    val wantsRgbx = decoderName?.startsWith("ffmpeg", ignoreCase = true) == true
+    val isCurrentlyRgbx = rgbxFormattedSurfaceView?.get() === surfaceView
+    if (wantsRgbx == isCurrentlyRgbx) return
+    val apply = {
+        val stillCurrentlyRgbx = rgbxFormattedSurfaceView?.get() === surfaceView
+        if (wantsRgbx && !stillCurrentlyRgbx) {
+            surfaceView.holder.setFormat(android.graphics.PixelFormat.RGBX_8888)
+            rgbxFormattedSurfaceView = java.lang.ref.WeakReference(surfaceView)
+        } else if (!wantsRgbx && stillCurrentlyRgbx) {
+            surfaceView.holder.setFormat(android.graphics.PixelFormat.OPAQUE)
+            rgbxFormattedSurfaceView = null
+        }
+    }
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+        apply()
+    } else {
+        surfaceView.post(apply)
     }
 }
 

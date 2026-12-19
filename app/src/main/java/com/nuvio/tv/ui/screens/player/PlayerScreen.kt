@@ -2327,6 +2327,7 @@ private fun ExoPlayerSurface(
 
     DisposableEffect(playerView) {
         controller.exoPlayerView = playerView
+        controller.syncExoVideoSurfaceFormat(playerView)
         onDispose {
             if (controller.exoPlayerView === playerView) {
                 controller.exoPlayerView = null

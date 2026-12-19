@@ -176,7 +176,7 @@ internal class HardwareVideoStartupGate(
  * and [HardwareVideoStartupGate] keeping new non-tunneled `c2.mtk.*` codec creation on the real
  * surface.
  */
-internal class HardwareFirstVideoRenderer(
+internal open class HardwareFirstVideoRenderer(
     builder: MediaCodecVideoRenderer.Builder,
     private val isInBackgroundProvider: () -> Boolean = { false },
 ) : MediaCodecVideoRenderer(builder) {

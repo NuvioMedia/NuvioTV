@@ -22,6 +22,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.LibraryLoader;
 import androidx.media3.common.util.Log;
 import androidx.media3.common.util.UnstableApi;
+import java.util.Locale;
 import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
 
 /** Configures and queries the underlying native library. */
@@ -96,10 +97,14 @@ public final class FfmpegLibrary {
    * @param mimeType The MIME type to check.
    */
   public static boolean supportsFormat(String mimeType) {
+    return supportsFormat(mimeType, /* codecs= */ null);
+  }
+
+  /* package */ static boolean supportsFormat(String mimeType, @Nullable String codecs) {
     if (!isAvailable()) {
       return false;
     }
-    @Nullable String codecName = getCodecName(mimeType);
+    @Nullable String codecName = getCodecName(mimeType, codecs);
     if (codecName == null) {
       return false;
     }
@@ -116,6 +121,11 @@ public final class FfmpegLibrary {
    */
   @Nullable
   /* package */ static String getCodecName(String mimeType) {
+    return getCodecName(mimeType, /* codecs= */ null);
+  }
+
+  @Nullable
+  /* package */ static String getCodecName(String mimeType, @Nullable String codecs) {
     switch (mimeType) {
       case MimeTypes.AUDIO_AAC:
         return "aac";
@@ -149,12 +159,40 @@ public final class FfmpegLibrary {
         return "pcm_mulaw";
       case MimeTypes.AUDIO_ALAW:
         return "pcm_alaw";
-      case MimeTypes.VIDEO_H264:
-        return "h264";
-      case MimeTypes.VIDEO_H265:
-        return "hevc";
+      case "audio/x-ms-wma":
+      case "audio/wma":
+        return getWmaCodecName(codecs);
+      case MimeTypes.VIDEO_VC1:
+      case "video/vc1":
+        return "vc1";
+      case "video/x-ms-wmv":
+      case "video/wmv":
+      case "video/x-ms-wmv3":
+        return "wmv3";
+      case "video/x-ms-wmv1":
+        return "wmv1";
+      case "video/x-ms-wmv2":
+        return "wmv2";
       default:
         return null;
+    }
+  }
+
+  private static String getWmaCodecName(@Nullable String codecs) {
+    if (codecs == null) {
+      return "wmav2";
+    }
+    switch (codecs.toLowerCase(Locale.US)) {
+      case "wmav1":
+        return "wmav1";
+      case "wmapro":
+        return "wmapro";
+      case "wmalossless":
+        return "wmalossless";
+      case "wmavoice":
+        return "wmavoice";
+      default:
+        return "wmav2";
     }
   }
 

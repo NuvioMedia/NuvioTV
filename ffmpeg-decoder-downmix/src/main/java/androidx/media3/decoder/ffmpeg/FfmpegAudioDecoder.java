@@ -79,8 +79,10 @@ import java.util.List;
       throw new FfmpegDecoderException("Failed to load decoder native libraries.");
     }
     checkNotNull(format.sampleMimeType);
-    codecName = checkNotNull(FfmpegLibrary.getCodecName(format.sampleMimeType));
+    codecName = checkNotNull(FfmpegLibrary.getCodecName(format.sampleMimeType, format.codecs));
     extraData = getExtraData(format.sampleMimeType, format.initializationData);
+    int blockAlign = getBlockAlign(format);
+    int bitRate = format.averageBitrate > 0 ? format.averageBitrate : (format.bitrate > 0 ? format.bitrate : 0);
     this.outputEncoding = outputEncoding;
     outputBufferSize = INITIAL_OUTPUT_BUFFER_SIZE;
     nativeContext =
@@ -89,6 +91,8 @@ import java.util.List;
             extraData,
             format.sampleRate,
             format.channelCount,
+            blockAlign,
+            bitRate,
             outputChannelCount,
             requestedOutputLayoutName,
             outputEncoding == C.ENCODING_PCM_FLOAT,
@@ -243,10 +247,35 @@ import java.util.List;
         return getVorbisExtraData(initializationData);
       case MimeTypes.AUDIO_FLAC:
         return getFlacExtraData(initializationData);
+      case "audio/x-ms-wma":
+      case "audio/wma":
+        if (initializationData.isEmpty() || initializationData.get(0).length == 0) {
+          return null;
+        }
+        return initializationData.get(0);
       default:
         // Other codecs do not require extra data.
         return null;
     }
+  }
+
+  private static int getBlockAlign(Format format) {
+    String mimeType = format.sampleMimeType;
+    if (!"audio/x-ms-wma".equals(mimeType) && !"audio/wma".equals(mimeType)) {
+      return 0;
+    }
+    if (format.initializationData.size() >= 2 && format.initializationData.get(1).length == 4) {
+      byte[] b = format.initializationData.get(1);
+      int blockAlign =
+          ((b[0] & 0xFF) << 24)
+              | ((b[1] & 0xFF) << 16)
+              | ((b[2] & 0xFF) << 8)
+              | (b[3] & 0xFF);
+      if (blockAlign > 0) {
+        return blockAlign;
+      }
+    }
+    return format.maxInputSize > 0 ? format.maxInputSize : 0;
   }
 
   private static byte[] getAlacExtraData(List<byte[]> initializationData) {
@@ -345,6 +374,8 @@ import java.util.List;
       @Nullable byte[] extraData,
       int rawSampleRate,
       int rawChannelCount,
+      int blockAlign,
+      int bitRate,
       int outputChannelCount,
       @Nullable String requestedOutputLayoutName,
       boolean outputFloat,
