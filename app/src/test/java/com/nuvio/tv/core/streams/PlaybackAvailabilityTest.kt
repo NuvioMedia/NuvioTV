@@ -74,6 +74,9 @@ class PlaybackAvailabilityTest {
         val video = video()
         val meta = mockk<Meta>()
         every { meta.videos } returns listOf(video)
+        every { meta.apiType } returns "movie"
+        every { meta.id } returns "parent"
+        every { meta.imdbId } returns null
         val available = PlaybackAvailability(cachedMeta = { type, id ->
             meta.takeIf { type == "other" && id == "parent" }
         })

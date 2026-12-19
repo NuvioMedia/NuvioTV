@@ -24,6 +24,9 @@ import com.nuvio.tv.core.tracking.buildTrackingMediaReference
 import com.nuvio.tv.core.util.parseRuntimeMinutes
 import com.nuvio.tv.core.streams.StreamBadgePresentation
 import com.nuvio.tv.core.streams.YouTubeStreamResolver
+import com.nuvio.tv.core.streams.resolveAlternateStreamVideoId
+import com.nuvio.tv.core.streams.supportsStreamResourceOrAlternate
+import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
@@ -88,6 +91,7 @@ class StreamScreenViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val pluginManager: PluginManager,
     private val metaRepository: MetaRepository,
+    private val tmdbService: TmdbService,
     private val playerSettingsDataStore: PlayerSettingsDataStore,
     private val streamLinkCacheDataStore: StreamLinkCacheDataStore,
     private val streamBadgePresentation: StreamBadgePresentation,
@@ -1122,8 +1126,15 @@ class StreamScreenViewModel @Inject constructor(
         includePlugins: Boolean,
         alreadySucceededNames: Set<String> = emptySet()
     ) {
+        val alternateVideoId = resolveAlternateStreamVideoId(
+            type = contentType,
+            videoId = videoId,
+            parentMetaId = contentId,
+            meta = metaRepository.getCachedMeta(contentType, contentId ?: videoId),
+            tmdbToImdb = tmdbService::tmdbToImdb,
+        )
         val addonNames = installedAddons
-            .filter { it.supportsStreamResourceForChip(contentType) }
+            .filter { it.supportsStreamResourceOrAlternate(contentType, videoId, alternateVideoId) }
             .map { it.displayName }
 
         val pluginNames = try {
@@ -1235,18 +1246,6 @@ class StreamScreenViewModel @Inject constructor(
                 val remaining = state.sourceChips.filterNot { it.status == SourceChipStatus.ERROR }
                 if (remaining.size == state.sourceChips.size) state else state.copy(sourceChips = remaining)
             }
-        }
-    }
-
-    private fun com.nuvio.tv.domain.model.Addon.supportsStreamResourceForChip(type: String): Boolean {
-        return resources.any { resource ->
-            resource.name == "stream" &&
-                (resource.types.isEmpty() || resource.types.any { it.equals(type, ignoreCase = true) }) &&
-                run {
-                    val prefixes = resource.idPrefixes?.takeIf { it.isNotEmpty() }
-                        ?: idPrefixes.takeIf { it.isNotEmpty() }
-                    prefixes == null || prefixes.any { prefix -> videoId.startsWith(prefix) }
-                }
         }
     }
 
