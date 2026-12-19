@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 private const val LOG_TAG = "NuvioJourneys"
 
@@ -127,17 +128,81 @@ private fun UiDevice.navigationJourney(): JourneyResult {
         return JourneyResult(Journey.NAVIGATION, degraded = true, note = "no title could be opened")
     }
 
-    // Walk the detail screen horizontally to reach the episodes section.
     dpad("right", steps = 4, delayMs = 200L)
-    if (awaitExactText(Labels.EPISODES, timeoutMs = 4_000)) {
-        focusAndSelect(Labels.EPISODES)
-        Thread.sleep(1_500)
+    val seriesAttempt = focusSeriesDetail()
+    val series = seriesAttempt >= 0
+    if (series) {
+        dpad("right", steps = 8, delayMs = 250L)
+        dpad("left", steps = 5, delayMs = 250L)
+        dpad("down", steps = 1, delayMs = 400L)
+        dpad("right", steps = 10, delayMs = 250L)
+        dpad("left", steps = 10, delayMs = 250L)
+        dpad("up", steps = 1, delayMs = 400L)
+        dpad("right", steps = 1, delayMs = 600L)
+        dpad("down", steps = 1, delayMs = 400L)
+        dpad("right", steps = 6, delayMs = 250L)
+        dpad("left", steps = 3, delayMs = 250L)
+        dpad("up", steps = 3, delayMs = 300L)
     }
     dpad("down", steps = 3, delayMs = 200L)
     dpad("up", steps = 2, delayMs = 200L)
 
-    goBack(steps = 2)
-    return JourneyResult(Journey.NAVIGATION, reachedDetail = true)
+    repeat(3) {
+        if (awaitDetailScreen(timeoutMs = 1_000)) goBack(steps = 1)
+    }
+    if (seriesAttempt != 0) {
+        pressDPadUp()
+        waitForIdle()
+    }
+    return JourneyResult(
+        Journey.NAVIGATION,
+        reachedDetail = true,
+        note = "episodes=$series"
+    )
+}
+
+private fun UiDevice.focusSeriesDetail(attempts: Int = 4): Int {
+    repeat(attempts) { attempt ->
+        repeat(2) {
+            pressDPadDown()
+            waitForIdle()
+            if (awaitSeasonTabs(timeoutMs = 4_000)) return attempt
+        }
+        dpad("up", steps = 2, delayMs = 300L)
+        goBack(steps = 1)
+        if (attempt == 0) pressDPadDown() else pressDPadRight()
+        waitForIdle()
+        Thread.sleep(400)
+        pressDPadCenter()
+        waitForIdle()
+        if (!awaitDetailScreen(timeoutMs = 12_000)) return -1
+    }
+    return -1
+}
+
+private fun UiDevice.awaitPlayLabel(timeoutMs: Long): String? {
+    val pattern = Pattern.compile("^(${Pattern.quote(Labels.PLAY)}|${Pattern.quote(Labels.RESUME)})( S\\d+ E\\d+)?$")
+    val deadline = System.currentTimeMillis() + timeoutMs
+    do {
+        val label = runCatching {
+            findObject(By.text(pattern))?.text ?: findObject(By.desc(pattern))?.contentDescription
+        }.getOrNull()
+        if (label != null) return label
+        Thread.sleep(200)
+    } while (System.currentTimeMillis() < deadline)
+    return null
+}
+
+private fun UiDevice.awaitSeasonTabs(timeoutMs: Long): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    do {
+        val found = runCatching {
+            findObject(By.textStartsWith("Season ")) != null || findObject(By.text("Specials")) != null
+        }.getOrDefault(false)
+        if (found) return true
+        Thread.sleep(200)
+    } while (System.currentTimeMillis() < deadline)
+    return false
 }
 
 /**
@@ -156,8 +221,9 @@ private fun UiDevice.playerJourney(): JourneyResult {
     var inPlayer = false
     // Prefer the real playback button, fall back to the trailer player. Both buttons carry
     // their label as content-desc on the emulator (no text node), so both accessors are checked.
-    if (awaitExactText(Labels.PLAY, timeoutMs = 2_000) || awaitExactDesc(Labels.PLAY, timeoutMs = 1_500)) {
-        focusAndSelect(Labels.PLAY, maxSteps = 8, requireGone = false)
+    val playLabel = awaitPlayLabel(timeoutMs = 3_500)
+    if (playLabel != null) {
+        focusAndSelect(playLabel, maxSteps = 8, requireGone = false)
         inPlayer = playFromStreamPicker() || awaitPlayerSurface()
     }
     if (!inPlayer && (awaitExactText(Labels.PLAY_TRAILER, timeoutMs = 2_000) || awaitExactDesc(Labels.PLAY_TRAILER, timeoutMs = 1_500))) {
