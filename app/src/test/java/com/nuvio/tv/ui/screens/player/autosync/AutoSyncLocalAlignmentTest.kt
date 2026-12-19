@@ -108,4 +108,67 @@ class AutoSyncLocalAlignmentTest {
         assertTrue(result.confident)
         assertTrue(result.edits.isEmpty())
     }
+
+    // Differently segmented dialogue shares only two in five exact starts.
+    private fun diffuseReference(offset: (Int) -> Long): List<SubtitleSyncCue> {
+        val random = Random(87)
+        return target.mapIndexed { i, cue ->
+            val jitter = if (i % 5 < 2) 0L else random.nextLong(600, 1_900) * if (i % 2 == 0) 1 else -1
+            val start = cue.startTimeMs + offset(i) + jitter
+            SubtitleSyncCue(start, start + 1_400, "reference $i")
+        }.sortedBy { it.startTimeMs }
+    }
+
+    private fun looseFit() = checkNotNull(AutoSyncTimelineRetimer.retime(target, target, 1.0, 0.0, true))
+        .copy(alignmentSource = "activity-correlation", medianGroupResidualMs = 550.0)
+
+    @Test
+    fun diffuseStartsCanVetoACutButCannotMoveCues() {
+        val initial = looseFit()
+        for (reference in listOf(
+            diffuseReference { if (it < 370) -6_000L else 0L },
+            diffuseReference { if (it < 370) 0L else 6_000L },
+        )) {
+            val result = AutoSyncLocalAlignment.validate(reference, target, initial, emptySet(), null)
+            assertFalse(result.confident)
+            assertEquals(AutoSyncLocalAlignment.WEAK_CUT_REJECTION, result.rejectReason)
+            assertTrue(result.edits.isEmpty())
+            assertTrue(result.cues === initial.cues)
+        }
+    }
+
+    @Test
+    fun diffuseStartsLeaveAUniformFitIsolatedOffsetsAndGradualDriftAlone() {
+        val initial = looseFit()
+        for (reference in listOf(
+            diffuseReference { 0L },
+            diffuseReference { if (it in 250..350) 6_000L else 0L },
+            diffuseReference { maxOf(0L, 6_000L - 12L * it) },
+        )) {
+            assertTrue(initial === AutoSyncLocalAlignment.validate(reference, target, initial, emptySet(), null))
+        }
+    }
+
+    @Test
+    fun diffuseStartsRespectCorrectionsAlreadyAppliedToOutput() {
+        val reference = diffuseReference { if (it < 370) -6_000L else 0L }
+        val fit = looseFit()
+        val anchored = fit.copy(cues = fit.cues.mapIndexed { i, cue ->
+            if (i >= 370) cue else cue.copy(startTimeMs = cue.startTimeMs - 6_000, endTimeMs = cue.endTimeMs - 6_000)
+        })
+        assertTrue(anchored === AutoSyncLocalAlignment.validate(reference, target, anchored, emptySet(), null))
+    }
+
+    @Test
+    fun preservesGenuineFrameRateConversionsInBothDirections() {
+        for (scale in listOf(25.0 / 23.976, 23.976 / 25.0, 24.0 / 23.976)) {
+            val external = target.map { cue ->
+                cue.copy(startTimeMs = (cue.startTimeMs / scale).toLong(), endTimeMs = (cue.endTimeMs / scale).toLong())
+            }
+            val fit = checkNotNull(AutoSyncTimelineRetimer.retime(target, external, 1.0, 0.0, true))
+            assertTrue(fit.confident)
+            assertEquals(scale, fit.alignmentScale, 0.0001)
+            assertTrue(fit === AutoSyncLocalAlignment.validate(target, external, fit, emptySet(), null))
+        }
+    }
 }
