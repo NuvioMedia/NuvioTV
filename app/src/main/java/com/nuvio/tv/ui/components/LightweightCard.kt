@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerTapFallback
 import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.Animatable
@@ -18,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -81,17 +83,20 @@ fun LightweightCard(
     shape: Shape,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    onPointerLongClick: (() -> Unit)? = null,
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
     suppressFocusChrome: State<Boolean>? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onPointerLongClick)
     val cardModifier = buildLightweightCardModifier(
         onClick = onClick,
         shape = shape,
         containerColor = containerColor,
-        modifier = modifier,
+        modifier = modifier.pointerTapFallback(currentOnLongClick) { currentOnClick() },
         focusedBorder = focusedBorder,
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,
@@ -108,6 +113,7 @@ fun LightweightBoxCard(
     shape: Shape,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    onPointerLongClick: (() -> Unit)? = null,
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
@@ -115,11 +121,13 @@ fun LightweightBoxCard(
     contentModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onPointerLongClick)
     val cardModifier = buildLightweightCardModifier(
         onClick = onClick,
         shape = shape,
         containerColor = containerColor,
-        modifier = modifier,
+        modifier = modifier.pointerTapFallback(currentOnLongClick) { currentOnClick() },
         focusedBorder = focusedBorder,
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,

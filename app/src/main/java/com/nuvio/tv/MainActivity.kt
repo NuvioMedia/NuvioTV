@@ -135,7 +135,7 @@ import androidx.metrics.performance.PerformanceMetricsState
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.DrawerValue
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -1544,6 +1544,24 @@ open class MainActivity : ComponentActivity() {
                 externalPlaybackTracker.dismissAutoNextOverlay()
             }
             return true
+        }
+        // Meta Quest / gamepads: el boton A llega como BUTTON_A, que TV Material no trata como "seleccionar".
+        // Lo convertimos en DPAD_CENTER para que active el elemento enfocado.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            return super.dispatchKeyEvent(
+                KeyEvent(
+                    event.downTime,
+                    event.eventTime,
+                    event.action,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    event.repeatCount,
+                    event.metaState,
+                    event.deviceId,
+                    event.scanCode,
+                    event.flags,
+                    event.source
+                )
+            )
         }
         return super.dispatchKeyEvent(event)
     }

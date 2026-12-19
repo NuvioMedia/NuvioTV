@@ -34,6 +34,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -138,13 +145,13 @@ import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.pointer.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -671,12 +678,68 @@ fun PlayerScreen(
     // the video surface and its subtitles are never inside this layer.
     val playerControlsDim = Modifier.playerControlsBrightness(uiState.playerControlsBrightness)
 
+    val pointerControlsShown by rememberUpdatedState(uiState.showControls)
+    val pointerPauseOverlayVisible by rememberUpdatedState(uiState.showPauseOverlay)
+    val pointerPanelsClosed by rememberUpdatedState(
+        uiState.error == null &&
+            !uiState.showLoadingOverlay &&
+            !uiState.showStreamInfoOverlay &&
+            !uiState.showSubtitleStylePanel &&
+            !uiState.showSubtitleDelayOverlay &&
+            !uiState.showSubtitleTimingDialog &&
+            !uiState.showEpisodesPanel &&
+            !uiState.showSourcesPanel && !uiState.showChaptersPanel &&
+            !uiState.showPartyPanel &&
+            !uiState.showAudioOverlay &&
+            !uiState.showSubtitleOverlay &&
+            !uiState.showSpeedDialog &&
+            !uiState.showMoreDialog &&
+            !postPlayRecommendationState.isVisible &&
+            uiState.postPlayMode !is PostPlayMode.StillWatching
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
             .focusable(enabled = uiState.error == null)
+            .pointerInput(Unit) {
+                // Rayo del mando de Meta Quest: mantiene los controles visibles mientras
+                // se apunta/pulsa y los muestra al tocar el video cuando estan ocultos.
+                var lastInteractionMs = 0L
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val now = android.os.SystemClock.uptimeMillis()
+                        when (event.type) {
+                            PointerEventType.Press -> {
+                                if (pointerPanelsClosed) {
+                                    when {
+                                        pointerPauseOverlayVisible ->
+                                            viewModel.onEvent(PlayerEvent.OnPlayPause)
+                                        !pointerControlsShown ->
+                                            viewModel.onEvent(PlayerEvent.OnToggleControls)
+                                        else -> {
+                                            viewModel.scheduleHideControls()
+                                            viewModel.onUserInteraction()
+                                        }
+                                    }
+                                }
+                                lastInteractionMs = now
+                            }
+                            PointerEventType.Move, PointerEventType.Enter -> {
+                                if (pointerControlsShown && now - lastInteractionMs > 400L) {
+                                    lastInteractionMs = now
+                                    viewModel.scheduleHideControls()
+                                    viewModel.onUserInteraction()
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
             .onPreviewKeyEvent { keyEvent ->
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                 // the newly focused "Sync" button can treat it as a second click. Preview
@@ -3581,11 +3644,15 @@ private fun ProgressBar(
         label = "bufferedProgress"
     )
     var isFocused by remember { mutableStateOf(false) }
+    val latestDuration by rememberUpdatedState(duration)
+    val latestCurrentPosition by rememberUpdatedState(currentPosition)
+    val latestSeekPreview by rememberUpdatedState(onSeekPreview)
+    val latestSeekCommit by rememberUpdatedState(onSeekCommit)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(NuvioTheme.spacing.md)
+            .height(maxOf(NuvioTheme.spacing.md, 28.dp))
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
@@ -3605,6 +3672,37 @@ private fun ProgressBar(
                 if (it.isFocused) onFocused?.invoke()
             }
             .focusable()
+            .pointerInput(Unit) {
+                // Rayo del mando (puntero): tocar o arrastrar sobre la barra busca esa posicion.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val width = size.width.toFloat()
+                    val total = latestDuration
+                    if (total <= 0L || width <= 0f) return@awaitEachGesture
+                    var last = latestCurrentPosition
+                    fun seekToX(x: Float) {
+                        val target = (x / width).coerceIn(0f, 1f).let { (it * total).toLong() }
+                        val delta = target - last
+                        last = target
+                        if (delta != 0L) latestSeekPreview(delta)
+                    }
+                    down.consume()
+                    seekToX(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUp()) {
+                            change.consume()
+                            break
+                        }
+                        if (change.positionChanged()) {
+                            seekToX(change.position.x)
+                            change.consume()
+                        }
+                    }
+                    latestSeekCommit()
+                }
+            }
             .semantics {
                 contentDescription = seekBarLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
