@@ -2267,6 +2267,7 @@ private fun MetaDetailsContent(
     }
     var activePeopleTab by rememberSaveable(meta.id) { mutableStateOf(initialPeopleTab) }
     var seasonOptionsDialogSeason by remember { mutableStateOf<Int?>(null) }
+    val seasonNames = remember(meta.videos) { seasonNameMap(meta.videos) }
     val seasonPosterStyle = remember(seasonPostersEnabled, meta, seasons) {
         if (!seasonPostersEnabled) {
             null
@@ -2904,7 +2905,8 @@ private fun MetaDetailsContent(
                             upFocusRequester = heroPlayFocusRequester,
                             downFocusRequester = seasonDownFocusRequester,
                             isFocusEnabled = pendingRestoreType != RestoreTarget.EPISODE,
-                            posterStyle = seasonPosterStyle
+                            posterStyle = seasonPosterStyle,
+                            seasonNames = seasonNames
                         )
                     }
                 }
@@ -3476,6 +3478,7 @@ private fun MetaDetailsContent(
             }
             SeasonOptionsDialog(
                 season = season,
+                seasonName = seasonNames[season],
                 isFullyWatched = isSeasonFullyWatched(season),
                 hasPreviousSeasons = hasPreviousSeasons,
                 onDismiss = { seasonOptionsDialogSeason = null },

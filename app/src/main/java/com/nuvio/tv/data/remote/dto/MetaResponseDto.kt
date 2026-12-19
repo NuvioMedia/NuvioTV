@@ -91,6 +91,7 @@ data class VideoDto(
     @Json(name = "streams") val streams: List<StreamDto>? = null,
     @Json(name = "season") val season: Int? = null,
     @Json(name = "episode") val episode: Int? = null,
+    @Json(name = "seasonName") val seasonName: String? = null,
     @Json(name = "number") val number: Int? = null,
     @Json(name = "overview") val overview: String? = null,
     @Json(name = "description") val description: String? = null,
