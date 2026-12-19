@@ -72,6 +72,7 @@ internal object AutomaticSubtitleSync {
     private const val MIN_INDEXED_REFERENCE_SPAN_MS = 45_000L
 
     private const val LIVE_REFERENCE_WAIT_MS = 12_000L
+    private const val MAX_NO_SUBTITLE_TRACKS_SOURCES = 8
     private const val SPARSE_LIVE_REFERENCE_WAIT_MS = 60_000L
     private const val MIN_SPARSE_LIVE_REFERENCE_CUES = 8
     private const val MIN_SPARSE_LIVE_REFERENCE_SPAN_MS = 30_000L
@@ -113,6 +114,33 @@ internal object AutomaticSubtitleSync {
                 eldest: MutableMap.MutableEntry<ResolvedCacheKey, AutoSyncResolvedTimeline>?,
             ): Boolean = size > MAX_RESOLVED_CACHE_ENTRIES
         }
+
+    private val noSubtitleTracksLock = Any()
+    private val noSubtitleTracksSources =
+        object : LinkedHashMap<String, Unit>(MAX_NO_SUBTITLE_TRACKS_SOURCES, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, Unit>?,
+            ): Boolean = size > MAX_NO_SUBTITLE_TRACKS_SOURCES
+        }
+
+    private fun noSubtitleTracksKey(sourceKey: String, sourceHeaders: Map<String, String>): String =
+        "$sourceKey#${sourceHeaders.hashCode()}"
+
+    private fun isKnownWithoutSubtitleTracks(
+        sourceKey: String,
+        sourceHeaders: Map<String, String>,
+    ): Boolean = synchronized(noSubtitleTracksLock) {
+        noSubtitleTracksSources.containsKey(noSubtitleTracksKey(sourceKey, sourceHeaders))
+    }
+
+    private fun rememberWithoutSubtitleTracks(
+        sourceKey: String,
+        sourceHeaders: Map<String, String>,
+    ) {
+        synchronized(noSubtitleTracksLock) {
+            noSubtitleTracksSources[noSubtitleTracksKey(sourceKey, sourceHeaders)] = Unit
+        }
+    }
 
     private val preparedIndexedRefLock = Any()
     private val preparedIndexedRefCache = ArrayList<PreparedIndexedRefEntry>(2)
@@ -277,6 +305,7 @@ internal object AutomaticSubtitleSync {
 
     internal fun clearCachesForTests() {
         synchronized(resolvedCacheLock) { resolvedCache.clear() }
+        synchronized(noSubtitleTracksLock) { noSubtitleTracksSources.clear() }
         synchronized(parsedSubtitleCacheLock) { parsedSubtitleCache.clear() }
         synchronized(preparedIndexedRefLock) {
             preparedIndexedRefCache.clear()
@@ -307,6 +336,11 @@ internal object AutomaticSubtitleSync {
         sharedCandidateDeadlineMs: Long? = null,
         onDiagnostics: ((AutoSyncSearchDiagnostics) -> Unit)? = null,
     ): AutoSyncResolvedTimeline? {
+        if (isKnownWithoutSubtitleTracks(sourceKey, sourceHeaders)) {
+            onNoSubtitleTracks()
+            onAnalysisOutcome?.invoke(AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS)
+            return null
+        }
         val selectedKey = AutoSyncSubtitleKey.of(selectedSubtitleUrl, selectedSubtitleHeaders)
         val singleSelectedMode = alternativeSubtitles.isEmpty() && alternativeSubtitlesProvider == null
         var nextProposalRevision = 0L
@@ -674,6 +708,7 @@ internal object AutomaticSubtitleSync {
             if (referenceTracks.isEmpty()) {
                 val noSubtitleTracks = indexedTimeline?.noSubtitleTracks == true
                 if (noSubtitleTracks) {
+                    rememberWithoutSubtitleTracks(sourceKey, sourceHeaders)
                     onNoSubtitleTracks()
                     onAnalysisOutcome?.invoke(AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS)
                 } else {
