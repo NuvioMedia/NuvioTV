@@ -260,6 +260,25 @@ fun StreamScreen(
     }
 
     fun routeAutoPlay(playbackInfo: StreamPlaybackInfo) {
+        // A nuvio:// link opens a page inside Nuvio on top of this screen: leave this screen out of the
+        // back stack, but only once the link really opened (the fallback below launches a player from
+        // this screen's scope, which leaving would cancel).
+        val nuvioLink = playbackInfo.url?.takeIf {
+            playbackInfo.isExternal && it.startsWith("nuvio://", ignoreCase = true)
+        }
+        if (nuvioLink != null) {
+            val opened = runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(nuvioLink)).addCategory(Intent.CATEGORY_BROWSABLE)
+                )
+            }.isSuccess
+            if (opened) {
+                viewModel.rememberPlayedPlugin(playbackInfo.bingeGroup)
+                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+                onBackPress()
+                return
+            }
+        }
         if (openExternalInBrowser(playbackInfo)) {
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
             return
