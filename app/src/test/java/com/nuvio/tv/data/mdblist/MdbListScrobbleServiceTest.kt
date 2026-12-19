@@ -220,6 +220,30 @@ class MdbListScrobbleServiceTest {
         assertEquals(85f, harness.repository.currentSnapshot()!!.playback.single().progress, 0f)
     }
 
+    @Test
+    fun `a conflict on a repeated stop counts as the recorded watch`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.http.reply(409, """{"error":"Item already scrobbled"}""")
+
+        val written = service(harness).scrobble(harness.repository.currentScope(), TrackingScrobbleAction.STOP, event(95.0))
+
+        assertTrue(written)
+        assertTrue(harness.repository.currentSnapshot()!!.watched.isNotEmpty())
+        assertTrue(harness.repository.currentSnapshot()!!.playback.isEmpty())
+    }
+
+    @Test
+    fun `a conflict on a pause is still an error`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.http.reply(409, """{"error":"conflict"}""")
+
+        val failure = runCatching {
+            service(harness).scrobble(harness.repository.currentScope(), TrackingScrobbleAction.PAUSE, event(95.0))
+        }.exceptionOrNull()
+
+        assertTrue(failure is MdbListApiException)
+    }
+
     private fun service(harness: MdbListSyncTestHarness) = MdbListScrobbleService(harness.http.api, harness.repository)
     private fun event(progress: Double) = TrackingScrobbleEvent(
         TrackingMediaReference(TrackingMediaKind.MOVIE, "Movie", ids = TrackingExternalIds(imdb = "tt1")), progress
