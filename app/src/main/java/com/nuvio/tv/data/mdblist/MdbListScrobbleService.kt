@@ -2,6 +2,7 @@ package com.nuvio.tv.data.mdblist
 
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import com.nuvio.tv.core.tracking.TrackingScrobbleEvent
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,14 +22,30 @@ class MdbListScrobbleService @Inject constructor(
             val projection = sync.currentProjection().takeIf { it !== MdbListProgressProjection.Empty }
             val target = snapshot.mutationTarget(event.media, projection) ?: return@write snapshot to false
             if (target.type == MdbListItemType.SHOW || !target.scrobbleCoordinatesResolved) return@write snapshot to false
-            val response = api.post(
-                "/scrobble/${action.wireValue}",
-                target.scrobbleBody(event.progressPercent.coerceIn(0.0, 100.0)).toString(),
-                scope,
-                query = mapOf(MDBLIST_MIN_PROGRESS_QUERY_KEY to completionThresholdPercent.toString())
-            )
+            val progress = event.progressPercent.coerceIn(0.0, 100.0)
+            val nowEpochMs = System.currentTimeMillis()
+            val response = try {
+                api.post(
+                    "/scrobble/${action.wireValue}",
+                    target.scrobbleBody(progress).toString(),
+                    scope,
+                    query = mapOf(MDBLIST_MIN_PROGRESS_QUERY_KEY to completionThresholdPercent.toString())
+                )
+            } catch (error: MdbListApiException) {
+                if (error.status != 409 || action != TrackingScrobbleAction.STOP) throw error
+                val receipt = MdbListScrobbleReceipt(
+                    target = target,
+                    action = action,
+                    progress = progress.toFloat(),
+                    timestamp = Instant.ofEpochMilli(nowEpochMs).toString(),
+                    playbackId = null,
+                    completionPercent = completionThresholdPercent.toFloat(),
+                    serverAction = "scrobble"
+                )
+                return@write snapshot.applyScrobble(receipt, projection?.mediaIndex) to true
+            }
             val receipt = decodeMdbListScrobbleReceipt(
-                response, target, action, System.currentTimeMillis(), completionThresholdPercent.toFloat()
+                response, target, action, nowEpochMs, completionThresholdPercent.toFloat()
             )
             snapshot.applyScrobble(receipt, projection?.mediaIndex) to true
         }
