@@ -42,7 +42,11 @@ import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.ui.screens.CatalogSeeAllScreen
 import com.nuvio.tv.ui.screens.ExperienceModeSelectionScreen
 import com.nuvio.tv.ui.screens.LayoutSelectionScreen
+import com.nuvio.tv.ui.screens.detail.AFTER_WATCH_RATING_KEY
 import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
+import com.nuvio.tv.ui.screens.detail.afterWatchRatingPrompt
+import com.nuvio.tv.ui.screens.detail.consumeAfterWatchRating
+import com.nuvio.tv.ui.screens.detail.requestAfterWatchRating
 import com.nuvio.tv.ui.screens.home.HomeScreen
 import com.nuvio.tv.ui.screens.addon.AddonManagerScreen
 import com.nuvio.tv.ui.screens.addon.CatalogOrderScreen
@@ -430,6 +434,9 @@ private fun PlaybackNavHost(
             val heroRestoreToken by savedState.getStateFlow(
                 "heroRestoreToken", 0
             ).collectAsState()
+            val afterWatchRatingRequested by savedState.getStateFlow(
+                AFTER_WATCH_RATING_KEY, false
+            ).collectAsState()
             val heroBackdropUrl = detailArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() }
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
@@ -453,6 +460,8 @@ private fun PlaybackNavHost(
                     savedState["returnFocusEpisode"] = null
                     savedState["returnFocusAllowSeasonAdvance"] = true
                 },
+                afterWatchRatingPrompt = if (afterWatchRatingRequested) savedState.afterWatchRatingPrompt() else null,
+                onAfterWatchRatingConsumed = { savedState.consumeAfterWatchRating() },
                 onBackPress = {
                     if (returnToHomeOnBack) {
                         val popped = navController.popBackStack(Screen.Home.route, inclusive = false)
@@ -1031,6 +1040,9 @@ private fun PlaybackNavHost(
                     val contentId = args?.getString("contentId").orEmpty()
                     val focusSeason = currentSeason ?: initialSeason
                     val focusEpisode = currentEpisode ?: initialEpisode
+                    // The video that was played. After a finished episode the focus above already
+                    // points at the next one, so a rating request has to name this one instead.
+                    val playedVideoId = currentVideoId ?: args?.getString("videoId")
                     fun returnToDetail() {
                         val detailEntry = navController.currentBackStack.value
                             .lastOrNull {
@@ -1044,6 +1056,9 @@ private fun PlaybackNavHost(
                             detailEntry.savedStateHandle["returnFocusSeason"] = focusSeason
                             detailEntry.savedStateHandle["returnFocusEpisode"] = focusEpisode
                             detailEntry.savedStateHandle["returnFocusAllowSeasonAdvance"] = playbackCompleted
+                            if (playbackCompleted) {
+                                detailEntry.savedStateHandle.requestAfterWatchRating(playedVideoId)
+                            }
                             navController.popBackStack(Screen.Detail.route, inclusive = false)
                         } else {
                             navController.navigate(
@@ -1060,6 +1075,12 @@ private fun PlaybackNavHost(
                             ) {
                                 popUpTo(Screen.Player.route) { inclusive = true }
                                 launchSingleTop = true
+                            }
+                            if (playbackCompleted) {
+                                navController.currentBackStackEntry
+                                    ?.takeIf { it.destination.route?.startsWith("detail/") == true }
+                                    ?.savedStateHandle
+                                    ?.requestAfterWatchRating(playedVideoId)
                             }
                         }
                     }
