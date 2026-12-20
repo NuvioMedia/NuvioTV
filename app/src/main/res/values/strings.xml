@@ -2232,6 +2232,19 @@
     <string name="calendar_aired">Aired</string>
     <string name="calendar_upcoming">Upcoming</string>
     <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_digital_release">Digital release</string>
+    <string name="calendar_released">Released</string>
+    <string name="calendar_out_date">Out %1$s</string>
+    <string name="calendar_out_today">Out Today</string>
+    <string name="calendar_out_tomorrow">Out Tomorrow</string>
+    <plurals name="calendar_out_in_days">
+        <item quantity="one">Out in %d Day</item>
+        <item quantity="other">Out in %d Days</item>
+    </plurals>
+    <plurals name="calendar_movie_count">
+        <item quantity="one">%d movie</item>
+        <item quantity="other">%d movies</item>
+    </plurals>
     <string name="calendar_next_airing">Next: %1$s</string>
     <plurals name="calendar_episode_count">
         <item quantity="one">%d episode</item>

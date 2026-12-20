@@ -71,7 +71,8 @@ class CalendarRepository @Inject constructor(
     profileManager: ProfileManager,
     libraryRepository: LibraryRepository,
     watchProgressRepository: WatchProgressRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val movieReleases: MovieDigitalReleaseSource
 ) {
     private data class Loaded(val key: String, val snapshot: CalendarSnapshot)
     private data class FollowSources(
@@ -134,6 +135,26 @@ class CalendarRepository @Inject constructor(
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
+    private val movieTargets: Flow<List<CalendarTarget>> = combine(
+        libraryRepository.libraryItems,
+        watchProgressRepository.watchedItems
+            .map { watched ->
+                watched.asSequence()
+                    .filter { it.contentType.isMovieType() }
+                    .mapTo(HashSet()) { it.contentId }
+            }
+            .distinctUntilChanged(),
+        watchProgressRepository.allProgress
+            .map { progress ->
+                progress.asSequence()
+                    .filter { it.contentType.isMovieType() }
+                    .mapTo(HashSet()) { it.contentId }
+            }
+            .distinctUntilChanged()
+    ) { library, watchedIds, progressIds ->
+        calendarMovieCandidates(library, watchedIds, progressIds, Year.now().value)
+    }.distinctUntilChanged()
+
     // The stored rows and the Continue Watching Next Up rows of one profile: both read the profile of
     // the same sync scope, so a switch cannot pair one profile's calendar with another's Next Up.
     private val upcomingIds: Flow<Set<String>> = syncScope.flatMapLatest { current ->
@@ -164,8 +185,9 @@ class CalendarRepository @Inject constructor(
             watchProgressRepository.observeNextUpSeeds()
         ) { library, progress, watched, seeds -> FollowSources(library, progress, watched, seeds) },
         premiereTargets,
-        upcomingIds
-    ) { sources, premieres, upcoming ->
+        upcomingIds,
+        movieTargets
+    ) { sources, premieres, upcoming, movies ->
         val siblings = watchProgressRepository.getShowIdSiblings()
         val followed = calendarTargets(
             sources.library,
@@ -180,7 +202,7 @@ class CalendarRepository @Inject constructor(
         val followedIds = followed.flatMapTo(HashSet()) { siblings.validSiblingIds(it.contentId) }
         followed + premieres.filter { premiere ->
             siblings.validSiblingIds(premiere.contentId).none { it in followedIds }
-        }
+        } + movies
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
@@ -279,7 +301,11 @@ class CalendarRepository @Inject constructor(
                     async {
                         fetchPermits.withPermit {
                             PlayerSessionTracker.isSessionOpen.first { open -> !open }
-                            target to metaRepository.getEpisodeSchedule(target.contentType, target.contentId)
+                            target to if (target.isMovie) {
+                                movieReleases.fetch(target)
+                            } else {
+                                metaRepository.getEpisodeSchedule(target.contentType, target.contentId)
+                            }
                         }
                     }
                 }.awaitAll()

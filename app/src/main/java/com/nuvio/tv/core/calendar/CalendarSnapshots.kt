@@ -21,6 +21,7 @@ internal fun CalendarSnapshot.withResults(
     val byId = series.associateByTo(LinkedHashMap()) { it.contentId }
     val nextPending = LinkedHashSet(pending)
     val nextRetries = HashMap(retries)
+    // Movie digital releases stay on this device: the synced calendar table holds series schedules.
     for ((target, result) in results) {
         val id = target.contentId
         when (result) {
@@ -43,7 +44,7 @@ internal fun CalendarSnapshot.withResults(
                             schedule.episodes.any { parseEpisodeReleaseInstant(it.released) != null }
                     )
                 )
-                nextPending += id
+                if (!target.isMovie) nextPending += id
                 nextRetries -= id
             }
             EpisodeScheduleResult.Missing -> {
@@ -59,7 +60,7 @@ internal fun CalendarSnapshot.withResults(
                     fetchedAt = nowMs,
                     nextRefreshAt = nowMs + CALENDAR_MISSING_RECHECK_MS
                 )
-                nextPending += id
+                if (!target.isMovie) nextPending += id
                 nextRetries -= id
             }
             EpisodeScheduleResult.Failed -> {

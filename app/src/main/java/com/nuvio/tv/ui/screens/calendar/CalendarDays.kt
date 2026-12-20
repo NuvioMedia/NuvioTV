@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.calendar
 
 import androidx.compose.runtime.Immutable
+import com.nuvio.tv.core.calendar.isMovieType
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.CalendarEpisode
@@ -140,7 +141,7 @@ private fun CalendarSeries.toCalendarItem(
     formatAirDate: (LocalDate) -> String
 ): ContinueWatchingItem.NextUp {
     val hasAired = releasedAt <= nowMs
-    val isNewSeason = episode.episode == 1 && episode.season > 1
+    val isNewSeason = episode.episode == 1 && episode.season > 1 && !contentType.isMovieType()
     return ContinueWatchingItem.NextUp(
         NextUpInfo(
             contentId = contentId,
@@ -162,7 +163,8 @@ private fun CalendarSeries.toCalendarItem(
             releaseTimestamp = releasedAt,
             isReleaseAlert = hasAired && isNewSeason,
             isNewSeasonRelease = isNewSeason,
-            isPremiere = episode.episode == 1 && episode.season == 1
+            isPremiere = episode.episode == 1 && episode.season == 1,
+            isDigitalRelease = contentType.isMovieType()
         )
     )
 }

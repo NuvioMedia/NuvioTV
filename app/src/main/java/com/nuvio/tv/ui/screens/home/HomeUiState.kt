@@ -146,6 +146,8 @@ data class NextUpInfo(
     val isReleaseAlert: Boolean = false,
     val isNewSeasonRelease: Boolean = false,
     val isPremiere: Boolean = false,
+    /** A movie's digital release in the calendar: no season or episode to show. */
+    val isDigitalRelease: Boolean = false,
     val seedSeason: Int? = null,
     val seedEpisode: Int? = null,
     val contentLanguage: String? = null,
