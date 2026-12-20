@@ -26,8 +26,8 @@ internal object Labels {
     const val PROFILE_FIRST = "Profile 1"
     const val PROFILE_SCREEN = "watching?"
     const val PLAY = "Play"
+    const val RESUME = "Resume"
     const val PLAY_TRAILER = "Play trailer"
-    const val EPISODES = "Episodes"
     const val LIBRARY = "Library"
     const val SETTINGS = "Settings"
 

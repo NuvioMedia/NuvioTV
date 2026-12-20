@@ -5,6 +5,9 @@ import android.view.SurfaceView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Image
@@ -16,18 +19,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -35,16 +44,23 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.airbnb.lottie.LottieComposition
+import com.airbnb.lottie.LottieCompositionFactory
+import com.airbnb.lottie.LottieDrawable
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.accentBrush
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val IconSize = 288.dp
@@ -66,6 +82,28 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
  */
 @Composable
 internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
+    val appContext = LocalContext.current.applicationContext
+    val surfaceSupported by produceState<Boolean?>(null) {
+        value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported(appContext) }
+    }
+    when (surfaceSupported) {
+        true -> SurfaceLaunchAnimation(state, fadingOut, modifier)
+        false -> WindowLaunchAnimation(state, modifier)
+        null -> Box(
+            modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                modifier = Modifier.size(IconSize)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val background = colorResource(R.color.splash_background)
     val density = LocalDensity.current
@@ -86,7 +124,13 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
             onFirstFrame = { surfaceShowing = true }
         )
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player) {
+        LaunchAnimationGpu.markSurfaceStarted(context.applicationContext)
+        onDispose {
+            player.release()
+            LaunchAnimationGpu.markSurfaceFinished(context.applicationContext)
+        }
+    }
     LaunchedEffect(player, spinnerBrush) {
         player.setSpinnerBrush(spinnerBrush, with(density) { spinnerSize.toPx() })
     }
@@ -148,6 +192,86 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
             enter = fadeIn(tween(delayMillis = 400))
         ) {
             LoadingIndicator(modifier = Modifier.size(spinnerSize))
+        }
+    }
+}
+
+@Composable
+private fun WindowLaunchAnimation(state: LaunchAnimationState, modifier: Modifier) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val sizePx = with(density) { WordmarkSize.roundToPx() }
+    val loaded = remember(state) { CompletableDeferred<LottieComposition?>() }
+    var composition by remember(state) { mutableStateOf<LottieComposition?>(null) }
+    LaunchedEffect(state) {
+        val result = withContext(Dispatchers.IO) {
+            runCatching { LottieCompositionFactory.fromRawResSync(context.applicationContext, state.resource, null).value }
+                .getOrNull()
+        }
+        composition = result
+        loaded.complete(result)
+    }
+    val drawable = remember(composition, sizePx) {
+        composition?.let { loadedComposition ->
+            LottieDrawable().apply {
+                setComposition(loadedComposition)
+                setBounds(0, 0, sizePx, sizePx)
+            }
+        }
+    }
+    val progress = remember(state) { Animatable(0f) }
+    val started by remember(state) { derivedStateOf { progress.value > 0f } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(state, lifecycle) {
+        lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+        val opening = launch {
+            withFrameNanos { }
+            delay(OPENING_HOLD_MS)
+        }
+        withTimeoutOrNull(500) { state.windowEntered.await() }
+        val loadedComposition = loaded.await()
+        opening.join()
+        if (loadedComposition != null) {
+            progress.animateTo(1f, tween(loadedComposition.duration.roundToInt(), easing = LinearEasing))
+        }
+        state.playing = false
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
+        contentAlignment = Alignment.Center
+    ) {
+        val lottie = drawable
+        if (lottie == null || !started) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                modifier = Modifier.size(IconSize)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(WordmarkSize)
+                    .graphicsLayer {
+                        val reveal = (progress.value / WORDMARK_REVEAL).coerceIn(0f, 1f)
+                        val scale = lerp(OpeningSize / WordmarkSize, 1f, EaseInOut.transform(reveal))
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .drawBehind {
+                        drawIntoCanvas { canvas ->
+                            lottie.progress = progress.value
+                            lottie.draw(canvas.nativeCanvas)
+                        }
+                    }
+            )
+        }
+        AnimatedVisibility(
+            visible = !state.playing,
+            modifier = Modifier.offset(y = SpinnerOffset),
+            enter = fadeIn(tween(delayMillis = 400))
+        ) {
+            LoadingIndicator(modifier = Modifier.size(NuvioTheme.spacing.xxxl))
         }
     }
 }

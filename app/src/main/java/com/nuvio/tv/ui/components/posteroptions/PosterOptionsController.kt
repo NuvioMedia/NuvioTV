@@ -22,9 +22,11 @@ import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -90,6 +93,17 @@ class PosterOptionsController @Inject constructor(
                 }
             }
             .launchIn(scope)
+
+        // A dismissed dialog may reopen on this series before the repository write finishes.
+        targetFlow.flatMapLatest { item ->
+            if (item != null && isSeriesLikeType(item.apiType)) {
+                watchedSeriesStateHolder.pendingSeriesToggle(item.id).map { pending -> item to pending }
+            } else {
+                emptyFlow()
+            }
+        }.onEach { (item, pending) ->
+            _state.update { if (it.target == item) it.copy(isWatchedPending = pending) else it }
+        }.launchIn(scope)
 
         targetFlow
             .flatMapLatest { item ->
@@ -182,7 +196,7 @@ class PosterOptionsController @Inject constructor(
         showJob?.cancel()
         showJob = null
         targetFlow.value = null
-        _state.update { it.copy(target = null) }
+        _state.update { it.copy(target = null, isWatchedPending = false) }
     }
 
     fun toggleLibrary() {
@@ -462,43 +476,38 @@ class PosterOptionsController @Inject constructor(
         if (state.isWatchedPending) return
         val scope = this.scope ?: return
 
-        val currentlyWatched = state.isWatched
-
-        // Optimistic UI update — badge changes immediately. Only this series' id changes, and only this
-        // id is reverted: the profile's saved ids can load in the meantime, and a copy of the ids taken
-        // now would drop them on revert.
-        val seriesId = item.id
-        // The profile the optimistic change was made for, or null when the holder dropped it or it changed
-        // nothing (the series' badge already matched): then there is nothing to revert.
-        val optimisticProfileId = watchedSeriesStateHolder.updateIds { ids ->
-            if (currentlyWatched) ids - seriesId else ids + seriesId
-        }
-
-        _state.update { it.copy(isWatchedPending = true) }
+        // The dialog dismisses immediately. Keep the clicked item and the action its label offered.
+        val toggle = watchedSeriesStateHolder.beginSeriesToggle(
+            item.id, watched = !state.isWatched, originalId = state.originalItemId
+        ) ?: return
+        var succeeded = false
         scope.launch {
-            val canonical = ensureCanonical() ?: return@launch
-            runCatching {
-                if (currentlyWatched) {
-                    unmarkSeriesWatched(canonical)
+            try {
+                if (!watchedSeriesStateHolder.isCurrent(toggle)) return@launch
+                val canonical = canonicalize(item)
+                if (!watchedSeriesStateHolder.includeCanonicalId(toggle, canonical.id)) return@launch
+                val episodes = fetchSeriesEpisodes(canonical).filter {
+                    it.season != null && it.episode != null && it.season != 0
+                }
+                if (!watchedSeriesStateHolder.isCurrent(toggle)) return@launch
+                if (toggle.watched) {
+                    markSeriesWatched(canonical, episodes)
                 } else {
-                    markSeriesWatched(canonical)
+                    unmarkSeriesWatched(canonical, episodes)
                 }
-            }.onFailure { error ->
-                Log.w(TAG, "Failed to toggle series watched for ${canonical.id}: ${error.message}")
-                // Revert optimistic update on failure, for the profile it was made in: after a
-                // profile switch the holder drops it instead of writing it to the new profile.
-                if (optimisticProfileId != null) {
-                    watchedSeriesStateHolder.updateIds(optimisticProfileId) { ids ->
-                        if (currentlyWatched) ids + seriesId else ids - seriesId
-                    }
-                }
+                succeeded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to toggle series watched for ${item.id}: ${error.message}")
             }
-            _state.update { it.copy(isWatchedPending = false) }
+        }.invokeOnCompletion {
+            // Also clear the preview if the screen is cancelled before launch runs.
+            watchedSeriesStateHolder.finishSeriesToggle(toggle, succeeded)
         }
     }
 
-    private suspend fun markSeriesWatched(item: MetaPreview) {
-        val episodes = fetchSeriesEpisodes(item).filter { it.season != null && it.episode != null && it.season != 0 }
+    private suspend fun markSeriesWatched(item: MetaPreview, episodes: List<Video>) {
         // Without episodes the only mark left is a show-level one, which trackers answer by marking
         // every episode watched. Fail instead so the optimistic badge is reverted.
         check(episodes.isNotEmpty()) { "No episodes found for ${item.id}" }
@@ -524,8 +533,7 @@ class PosterOptionsController @Inject constructor(
         watchProgressRepository.markAsCompletedBatch(progressList)
     }
 
-    private suspend fun unmarkSeriesWatched(item: MetaPreview) {
-        val episodes = fetchSeriesEpisodes(item).filter { it.season != null && it.episode != null && it.season != 0 }
+    private suspend fun unmarkSeriesWatched(item: MetaPreview, episodes: List<Video>) {
         if (episodes.isEmpty()) {
             watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId)
             return

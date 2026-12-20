@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -279,7 +280,7 @@ fun SynopsisOverlay(
                                     .coerceAtMost(trackHeight)
                                 val thumbTop = trackInset + (trackHeight - thumbHeight) *
                                     (scrollState.value.toFloat() / maxScroll)
-                                val scrollbarX = size.width - 6.dp.toPx()
+                                val scrollbarX = if (layoutDirection == LayoutDirection.Rtl) 6.dp.toPx() else size.width - 6.dp.toPx()
 
                                 drawLine(
                                     color = Color.White.copy(alpha = 0.07f),

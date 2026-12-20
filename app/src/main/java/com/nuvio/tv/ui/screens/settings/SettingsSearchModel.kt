@@ -368,6 +368,7 @@ internal object SettingsSearchKeys {
     const val TRACKING_WATCHED_THRESHOLD = "tracking_watched_threshold"
     const val TRACKING_REWATCH_MODE = "tracking_rewatch_mode"
     const val TRACKING_MDBLIST_LIBRARY_LISTS = "tracking_mdblist_library_lists"
+    const val TRACKING_MDBLIST_WATCHED_THRESHOLD = "tracking_mdblist_watched_threshold"
 
     // Advanced
     const val ADVANCED_SWITCH_TO_ADVANCED = "advanced_switch_to_advanced"

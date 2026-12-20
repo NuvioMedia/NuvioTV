@@ -94,6 +94,8 @@ fun rememberVoiceSearch(
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
+                    .replace("\u200E", "")
+                    .replace("\u200F", "")
                     .trim()
                 onVoiceQueryResultState.value(recognized)
             }

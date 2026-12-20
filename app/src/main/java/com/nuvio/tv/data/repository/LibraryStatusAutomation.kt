@@ -67,7 +67,7 @@ class LibraryStatusAutomation @Inject constructor(
                     libraryPreferences.observeItems(profileId),
                     watchProgressPreferences.observeAllProgress(profileId),
                     watchedItemsPreferences.observeAllItems(profileId),
-                    watchedSeriesStateHolder.fullyWatchedSeriesIds,
+                    watchedSeriesStateHolder.confirmedSeriesIds,
                     ::StatusInputs
                 )
             )

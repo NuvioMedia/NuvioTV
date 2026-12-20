@@ -1032,6 +1032,7 @@ internal fun buildSettingsSearchEntries(
         }
         if (visibility.mdbListConnected) {
             addTrackingEntry(SettingsSearchKeys.TRACKING_MDBLIST_LIBRARY_LISTS, str(R.string.mdblist_library_lists), str(R.string.mdblist_library_lists_description), str(R.string.tracking_mdblist_features_title), "tracking_mdblist_features")
+            addTrackingEntry(SettingsSearchKeys.TRACKING_MDBLIST_WATCHED_THRESHOLD, str(R.string.settings_tracking_completion_title), str(R.string.settings_tracking_completion_subtitle), str(R.string.tracking_mdblist_features_title), "tracking_mdblist_features")
         }
     }
 

@@ -186,15 +186,15 @@ internal class LaunchAnimationPlayer(
             } ?: return false
             try {
                 val alpha = (opacity * 255).roundToInt()
-                // The opaque background replaces every pixel, so the surface only needs clearing while fading.
-                if (alpha < 255) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-                if (alpha <= 0) return true
-                val layered = alpha < 255
-                if (layered) canvas.saveLayerAlpha(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), alpha)
+                if (alpha <= 0) {
+                    canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+                    return true
+                }
                 canvas.drawColor(background)
                 drawWordmark(canvas, lottie, progress)
                 if (finishedAtNanos >= 0) drawSpinner(canvas, (frameTimeNanos - finishedAtNanos) / 1_000_000f)
-                if (layered) canvas.restore()
+                // Scales every finished pixel by the fade, like a layer alpha but without an offscreen buffer.
+                if (alpha < 255) canvas.drawColor(android.graphics.Color.argb(alpha, 0, 0, 0), PorterDuff.Mode.DST_IN)
                 return true
             } finally {
                 target.unlockCanvasAndPost(canvas)

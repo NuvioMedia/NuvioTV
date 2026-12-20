@@ -35,6 +35,8 @@ internal class LibraryViewModelTestFixture(sorter: TrackingLibrarySorter? = null
     val tabs = MutableStateFlow(listOf(tab))
     val items = MutableStateFlow(emptyList<LibraryEntry>())
     val persistedSort = MutableStateFlow<String?>(null)
+    val watchedMovies = MutableStateFlow<Set<String>>(emptySet())
+    val watchedSeries = MutableStateFlow<Set<String>>(emptySet())
     val repository = mockk<LibraryRepository>(relaxed = true) {
         every { sourceMode } returns source
         every { isSyncing } returns flowOf(false)
@@ -68,8 +70,8 @@ internal class LibraryViewModelTestFixture(sorter: TrackingLibrarySorter? = null
         },
         authManager = mockk<AuthManager> { every { authState } returns MutableStateFlow(AuthState.SignedOut) },
         trackingProviderRegistry = TrackingLibraryProviderRegistry(setOf(provider)),
-        watchProgressRepository = mockk<WatchProgressRepository> { every { observeWatchedMovieIds() } returns flowOf(emptySet()) },
-        watchedSeriesStateHolder = mockk<WatchedSeriesStateHolder> { every { fullyWatchedSeriesIds } returns MutableStateFlow(emptySet()) },
+        watchProgressRepository = mockk<WatchProgressRepository> { every { observeWatchedMovieIds() } returns watchedMovies },
+        watchedSeriesStateHolder = mockk<WatchedSeriesStateHolder> { every { fullyWatchedSeriesIds } returns watchedSeries },
         profileManager = mockk<ProfileManager> { every { activeProfileId } returns profile },
         posterOptions = mockk(relaxed = true), context = mockk(relaxed = true)
     )
