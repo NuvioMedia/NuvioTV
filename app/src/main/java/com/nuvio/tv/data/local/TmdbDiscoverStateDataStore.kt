@@ -143,12 +143,17 @@ internal object TmdbDiscoverStateCodec {
         )
     }
 
-    private fun TmdbDiscoverEntity.toStored() = StoredEntity(id = id, name = name, mode = mode.name)
+    private fun TmdbDiscoverEntity.toStored() = StoredEntity(id = id, name = name, mode = mode.name, imagePath = imagePath)
 
     private fun List<StoredEntity>?.toEntities(): List<TmdbDiscoverEntity> = orEmpty().mapNotNull { stored ->
         val id = stored.id ?: return@mapNotNull null
         val name = stored.name ?: return@mapNotNull null
-        TmdbDiscoverEntity(id, name, enumOrNull<TmdbIncludeMode>(stored.mode) ?: TmdbIncludeMode.INCLUDE)
+        TmdbDiscoverEntity(
+            id = id,
+            name = name,
+            mode = enumOrNull<TmdbIncludeMode>(stored.mode) ?: TmdbIncludeMode.INCLUDE,
+            imagePath = stored.imagePath?.takeIf { it.isNotBlank() }
+        )
     }
 
     private inline fun <reified T : Enum<T>> enumOrNull(name: String?): T? =
@@ -188,6 +193,7 @@ internal object TmdbDiscoverStateCodec {
     private data class StoredEntity(
         @SerializedName("id") val id: Int? = null,
         @SerializedName("name") val name: String? = null,
-        @SerializedName("mode") val mode: String? = null
+        @SerializedName("mode") val mode: String? = null,
+        @SerializedName("imagePath") val imagePath: String? = null
     )
 }

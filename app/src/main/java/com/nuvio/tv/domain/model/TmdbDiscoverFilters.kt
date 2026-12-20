@@ -58,7 +58,9 @@ enum class TmdbIncludeMode {
 data class TmdbDiscoverEntity(
     val id: Int,
     val name: String,
-    val mode: TmdbIncludeMode = TmdbIncludeMode.INCLUDE
+    val mode: TmdbIncludeMode = TmdbIncludeMode.INCLUDE,
+    /** TMDB image path, such as a person's profile photo; null when there is none. */
+    val imagePath: String? = null
 )
 
 /**

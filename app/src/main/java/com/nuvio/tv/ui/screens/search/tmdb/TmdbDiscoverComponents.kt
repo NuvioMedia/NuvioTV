@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,8 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -52,6 +58,10 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.nuvio.tv.core.util.firstGraphemeOrNull
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 /** How a chip is marked: off, selected (included), or excluded. */
@@ -80,7 +90,8 @@ internal fun TmdbDiscoverChip(
     leadingIcon: ImageVector? = null,
     showCheckWhenOn: Boolean = true,
     enabled: Boolean = true,
-    role: Role = Role.Checkbox
+    role: Role = Role.Checkbox,
+    avatar: TmdbChipAvatar? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(NuvioTheme.spacing.xl)
@@ -133,14 +144,19 @@ internal fun TmdbDiscoverChip(
     ) {
         Row(
             modifier = Modifier.padding(
-                start = if (icon != null) 12.dp else 16.dp,
+                start = when {
+                    avatar != null -> 6.dp
+                    icon != null -> 12.dp
+                    else -> 16.dp
+                },
                 end = 16.dp,
-                top = 8.dp,
-                bottom = 8.dp
+                top = if (avatar != null) 6.dp else 8.dp,
+                bottom = if (avatar != null) 6.dp else 8.dp
             ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (avatar != null) ChipAvatar(avatar)
             if (icon != null) {
                 Icon(
                     imageVector = icon,
@@ -155,6 +171,55 @@ internal fun TmdbDiscoverChip(
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** A round photo at the start of a chip, such as a person's TMDB profile picture. */
+@Immutable
+internal data class TmdbChipAvatar(val name: String, val imagePath: String?)
+
+private val ChipAvatarSize = 26.dp
+
+/** The photo when TMDB has one, otherwise the first letter of the name, like the cast row on the details page. */
+@Composable
+private fun ChipAvatar(avatar: TmdbChipAvatar) {
+    val context = LocalContext.current
+    val sizePx = with(LocalDensity.current) { ChipAvatarSize.roundToPx() }
+    val background = NuvioTheme.colors.SurfaceVariant
+    val placeholder = remember(background) { ColorPainter(background) }
+    val model = remember(context, avatar.imagePath, sizePx) {
+        avatar.imagePath?.takeIf { it.isNotBlank() }?.let { path ->
+            ImageRequest.Builder(context)
+                .data("https://image.tmdb.org/t/p/w185$path")
+                .crossfade(false)
+                .size(width = sizePx, height = sizePx)
+                .build()
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(ChipAvatarSize)
+            .clip(CircleShape)
+            .background(background),
+        contentAlignment = Alignment.Center
+    ) {
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                modifier = Modifier.size(ChipAvatarSize),
+                contentScale = ContentScale.Crop,
+                placeholder = placeholder,
+                error = placeholder,
+                fallback = placeholder
+            )
+        } else {
+            Text(
+                text = avatar.name.firstGraphemeOrNull()?.uppercase() ?: "?",
+                style = MaterialTheme.typography.labelMedium,
+                color = NuvioTheme.colors.TextPrimary
             )
         }
     }

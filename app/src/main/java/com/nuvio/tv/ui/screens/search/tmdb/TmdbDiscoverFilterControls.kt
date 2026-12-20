@@ -217,6 +217,7 @@ internal fun EntitySection(
     allowExclude: Boolean,
     expanded: Boolean,
     suggestions: List<TmdbDiscoverEntity> = emptyList(),
+    showPhotos: Boolean = false,
     onToggle: () -> Unit,
     uiState: TmdbDiscoverUiState,
     onQueryChange: (String) -> Unit,
@@ -231,6 +232,9 @@ internal fun EntitySection(
             refocusHeader = false
         }
     }
+
+    fun avatarOf(entity: TmdbDiscoverEntity): TmdbChipAvatar? =
+        if (showPhotos) TmdbChipAvatar(entity.name, entity.imagePath) else null
 
     fun stateOf(entity: TmdbDiscoverEntity): TmdbChipState =
         when (selected.firstOrNull { it.id == entity.id }?.mode) {
@@ -268,6 +272,7 @@ internal fun EntitySection(
                         TmdbDiscoverChip(
                             label = entity.name,
                             state = stateOf(entity),
+                            avatar = avatarOf(entity),
                             onClick = {
                                 // Its last press removes the chip, so hand focus back to the header.
                                 val removes = !allowExclude || entity.mode == TmdbIncludeMode.EXCLUDE
@@ -289,6 +294,7 @@ internal fun EntitySection(
                         label = entity.name,
                         state = stateOf(entity),
                         modifier = chipModifier,
+                        avatar = avatarOf(entity),
                         onClick = { cycle(entity) }
                     )
                 }
@@ -319,6 +325,7 @@ internal fun EntitySection(
                         TmdbDiscoverChip(
                             label = entity.name,
                             state = stateOf(entity),
+                            avatar = avatarOf(entity),
                             onClick = { cycle(entity) }
                         )
                     }

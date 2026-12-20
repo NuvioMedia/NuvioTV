@@ -531,6 +531,7 @@ internal fun TmdbDiscoverFilterPanel(
                             } else {
                                 uiState.trendingPeople
                             },
+                            showPhotos = true,
                             allowExclude = false,
                             expanded = expanded == FilterSection.PEOPLE,
                             onToggle = { toggle(FilterSection.PEOPLE) },

@@ -713,6 +713,7 @@ data class TmdbTrendingPerson(
     @Json(name = "name") val name: String? = null,
     @Json(name = "adult") val adult: Boolean = false,
     @Json(name = "known_for_department") val knownForDepartment: String? = null,
+    @Json(name = "profile_path") val profilePath: String? = null,
     @Json(name = "known_for") val knownFor: List<TmdbTrendingKnownFor> = emptyList()
 )
 

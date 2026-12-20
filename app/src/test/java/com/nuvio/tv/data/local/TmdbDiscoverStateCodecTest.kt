@@ -30,7 +30,7 @@ class TmdbDiscoverStateCodecTest {
             originalLanguage = "pt",
             originCountry = "PT",
             companies = listOf(TmdbDiscoverEntity(420, "Marvel Studios"), TmdbDiscoverEntity(2, "Disney", TmdbIncludeMode.EXCLUDE)),
-            people = listOf(TmdbDiscoverEntity(525, "Christopher Nolan · Directing")),
+            people = listOf(TmdbDiscoverEntity(525, "Christopher Nolan · Directing", imagePath = "/nolan.jpg")),
             keywords = listOf(TmdbDiscoverEntity(9715, "superhero", TmdbIncludeMode.EXCLUDE)),
             certifications = setOf("PG-13", "R"),
             releaseTypes = setOf(TmdbReleaseType.THEATRICAL)

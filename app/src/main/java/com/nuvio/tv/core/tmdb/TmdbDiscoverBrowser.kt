@@ -172,7 +172,7 @@ class TmdbDiscoverBrowser @Inject constructor(
             .mapNotNull { person ->
                 val name = person.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val label = person.knownForDepartment?.takeIf { it.isNotBlank() }?.let { "$name · $it" } ?: name
-                TmdbDiscoverEntity(person.id, label)
+                TmdbDiscoverEntity(person.id, label, imagePath = person.profilePath?.takeIf { it.isNotBlank() })
             }
             .also { result ->
                 if (result.isNotEmpty()) trendingPeopleCache[cacheKey] = System.currentTimeMillis() to result
@@ -187,7 +187,7 @@ class TmdbDiscoverBrowser @Inject constructor(
             .mapNotNull { result ->
                 val name = result.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val label = result.knownForDepartment?.takeIf { it.isNotBlank() }?.let { "$name · $it" } ?: name
-                TmdbDiscoverEntity(result.id, label)
+                TmdbDiscoverEntity(result.id, label, imagePath = result.profilePath?.takeIf { it.isNotBlank() })
             }
     }
 
