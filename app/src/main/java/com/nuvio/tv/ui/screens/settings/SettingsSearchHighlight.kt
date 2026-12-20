@@ -148,7 +148,8 @@ internal fun Modifier.settingsSearchAnchor(
     canFocus: Boolean = true,
     shape: Shape? = null
 ): Modifier = composed {
-    val controller = LocalSettingsDeepLinkController.current ?: return@composed this
+    val controller = LocalSettingsDeepLinkController.current
+        ?: return@composed this.focusProperties { this.canFocus = canFocus }
     val anchorFocusRequester = remember(key) { FocusRequester() }
     val bringIntoViewRequester = remember(key) { BringIntoViewRequester() }
     val pending = controller.pendingRequest
