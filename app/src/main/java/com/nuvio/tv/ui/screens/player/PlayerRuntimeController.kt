@@ -736,6 +736,8 @@ class PlayerRuntimeController(
             }
         }
     internal var pendingResumeProgress: WatchProgress? = null
+    // Subtitle discovery can finish after the player consumes pendingResumeProgress.
+    internal var autoSyncResumeSourceUrl: String? = null
     internal var heldPercentResumeFrameRelease: (() -> Unit)? = null
     internal val autoSyncOverrides = mutableMapOf<String, AutoSyncOverride>()
     internal var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null

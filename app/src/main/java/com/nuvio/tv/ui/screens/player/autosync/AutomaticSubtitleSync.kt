@@ -98,9 +98,8 @@ internal object AutomaticSubtitleSync {
         }
 
     /**
-     * The last results AutoSync applied, by stream and subtitle. Checking only the selected
-     * subtitle again on the same stream (the player rebuilt after the app was in the background,
-     * or the viewer switched back to it) reuses the result instead of analysing again.
+     * Full matches for a given video file and subtitle body. Recheck the selected file on
+     * resume, player rebuild or manual re-selection before reusing a previous result.
      */
     private val resolvedCacheLock = Any()
     private val resolvedCache =
@@ -260,15 +259,11 @@ internal object AutomaticSubtitleSync {
 
     /** Records a verified applied timeline in the content-validated reuse cache. */
     internal fun recordAppliedTimeline(
-        sourceKey: String,
+        mediaKey: String,
         proposal: AutoSyncProgressiveProposal,
     ) {
-        if (sourceKey.isBlank() || !proposal.isVerifiedFullLength) return
-        val cacheKey = ResolvedCacheKey(
-            sourceKey = sourceKey,
-            subtitleKey = proposal.candidateKey,
-            bodyDigest = proposal.bodyDigest,
-        )
+        if (mediaKey.isBlank() || !proposal.isVerifiedFullLength) return
+        val cacheKey = ResolvedCacheKey(mediaKey, proposal.bodyDigest)
         val resolved = proposal.toResolvedTimeline().copy(reused = false)
         synchronized(resolvedCacheLock) {
             resolvedCache[cacheKey] = resolved
@@ -306,9 +301,16 @@ internal object AutomaticSubtitleSync {
         clockMs: () -> Long = { SystemClock.elapsedRealtime() },
         sharedCandidateDeadlineMs: Long? = null,
         onDiagnostics: ((AutoSyncSearchDiagnostics) -> Unit)? = null,
+        mediaKey: String = sourceKey,
+        resuming: Boolean = false,
     ): AutoSyncResolvedTimeline? {
         val selectedKey = AutoSyncSubtitleKey.of(selectedSubtitleUrl, selectedSubtitleHeaders)
         val singleSelectedMode = alternativeSubtitles.isEmpty() && alternativeSubtitlesProvider == null
+        // Preserve parallel startup search on a miss. A resume with a previous full match
+        // checks the current file first, even when other candidates are being advertised.
+        val checkResolved = singleSelectedMode || (resuming && synchronized(resolvedCacheLock) {
+            resolvedCache.keys.any { it.mediaKey == mediaKey }
+        })
         var nextProposalRevision = 0L
 
         val result = supervisorScope {
@@ -340,28 +342,29 @@ internal object AutomaticSubtitleSync {
                         url = selectedSubtitleUrl,
                         headers = selectedSubtitleHeaders,
                         languageHint = preferredLanguage,
-                        bypassParsedCache = singleSelectedMode,
+                        bypassParsedCache = checkResolved,
                         episode = episode,
                     )
                 }
             }
 
-            // For single-selection checks, establish fresh content identity before consulting
-            // the resolved cache so a mutated payload at the same URL never reuses stale timing.
+            // Verify fresh content so a changed payload at the same URL never reuses stale timing.
             var preloadedSelected: LoadedSubtitle? = null
             var preloadedSelectedResolved = false
-            if (singleSelectedMode) {
+            if (checkResolved) {
                 val loadedSelected = selectedSubtitleDeferred.await()
                 preloadedSelected = loadedSelected
                 preloadedSelectedResolved = true
                 if (loadedSelected != null) {
                     val digest = AutoSyncContentDigest.of(loadedSelected.rawBody, loadedSelected.cues)
-                    val cacheKey = ResolvedCacheKey(sourceKey, selectedKey, digest)
+                    val cacheKey = ResolvedCacheKey(mediaKey, digest)
                     val cached = synchronized(resolvedCacheLock) { resolvedCache[cacheKey] }
-                    if (cached != null) {
+                    // Renewed URLs and headers belong to this selection. Only reuse the timing.
+                    if (cached != null && loadedSelected.rawBody != null && cached.subtitleBody == loadedSelected.rawBody) {
                         val reusedResolved = cached.copy(
+                            subtitleUrl = selectedSubtitleUrl,
                             subtitleHeaders = selectedSubtitleHeaders,
-                            subtitleBody = loadedSelected.rawBody ?: cached.subtitleBody,
+                            subtitleBody = loadedSelected.rawBody,
                             reused = true,
                         )
                         onProposal?.invoke(
@@ -1480,9 +1483,8 @@ internal object AutomaticSubtitleSync {
             }
             return@supervisorScope finalProposal.toResolvedTimeline()
         }
-        if (result != null && cacheOnReturn && !result.reused) {
-            val resultKey = AutoSyncSubtitleKey.of(result.subtitleUrl, result.subtitleHeaders)
-            val cacheKey = ResolvedCacheKey(sourceKey, resultKey, result.bodyDigest)
+        if (result != null && cacheOnReturn && !result.reused && !result.partial && !result.sampledReference) {
+            val cacheKey = ResolvedCacheKey(mediaKey, result.bodyDigest)
             synchronized(resolvedCacheLock) { resolvedCache[cacheKey] = result }
         }
         return result
@@ -2389,11 +2391,7 @@ internal object AutomaticSubtitleSync {
             .sortedBy { it.key.lowercase() }
             .map { (key, value) -> key.lowercase() to value }
 
-    private data class ResolvedCacheKey(
-        val sourceKey: String,
-        val subtitleKey: AutoSyncSubtitleKey,
-        val bodyDigest: Long,
-    )
+    private data class ResolvedCacheKey(val mediaKey: String, val bodyDigest: Long)
     private data class ParsedSubtitleCacheKey(
         val url: String,
         val headers: List<Pair<String, String>>,

@@ -47,6 +47,24 @@ import kotlinx.coroutines.withContext
 
 private const val SHARED_PROVIDER_GRACE_BUDGET_MS = 10_000L
 
+/** Only follow renewed stream URLs when the file itself can be identified. */
+internal fun PlayerRuntimeController.subtitleSyncMediaKey(): String {
+    val state = _uiState.value
+    val hash = currentVideoHash?.lowercase()
+    val size = currentVideoSize
+    val infoHash = state.currentStreamInfoHash?.lowercase()
+    val index = state.currentStreamFileIdx
+    val file = when {
+        currentStreamBluray != null || discTitlePlaylists.isNotEmpty() -> "disc:${state.currentDiscTitle}:$currentStreamUrl"
+        hash != null && hash.matches(Regex("[0-9a-f]{16}")) && hash.any { it != '0' } &&
+            size != null && size > 0L -> "video:$hash:$size"
+        infoHash != null && infoHash.matches(Regex("[0-9a-f]{40}")) && infoHash.any { it != '0' } &&
+            index != null && index >= 0 && state.currentStreamUrl == currentStreamUrl -> "torrent:$infoHash:$index"
+        else -> "url:$currentStreamUrl"
+    }
+    return "${currentVideoId ?: contentId}:$currentSeason:$currentEpisode:$file"
+}
+
 /**
  * Wraps Nuvio's extractors so AutoSync can observe embedded subtitle timing (output is forwarded
  * unchanged), and starts AutoSync's embedded subtitle index download while the stream opens.
@@ -205,7 +223,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = audioFallback,
         initialStatusRun = statusRun,
     )
@@ -294,6 +312,8 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -434,7 +454,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = audioFallback,
         initialStatusRun = statusRun,
     )
@@ -508,6 +528,8 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -641,7 +663,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = null,
         initialStatusRun = statusRun,
     )
@@ -911,6 +933,8 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             var startupSearch = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH
             suspend fun search(ass: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -1047,7 +1071,7 @@ private class AutoSyncRunUi(
     private val selectedSubtitle: Subtitle,
     private val originalKey: AutoSyncSubtitleKey,
     private val candidateByKey: Map<AutoSyncSubtitleKey, Subtitle>,
-    private val sourceUrl: String,
+    val mediaKey: String,
     private val audioFallback: AudioSyncFallback?,
     initialStatusRun: AutoSyncSyncedSubtitle.Status,
 ) {
@@ -1087,7 +1111,7 @@ private class AutoSyncRunUi(
             controller.setSubtitleDelayMs(targetMs = 0, showOverlay = false)
         }
         audioFallback?.disarm()
-        AutomaticSubtitleSync.recordAppliedTimeline(sourceUrl, proposal)
+        AutomaticSubtitleSync.recordAppliedTimeline(mediaKey, proposal)
         val chosen = resolveSubtitle(proposal)
         if (chosen != null && controller._uiState.value.selectedAddonSubtitle?.toSubtitleKey() != proposal.candidateKey) {
             controller._uiState.update {

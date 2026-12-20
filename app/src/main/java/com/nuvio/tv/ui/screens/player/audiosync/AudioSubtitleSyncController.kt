@@ -34,6 +34,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import okio.Buffer
 
 /**
  * Keeps external subtitles in sync with the audio of the playing stream.
@@ -51,9 +52,9 @@ internal class AudioSubtitleSyncController(
     private val onStatus: (AudioSyncStatus) -> Unit = {},
     /** Asks for the subtitle [url] to be shown instead of the current one (it fits the audio). */
     private val requestSwitch: (url: String) -> Unit,
+    private val timeline: SpeechTimeline = SpeechTimeline(),
 ) : AudioSampleSink, PlaybackPcmListener {
     private val appContext = context.applicationContext
-    private val timeline = SpeechTimeline()
     private val aligner: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -73,7 +74,17 @@ internal class AudioSubtitleSyncController(
         val key: String,
         val track: SubtitleSpeechTrack,
         val dialogue: List<Triple<Long, Long, String>>,
+        mediaKey: String,
     ) {
+        // Hash once on the alignment worker. Signed subtitle URLs can rotate, and the same
+        // URL can serve different revisions or episodes. Never store URLs or dialogue.
+        val storageKey by lazy {
+            val bytes = Buffer().writeInt(mediaKey.length).writeUtf8(mediaKey)
+            for ((start, end, text) in dialogue) {
+                bytes.writeLong(start).writeLong(end).writeInt(text.length).writeUtf8(text)
+            }
+            REMEMBER_PREFIX + bytes.sha256().hex()
+        }
         val tracker = AudioSyncTracker(track)
 
         /** Recognition locked and keeps the mapping current; speech detection only listens. */
@@ -171,6 +182,7 @@ internal class AudioSubtitleSyncController(
 
     @Volatile
     private var sourceKey: String = ""
+    @Volatile private var mediaKey: String = ""
     private val preferences by lazy { appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }
 
     @Volatile
@@ -343,8 +355,9 @@ internal class AudioSubtitleSyncController(
         }
     }
 
-    fun onSourceChanged(newSourceKey: String) {
+    fun onSourceChanged(newSourceKey: String, resumeKey: String = newSourceKey) {
         sourceKey = newSourceKey
+        mediaKey = resumeKey
         timeline.clear()
         decoder?.discontinuity()
         asr?.clear()
@@ -365,7 +378,7 @@ internal class AudioSubtitleSyncController(
         lockedAtElapsedMs = 0L
         lastAlignVersion = -1L
         session?.let { current ->
-            val restarted = Session(current.key, current.track, current.dialogue)
+            val restarted = Session(current.key, current.track, current.dialogue, mediaKey)
             session = restarted
             startPool(restarted)
         }
@@ -647,7 +660,7 @@ internal class AudioSubtitleSyncController(
                     return@execute
                 }
                 if (sessionRequest.get() != request) return@execute
-                val started = Session(key, track, dialogue)
+                val started = Session(key, track, dialogue, mediaKey)
                 session = started
                 SyncLog.i("sync session started for $key with ${track.size} dialogue cues")
                 if (!enabled) return@execute
@@ -795,7 +808,7 @@ internal class AudioSubtitleSyncController(
             model = winner.model
             estimated = false
             lockedAtElapsedMs = SystemClock.elapsedRealtime()
-            remember(current.key, winner.model)
+            remember(current, winner.model)
             SyncLog.i("LOCK of the chosen subtitle via ${winner.method}: ${winner.model}")
             notify(
                 AudioSyncStatus.Synced(
@@ -809,7 +822,6 @@ internal class AudioSubtitleSyncController(
         SyncLog.i("SWITCHING subtitle ${current.key} -> ${winner.key} via ${winner.method}: ${winner.model}")
         switchedAway += current.key
         stopPool()
-        remember(winner.key, winner.model)
         val notice = "Switched to a subtitle that matches the audio: $label"
         handover = Handover(winner.key, winner.model, winner.method, notice)
         requestSwitch(winner.key)
@@ -821,6 +833,7 @@ internal class AudioSubtitleSyncController(
         current.tracker.adopt(handedOver.model)
         model = handedOver.model
         estimated = false
+        remember(current, handedOver.model)
         lockedAtElapsedMs = SystemClock.elapsedRealtime()
         SyncLog.i("adopted mapping of switched-to subtitle ${handedOver.model}")
         notify(
@@ -1109,7 +1122,7 @@ internal class AudioSubtitleSyncController(
         estimated = !result.final
         if (result.final) {
             lockedAtElapsedMs = SystemClock.elapsedRealtime()
-            remember(current.key, adopted)
+            remember(current, adopted)
         }
         val offsetMs = adopted.delayUsAt(playbackPositionMs * 1_000L) / 1_000L
         SyncLog.i("RECOGNITION LOCK $adopted via ${result.referenceKey} fine=${result.fineTuned} final=${result.final}")
@@ -1122,16 +1135,22 @@ internal class AudioSubtitleSyncController(
         }
     }
 
-    /** Versioned: syncs saved by earlier builds could hold a 0.1% stretch found on too little audio. */
-    private fun rememberKey(subtitleKey: String): String = "$REMEMBER_PREFIX${sourceKey.hashCode()}:${subtitleKey.hashCode()}"
-
     /**
      * Stored as "savedAtMs;" followed by "fromMs,scale,shiftMs" per segment, separated by "|".
-     * Stream URLs often change between sessions, so only the most recently used are kept.
+     * Keep writes from a late alignment behind the current session's latest confirmed result.
      */
-    private fun remember(subtitleKey: String, synced: SubtitleSyncModel) {
-        val segments = synced.segments.joinToString("|") { "${it.fromMediaMs},${it.scale},${it.shiftMs}" }
-        runCatching { store(rememberKey(subtitleKey), segments) }
+    private fun remember(current: Session, synced: SubtitleSyncModel?) {
+        synchronized(current) {
+            if (session !== current || model !== synced || estimated) return
+            runCatching {
+                if (synced == null) {
+                    preferences.edit().remove(current.storageKey).apply()
+                } else {
+                    val segments = synced.segments.joinToString("|") { "${it.fromMediaMs},${it.scale},${it.shiftMs}" }
+                    store(current.storageKey, segments)
+                }
+            }
+        }
     }
 
     private fun store(key: String, segments: String) {
@@ -1161,15 +1180,14 @@ internal class AudioSubtitleSyncController(
 
     /** Applies the mapping found the last time this subtitle played on this stream. */
     private fun applyRemembered(current: Session): Boolean {
-        val stored = runCatching { preferences.getString(rememberKey(current.key), null) }.getOrNull() ?: return false
+        val stored = runCatching { preferences.getString(current.storageKey, null) }.getOrNull() ?: return false
         val restored = parseRemembered(stored) ?: return false
-        // Used again: keep it among the most recent.
-        runCatching { store(rememberKey(current.key), stored.substringAfter(';')) }
         val scale = restored.segments.first().scale
         manualDelayAtLockMs = manualDelayMs()
         current.tracker.adopt(restored)
         model = restored
         estimated = false
+        remember(current, restored)
         SyncLog.i("restored remembered sync $restored")
         notify(AudioSyncStatus.Synced(offsetMs = restored.delayUsAt(playbackPositionMs * 1_000L) / 1_000L, rateCorrected = scale != 1.0))
         return true
@@ -1291,7 +1309,7 @@ internal class AudioSubtitleSyncController(
         if (current.maintainedByRecognition) return
         val startedAt = SystemClock.elapsedRealtime()
         val outcome = current.tracker.update(timeline, positionMs)
-        if (session !== current) return
+        if (session !== current || current.maintainedByRecognition) return
         val elapsed = SystemClock.elapsedRealtime() - startedAt
         when (outcome) {
             is AudioSyncTracker.Outcome.Provisional -> {
@@ -1311,7 +1329,8 @@ internal class AudioSubtitleSyncController(
             is AudioSyncTracker.Outcome.Retracted -> {
                 model = null
                 estimated = false
-                SyncLog.i("early estimate withdrawn ${describe(outcome.estimate)}")
+                remember(current, null)
+                SyncLog.i("timing withdrawn ${describe(outcome.estimate)}")
                 notify(AudioSyncStatus.Withdrawn)
             }
             is AudioSyncTracker.Outcome.Locked -> {
@@ -1319,6 +1338,7 @@ internal class AudioSubtitleSyncController(
                 lockedAtElapsedMs = SystemClock.elapsedRealtime()
                 model = outcome.model
                 estimated = false
+                remember(current, outcome.model)
                 SyncLog.i("LOCKED ${outcome.model} ${describe(outcome.estimate)} in ${elapsed}ms")
                 notify(
                     AudioSyncStatus.Synced(
@@ -1329,10 +1349,12 @@ internal class AudioSubtitleSyncController(
             }
             is AudioSyncTracker.Outcome.Refined -> {
                 model = outcome.model
+                remember(current, outcome.model)
                 SyncLog.i("refined ${outcome.model} ${describe(outcome.estimate)}")
             }
             is AudioSyncTracker.Outcome.Jumped -> {
                 model = outcome.model
+                remember(current, outcome.model)
                 SyncLog.i("jump detected ${outcome.model} ${describe(outcome.estimate)}")
                 notify(AudioSyncStatus.Adjusted(offsetMs = outcome.model.delayUsAt(positionMs * 1_000L) / 1_000L))
             }
@@ -1365,7 +1387,7 @@ internal class AudioSubtitleSyncController(
         private const val RECOGNIZER_REFRESH_MS = 1_000L
         private const val DIAGNOSTICS_HEARTBEAT_MS = 15_000L
         private const val PREFERENCES = "nuvio_audio_sync"
-        private const val REMEMBER_PREFIX = "v3:"
+        private const val REMEMBER_PREFIX = "v4:"
         private const val MAX_REMEMBERED = 200
         private const val MAX_REFERENCES = 4
 

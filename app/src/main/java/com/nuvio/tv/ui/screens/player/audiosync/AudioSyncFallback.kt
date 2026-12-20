@@ -38,6 +38,7 @@ import com.nuvio.tv.ui.screens.player.parseSidecarTimedCuesRobust
 import com.nuvio.tv.ui.screens.player.playingSubtitleEpisode
 import com.nuvio.tv.ui.screens.player.rememberAddonSubtitleSelection
 import com.nuvio.tv.ui.screens.player.setSubtitleDelayMs
+import com.nuvio.tv.ui.screens.player.subtitleSyncMediaKey
 import com.nuvio.tv.ui.screens.player.audiosync.asr.AsrModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +76,7 @@ internal class AudioSyncFallback private constructor(
     /** The player object this fallback belongs to (the ExoPlayer or the mpv view). */
     private val engine: Any,
     private val sourceUrl: String,
+    private val resumeKey: String,
 ) {
     private val isMpv = player == null
     private val appContext = runtime.context.applicationContext
@@ -125,7 +127,7 @@ internal class AudioSyncFallback private constructor(
         if (isMpv) controller.spotOnlyAudioLanguage = mpvAudioLanguage()
         controller.enabled = AudioSyncSettings.fallbackEnabled.value
         controller.samplingMode = AudioSyncSettings.samplingMode.value
-        controller.onSourceChanged(sourceUrl)
+        controller.onSourceChanged(sourceUrl, resumeKey)
         controller.setSpotSource(
             forSourceKey = sourceUrl,
             url = sourceUrl,
@@ -569,12 +571,15 @@ internal class AudioSyncFallback private constructor(
             val mpvView = if (runtime.isUsingMpvEngine()) runtime.mpvView else null
             val exoPlayer = if (mpvView == null) runtime._exoPlayer else null
             val engine: Any = mpvView ?: exoPlayer ?: return null
+            val resumeKey = runtime.subtitleSyncMediaKey()
             val existing = fallbacks[runtime]
-            if (existing != null && existing.engine === engine && existing.sourceUrl == runtime.currentStreamUrl) {
+            if (existing != null && existing.engine === engine && existing.sourceUrl == runtime.currentStreamUrl &&
+                existing.resumeKey == resumeKey
+            ) {
                 return existing
             }
             existing?.release()
-            AudioSyncFallback(runtime, exoPlayer, engine, runtime.currentStreamUrl).also { fallbacks[runtime] = it }
+            AudioSyncFallback(runtime, exoPlayer, engine, runtime.currentStreamUrl, resumeKey).also { fallbacks[runtime] = it }
         }
 
         /** The player is closing: stop and free [runtime]'s fallback. */
