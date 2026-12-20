@@ -104,8 +104,12 @@ internal fun TmdbDiscoverSection(
         runCatching { tabsFocusRequester.requestFocus() }
     }
 
+    // Only a panel that was open hands focus back to Filters; entering Discover leaves focus alone.
+    var panelWasOpened by remember { mutableStateOf(false) }
+
     LaunchedEffect(panelOpen) {
         if (panelOpen) {
+            panelWasOpened = true
             // With filters already set, start on Reset, the likely next step; otherwise on the first row.
             val target = if (uiState.filters.activeCount() > 0) panelResetFocusRequester else panelFirstItemFocusRequester
             // Wait for the slide-in so the row exists before it takes focus.
@@ -113,7 +117,7 @@ internal fun TmdbDiscoverSection(
                 delay(40)
                 if (runCatching { target.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
-        } else {
+        } else if (panelWasOpened) {
             runCatching { filtersButtonFocusRequester.requestFocus() }
         }
     }
