@@ -265,9 +265,7 @@ fun StreamScreen(
     fun routeAutoPlay(playbackInfo: StreamPlaybackInfo) {
         if (openExternalInBrowser(playbackInfo)) {
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
-            // A nuvio:// link opens a page inside Nuvio on top of this screen: leave this screen out of the
-            // back stack, but only once the link really opened (the no-app fallback launches a player from
-            // this screen's scope, which leaving would cancel).
+            // nuvio:// links open a Nuvio page over this screen: leave this screen out of the back stack.
             if (lastLinkOpenedInApp && playbackInfo.url?.startsWith("nuvio://", ignoreCase = true) == true) {
                 onBackPress()
             }
