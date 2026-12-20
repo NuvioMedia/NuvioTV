@@ -775,7 +775,7 @@ fun MetaDetailsScreen(
                 val loadingBackdropAlpha by animateFloatAsState(
                     targetValue = when {
                         loadingTrailerRendering -> 0f
-                        entryEpisodeFocus != null -> 0.15f
+                        entryEpisodeFocus != null || returnFocusEpisode != null -> 0.15f
                         else -> 1f
                     },
                     animationSpec = tween(durationMillis = 800),
@@ -1495,7 +1495,9 @@ private fun MetaDetailsContent(
     val detailCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f) }
     val listState = rememberLazyListState(
         cacheWindow = detailCacheWindow,
-        initialFirstVisibleItemIndex = if (entryEpisodeFocus != null) 1 else 0
+        initialFirstVisibleItemIndex = if (
+            entryEpisodeFocus != null || detailReturnEpisodeFocusRequest?.episode != null
+        ) 1 else 0
     )
     val castRowListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val moreLikeThisListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
@@ -1598,6 +1600,17 @@ private fun MetaDetailsContent(
         detailReturnEpisodeFocusRequest?.episode
     ) {
         mutableStateOf(false)
+    }
+    var returnEpisodeRowPending by remember(
+        meta.id,
+        detailReturnEpisodeFocusRequest?.season,
+        detailReturnEpisodeFocusRequest?.episode
+    ) {
+        mutableStateOf(
+            isSeries &&
+                detailReturnEpisodeFocusRequest?.season != null &&
+                detailReturnEpisodeFocusRequest.episode != null
+        )
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
@@ -2006,10 +2019,12 @@ private fun MetaDetailsContent(
         meta.videos.size
     ) {
         if (!isSeries || returnEpisodeFocusDismissed) {
+            returnEpisodeRowPending = false
             return@LaunchedEffect
         }
         val request = detailReturnEpisodeFocusRequest
         if (request?.season == null || request.episode == null) {
+            returnEpisodeRowPending = false
             return@LaunchedEffect
         }
         val targetEpisode = resolveDetailReturnEpisodeFocusTarget(
@@ -2017,10 +2032,12 @@ private fun MetaDetailsContent(
             request = request
         )
         if (targetEpisode == null) {
+            returnEpisodeRowPending = false
             initialHeroFocusRequested = true
             return@LaunchedEffect
         }
         if (episodesForSeason.isEmpty()) {
+            returnEpisodeRowPending = false
             initialHeroFocusRequested = true
             return@LaunchedEffect
         }
@@ -2062,8 +2079,9 @@ private fun MetaDetailsContent(
                         // Ensure the episodes row is composed before requesting focus on a card.
                         scrollToEpisodeRow()
                     }
+                    returnEpisodeRowPending = false
                 }
-                ReturnFocusStep.Idle -> Unit
+                ReturnFocusStep.Idle -> returnEpisodeRowPending = false
             }
         }
 
@@ -2659,7 +2677,9 @@ private fun MetaDetailsContent(
                 .recompositionHighlighter()
                 .fadeBelowHero(listState, belowHeroAlpha)
                 .drawWithContent {
-                    if (!entryEpisodeFocusPending || entryFocusSeason == null) drawContent()
+                    if ((!entryEpisodeFocusPending || entryFocusSeason == null) && !returnEpisodeRowPending) {
+                        drawContent()
+                    }
                 }
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
@@ -2673,6 +2693,7 @@ private fun MetaDetailsContent(
                                     entryEpisodeFocusPending = false
                                     initialHeroFocusRequested = true
                                 }
+                                returnEpisodeRowPending = false
                                 lastDetailDpadKey = native.keyCode
                                 tapScroll.lastKey = native.keyCode
                                 if (native.keyCode != KeyEvent.KEYCODE_DPAD_UP) {
@@ -2917,7 +2938,7 @@ private fun MetaDetailsContent(
                         targetState = SeasonEpisodes(selectedSeason, episodesForSeason),
                         contentKey = { it.season },
                         transitionSpec = {
-                            if (entryEpisodeFocusPending) {
+                            if (entryEpisodeFocusPending || returnEpisodeRowPending) {
                                 EnterTransition.None togetherWith ExitTransition.None
                             } else {
                                 val from = seasonOrder.indexOf(initialState.season)
