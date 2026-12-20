@@ -8,8 +8,7 @@ import androidx.media3.extractor.text.CuesWithTiming
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ExecutorService
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
@@ -21,7 +20,8 @@ import kotlin.test.assertTrue
 class AudioSyncResumeTest {
     private val context = mockk<Context>()
     private val saved = mutableMapOf<String, String>()
-    private val writes = LinkedBlockingQueue<String>()
+    private var writes = 0
+    private var scans = 0
     private val dialogue = lines(180)
 
     init {
@@ -36,11 +36,15 @@ class AudioSyncResumeTest {
         }
         every { context.getSharedPreferences(any(), any()) } returns preferences
         every { preferences.getString(any(), null) } answers { saved[firstArg<String>()] }
-        every { preferences.all } answers { saved.toMap() }
+        every { preferences.contains(any()) } answers { firstArg<String>() in saved }
+        every { preferences.all } answers {
+            scans++
+            saved.toMap()
+        }
         every { preferences.edit() } returns editor
         every { editor.putString(any(), any()) } answers {
             saved[firstArg<String>()] = secondArg<String>()
-            writes.add(secondArg<String>())
+            writes++
             editor
         }
         every { editor.remove(any()) } answers {
@@ -60,7 +64,11 @@ class AudioSyncResumeTest {
     }
 
     private inner class Playback {
-        val events = LinkedBlockingQueue<AudioSyncStatus>()
+        private val events = ArrayDeque<AudioSyncStatus>()
+        private var now = 0L
+        private val worker = mockk<ExecutorService>(relaxed = true).also { executor ->
+            every { executor.execute(any()) } answers { firstArg<Runnable>().run() }
+        }
         val timeline = SpeechTimeline()
         val controller = AudioSubtitleSyncController(
             context = context,
@@ -68,18 +76,39 @@ class AudioSyncResumeTest {
             onStatus = { events.add(it) },
             requestSwitch = {},
             timeline = timeline,
+            aligner = worker,
         )
 
-        fun next() = events.poll(10, TimeUnit.SECONDS)
+        fun next() = events.removeFirst()
+
+        fun align(positionMs: Long = 0L) {
+            now += 10_000L
+            controller.onPlaybackPosition(positionMs, now = now)
+        }
 
         fun hear(lines: List<Triple<Long, Long, String>>, shiftMs: Long = 4_000L) {
+            record(lines, shiftMs, 0, 10_000)
+            align()
+        }
+
+        fun hearContradictoryAudio(resume: Long) {
+            // The tracker needs two agreeing local estimates before changing the mapping.
+            val first = (resume / SpeechTimeline.FRAME_DURATION_MS).toInt()
+            record(dialogue, -2_000L, first, 3_750)
+            align(resume)
+            record(dialogue, -2_000L, first + 3_750, 300)
+            align(resume + 10_000L)
+            assertIs<AudioSyncStatus.Adjusted>(next())
+        }
+
+        fun record(lines: List<Triple<Long, Long, String>>, shiftMs: Long, first: Int, frames: Int) {
             val offset = shiftMs + SubtitleAudioAligner.DETECTOR_BIAS_MS.toLong()
             val track = SubtitleSpeechTrack.fromCues(lines.map { (start, end, text) ->
                 Triple(start + offset, end + offset, text)
             })
-            val frames = track.render(0, 10_000, 1.0)
-            frames.forEachIndexed { index, p -> timeline.record(index, p.toFloat()) }
-            controller.onPlaybackPosition(0L)
+            track.render(first, first + frames, 1.0).forEachIndexed { index, p ->
+                timeline.record(first + index, p.toFloat())
+            }
         }
     }
 
@@ -133,15 +162,81 @@ class AudioSyncResumeTest {
         }
         play {
             assertIs<AudioSyncStatus.Synced>(next())
-            writes.clear()
+            writes = 0
             hear(dialogue, shiftMs = 4_450L)
             // Refinements update the mapping silently.
-            assertTrue(writes.poll(10, TimeUnit.SECONDS) != null)
+            assertEquals(1, writes)
         }
         play(position = 45 * 60_000L) {
             val sync = assertIs<AudioSyncStatus.Synced>(next())
             assertTrue(abs(sync.offsetMs - 4_450L) < 100)
         }
+    }
+
+    @Test
+    fun resumedDistantLockCanStillBeReplacedAcrossTheWholeVideo() {
+        val resume = 45 * 60_000L
+        play {
+            assertEquals(AudioSyncStatus.Listening, next())
+            for (minute in listOf(15, 56, 80)) {
+                record(dialogue, 4_000L, (minute * 60_000 / SpeechTimeline.FRAME_DURATION_MS).toInt(), 1_875)
+            }
+            align(resume)
+            assertIs<AudioSyncStatus.Synced>(next())
+        }
+        play(position = resume) {
+            assertTrue(abs(assertIs<AudioSyncStatus.Synced>(next()).offsetMs - 4_000L) < 100)
+            hearContradictoryAudio(resume)
+            assertEquals(1, controller.currentModel()!!.segments.size)
+        }
+        play(position = resume - 60_000L) {
+            assertTrue(abs(assertIs<AudioSyncStatus.Synced>(next()).offsetMs + 2_000L) < 100)
+        }
+    }
+
+    @Test
+    fun localConfirmationSurvivesResumeEvenWhenTheShiftDoesNotMove() {
+        play {
+            assertEquals(AudioSyncStatus.Listening, next())
+            hear(dialogue)
+            val locked = assertIs<AudioSyncStatus.Synced>(next())
+            hear(dialogue)
+            assertEquals(locked.offsetMs, controller.currentModel()!!.delayUsAt(0L) / 1_000L)
+            assertEquals(2, writes)
+        }
+        val resume = 45 * 60_000L
+        play(position = resume) {
+            assertIs<AudioSyncStatus.Synced>(next())
+            hearContradictoryAudio(resume)
+            assertEquals(2, controller.currentModel()!!.segments.size)
+        }
+    }
+
+    @Test
+    fun smallRefinementsAccumulateAndTheLastOneIsSavedOnExit() {
+        play {
+            assertEquals(AudioSyncStatus.Listening, next())
+            hear(dialogue)
+            assertIs<AudioSyncStatus.Synced>(next())
+            hear(dialogue)
+            writes = 0
+            hear(dialogue, 4_160L)
+            assertEquals(0, writes)
+            hear(dialogue, 4_320L)
+            assertEquals(1, writes)
+            hear(dialogue, 4_480L)
+            assertEquals(1, writes)
+            controller.stopSession()
+            assertEquals(2, writes)
+        }
+        play {
+            assertTrue(abs(assertIs<AudioSyncStatus.Synced>(next()).offsetMs - 4_480L) < 50)
+            hear(dialogue, 4_620L)
+        }
+        play {
+            assertTrue(abs(assertIs<AudioSyncStatus.Synced>(next()).offsetMs - 4_620L) < 50)
+        }
+        assertEquals(1, scans)
     }
 
     @Test
@@ -153,7 +248,11 @@ class AudioSyncResumeTest {
         }
         play {
             assertIs<AudioSyncStatus.Synced>(next())
-            hear(lines(999))
+            hear(dialogue)
+            hear(dialogue, 4_150L)
+            assertTrue(abs(controller.autoDelayMs() - 4_150) < 50)
+            record(lines(999), 4_000L, 0, 20_000)
+            align()
             assertEquals(AudioSyncStatus.Withdrawn, next())
             assertNull(controller.currentModel())
             assertTrue(saved.isEmpty())

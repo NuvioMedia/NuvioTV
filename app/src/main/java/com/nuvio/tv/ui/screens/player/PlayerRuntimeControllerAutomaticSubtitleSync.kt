@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.ExtractorsFactory
+import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
@@ -52,17 +53,33 @@ internal fun PlayerRuntimeController.subtitleSyncMediaKey(): String {
     val state = _uiState.value
     val hash = currentVideoHash?.lowercase()
     val size = currentVideoSize
-    val infoHash = state.currentStreamInfoHash?.lowercase()
-    val index = state.currentStreamFileIdx
+    val url = currentStreamUrl
     val file = when {
-        currentStreamBluray != null || discTitlePlaylists.isNotEmpty() -> "disc:${state.currentDiscTitle}:$currentStreamUrl"
+        currentStreamBluray != null || discTitlePlaylists.isNotEmpty() -> "disc:${state.currentDiscTitle}:$url"
         hash != null && hash.matches(Regex("[0-9a-f]{16}")) && hash.any { it != '0' } &&
             size != null && size > 0L -> "video:$hash:$size"
-        infoHash != null && infoHash.matches(Regex("[0-9a-f]{40}")) && infoHash.any { it != '0' } &&
-            index != null && index >= 0 && state.currentStreamUrl == currentStreamUrl -> "torrent:$infoHash:$index"
-        else -> "url:$currentStreamUrl"
+        else -> torrentSyncKey(state, url) ?: "url:$url"
     }
     return "${currentVideoId ?: contentId}:$currentSeason:$currentEpisode:$file"
+}
+
+private fun PlayerRuntimeController.torrentSyncKey(state: PlayerUiState, url: String): String? {
+    val infoHash: String
+    val index: Int
+    if (isTorrentStream) {
+        // The UI can still hold the original torrent link or an empty URL. Only trust
+        // the file the engine actually selected for the current loopback route.
+        val active = torrentService.state.value as? TorrentState.Streaming ?: return null
+        if (active.localUrl != url) return null
+        infoHash = active.infoHash
+        index = active.fileIndex
+    } else {
+        if (state.currentStreamUrl != url) return null
+        infoHash = state.currentStreamInfoHash?.lowercase() ?: return null
+        index = state.currentStreamFileIdx ?: return null
+    }
+    if (index < 0 || infoHash.all { it == '0' } || !infoHash.matches(Regex("[0-9a-f]{40}|[0-9a-f]{64}"))) return null
+    return "torrent:$infoHash:$index"
 }
 
 /**

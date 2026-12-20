@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player.autosync
 
+import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.subtitleSyncMediaKey
@@ -90,5 +91,49 @@ class AutoSyncResumeTest {
         val torrentFile = runtime.subtitleSyncMediaKey()
         state.value = state.value.copy(currentStreamFileIdx = 2)
         assertNotEquals(torrentFile, runtime.subtitleSyncMediaKey())
+    }
+
+    @Test
+    fun internalTorrentUsesTheFileOpenedByTheEngineAcrossLocalPortChanges() {
+        val runtime = mockk<PlayerRuntimeController>(relaxed = true)
+        val hash = "a".repeat(40)
+        val ui = MutableStateFlow(PlayerUiState(currentStreamUrl = "torrent://$hash", currentStreamFileIdx = 1))
+        val selected = TorrentState.Streaming(
+            localUrl = "http://127.0.0.1:32123/play/123",
+            infoHash = hash,
+            fileIndex = 2,
+            downloadSpeed = 0L,
+            uploadSpeed = 0L,
+            peers = 0,
+            seeds = 0,
+            bufferProgress = 0f,
+            totalProgress = 0f,
+        )
+        val engine = MutableStateFlow<TorrentState>(selected)
+        every { runtime._uiState } returns ui
+        every { runtime.isTorrentStream } returns true
+        every { runtime.torrentService.state } returns engine
+        every { runtime.currentStreamBluray } returns null
+        every { runtime.discTitlePlaylists } returns emptyMap()
+        every { runtime.currentVideoHash } returns null
+        every { runtime.currentStreamUrl } returns selected.localUrl
+        val first = runtime.subtitleSyncMediaKey()
+        assertTrue(first.endsWith(":torrent:$hash:2"))
+
+        // Source switches can leave the UI without a URL or an index.
+        ui.value = PlayerUiState(currentStreamUrl = "")
+        val renewed = selected.copy(localUrl = "http://127.0.0.1:33333/play/456")
+        every { runtime.currentStreamUrl } returns renewed.localUrl
+        assertTrue(runtime.subtitleSyncMediaKey().endsWith(":url:${renewed.localUrl}"))
+        engine.value = renewed
+        assertEquals(first, runtime.subtitleSyncMediaKey())
+        engine.value = renewed.copy(fileIndex = 3)
+        assertNotEquals(first, runtime.subtitleSyncMediaKey())
+        engine.value = renewed.copy(infoHash = "b".repeat(40))
+        assertNotEquals(first, runtime.subtitleSyncMediaKey())
+        engine.value = renewed.copy(fileIndex = -1)
+        assertTrue(runtime.subtitleSyncMediaKey().endsWith(":url:${renewed.localUrl}"))
+        engine.value = TorrentState.Idle
+        assertTrue(runtime.subtitleSyncMediaKey().endsWith(":url:${renewed.localUrl}"))
     }
 }
