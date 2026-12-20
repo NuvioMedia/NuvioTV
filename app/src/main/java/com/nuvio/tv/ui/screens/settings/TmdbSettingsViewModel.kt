@@ -2,9 +2,11 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.trailer.TrailerService
+import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.MetaRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,7 +23,8 @@ class TmdbSettingsViewModel @Inject constructor(
     private val dataStore: TmdbSettingsDataStore,
     private val trailerService: TrailerService,
     private val metaRepository: MetaRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TmdbSettingsUiState())
@@ -31,6 +34,12 @@ class TmdbSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             dataStore.settings.collectLatest { settings ->
                 _uiState.update { it.fromSettings(settings) }
+            }
+        }
+        // The same setting as Layout > Discover Location, so the two always agree.
+        viewModelScope.launch {
+            layoutPreferenceDataStore.discoverLocation.collectLatest { location ->
+                _uiState.update { it.copy(discoverInSidebar = location == DiscoverLocation.IN_SIDEBAR) }
             }
         }
     }
@@ -43,6 +52,14 @@ class TmdbSettingsViewModel @Inject constructor(
             }
             is TmdbSettingsEvent.ToggleEnrichContinueWatching -> {
                 update { dataStore.setEnrichContinueWatching(event.enabled) }
+            }
+            is TmdbSettingsEvent.ToggleDiscoverFilters -> {
+                update { dataStore.setDiscoverFiltersEnabled(event.enabled) }
+            }
+            is TmdbSettingsEvent.ToggleDiscoverInSidebar -> update {
+                layoutPreferenceDataStore.setDiscoverLocation(
+                    if (event.enabled) DiscoverLocation.IN_SIDEBAR else DiscoverLocation.IN_SEARCH
+                )
             }
             is TmdbSettingsEvent.SetLanguage -> update {
                 val newLanguage = event.language.ifBlank { "en" }
@@ -75,6 +92,9 @@ data class TmdbSettingsUiState(
     val enabled: Boolean = false,
     val modernHomeEnabled: Boolean = false,
     val enrichContinueWatching: Boolean = true,
+    val discoverFiltersEnabled: Boolean = false,
+    /** Mirrors Layout > Discover Location: true when Discover has its own side panel item. */
+    val discoverInSidebar: Boolean = false,
     val language: String = "en",
     val useArtwork: Boolean = true,
     val useBasicInfo: Boolean = true,
@@ -92,6 +112,7 @@ data class TmdbSettingsUiState(
         enabled = settings.enabled,
         modernHomeEnabled = settings.modernHomeEnabled,
         enrichContinueWatching = settings.enrichContinueWatching,
+        discoverFiltersEnabled = settings.discoverFiltersEnabled,
         language = settings.language,
         useArtwork = settings.useArtwork,
         useBasicInfo = settings.useBasicInfo,
@@ -111,6 +132,8 @@ sealed class TmdbSettingsEvent {
     data class ToggleEnabled(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleModernHomeEnabled(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleEnrichContinueWatching(val enabled: Boolean) : TmdbSettingsEvent()
+    data class ToggleDiscoverFilters(val enabled: Boolean) : TmdbSettingsEvent()
+    data class ToggleDiscoverInSidebar(val enabled: Boolean) : TmdbSettingsEvent()
     data class SetLanguage(val language: String) : TmdbSettingsEvent()
     data class ToggleArtwork(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleBasicInfo(val enabled: Boolean) : TmdbSettingsEvent()

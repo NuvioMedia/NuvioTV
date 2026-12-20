@@ -94,6 +94,34 @@ fun TmdbSettingsContent(
                     )
                 }
 
+                item(key = "tmdb_discover_filters") {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.tmdb_discover_filters_title),
+                        subtitle = stringResource(R.string.tmdb_discover_filters_subtitle),
+                        checked = uiState.discoverFiltersEnabled,
+                        enabled = uiState.enabled,
+                        onToggle = {
+                            viewModel.onEvent(
+                                TmdbSettingsEvent.ToggleDiscoverFilters(!uiState.discoverFiltersEnabled)
+                            )
+                        }
+                    )
+                }
+
+                // Shown once TMDB Discover is on; it is the Layout > Discover Location setting, with its wording.
+                if (uiState.enabled && uiState.discoverFiltersEnabled) {
+                    item(key = "tmdb_discover_in_sidebar") {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.layout_discover_location_in_sidebar),
+                            subtitle = stringResource(R.string.layout_discover_location_in_sidebar_desc),
+                            checked = uiState.discoverInSidebar,
+                            onToggle = {
+                                viewModel.onEvent(TmdbSettingsEvent.ToggleDiscoverInSidebar(!uiState.discoverInSidebar))
+                            }
+                        )
+                    }
+                }
+
                 item(key = "tmdb_modern_home_enabled") {
                     SettingsToggleRow(
                         title = stringResource(R.string.tmdb_modern_home_title),
