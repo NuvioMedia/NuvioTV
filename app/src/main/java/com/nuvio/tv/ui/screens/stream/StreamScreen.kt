@@ -207,7 +207,11 @@ fun StreamScreen(
         }
     }
 
+    // Set by openExternalInBrowser: true only when the link was handed to an app. Meaningful right after that call.
+    var lastLinkOpenedInApp = false
+
     fun openExternalInBrowser(playbackInfo: StreamPlaybackInfo): Boolean {
+        lastLinkOpenedInApp = false
         if (!playbackInfo.isExternal) return false
         val url = playbackInfo.url?.takeIf { it.isNotBlank() } ?: return false
         val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -220,6 +224,7 @@ fun StreamScreen(
             launchExternalPlayer(playbackInfo)
             return true
         }
+        lastLinkOpenedInApp = true
         viewModel.rememberPlayedPlugin(playbackInfo.bingeGroup)
         return true
     }
@@ -258,27 +263,14 @@ fun StreamScreen(
     }
 
     fun routeAutoPlay(playbackInfo: StreamPlaybackInfo) {
-        // A nuvio:// link opens a page inside Nuvio on top of this screen: leave this screen out of the
-        // back stack, but only once the link really opened (the fallback below launches a player from
-        // this screen's scope, which leaving would cancel).
-        val nuvioLink = playbackInfo.url?.takeIf {
-            playbackInfo.isExternal && it.startsWith("nuvio://", ignoreCase = true)
-        }
-        if (nuvioLink != null) {
-            val opened = runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(nuvioLink)).addCategory(Intent.CATEGORY_BROWSABLE)
-                )
-            }.isSuccess
-            if (opened) {
-                viewModel.rememberPlayedPlugin(playbackInfo.bingeGroup)
-                viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
-                onBackPress()
-                return
-            }
-        }
         if (openExternalInBrowser(playbackInfo)) {
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+            // A nuvio:// link opens a page inside Nuvio on top of this screen: leave this screen out of the
+            // back stack, but only once the link really opened (the no-app fallback launches a player from
+            // this screen's scope, which leaving would cancel).
+            if (lastLinkOpenedInApp && playbackInfo.url?.startsWith("nuvio://", ignoreCase = true) == true) {
+                onBackPress()
+            }
             return
         }
         // Always check P2P consent for torrents, even in direct auto-play flow
