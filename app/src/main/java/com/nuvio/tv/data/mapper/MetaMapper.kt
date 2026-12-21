@@ -82,6 +82,7 @@ fun VideoDto.toDomain(episodeLabel: String = "Episode"): Video {
         streams = streams?.map { it.toDomain(addonName = "Embedded Streams", addonLogo = null) } ?: emptyList(),
         season = season,
         episode = episode ?: number,
+        seasonName = seasonName?.trim()?.takeIf { it.isNotEmpty() },
         overview = overview ?: description,
         runtime = parseEpisodeRuntimeMinutes(runtime),
         rating = rating?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },

@@ -226,6 +226,9 @@ data class Video(
     val streams: List<Stream> = emptyList(),
     val season: Int?,
     val episode: Int?,
+    /** Optional display name for the season group (e.g. "ซับไทย"/"พากย์ไทย"
+     *  from addons that split audio tracks into pseudo-seasons). */
+    val seasonName: String? = null,
     val overview: String?,
     val runtime: Int? = null, // episode runtime in minutes
     /** Per-episode rating supplied by the addon, when it provides one. */

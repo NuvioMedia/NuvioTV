@@ -74,6 +74,7 @@ import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.screens.detail.EpisodeOptionsOverlay
 import com.nuvio.tv.ui.screens.detail.adjacentEpisode
+import com.nuvio.tv.ui.screens.detail.seasonNameMap
 import com.nuvio.tv.ui.screens.detail.formatReleaseDate
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -605,7 +606,8 @@ private fun EpisodesListView(
                             seasons = sortedSeasons,
                             selectedSeason = uiState.episodesSelectedSeason,
                             selectedTabFocusRequester = seasonTabFocusRequester,
-                            onSeasonSelected = onSeasonSelected
+                            onSeasonSelected = onSeasonSelected,
+                            seasonNames = seasonNameMap(uiState.episodesAll)
                         )
                     }
 
@@ -691,7 +693,8 @@ private fun EpisodesSeasonTabs(
     seasons: List<Int>,
     selectedSeason: Int?,
     selectedTabFocusRequester: FocusRequester,
-    onSeasonSelected: (Int) -> Unit
+    onSeasonSelected: (Int) -> Unit,
+    seasonNames: Map<Int, String> = emptyMap()
 ) {
     val seasonTabsListState = rememberLazyListState()
     // Falls back to the first tab for an unknown season, so the focus requester always has a tab to attach to.
@@ -762,7 +765,8 @@ private fun EpisodesSeasonTabs(
                 scale = CardDefaults.scale(focusedScale = 1.0f)
             ) {
                 Text(
-                    text = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
+                    text = seasonNames[season]
+                        ?: if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
                     style = MaterialTheme.typography.labelLarge,
                     color = when {
                         isSelected -> Color.Black
