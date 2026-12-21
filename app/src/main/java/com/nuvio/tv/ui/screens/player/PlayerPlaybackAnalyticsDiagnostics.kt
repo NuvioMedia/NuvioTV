@@ -360,6 +360,8 @@ internal class PlayerPlaybackAnalyticsDiagnostics {
         )
     }
 
+    fun currentVideoDecoderName(): String? = videoDecoderName
+
     fun onVideoDecoderInitialized(
         eventTime: AnalyticsListener.EventTime,
         decoderName: String,

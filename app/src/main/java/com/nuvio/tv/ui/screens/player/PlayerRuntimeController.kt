@@ -741,6 +741,12 @@ class PlayerRuntimeController(
     internal var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null
     internal var hasRetriedCurrentStreamAfter416: Boolean = false
     internal var isReleasingPlayer: Boolean = false
+    internal var lateVideoWatchJob: Job? = null
+    internal var lateVideoBaselineFps: Float? = null
+    internal var lateVideoBaselineFormatFps: Float = -1f
+    internal var lateVideoLastNotPlayingMs: Long = 0L
+    internal var lateVideoResyncPending: Boolean = false
+    internal var lateVideoResyncFailed: Boolean = false
     internal var cachedDecoderPriority: Int = 1
     internal var hasTriedAudioPcmFallback: Boolean = false
     internal var pendingAudioPcmFallbackRebuild: Boolean = false
