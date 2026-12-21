@@ -589,10 +589,27 @@ fun MetaDetailsScreen(
     var trailerSeekToken by remember { mutableIntStateOf(0) }
     var trailerSeekDeltaMs by remember { mutableLongStateOf(0L) }
     var lastUserInteractionDispatchMs by remember { mutableLongStateOf(0L) }
+    // The idle fullscreen wait starts once the trailer behind the page is really playing: its position
+    // moves. A trailer still loading or buffering doesn't count, one carried over from home does at once.
+    val currentIsBackgroundTrailerPlaying by rememberUpdatedState(uiState.isBackgroundTrailerPlaying)
+    val lastBackgroundTrailerPositionMs = remember { mutableLongStateOf(-1L) }
+    val backgroundTrailerPlaybackReported = remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isBackgroundTrailerPlaying, uiState.trailerUrl) {
+        lastBackgroundTrailerPositionMs.longValue = -1L
+        backgroundTrailerPlaybackReported.value = false
+    }
     val onTrailerProgressChanged = remember(trailerSeekOverlayState) {
         { position: Long, duration: Long ->
             trailerSeekOverlayState.positionMs = position
             trailerSeekOverlayState.durationMs = duration
+            if (currentIsBackgroundTrailerPlaying && !backgroundTrailerPlaybackReported.value) {
+                val last = lastBackgroundTrailerPositionMs.longValue
+                if (last >= 0L && position > last) {
+                    backgroundTrailerPlaybackReported.value = true
+                    viewModel.onEvent(MetaDetailsEvent.OnBackgroundTrailerPlaying)
+                }
+                lastBackgroundTrailerPositionMs.longValue = position
+            }
         }
     }
 

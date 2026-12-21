@@ -124,6 +124,8 @@ sealed class MetaDetailsEvent {
     data object OnTrailerEnded : MetaDetailsEvent()
     /** User pressed Back while the full-screen trailer was showing. */
     data object OnTrailerBackPress : MetaDetailsEvent()
+    /** The trailer behind the page is playing: its position has started to move. */
+    data object OnBackgroundTrailerPlaying : MetaDetailsEvent()
     data class OnSharedTrailerSelected(val trailer: MetaTrailer) : MetaDetailsEvent()
     data object OnDismissSharedTrailer : MetaDetailsEvent()
     data object OnRetrySharedTrailer : MetaDetailsEvent()
