@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -194,8 +195,37 @@ internal class HardwareFirstVideoRenderer(
         mediaCodecSelector: MediaCodecSelector,
         format: Format,
         requiresSecureDecoder: Boolean,
-    ): List<MediaCodecInfo> =
-        hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
+    ): List<MediaCodecInfo> {
+        val marker = Hdr10PlusDv81DecoderSelection.markerOf(format)
+            ?: return hardwareFirstVideoDecoders(
+                format,
+                super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
+            )
+        // HDR10+ promoted to Dolby Vision 8.1: DV-only decoders, checked on the probe format.
+        val probe = marker.probeFormat(format)
+        return hardwareFirstVideoDecoders(
+            probe,
+            super.getDecoderInfos(Hdr10PlusDv81DecoderSelection.dvOnlySelector(probe), probe, requiresSecureDecoder)
+        )
+    }
+
+    override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int {
+        val marker = Hdr10PlusDv81DecoderSelection.markerOf(format)
+            ?: return super.supportsFormat(mediaCodecSelector, format)
+        val probe = marker.probeFormat(format)
+        return super.supportsFormat(Hdr10PlusDv81DecoderSelection.dvOnlySelector(probe), probe)
+    }
+
+    override fun canReuseCodec(
+        codecInfo: MediaCodecInfo,
+        oldFormat: Format,
+        newFormat: Format,
+    ): DecoderReuseEvaluation {
+        if (Hdr10PlusDv81DecoderSelection.reuseAllowed(codecInfo, oldFormat, newFormat) == false) {
+            return Hdr10PlusDv81DecoderSelection.refusedReuse(codecInfo, oldFormat, newFormat)
+        }
+        return super.canReuseCodec(codecInfo, oldFormat, newFormat)
+    }
 
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)

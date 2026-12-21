@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.plugin.PluginManager
 import com.nuvio.tv.data.local.DeviceLocalPlayerPreferences
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
+import com.nuvio.tv.data.local.Hdr10PlusToDv81Mode
 import com.nuvio.tv.data.local.LibassRenderScale
 import com.nuvio.tv.data.local.LibassRenderType
 import com.nuvio.tv.data.local.LibassRenderMode
@@ -59,6 +61,8 @@ class PlaybackSettingsViewModel @Inject constructor(
     val playerSettings: Flow<PlayerSettings> = playerSettingsDataStore.playerSettings
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val zeroDoviLevel5: Flow<Boolean> = deviceLocalPlayerPreferences.zeroDoviLevel5
+    val dv7FelFallbackMode: Flow<Dv7FelFallbackMode> = deviceLocalPlayerPreferences.dv7FelFallbackMode
+    val hdr10PlusToDv81Mode: Flow<Hdr10PlusToDv81Mode> = deviceLocalPlayerPreferences.hdr10PlusToDv81Mode
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
@@ -262,6 +266,14 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setZeroDoviLevel5(enabled: Boolean) {
         deviceLocalPlayerPreferences.setZeroDoviLevel5(enabled)
+    }
+
+    suspend fun setDv7FelFallbackMode(mode: Dv7FelFallbackMode) {
+        deviceLocalPlayerPreferences.setDv7FelFallbackMode(mode)
+    }
+
+    suspend fun setHdr10PlusToDv81Mode(mode: Hdr10PlusToDv81Mode) {
+        deviceLocalPlayerPreferences.setHdr10PlusToDv81Mode(mode)
     }
 
     suspend fun setExoChaptersEnabled(enabled: Boolean) {
