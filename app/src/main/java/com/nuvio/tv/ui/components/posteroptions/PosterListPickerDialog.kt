@@ -244,7 +244,10 @@ private fun ListOptions(
                 enabled = !isPending,
                 modifier = (if (tab.key == tabs.firstOrNull()?.key) firstItemModifier else Modifier)
                     .fillMaxWidth()
-                    .focusProperties { end = endRequester }
+                    .focusProperties {
+                        end = endRequester
+                        if (tab.key == tabs.lastOrNull()?.key) down = endRequester
+                    }
                     .semantics {
                         role = Role.Checkbox
                         toggleableState = if (isChecked) ToggleableState.On else ToggleableState.Off
