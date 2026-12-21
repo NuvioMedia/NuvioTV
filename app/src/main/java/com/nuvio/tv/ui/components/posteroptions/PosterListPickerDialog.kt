@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -113,6 +114,7 @@ fun PosterListPickerDialog(
                 Column(
                     modifier = Modifier
                         .width(240.dp)
+                        .padding(vertical = NuvioTheme.spacing.xs)
                         .focusRestorer(sourceRequesters[selectedSourceId] ?: FocusRequester.Default),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -235,6 +237,7 @@ private fun ListOptions(
 ) {
     LazyColumn(
         modifier = modifier,
+        contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(tabs, key = { it.key }) { tab ->
