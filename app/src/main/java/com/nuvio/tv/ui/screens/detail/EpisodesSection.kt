@@ -193,6 +193,7 @@ fun SeasonTabs(
     var seasonRowHasFocus by remember { mutableStateOf(false) }
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val currentOnSeasonSelected by rememberUpdatedState(onSeasonSelected)
+    val currentFocusEnabled by rememberUpdatedState(isFocusEnabled)
     val currentOnSeasonLongPress by rememberUpdatedState(onSeasonLongPress)
     val onTabClick: (Int) -> Unit = remember { { season -> currentOnSeasonSelected(season) } }
     val onTabLongPress: (Int) -> Unit = remember { { season -> currentOnSeasonLongPress(season) } }
@@ -200,11 +201,14 @@ fun SeasonTabs(
         { season, isSelected ->
             lastFocusedSeason = season
             if (!isSelected) {
-                pendingSeason = season
+                if (currentFocusEnabled) pendingSeason = season
             } else if (pendingSeason != null) {
                 pendingSeason = null
             }
         }
+    }
+    LaunchedEffect(isFocusEnabled) {
+        if (!isFocusEnabled) pendingSeason = null
     }
     LaunchedEffect(pendingSeason) {
         val target = pendingSeason ?: return@LaunchedEffect
