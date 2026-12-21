@@ -129,7 +129,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     if (!FfmpegLibrary.isAvailable() || !MimeTypes.isAudio(mimeType)) {
       return C.FORMAT_UNSUPPORTED_TYPE;
     }
-    if (!FfmpegLibrary.supportsFormat(mimeType)) {
+    if (!FfmpegLibrary.supportsFormat(mimeType, format.codecs)) {
       return C.FORMAT_UNSUPPORTED_SUBTYPE;
     }
     if (forceOpticalPassthrough && MimeTypes.AUDIO_AC3.equals(mimeType)) {
