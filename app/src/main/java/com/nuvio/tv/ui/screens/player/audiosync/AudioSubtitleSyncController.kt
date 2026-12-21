@@ -50,6 +50,8 @@ internal class AudioSubtitleSyncController(
     context: Context,
     /** The user's current manual subtitle delay. */
     private val manualDelayMs: () -> Int,
+    /** Read on the player thread when starting a session, after any late file metadata. */
+    private val mediaKey: () -> String,
     /** User-visible progress, called from background threads. */
     private val onStatus: (AudioSyncStatus) -> Unit = {},
     /** Asks for the subtitle [url] to be shown instead of the current one (it fits the audio). */
@@ -196,7 +198,6 @@ internal class AudioSubtitleSyncController(
 
     @Volatile
     private var sourceKey: String = ""
-    @Volatile private var mediaKey: String = ""
     private val preferences by lazy { appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }
 
     @Volatile
@@ -368,9 +369,8 @@ internal class AudioSubtitleSyncController(
         }
     }
 
-    fun onSourceChanged(newSourceKey: String, resumeKey: String = newSourceKey) {
+    fun onSourceChanged(newSourceKey: String) {
         sourceKey = newSourceKey
-        mediaKey = resumeKey
         timeline.clear()
         decoder?.discontinuity()
         asr?.clear()
@@ -392,7 +392,7 @@ internal class AudioSubtitleSyncController(
         lockedAtElapsedMs = 0L
         lastAlignVersion = -1L
         previous?.let { current ->
-            val restarted = Session(current.key, current.track, current.dialogue, mediaKey)
+            val restarted = Session(current.key, current.track, current.dialogue, mediaKey())
             session = restarted
             startPool(restarted)
         }
@@ -651,6 +651,7 @@ internal class AudioSubtitleSyncController(
      */
     fun startSession(key: String, cues: List<CuesWithTiming>) {
         prepareRecognizer()
+        val resumeKey = mediaKey()
         val request = sessionRequest.incrementAndGet()
         finishSession()
         stopPool()
@@ -674,7 +675,7 @@ internal class AudioSubtitleSyncController(
                     return@execute
                 }
                 if (sessionRequest.get() != request) return@execute
-                val started = Session(key, track, dialogue, mediaKey)
+                val started = Session(key, track, dialogue, resumeKey)
                 session = started
                 SyncLog.i("sync session started for $key with ${track.size} dialogue cues")
                 if (!enabled) return@execute

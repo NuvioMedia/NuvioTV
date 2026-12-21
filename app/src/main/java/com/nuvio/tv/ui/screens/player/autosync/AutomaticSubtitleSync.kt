@@ -306,14 +306,21 @@ internal object AutomaticSubtitleSync {
     ): AutoSyncResolvedTimeline? {
         val selectedKey = AutoSyncSubtitleKey.of(selectedSubtitleUrl, selectedSubtitleHeaders)
         val singleSelectedMode = alternativeSubtitles.isEmpty() && alternativeSubtitlesProvider == null
-        // Preserve parallel startup search on a miss. A resume with a previous full match
-        // checks the current file first, even when other candidates are being advertised.
+        // On resume, check the selected subtitle even when alternatives are advertised.
         val checkResolved = singleSelectedMode || (resuming && synchronized(resolvedCacheLock) {
             resolvedCache.keys.any { it.mediaKey == mediaKey }
         })
         var nextProposalRevision = 0L
 
         val result = supervisorScope {
+            // Overlap indexing with the fresh subtitle download even on a potential cache hit.
+            val indexedTimelineDeferred = async {
+                EmbeddedSubtitleTimelineLoader.load(
+                    sourceUrl = sourceKey,
+                    sourceHeaders = sourceHeaders,
+                )
+            }
+
             val selectedSubtitleDeferred = async {
                 val sharedBody = if (selectedSubtitleBodyDeferred != null) {
                     try {
@@ -361,6 +368,7 @@ internal object AutomaticSubtitleSync {
                     val cached = synchronized(resolvedCacheLock) { resolvedCache[cacheKey] }
                     // Renewed URLs and headers belong to this selection. Only reuse the timing.
                     if (cached != null && loadedSelected.rawBody != null && cached.subtitleBody == loadedSelected.rawBody) {
+                        indexedTimelineDeferred.cancel()
                         val reusedResolved = cached.copy(
                             subtitleUrl = selectedSubtitleUrl,
                             subtitleHeaders = selectedSubtitleHeaders,
@@ -392,13 +400,6 @@ internal object AutomaticSubtitleSync {
                         return@supervisorScope reusedResolved
                     }
                 }
-            }
-
-            val indexedTimelineDeferred = async {
-                EmbeddedSubtitleTimelineLoader.load(
-                    sourceUrl = sourceKey,
-                    sourceHeaders = sourceHeaders,
-                )
             }
 
             fun candidateKey(candidate: AutoSyncSubtitleCandidate): AutoSyncSubtitleKey =

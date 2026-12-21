@@ -224,8 +224,17 @@ class PlayerRuntimeController(
 
     internal var currentVideoHash: String? = navigationArgs.videoHash
     internal var currentVideoSize: Long? = navigationArgs.videoSize
-    internal var currentFilename: String? = navigationArgs.filename
-        ?: streamFilenameFromUrl(initialStreamUrl)
+    // Only an explicit filename can identify the same file across renewed links.
+    internal var currentFilenameHint: String? = navigationArgs.filename
+        private set
+    internal var currentFilename: String? = currentFilenameHint ?: streamFilenameFromUrl(initialStreamUrl)
+        private set
+
+    internal fun updateStreamFilename(hint: String?, url: String? = null) {
+        currentFilenameHint = hint
+        currentFilename = hint ?: url?.let(::streamFilenameFromUrl)
+    }
+
     internal var currentAddonName: String? = navigationArgs.addonName
     internal var currentAddonLogo: String? = navigationArgs.addonLogo
     internal var currentStreamDescription: String? = navigationArgs.streamDescription

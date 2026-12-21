@@ -4,11 +4,16 @@ import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.PlayerUiState
 import com.nuvio.tv.ui.screens.player.subtitleSyncMediaKey
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,6 +65,55 @@ class AutoSyncResumeTest {
     }
 
     @Test
+    fun resumeStartsIndexingBeforeTheSubtitleArrivesAndCancelsOnlyOnAHit() = runBlocking {
+        val proposal = AutoSyncProgressiveTestFixtures.proposal("sub.srt", 1, body = body)
+        AutomaticSubtitleSync.recordAppliedTimeline("file", proposal)
+        mockkObject(EmbeddedSubtitleTimelineLoader)
+        try {
+            for (hit in listOf(false, true)) {
+                val subtitle = CompletableDeferred<String?>()
+                val started = CompletableDeferred<Unit>()
+                val index = CompletableDeferred<IndexedEmbeddedTimeline?>()
+                var cancelled = false
+                coEvery { EmbeddedSubtitleTimelineLoader.load("stream", any()) } coAnswers {
+                    started.complete(Unit)
+                    try {
+                        index.await()
+                    } finally {
+                        cancelled = !index.isCompleted
+                    }
+                }
+                withTimeout(5_000L) {
+                    val search = async {
+                        AutomaticSubtitleSync.findTimelineRetime(
+                            sourceKey = "stream",
+                            mediaKey = "file",
+                            resuming = true,
+                            selectedSubtitleUrl = "other.srt",
+                            selectedSubtitleHeaders = emptyMap(),
+                            selectedSubtitleBodyDeferred = subtitle,
+                            preferredLanguage = "en",
+                            alternativeSubtitlesProvider = { emptyList() },
+                            allowLiveReference = false,
+                        )
+                    }
+                    started.await()
+                    subtitle.complete(if (hit) body else body.replace("Hello", "Goodbye"))
+                    if (hit) {
+                        assertEquals(true, search.await()?.reused)
+                    } else {
+                        index.complete(null)
+                        assertNull(search.await())
+                    }
+                    assertEquals(hit, cancelled)
+                }
+            }
+        } finally {
+            unmockkObject(EmbeddedSubtitleTimelineLoader)
+        }
+    }
+
+    @Test
     fun renewedLinksRequireFileIdentityAndKeepEpisodesSeparate() {
         val runtime = mockk<PlayerRuntimeController>(relaxed = true)
         val state = MutableStateFlow(PlayerUiState())
@@ -71,9 +125,18 @@ class AutoSyncResumeTest {
         every { runtime.currentEpisode } returns 1
         every { runtime.currentVideoHash } returns null
         every { runtime.currentStreamUrl } returns "a"
+        every { runtime.currentFilenameHint } returns null
+        every { runtime.currentFilename } returns "index.m3u8"
         val first = runtime.subtitleSyncMediaKey()
         every { runtime.currentStreamUrl } returns "b"
         assertNotEquals(first, runtime.subtitleSyncMediaKey())
+
+        every { runtime.currentFilenameHint } returns "episode.cut1.mkv"
+        val hinted = runtime.subtitleSyncMediaKey()
+        every { runtime.currentStreamUrl } returns "renewed"
+        assertEquals(hinted, runtime.subtitleSyncMediaKey())
+        every { runtime.currentFilenameHint } returns "episode.cut2.mkv"
+        assertNotEquals(hinted, runtime.subtitleSyncMediaKey())
 
         every { runtime.currentVideoHash } returns "abcdef0123456789"
         every { runtime.currentVideoSize } returns 1_000_000L

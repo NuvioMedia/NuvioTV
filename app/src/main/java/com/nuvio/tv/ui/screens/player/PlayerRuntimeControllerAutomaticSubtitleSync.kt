@@ -54,13 +54,17 @@ internal fun PlayerRuntimeController.subtitleSyncMediaKey(): String {
     val hash = currentVideoHash?.lowercase()
     val size = currentVideoSize
     val url = currentStreamUrl
+    val videoId = currentVideoId
     val file = when {
         currentStreamBluray != null || discTitlePlaylists.isNotEmpty() -> "disc:${state.currentDiscTitle}:$url"
         hash != null && hash.matches(Regex("[0-9a-f]{16}")) && hash.any { it != '0' } &&
             size != null && size > 0L -> "video:$hash:$size"
-        else -> torrentSyncKey(state, url) ?: "url:$url"
+        else -> torrentSyncKey(state, url)
+            ?: currentFilenameHint?.trim()?.takeIf { it.isNotEmpty() && !videoId.isNullOrBlank() && !isTorrentStream }
+                ?.let { "file:$it" }
+            ?: "url:$url"
     }
-    return "${currentVideoId ?: contentId}:$currentSeason:$currentEpisode:$file"
+    return "${videoId ?: contentId}:$currentSeason:$currentEpisode:$file"
 }
 
 private fun PlayerRuntimeController.torrentSyncKey(state: PlayerUiState, url: String): String? {

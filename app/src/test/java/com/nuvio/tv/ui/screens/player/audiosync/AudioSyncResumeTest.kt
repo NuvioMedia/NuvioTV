@@ -3,10 +3,18 @@ package com.nuvio.tv.ui.screens.player.audiosync
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Resources
+import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.text.CuesWithTiming
+import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
+import com.nuvio.tv.ui.screens.player.PlayerUiState
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.util.concurrent.ExecutorService
 import kotlin.math.abs
@@ -14,7 +22,10 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AudioSyncResumeTest {
@@ -63,7 +74,7 @@ class AudioSyncResumeTest {
         }
     }
 
-    private inner class Playback {
+    private inner class Playback(var media: String) {
         private val events = ArrayDeque<AudioSyncStatus>()
         private var now = 0L
         private val worker = mockk<ExecutorService>(relaxed = true).also { executor ->
@@ -73,11 +84,18 @@ class AudioSyncResumeTest {
         val controller = AudioSubtitleSyncController(
             context = context,
             manualDelayMs = { 0 },
+            mediaKey = { media },
             onStatus = { events.add(it) },
             requestSwitch = {},
             timeline = timeline,
             aligner = worker,
         )
+
+        fun start(url: String, lines: List<Triple<Long, Long, String>>) {
+            controller.startSession(url, lines.map { (start, end, text) ->
+                CuesWithTiming(listOf(Cue.Builder().setText(text).build()), start * 1000L, (end - start) * 1000L)
+            })
+        }
 
         fun next() = events.removeFirst()
 
@@ -119,18 +137,64 @@ class AudioSyncResumeTest {
         position: Long = 0L,
         check: Playback.() -> Unit,
     ) {
-        val playback = Playback()
+        val playback = Playback(media)
         val controller = playback.controller
         try {
-            controller.onSourceChanged("stream?start=$position", media)
+            controller.onSourceChanged("stream?start=$position")
             controller.onPlaybackPosition(position)
-            controller.startSession(url, lines.map { (start, end, text) ->
-                CuesWithTiming(listOf(Cue.Builder().setText(text).build()), start * 1000L, (end - start) * 1000L)
-            })
+            playback.start(url, lines)
             playback.check()
         } finally {
             controller.release()
         }
+    }
+
+    @Test
+    fun lateVideoHashKeepsTheListenerUntilTheSourceChanges() = runTest {
+        val runtime = mockk<PlayerRuntimeController>(relaxed = true)
+        val player = mockk<ExoPlayer>(relaxed = true)
+        val playbackScope = backgroundScope
+        every { runtime.context } returns context
+        every { runtime.scope } returns playbackScope
+        every { runtime.currentInternalPlayerEngine } returns InternalPlayerEngine.EXOPLAYER
+        every { runtime._exoPlayer } returns player
+        every { player.currentTracks } returns Tracks.EMPTY
+        every { runtime._uiState } returns MutableStateFlow(PlayerUiState())
+        every { runtime.currentHeaders } returns emptyMap()
+        every { runtime.currentStreamUrl } returns "stream"
+        every { runtime.currentStreamBluray } returns null
+        every { runtime.discTitlePlaylists } returns emptyMap()
+        every { runtime.currentVideoHash } returns null
+        mockkObject(AudioSyncFallback.Companion, AudioSyncSettings) {
+            every { AudioSyncFallback.initialize(any()) } returns Unit
+            every { AudioSyncSettings.fallbackEnabled } returns MutableStateFlow(true)
+            try {
+                val listener = assertNotNull(AudioSyncFallback.of(runtime))
+                every { runtime.currentVideoHash } returns "abcdef0123456789"
+                every { runtime.currentVideoSize } returns 1_000_000L
+                assertSame(listener, AudioSyncFallback.of(runtime))
+                every { runtime.currentStreamUrl } returns "another-stream"
+                assertNotSame(listener, assertNotNull(AudioSyncFallback.of(runtime)))
+            } finally {
+                AudioSyncFallback.release(runtime)
+            }
+        }
+    }
+
+    @Test
+    fun nextSessionReadsTheLatestMediaKeyWithoutDiscardingSpeech() {
+        play(media = "url:old") {
+            assertEquals(AudioSyncStatus.Listening, next())
+            controller.stopSession()
+            record(dialogue, 4_000L, 0, 10_000)
+            media = "video:resolved"
+            start("sub", dialogue)
+            assertEquals(AudioSyncStatus.Listening, next())
+            align()
+            assertIs<AudioSyncStatus.Synced>(next())
+        }
+        play(media = "url:old") { assertEquals(AudioSyncStatus.Listening, next()) }
+        play(media = "video:resolved") { assertIs<AudioSyncStatus.Synced>(next()) }
     }
 
     @Test
