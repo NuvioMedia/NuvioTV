@@ -84,7 +84,7 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
 internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
     val appContext = LocalContext.current.applicationContext
     val surfaceSupported by produceState<Boolean?>(null) {
-        value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported(appContext) }
+        value = withContext(Dispatchers.IO) { LaunchAnimationGpu.surfaceSupported(appContext) }
     }
     when (surfaceSupported) {
         true -> SurfaceLaunchAnimation(state, fadingOut, modifier)
@@ -105,6 +105,7 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
 @Composable
 private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val background = colorResource(R.color.splash_background)
     val density = LocalDensity.current
     val spinnerSize = NuvioTheme.spacing.xxxl
@@ -124,11 +125,18 @@ private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boole
             onFirstFrame = { surfaceShowing = true }
         )
     }
-    DisposableEffect(player) {
-        LaunchAnimationGpu.markSurfaceStarted(context.applicationContext)
+    val sessionId = remember(player) { LaunchAnimationGpu.nextSessionId() }
+    var surfaceArmed by remember(player) { mutableStateOf(false) }
+    LaunchedEffect(player, sessionId) {
+        val armed = withContext(Dispatchers.IO) {
+            LaunchAnimationGpu.markSurfaceStarted(appContext, sessionId)
+        }
+        if (armed) surfaceArmed = true
+    }
+    DisposableEffect(player, sessionId) {
         onDispose {
             player.release()
-            LaunchAnimationGpu.markSurfaceFinished(context.applicationContext)
+            LaunchAnimationGpu.scheduleSurfaceFinished(appContext, sessionId)
         }
     }
     LaunchedEffect(player, spinnerBrush) {
@@ -174,7 +182,7 @@ private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boole
                 modifier = Modifier.size(IconSize)
             )
         }
-        if (!surfaceFailed) {
+        if (surfaceArmed && !surfaceFailed) {
             AndroidView(
                 factory = { viewContext ->
                     SurfaceView(viewContext).apply {
@@ -182,6 +190,9 @@ private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boole
                         holder.setFormat(PixelFormat.TRANSLUCENT)
                         holder.addCallback(player)
                     }
+                },
+                onRelease = { view ->
+                    view.holder.removeCallback(player)
                 },
                 modifier = Modifier.fillMaxSize()
             )
