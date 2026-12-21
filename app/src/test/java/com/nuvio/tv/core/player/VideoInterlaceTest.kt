@@ -180,4 +180,25 @@ class VideoInterlaceTest {
         assertEquals(25f, pick(FrameRateUtils.displayRateFor(25f, interlaced = false))!!, 0.01f)
         assertEquals(50f, pick(FrameRateUtils.displayRateFor(25f, interlaced = true))!!, 0.01f)
     }
+
+    @Test
+    fun `a head without a complete video track gives no answer`() {
+        val ebml = el(MatroskaAfrProbe.ID_EBML, byteArrayOf(0x42.toByte(), 0x86.toByte(), 0x81.toByte(), 0x01))
+        val audioOnly = el(MatroskaAfrProbe.ID_TRACKS, el(0xAEL, uintEl(0x83L, 2L) + el(0x86L, "A_AC3".toByteArray())))
+        assertEquals(null, MatroskaAfrProbe.videoInterlaceFromHead(ebml + el(MatroskaAfrProbe.ID_SEGMENT, audioOnly)))
+        assertEquals(null, MatroskaAfrProbe.videoInterlaceFromHead(ebml + el(MatroskaAfrProbe.ID_SEGMENT, byteArrayOf())))
+        assertEquals(false, MatroskaAfrProbe.videoInterlaceFromHead(mkvHead("V_MPEG4/ISO/AVC", avcC(sps(false)), null)))
+        assertEquals(true, MatroskaAfrProbe.videoInterlaceFromHead(mkvHead("V_MPEG4/ISO/AVC", avcC(sps(true)), null)))
+    }
+
+    @Test
+    fun `the track check only acts when the display shows the frame rate`() {
+        assertTrue(FrameRateUtils.isFrameRateNotFieldRate(25f, 25f))
+        assertTrue(FrameRateUtils.isFrameRateNotFieldRate(29.97f, ntsc30))
+        assertFalse(FrameRateUtils.isFrameRateNotFieldRate(50f, 25f))
+        assertFalse(FrameRateUtils.isFrameRateNotFieldRate(59.94f, ntsc30))
+        assertFalse(FrameRateUtils.isFrameRateNotFieldRate(60f, 25f))
+        assertFalse(FrameRateUtils.isFrameRateNotFieldRate(24f, 24f))
+        assertFalse(FrameRateUtils.isFrameRateNotFieldRate(50f, 50f))
+    }
 }

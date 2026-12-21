@@ -497,26 +497,28 @@ internal object MatroskaAfrProbe {
         return bytes.copyOfRange(start.toInt(), end.toInt())
     }
 
+    fun parseVideoInterlaceFromHead(bytes: ByteArray): Boolean = videoInterlaceFromHead(bytes) == true
+
     /**
      * Whether the first video track in a Matroska head is interlaced: from its H.264 or MPEG-2 setup data when
-     * the head carries it, else from FlagInterlaced. False when the head has no complete video TrackEntry.
+     * the head carries it, else from FlagInterlaced. Null when the head has no complete video TrackEntry.
      */
-    fun parseVideoInterlaceFromHead(bytes: ByteArray): Boolean {
-        if (bytes.size < 4) return false
+    fun videoInterlaceFromHead(bytes: ByteArray): Boolean? {
+        if (bytes.size < 4) return null
         val limit = bytes.size.toLong()
-        val ebml = readElement(bytes, 0L) ?: return false
-        if (ebml.id != ID_EBML) return false
-        val ebmlEnd = ebml.endExclusiveOrNull() ?: return false
-        if (ebmlEnd > limit) return false
-        val segment = readElement(bytes, ebmlEnd) ?: return false
-        if (segment.id != ID_SEGMENT) return false
+        val ebml = readElement(bytes, 0L) ?: return null
+        if (ebml.id != ID_EBML) return null
+        val ebmlEnd = ebml.endExclusiveOrNull() ?: return null
+        if (ebmlEnd > limit) return null
+        val segment = readElement(bytes, ebmlEnd) ?: return null
+        if (segment.id != ID_SEGMENT) return null
         val segEnd = (segment.endExclusiveOrNull() ?: limit).coerceAtMost(limit)
 
         var tracks: EbmlElement? = null
         forEachChild(bytes, segment.dataOffset, segEnd) { child ->
             if (child.id == ID_TRACKS) tracks = child
         }
-        val tracksEl = tracks ?: return false
+        val tracksEl = tracks ?: return null
 
         var result: Boolean? = null
         forEachChild(bytes, tracksEl.dataOffset, tracksEl.dataOffset + tracksEl.dataSize) { entry ->
@@ -544,6 +546,6 @@ internal object MatroskaAfrProbe {
                 else -> flagInterlaced == FLAG_INTERLACED_YES
             }
         }
-        return result == true
+        return result
     }
 }

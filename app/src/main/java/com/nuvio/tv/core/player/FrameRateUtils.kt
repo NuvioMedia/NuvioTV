@@ -507,6 +507,10 @@ object FrameRateUtils {
     fun displayRateFor(frameRate: Float, interlaced: Boolean): Float =
         if (interlaced && frameRate in 24.9f..30.1f) frameRate * 2f else frameRate
 
+    /** The display shows the frame rate of an interlaced 25 or 30 fps video instead of its field rate. */
+    fun isFrameRateNotFieldRate(refreshRate: Float, frameRate: Float): Boolean =
+        displayRateFor(frameRate, interlaced = true) != frameRate && matchesTargetRefresh(refreshRate, frameRate)
+
     // Samples come in decode order. With B-frames that is not presentation order, and the newest samples
     // of any read can be ahead of frames that were never read, so sort and leave those out.
     // skipFirst drops the lowest timestamps after sorting, not the first samples decoded.
@@ -1432,13 +1436,17 @@ object FrameRateUtils {
 
     private const val INTERLACE_HEAD_BYTES = 4 * 1024 * 1024
 
-    private fun localFileInterlaced(file: java.io.File): Boolean = runCatching {
+    private fun localFileInterlaced(file: java.io.File): Boolean {
         if (hasEbmlHeader(file)) {
-            val size = minOf(file.length(), INTERLACE_HEAD_BYTES.toLong()).toInt()
-            val head = ByteArray(size)
-            java.io.RandomAccessFile(file, "r").use { it.readFully(head) }
-            MatroskaAfrProbe.parseVideoInterlaceFromHead(head)
-        } else {
+            val fromHead = runCatching {
+                val size = minOf(file.length(), INTERLACE_HEAD_BYTES.toLong()).toInt()
+                val head = ByteArray(size)
+                java.io.RandomAccessFile(file, "r").use { it.readFully(head) }
+                MatroskaAfrProbe.videoInterlaceFromHead(head)
+            }.getOrNull()
+            if (fromHead != null) return fromHead
+        }
+        return runCatching {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(file.absolutePath)
@@ -1448,8 +1456,8 @@ object FrameRateUtils {
             } finally {
                 extractor.release()
             }
-        }
-    }.getOrDefault(false)
+        }.getOrDefault(false)
+    }
 
     private fun mediaFormatInterlaced(format: android.media.MediaFormat): Boolean {
         val mime = format.getString(android.media.MediaFormat.KEY_MIME)
