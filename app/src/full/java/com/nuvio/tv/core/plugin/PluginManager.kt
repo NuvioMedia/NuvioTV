@@ -596,6 +596,27 @@ class PluginManager @Inject constructor(
         dataStore.saveScrapers(currentScrapers.filter { it.repositoryId in validRepoIds })
     }
 
+    private suspend fun pruneScrapersRemovedFromManifest(
+        existingScrapers: MutableList<ScraperInfo>,
+        repoId: String,
+        manifestScraperIds: Set<String>
+    ) {
+        val removed = existingScrapers.filter {
+            it.repositoryId == repoId && it.id !in manifestScraperIds
+        }
+        if (removed.isEmpty()) return
+
+        Log.w(
+            TAG,
+            "Pruning ${removed.size} scraper(s) removed from repository $repoId manifest"
+        )
+        removed.forEach { deleteScraperArtifact(it) }
+        val removedIds = removed.mapTo(HashSet()) { it.id }
+        existingScrapers.removeAll {
+            it.repositoryId == repoId && it.id in removedIds
+        }
+    }
+
     /** Convenience overload for plain URL lists (no type hints) */
     @JvmName("reconcileWithRemoteRepoUrlStrings")
     suspend fun reconcileWithRemoteRepoUrls(
@@ -1129,8 +1150,11 @@ class PluginManager @Inject constructor(
         scraperInfos: List<ScraperManifestInfo>
     ) = withContext(Dispatchers.IO) {
         val baseUrl = manifestUrl.substringBeforeLast("/")
+        val manifestScraperIds = scraperInfos.mapTo(HashSet()) { "$repoId:${it.id}" }
         val existingScrapers = dataStore.scrapers.first().toMutableList()
-        val existingRepoScrapers = existingScrapers.filter { it.repositoryId == repoId }
+        val existingRepoScrapers = existingScrapers.filter {
+            it.repositoryId == repoId && it.id in manifestScraperIds
+        }
         val repoDisabled = existingRepoScrapers.any {
             it.manifestEnabled && !PluginSafety.isVideoEasyScraper(it.id, it.name, it.filename)
         } && existingRepoScrapers.none { it.enabled }
@@ -1224,7 +1248,8 @@ class PluginManager @Inject constructor(
                 Log.e(TAG, "Error downloading scraper ${info.name}: ${e.message}", e)
             }
         }
-        
+
+        pruneScrapersRemovedFromManifest(existingScrapers, repoId, manifestScraperIds)
         dataStore.saveScrapers(existingScrapers)
     }
 
