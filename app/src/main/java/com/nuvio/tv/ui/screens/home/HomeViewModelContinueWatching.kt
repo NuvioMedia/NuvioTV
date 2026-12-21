@@ -1401,11 +1401,19 @@ internal fun shouldTreatAsActiveInProgressForNextUpSuppression(
     nextUpFromFurthestEpisode: Boolean
 ): Boolean {
     if (!shouldTreatAsInProgressForContinueWatching(progress)) return false
+    return !isInProgressSupersededByNewerCompletion(progress, completedSeeds, nextUpFromFurthestEpisode)
+}
+
+internal fun isInProgressSupersededByNewerCompletion(
+    progress: WatchProgress,
+    completedSeeds: List<CompletedEpisodeSeed>,
+    nextUpFromFurthestEpisode: Boolean
+): Boolean {
     val newerSeeds = completedSeeds.filter { seed -> seed.completedAt > progress.lastWatched }
-    if (!nextUpFromFurthestEpisode) return newerSeeds.isEmpty()
-    val progressSeason = progress.season ?: return true
-    val progressEpisode = progress.episode ?: return true
-    return newerSeeds.none { seed ->
+    if (!nextUpFromFurthestEpisode) return newerSeeds.isNotEmpty()
+    val progressSeason = progress.season ?: return false
+    val progressEpisode = progress.episode ?: return false
+    return newerSeeds.any { seed ->
         seed.season > progressSeason ||
             (seed.season == progressSeason && seed.episode >= progressEpisode)
     }
