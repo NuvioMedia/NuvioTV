@@ -696,6 +696,13 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
             }
             player.setSeekParameters(seekParameters)
             player.seekTo(positionMs)
+            // SeekParameters is persistent player state. Restore the default so the raw
+            // player.seekTo() calls (audio track change nudge, error recovery, resume,
+            // stall watchdog) don't inherit this seek's mode: a stale NEXT_SYNC turns the
+            // 1 ms nudge after an audio track change into a jump to the next keyframe.
+            // ExoPlayer handles set/seek/reset in order on the playback thread, so the
+            // seek above still uses [seekParameters].
+            player.setSeekParameters(SeekParameters.DEFAULT)
         }
     }
 }
