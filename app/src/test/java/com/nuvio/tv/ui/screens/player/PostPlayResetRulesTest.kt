@@ -53,6 +53,27 @@ class PostPlayResetRulesTest {
     }
 
     @Test
+    fun `a card waiting for playback end still allows autoplay at natural end`() {
+        val state = PlayerUiState(
+            nextEpisode = nextInfo,
+            postPlayMode = PostPlayMode.AutoPlay(nextInfo, waitForPlaybackEnd = true)
+        )
+
+        assertTrue(shouldAutoPlayAtNaturalEnd(state, autoPlayEnabled = true, hasNextEpisodeVideo = true))
+        assertFalse(shouldAutoPlayAtNaturalEnd(state, autoPlayEnabled = false, hasNextEpisodeVideo = true))
+    }
+
+    @Test
+    fun `a search started from a waiting card is not started again at natural end`() {
+        val state = PlayerUiState(
+            nextEpisode = nextInfo,
+            postPlayMode = PostPlayMode.AutoPlay(nextInfo, searching = true, waitForPlaybackEnd = true)
+        )
+
+        assertFalse(shouldAutoPlayAtNaturalEnd(state, autoPlayEnabled = true, hasNextEpisodeVideo = true))
+    }
+
+    @Test
     fun `ended playback resets when no post play flow is active`() {
         assertTrue(
             shouldResetPostPlayStateAfterPlaybackEnded(
