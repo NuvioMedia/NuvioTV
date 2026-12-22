@@ -667,7 +667,13 @@ open class MainActivity : ComponentActivity() {
                         landscapePosterMode = landscapePosterMode,
                         alwaysBackdropWithLogo = alwaysBackdropWithLogo
                     )
-                }
+                }.restoreBeforeProfileSetup(
+                    profileId = activeProfileId,
+                    authState = authManager.authState,
+                    hasChosenLayout = layoutPreferenceDataStore.hasChosenLayout,
+                    mode = experienceModeDataStore.mode,
+                    restore = startupSyncService::restoreProfileSettings
+                )
             }
             val mainUiPrefs by key(activeProfileId, startupSession) {
                 mainUiPrefsFlow.collectAsState(initial = MainUiPrefs(hasChosenLayout = null))

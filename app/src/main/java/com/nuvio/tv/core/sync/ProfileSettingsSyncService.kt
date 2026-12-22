@@ -23,6 +23,7 @@ import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSetupCopyResult
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSettingsBlob
+import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.repository.MetaRepository
 import io.github.jan.supabase.postgrest.Postgrest
@@ -30,8 +31,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -65,6 +69,7 @@ private const val TAG = "ProfileSettingsSyncService"
 private const val SETTINGS_PUSH_DEBOUNCE_MS = 1500L
 private const val FOREGROUND_PULL_DELAY_MS = 2500L
 private const val FOREGROUND_PULL_MIN_INTERVAL_MS = 60_000L
+private const val STARTUP_SETTINGS_REUSE_MS = 5_000L
 private const val SETTINGS_SYNC_PLATFORM = "tv"
 private const val PLAYER_SETTINGS_FEATURE = "player_settings"
 
@@ -191,6 +196,7 @@ class ProfileSettingsSyncService @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+    private var lastStartupPull = SurfacePullFreshness()
 
     @Volatile
     private var applyingRemoteBlob: Boolean = false
@@ -246,35 +252,72 @@ class ProfileSettingsSyncService @Inject constructor(
         }
     }
 
-    suspend fun pullCurrentProfileFromRemote(): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun pullCurrentProfileFromRemote(): Result<Boolean> = pullSettings(null)
+
+    internal suspend fun pullStartupSettings(userId: String, profileId: Int): Result<Boolean> =
+        pullSettings("${userId}_p$profileId")
+
+    private suspend fun pullSettings(startupKey: String?): Result<Boolean> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
                 val profileId = profileManager.activeProfileId.value
-                val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId)
-                val blob = pullProfileFromRemote(profileId)
-                lastForegroundPullAtMs = SystemClock.elapsedRealtime()
-                if (blob == null) {
-                    Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
-                    return@withLock Result.success(inheritedPluginSettingsApplied)
+                if (startupKey != null) {
+                    val account = authManager.authState.value as? AuthState.FullAccount
+                    if (account == null || startupKey != "${account.userId}_p$profileId") {
+                        return@withLock Result.success(false)
+                    }
+                    // A missing local setup can request settings before the broader startup pull.
+                    // Reuse that result only for the same account and profile during startup.
+                    val recent = lastStartupPull.isRecent(
+                        startupKey, SystemClock.elapsedRealtime(), STARTUP_SETTINGS_REUSE_MS
+                    )
+                    if (profileId != 1 && recent) return@withLock Result.success(false)
                 }
-
-                val featuresJson = blob["features"]?.jsonObject
-                    ?: return@withLock Result.success(inheritedPluginSettingsApplied)
-                val remoteSignature = buildSettingsSignature(featuresJson)
-                val localSignature = buildSettingsSignature(profileId)
-                if (remoteSignature == localSignature) {
-                    Log.d(TAG, "Remote profile settings already match local for profile $profileId")
-                    return@withLock Result.success(inheritedPluginSettingsApplied)
+                val applied = pullLocked(profileId, startupKey)
+                if (startupKey != null) {
+                    lastStartupPull = SurfacePullFreshness(startupKey, SystemClock.elapsedRealtime())
                 }
-
-                applySettingsBlob(profileId, featuresJson, remoteSignature)
-                Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
-                Result.success(true)
+                Result.success(applied)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to pull profile settings blob", e)
                 Result.failure(e)
             }
         }
+    }
+
+    private suspend fun pullLocked(profileId: Int, startupKey: String?): Boolean {
+        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId)
+        val blob = pullProfileFromRemote(profileId)
+        lastForegroundPullAtMs = SystemClock.elapsedRealtime()
+        if (blob == null) {
+            Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
+            return inheritedPluginSettingsApplied
+        }
+
+        val featuresJson = blob["features"]?.jsonObject
+            ?: return inheritedPluginSettingsApplied
+        val remoteSignature = buildSettingsSignature(featuresJson)
+        val localSignature = buildSettingsSignature(profileId)
+        if (remoteSignature == localSignature) {
+            Log.d(TAG, "Remote profile settings already match local for profile $profileId")
+            return inheritedPluginSettingsApplied
+        }
+
+        if (startupKey == null) {
+            applySettingsBlob(profileId, featuresJson, remoteSignature)
+        } else {
+            currentCoroutineContext().ensureActive()
+            val account = authManager.authState.value as? AuthState.FullAccount
+            check(account != null && startupKey == "${account.userId}_p${profileManager.activeProfileId.value}") {
+                "Profile changed during settings restore"
+            }
+            // Once local writes start, a setup timeout must not split layout and mode across versions.
+            withContext(NonCancellable) { applySettingsBlob(profileId, featuresJson, remoteSignature) }
+        }
+        Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
+        return true
     }
 
     suspend fun copyProfileSetup(

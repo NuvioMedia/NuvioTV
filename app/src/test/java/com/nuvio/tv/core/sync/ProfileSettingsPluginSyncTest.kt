@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.sync
 
+import android.os.SystemClock
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,7 @@ import com.nuvio.tv.data.local.AmbientModeDataStore
 import com.nuvio.tv.data.local.PluginDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.AmbientModeSettings
+import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.UserProfile
 import com.squareup.moshi.Moshi
 import io.github.jan.supabase.postgrest.Postgrest
@@ -311,6 +313,42 @@ class ProfileSettingsPluginSyncTest {
         assertTrue(harness.remote[2] == null)
     }
 
+    @Test
+    fun `secondary setup restores the saved mode once without uploading defaults`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2, authenticated = true)
+        val saved = buildJsonObject {
+            put("features", buildJsonObject {
+                put("experience_settings", buildJsonObject { put("mode", encodedString("ADVANCED")) })
+                put("layout_settings", buildJsonObject { put("has_chosen_layout", encodedBoolean(true)) })
+            })
+        }
+        harness.remote[2] = saved
+        runCurrent()
+        mockkStatic(SystemClock::class)
+        try {
+            every { SystemClock.elapsedRealtime() } returns 10_000L
+            assertTrue(harness.service.pullStartupSettings("user", 2).getOrThrow())
+            assertFalse(harness.service.pullStartupSettings("user", 2).getOrThrow())
+        } finally {
+            unmockkStatic(SystemClock::class)
+        }
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(listOf(2), harness.pulls)
+        assertEquals("ADVANCED", harness.store(2, "experience_settings").data.first()[stringPreferencesKey("mode")])
+        assertEquals(true, harness.store(2, "layout_settings").data.first()[booleanPreferencesKey("has_chosen_layout")])
+        assertTrue(harness.pushes.isEmpty())
+        assertEquals(saved, harness.remote[2])
+    }
+
+    @Test
+    fun `stale startup requests cannot restore a different account or profile`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2, authenticated = true)
+        harness.service.pullStartupSettings("previous", 2).getOrThrow()
+        harness.service.pullStartupSettings("user", 1).getOrThrow()
+        assertTrue(harness.pulls.isEmpty())
+    }
+
     private fun harness(profileId: Int = 1, authenticated: Boolean = false): Harness {
         val stores = mutableMapOf<Pair<Int, String>, TestPreferencesStore>()
         val factory = mockk<ProfileDataStoreFactory>()
@@ -330,6 +368,9 @@ class ProfileSettingsPluginSyncTest {
         every { profileManager.activeProfile } answers { profiles.value.first { it.id == activeProfileId.value } }
         val authManager = mockk<AuthManager>(relaxed = true)
         every { authManager.isAuthenticated } returns authenticated
+        every { authManager.authState } returns MutableStateFlow(
+            if (authenticated) AuthState.FullAccount("user", "test@example.org") else AuthState.SignedOut
+        )
         val identity = mockk<SyncClientIdentity>()
         every { identity.currentClientId() } returns "nuvio-tv-plugin-sync-test"
         val remote = mutableMapOf<Int, JsonObject>()

@@ -111,9 +111,11 @@ class ProfileManager internal constructor(
     fun isProfileDeleted(profileId: Int): Boolean = factory.isProfileDeleted(profileId)
 
     suspend fun setActiveProfile(id: Int) {
-        val exists = profiles.value.any { it.id == id }
-        if (exists) {
+        profileListMutex.withLock {
+            check(profileDataStore.profilesList.first().any { it.id == id }) { "Profile no longer exists" }
             profileDataStore.setActiveProfile(id)
+            // Selection callbacks immediately use this StateFlow to schedule the profile pull.
+            activeProfileId.first { it == id }
         }
     }
 
