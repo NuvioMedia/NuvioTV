@@ -1,9 +1,11 @@
 package com.nuvio.tv.ui.components
 
 import android.graphics.PixelFormat
+import android.os.Build
 import android.view.SurfaceView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseInOut
@@ -87,7 +89,11 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
         value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported(appContext) }
     }
     when (surfaceSupported) {
-        true -> SurfaceLaunchAnimation(state, fadingOut, modifier)
+        true -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            SurfaceLaunchAnimation(state, fadingOut, modifier)
+        } else {
+            WindowLaunchAnimation(state, modifier)
+        }
         false -> WindowLaunchAnimation(state, modifier)
         null -> Box(
             modifier = modifier.fillMaxSize().background(colorResource(R.color.splash_background)),
@@ -102,6 +108,7 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier) {
     val context = LocalContext.current
@@ -276,6 +283,7 @@ private fun WindowLaunchAnimation(state: LaunchAnimationState, modifier: Modifie
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.Q)
 private fun LaunchAnimationPlayer.setSpinnerBrush(brush: Brush, sizePx: Float) = when (brush) {
     is ShaderBrush -> setSpinnerPaint(brush.createShader(Size(sizePx, sizePx)), 0)
     is SolidColor -> setSpinnerPaint(null, brush.value.toArgb())

@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -7,6 +9,8 @@ import android.opengl.EGLContext
 import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 
 internal object LaunchAnimationGpu {
@@ -14,8 +18,12 @@ internal object LaunchAnimationGpu {
     private const val TAG = "LaunchAnimationGpu"
     private const val PREFERENCES = "launch_animation"
     private const val KEY_SURFACE_STARTED = "surface_started"
-    private const val KEY_SURFACE_DISABLED = "surface_disabled"
+    private const val KEY_SURFACE_CRASHED = "surface_crashed"
+    private const val SIGKILL = 9
+    private const val FINISH_DELAY_MS = 1_500L
     private val UtgardRenderer = Regex("""Mali-[234]\d0""", RegexOption.IGNORE_CASE)
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private var pendingFinish: Runnable? = null
 
     @Volatile
     private var surfaceSupported: Boolean? = null
@@ -23,10 +31,11 @@ internal object LaunchAnimationGpu {
     fun surfaceSupported(context: Context): Boolean = surfaceSupported ?: run {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         if (preferences.getBoolean(KEY_SURFACE_STARTED, false)) {
-            preferences.edit().putBoolean(KEY_SURFACE_DISABLED, true).putBoolean(KEY_SURFACE_STARTED, false).apply()
+            val crashed = lastExitWasNativeCrash(context)
+            preferences.edit().putBoolean(KEY_SURFACE_CRASHED, crashed).putBoolean(KEY_SURFACE_STARTED, false).apply()
         }
-        val supported = if (preferences.getBoolean(KEY_SURFACE_DISABLED, false)) {
-            Log.i(TAG, "surface=false after an unfinished surface splash")
+        val supported = if (preferences.getBoolean(KEY_SURFACE_CRASHED, false)) {
+            Log.i(TAG, "surface=false after a crash during the surface splash")
             false
         } else if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
             Log.i(TAG, "sdk=${Build.VERSION.SDK_INT} surface=false")
@@ -42,12 +51,31 @@ internal object LaunchAnimationGpu {
     }
 
     fun markSurfaceStarted(context: Context) {
+        pendingFinish?.let(mainHandler::removeCallbacks)
+        pendingFinish = null
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SURFACE_STARTED, true).apply()
     }
 
     fun markSurfaceFinished(context: Context) {
-        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SURFACE_STARTED, false).apply()
+        val finish = Runnable {
+            pendingFinish = null
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_SURFACE_STARTED, false).apply()
+        }
+        pendingFinish = finish
+        mainHandler.postDelayed(finish, FINISH_DELAY_MS)
     }
+
+    private fun lastExitWasNativeCrash(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return true
+        val exit = runCatching { manager.getHistoricalProcessExitReasons(null, 0, 1) }.getOrNull()?.firstOrNull() ?: return true
+        Log.i(TAG, "unfinished surface splash, exit reason=${exit.reason} status=${exit.status}")
+        return isNativeCrash(exit.reason, exit.status)
+    }
+
+    internal fun isNativeCrash(reason: Int, status: Int): Boolean =
+        reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+            (reason == ApplicationExitInfo.REASON_SIGNALED && status != SIGKILL)
 
     private fun renderer(): String? {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
