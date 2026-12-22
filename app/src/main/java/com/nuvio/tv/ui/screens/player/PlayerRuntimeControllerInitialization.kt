@@ -1286,6 +1286,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             shouldTreatAsNaturalPlaybackCompletion(
                                 hasRenderedFirstFrame = hasRenderedFirstFrame,
                                 hasFatalError = !_uiState.value.error.isNullOrBlank(),
+                                positionMs = currentPosition,
                                 durationMs = playerDuration.coerceAtLeast(0L).let { d ->
                                     maxOf(d, lastKnownDuration)
                                 }

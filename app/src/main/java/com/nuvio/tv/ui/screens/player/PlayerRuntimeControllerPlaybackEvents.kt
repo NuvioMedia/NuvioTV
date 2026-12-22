@@ -344,13 +344,22 @@ internal fun shouldResetPostPlayStateAfterPlaybackEnded(
 internal fun shouldTreatAsNaturalPlaybackCompletion(
     hasRenderedFirstFrame: Boolean,
     hasFatalError: Boolean,
+    positionMs: Long,
     durationMs: Long
 ): Boolean {
     if (hasFatalError) return false
     if (!hasRenderedFirstFrame) return false
     if (isShortPlaceholderDuration(durationMs)) return false
-    return true
+    return hasReachedPlaybackEnd(positionMs, durationMs)
 }
+
+/**
+ * Whether the position is where a viewing ends. A player also reports its end when the stream dies
+ * mid-way (an expired link, a server that stops answering), and that only interrupts the viewing.
+ * An unknown duration is left to the normal path.
+ */
+internal fun hasReachedPlaybackEnd(positionMs: Long, durationMs: Long): Boolean =
+    durationMs <= 0L || positionMs * 100.0 / durationMs >= TRACKING_COMPLETION_BAR_PERCENT
 
 /** Streams shorter than ~2:01 are treated as error/placeholder clips, not real episodes. */
 internal fun isShortPlaceholderDuration(duration: Long): Boolean = duration in 1..120_999L
@@ -445,16 +454,18 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val eofNow = view.isEofReached()
                     if (!eofNow) mpvEofSeenClear = true
                     val mpvEofReached = mpvEofSeenClear && eofNow
-                    val naturalEnded = !view.isLiveStreamNow() && (nearEnd || mpvEofReached) && shouldTreatAsNaturalPlaybackCompletion(
+                    val ended = !view.isLiveStreamNow() && (nearEnd || mpvEofReached)
+                    val naturalEnded = ended && shouldTreatAsNaturalPlaybackCompletion(
                         hasRenderedFirstFrame = firstFrameReady,
                         hasFatalError = !_uiState.value.error.isNullOrBlank(),
+                        positionMs = pos,
                         durationMs = effectiveDuration
                     )
                     val wasEnded = _uiState.value.playbackEnded
                     _uiState.update { state ->
                         state.copy(
                             isPlaying = playingNow,
-                            isBuffering = if (naturalEnded) false else (!firstFrameReady || cacheBuffering),
+                            isBuffering = if (naturalEnded) false else (!firstFrameReady || (cacheBuffering && !eofNow)),
                             showLoadingOverlay = if (state.loadingOverlayEnabled) !firstFrameReady else false,
                             // Snap the loading-logo fill to 100% once playback is
                             // ready so the logo finishes filling on dismissal.
@@ -480,6 +491,8 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         // Short placeholders never set naturalEnded, so they cannot mark
                         // watched or auto-advance (see #2819).
                         handleNaturalPlaybackEnded()
+                    } else if (ended && firstFrameReady && !hasReachedPlaybackEnd(pos, effectiveDuration)) {
+                        handleMpvPlaybackInterrupted()
                     }
                 }
                 reportServerPlayback()
@@ -625,6 +638,7 @@ internal fun PlayerRuntimeController.checkExoPlaybackOverrun(
     val naturalEnded = shouldTreatAsNaturalPlaybackCompletion(
         hasRenderedFirstFrame = hasRenderedFirstFrame,
         hasFatalError = !_uiState.value.error.isNullOrBlank(),
+        positionMs = positionMs,
         durationMs = maxOf(durationMs, lastKnownDuration)
     )
     if (!naturalEnded) return
@@ -918,8 +932,8 @@ private fun PlayerRuntimeController.isShortPlaceholderStream(): Boolean {
 /**
  * Handles a natural end-of-playback event for ExoPlayer / MPV.
  *
- * Short debrid placeholders and fatal-error states must not mark the episode
- * watched or trigger auto-play next.
+ * Short debrid placeholders, fatal-error states and streams that died before
+ * their end must not mark the episode watched or trigger auto-play next.
  */
 internal fun PlayerRuntimeController.handleNaturalPlaybackEnded() {
     if (returnToFeatureAfterExtraEnded()) return
@@ -929,6 +943,7 @@ internal fun PlayerRuntimeController.handleNaturalPlaybackEnded() {
     if (!shouldTreatAsNaturalPlaybackCompletion(
             hasRenderedFirstFrame = hasRenderedFirstFrame,
             hasFatalError = hasFatalError,
+            positionMs = position,
             durationMs = duration
         )
     ) {
@@ -952,6 +967,21 @@ internal fun PlayerRuntimeController.handleNaturalPlaybackEnded() {
         saveWatchProgress(naturalEnd = true)
     }
     resetPostPlayStateAfterPlaybackEnded()
+}
+
+/**
+ * mpv reports EOF, paused on the last frame it has, when reading the stream fails for good. The
+ * playback stops there: the trackers and the saved progress get the real position.
+ */
+internal fun PlayerRuntimeController.handleMpvPlaybackInterrupted() {
+    // Report it once: this EOF counts again only after mpv has cleared it.
+    mpvEofSeenClear = false
+    Log.i(
+        PlayerRuntimeController.TAG,
+        "MPV EOF before the end: positionMs=${currentPlaybackPositionMs()} durationMs=${currentPlaybackDurationMs()}"
+    )
+    emitStopScrobbleForCurrentProgress()
+    saveWatchProgress()
 }
 
 /**
