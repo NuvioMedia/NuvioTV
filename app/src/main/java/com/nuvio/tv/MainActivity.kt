@@ -66,11 +66,13 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
@@ -109,6 +111,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.nuvio.tv.ui.screens.ambient.AmbientIdleController
 import com.nuvio.tv.ui.screens.ambient.AmbientModeHost
 import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
+import com.nuvio.tv.ui.components.LaunchAnimation
+import com.nuvio.tv.ui.components.LaunchAnimationState
 import com.nuvio.tv.ui.components.LocalStartupLoadingState
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.StartupLoadingState
@@ -120,7 +124,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.res.use
 import androidx.core.os.ConfigurationCompat
+import androidx.core.splashscreen.R as SplashR
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
@@ -370,6 +376,7 @@ open class MainActivity : ComponentActivity() {
 
     /** True until the first onResume after onCreate completes. */
     private var isFirstResumeAfterCreate = false
+    private var launchAnimation: LaunchAnimationState? = null
 
     @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
     override fun attachBaseContext(newBase: Context) {
@@ -391,7 +398,12 @@ open class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val (animationRes, iconRes) = theme.obtainStyledAttributes(
+            intArrayOf(R.attr.launchAnimation, SplashR.attr.windowSplashScreenAnimatedIcon)
+        ).use {
+            it.getResourceId(0, 0) to it.getResourceId(1, R.drawable.ic_splash_logo)
+        }
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
@@ -412,6 +424,12 @@ open class MainActivity : ComponentActivity() {
             intentFlags = intent?.flags ?: 0
         )
         val launchContentId = intent?.getStringExtra("contentId")?.takeIf { isFreshLaunch }
+        if (isFreshLaunch && launchContentId == null && animationRes != 0 &&
+            intent?.action != Intent.ACTION_VIEW && intent?.data == null
+        ) {
+            launchAnimation = LaunchAnimationState(animationRes, iconRes)
+            splashScreen.setOnExitAnimationListener { it.remove() }
+        }
         val launchContentType = intent?.getStringExtra("contentType")
         val launchMode = intent?.getStringExtra("launchMode")
         val launchVideoId = intent?.getStringExtra("videoId")
@@ -459,6 +477,11 @@ open class MainActivity : ComponentActivity() {
 
             val activeProfileId by profileManager.activeProfileId.collectAsState()
             val startupSplashEnabled by profileManager.startupSplashEnabled.collectAsState()
+            val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+            val intro = launchAnimation?.takeIf { startupSplashEnabled && motionScale?.scaleFactor != 0f }
+            LaunchedEffect(intro) {
+                if (intro == null) launchAnimation?.playing = false
+            }
             val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
             var postStartupReady by remember { mutableStateOf(false) }
             LaunchedEffect(startupLoadingState.complete) {
@@ -796,7 +819,9 @@ open class MainActivity : ComponentActivity() {
                 ) {
                     // Wrap everything in a Box. This prevents any black flash between
                     // profile selection and the home content
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().onPreviewKeyEvent {
+                        intro?.playing == true && it.key != Key.Back
+                    }) {
 
                     var startupDestination = StartupDestination.Loading
                     val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
@@ -1397,7 +1422,8 @@ open class MainActivity : ComponentActivity() {
                         destination = startupDestination
                     )
                     StartupSplashOverlay(
-                        showSplash = showSplash,
+                        showSplash = showSplash || intro?.playing == true,
+                        intro = intro,
                         startupDestination = startupDestination,
                         splashBackground = splashBackground,
                         onSplashHidden = {
@@ -1421,6 +1447,11 @@ open class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        launchAnimation?.windowEntered?.complete(Unit)
     }
 
     private fun runForegroundResumeSync() {
@@ -1595,6 +1626,14 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in sidebarRoutes
+    val legacySidebarPresence by animateFloatAsState(
+        targetValue = if (showSidebar) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (showSidebar) NuvioMotion.tokens.durations.medium else 520,
+            easing = FastOutSlowInEasing
+        ),
+        label = "legacySidebarPresence"
+    )
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1664,12 +1703,16 @@ private fun LegacySidebarScaffold(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = { drawerValue ->
-            if (showSidebar) {
+            if (showSidebar || legacySidebarPresence > 0.01f) {
                 val drawerWidth = if (drawerValue == DrawerValue.Open) openDrawerWidth else closedDrawerWidth
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
+                        .graphicsLayer {
+                            alpha = legacySidebarPresence
+                            translationX = -(1f - legacySidebarPresence) * 80.dp.toPx()
+                        }
                         .background(NuvioTheme.colors.Background)
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
@@ -2041,7 +2084,7 @@ private fun ModernSidebarScaffold(
     var pendingContentFocusTransfer by remember { mutableStateOf(false) }
     var pendingSidebarFocusRequest by remember { mutableStateOf(false) }
     var sidebarHasFocus by remember { mutableStateOf(false) }
-    var focusedDrawerIndex by remember { mutableStateOf(-1) }
+    val focusedDrawerIndexState = remember { mutableIntStateOf(-1) }
     var isFloatingPillIconOnly by remember { mutableStateOf(false) }
     val pillExpandRequestCountState = remember { mutableIntStateOf(0) }
     val keepFloatingPillExpanded = false
@@ -2124,7 +2167,17 @@ private fun ModernSidebarScaffold(
     val animationEasing = if (sidebarVisible) FastOutSlowInEasing else FastOutLinearInEasing
 
     val sidebarSlideX = NuvioTheme.spacing.none
-    val sidebarSurfaceAlpha by animateFloatAsState(
+    // Slides the sidebar/pill in and out when moving between root and non-root routes.
+    val sidebarPresenceState = animateFloatAsState(
+        targetValue = if (showSidebar) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (showSidebar) NuvioMotion.tokens.durations.medium else 520,
+            easing = FastOutSlowInEasing
+        ),
+        label = "sidebarPresence"
+    )
+    val sidebarHasPresence by remember { derivedStateOf { sidebarPresenceState.value > 0.01f } }
+    val sidebarSurfaceAlphaState = animateFloatAsState(
         targetValue = if (isSidebarExpanded) 1f else 0f,
         animationSpec = tween(durationMillis = if (isSidebarExpanded) 280 else 200, easing = animationEasing),
         label = "sidebarSurfaceAlpha"
@@ -2137,7 +2190,7 @@ private fun ModernSidebarScaffold(
     // Labels and icons are always at full size — the panel is rendered
     // complete and the open/close animation is purely graphicsLayer.
     val sidebarLabelAlpha = 1f
-    val sidebarExpandProgress by sidebarTransition.animateFloat(
+    val sidebarExpandProgressState = sidebarTransition.animateFloat(
         transitionSpec = {
             if (targetState) {
                 tween(durationMillis = NuvioMotion.tokens.durations.sidebarPanelIn, easing = FastOutSlowInEasing)
@@ -2151,9 +2204,9 @@ private fun ModernSidebarScaffold(
     }
 
     // derivedStateOf prevents per-frame recomposition — only triggers when the boolean crosses the threshold
-    val sidebarBlocksContentKeys by remember { derivedStateOf { sidebarExpandProgress > 0.2f } }
-    val sidebarShowExpandedPanel by remember { derivedStateOf { sidebarExpandProgress > 0.01f } }
-    val sidebarShowCollapsedPill by remember { derivedStateOf { sidebarExpandProgress < 0.98f } }
+    val sidebarBlocksContentKeys by remember { derivedStateOf { sidebarExpandProgressState.value > 0.2f } }
+    val sidebarShowExpandedPanel by remember { derivedStateOf { sidebarExpandProgressState.value > 0.01f } }
+    val sidebarShowCollapsedPill by remember { derivedStateOf { sidebarExpandProgressState.value < 0.98f } }
 
     val sidebarIconScale = 1f
     val sidebarBloomScale = 1f
@@ -2294,18 +2347,20 @@ private fun ModernSidebarScaffold(
             }
         }
 
-        if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) {
-            val panelShape = RoundedCornerShape(sidebarTokens.panelRadius)
+        if ((showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) || sidebarHasPresence) {
+            val panelShape = remember(sidebarTokens.panelRadius) {
+                RoundedCornerShape(sidebarTokens.panelRadius)
+            }
             val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel
 
-            Box(
+            if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .width(openSidebarWidth)
                     .padding(start = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.lg, bottom = NuvioTheme.spacing.md, end = NuvioTheme.spacing.sm)
                     .graphicsLayer {
-                        val progress = sidebarExpandProgress
-                        alpha = sidebarSurfaceAlpha
+                        val progress = sidebarExpandProgressState.value
+                        alpha = sidebarSurfaceAlphaState.value
                         val s = 0.92f + 0.08f * progress
                         scaleX = s
                         scaleY = s
@@ -2317,6 +2372,7 @@ private fun ModernSidebarScaffold(
                         if (!isSidebarExpanded || keyEvent.type != KeyEventType.KeyDown) {
                             return@onPreviewKeyEvent false
                         }
+                        val focusedDrawerIndex = focusedDrawerIndexState.intValue
                         when (keyEvent.key) {
                             Key.DirectionUp -> {
                                 if (focusedDrawerIndex == sidebarTopBoundaryIndex) {
@@ -2369,12 +2425,12 @@ private fun ModernSidebarScaffold(
                         keepSidebarFocusDuringCollapse = keepSidebarFocusDuringCollapse,
                         sidebarLabelAlpha = sidebarLabelAlpha,
                         sidebarIconScale = sidebarIconScale,
-                        sidebarExpandProgress = sidebarExpandProgress,
+                        sidebarExpandProgressState = sidebarExpandProgressState,
                         blurEnabled = modernSidebarBlurEnabled,
                         sidebarHazeState = sidebarHazeState,
                         panelShape = panelShape,
                         drawerItemFocusRequesters = drawerItemFocusRequesters,
-                        onDrawerItemFocused = { focusedDrawerIndex = it },
+                        onDrawerItemFocused = { focusedDrawerIndexState.intValue = it },
                         onDrawerItemClick = { targetRoute ->
                             keyboardController?.hide()
                             val transferContentFocus = navigateToDrawerRoute(
@@ -2418,8 +2474,10 @@ private fun ModernSidebarScaffold(
                             )
                         }
                         .graphicsLayer {
-                            val progress = sidebarExpandProgress
-                            alpha = 1f - progress
+                            val progress = sidebarExpandProgressState.value
+                            val presence = sidebarPresenceState.value
+                            alpha = (1f - progress) * presence
+                            translationX = -(1f - presence) * 80.dp.toPx()
                             val s = 0.9f + (0.1f * (1f - progress))
                             scaleX = s
                             scaleY = s
@@ -2686,6 +2744,7 @@ internal fun StartupSplashOverlay(
     showSplash: Boolean,
     startupDestination: StartupDestination,
     splashBackground: SplashBackground,
+    intro: LaunchAnimationState? = null,
     onSplashHidden: () -> Unit
 ) {
     val animatedSplashAlpha = animateFloatAsState(
@@ -2702,15 +2761,21 @@ internal fun StartupSplashOverlay(
         }
     }
     if (splashVisible) {
+        val modifier = Modifier.graphicsLayer {
+            alpha = if (showSplash) 1f else animatedSplashAlpha.value
+        }
+        val initialLaunch = remember { intro?.playing == true }
+        if (initialLaunch && intro != null) {
+            LaunchAnimation(intro, fadingOut = !showSplash, modifier = modifier)
+            return
+        }
         com.nuvio.tv.ui.components.StartupSplashScreen(
             profileColorHex = splashBackground.profileColorHex,
             profileBackgroundUrl = splashBackground.backgroundUrl,
             backgroundCacheKey = splashBackground.backgroundCacheKey,
             skipGradient = splashBackground.skipGradient,
             brandWordmarkRes = splashBackground.brandWordmarkRes,
-            modifier = Modifier.graphicsLayer {
-                alpha = if (showSplash) 1f else animatedSplashAlpha.value
-            }
+            modifier = modifier
         )
     }
 }

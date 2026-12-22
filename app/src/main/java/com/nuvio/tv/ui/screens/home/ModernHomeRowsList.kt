@@ -28,9 +28,14 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
@@ -274,6 +279,7 @@ internal fun ModernHomeRowsList(
         targetOffset = sharedPlaceholderShimmerOffsetState
     )
     val lastRapidNavRowKeyRef = remember { arrayOfNulls<String>(1) }
+    val rowFadeDistancePx = with(LocalDensity.current) { 160.dp.toPx() }
 
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalRowBringIntoViewSpec,
@@ -289,7 +295,11 @@ internal fun ModernHomeRowsList(
                 .padding(bottom = catalogBottomPadding)
                 .clipToBounds()
                 .focusRequester(contentFocusRequester)
-                .focusRestorer { focusRestorerRequester() }
+                .focusProperties {
+                    onEnter = {
+                        focusRestorerRequester().takeIf { it != FocusRequester.Default }?.requestFocus()
+                    }
+                }
                 .onPreviewKeyEvent { event ->
                     val firstRowKey = carouselRows.list.firstOrNull()?.key
                     val lastRowKey = carouselRows.list.lastOrNull()?.key
@@ -434,63 +444,74 @@ internal fun ModernHomeRowsList(
                         }
                     }
                 }
-                ModernRowSection(
-                    row = row,
-                    isActiveRow = isActiveRowLambda,
-                    rowFocusRequester = rowFocusRequesters.getOrPut(row.key) { FocusRequester() },
-                    rowTitleBottom = MODERN_ROW_TITLE_BOTTOM_SPACING,
-                    defaultBringIntoViewSpec = defaultBringIntoViewSpec,
-                    focusStateCatalogRowScrollIndex = focusState.catalogRowScrollStates[row.key] ?: 0,
-                    focusStateCatalogRowScrollAnchor = focusState.catalogRowScrollAnchors[row.key],
-                    focusedItemByRow = focusedItemByRow,
-                    rowListStates = rowListStates,
-                    loadMoreRequestedTotals = loadMoreRequestedTotals,
-                    pendingRowFocusKey = pendingRowFocusKey,
-                    pendingRowFocusIndex = pendingRowFocusIndex,
-                    pendingRowFocusNonce = pendingRowFocusNonce,
-                    onPendingRowFocusCleared = onPendingRowFocusCleared,
-                    onRowItemFocused = stableOnRowItemFocused,
-                    useLandscapePosters = useLandscapePosters,
-                    alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                    showLabels = showLabels,
-                    posterCardCornerRadius = posterCardCornerRadius,
-                    focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
-                    effectiveExpandEnabled = effectiveExpandEnabled,
-                    effectiveAutoplayEnabled = effectiveAutoplayEnabled,
-                    trailerPlaybackTarget = trailerPlaybackTarget,
-                    expandedCatalogFocusKey = expandedCatalogFocusKey,
-                    expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
-                    expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
-                    portraitCatalogCardWidth = portraitCatalogCardWidth,
-                    portraitCatalogCardHeight = portraitCatalogCardHeight,
-                    landscapeCatalogCardWidth = landscapeCatalogCardWidth,
-                    landscapeCatalogCardHeight = landscapeCatalogCardHeight,
-                    continueWatchingCardWidth = continueWatchingCardWidth,
-                    continueWatchingCardHeight = continueWatchingCardHeight,
-                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                    useEpisodeThumbnails = useEpisodeThumbnails,
-                    continueWatchingCardStyle = continueWatchingCardStyle,
-                    continueWatchingCornerRadius = continueWatchingCornerRadius,
-                    onContinueWatchingClick = onContinueWatchingClick,
-                    onContinueWatchingOptions = stableOnContinueWatchingOptions,
-                    isCatalogItemWatched = isCatalogItemWatched,
-                    onCatalogItemLongPress = onCatalogItemLongPress,
-                    onItemFocus = onItemFocus,
-                    onPreloadAdjacentItem = onPreloadAdjacentItem,
-                    enrichedCardArtStore = enrichedCardArtStore,
-                    targetFocusStore = targetFocusStore,
-                    onCatalogSelectionFocused = stableOnCatalogSelectionFocused,
-                    onNavigateToDetail = onNavigateToDetail,
-                    onNavigateToFolderDetail = onNavigateToFolderDetail,
-                    onLoadMoreCatalog = onLoadMoreCatalog,
-                    onBackdropInteraction = onBackdropInteraction,
-                    onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChange,
-                    sharedPlaceholderShimmerOffsetState = sharedPlaceholderShimmerOffsetState,
-                    isVerticalRowsScrollingState = isVerticalRowsScrollingState,
-                    itemFocusRequesters = stableItemFocusRequestersByRow.getOrPut(row.key) {
-                        StableRef(mutableMapOf())
-                    }
-                )
+                val rowBottomPx = remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                Box(
+                    modifier = Modifier
+                        .onPlaced { rowBottomPx.floatValue = it.positionInParent().y + it.size.height }
+                        .graphicsLayer {
+                            val visible = (rowBottomPx.floatValue / rowFadeDistancePx).coerceIn(0f, 1f)
+                            alpha = visible * visible
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }
+                ) {
+                    ModernRowSection(
+                        row = row,
+                        isActiveRow = isActiveRowLambda,
+                        rowFocusRequester = rowFocusRequesters.getOrPut(row.key) { FocusRequester() },
+                        rowTitleBottom = MODERN_ROW_TITLE_BOTTOM_SPACING,
+                        defaultBringIntoViewSpec = defaultBringIntoViewSpec,
+                        focusStateCatalogRowScrollIndex = focusState.catalogRowScrollStates[row.key] ?: 0,
+                        focusStateCatalogRowScrollAnchor = focusState.catalogRowScrollAnchors[row.key],
+                        focusedItemByRow = focusedItemByRow,
+                        rowListStates = rowListStates,
+                        loadMoreRequestedTotals = loadMoreRequestedTotals,
+                        pendingRowFocusKey = pendingRowFocusKey,
+                        pendingRowFocusIndex = pendingRowFocusIndex,
+                        pendingRowFocusNonce = pendingRowFocusNonce,
+                        onPendingRowFocusCleared = onPendingRowFocusCleared,
+                        onRowItemFocused = stableOnRowItemFocused,
+                        useLandscapePosters = useLandscapePosters,
+                        alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
+                        showLabels = showLabels,
+                        posterCardCornerRadius = posterCardCornerRadius,
+                        focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
+                        effectiveExpandEnabled = effectiveExpandEnabled,
+                        effectiveAutoplayEnabled = effectiveAutoplayEnabled,
+                        trailerPlaybackTarget = trailerPlaybackTarget,
+                        expandedCatalogFocusKey = expandedCatalogFocusKey,
+                        expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
+                        expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
+                        portraitCatalogCardWidth = portraitCatalogCardWidth,
+                        portraitCatalogCardHeight = portraitCatalogCardHeight,
+                        landscapeCatalogCardWidth = landscapeCatalogCardWidth,
+                        landscapeCatalogCardHeight = landscapeCatalogCardHeight,
+                        continueWatchingCardWidth = continueWatchingCardWidth,
+                        continueWatchingCardHeight = continueWatchingCardHeight,
+                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        useEpisodeThumbnails = useEpisodeThumbnails,
+                        continueWatchingCardStyle = continueWatchingCardStyle,
+                        continueWatchingCornerRadius = continueWatchingCornerRadius,
+                        onContinueWatchingClick = onContinueWatchingClick,
+                        onContinueWatchingOptions = stableOnContinueWatchingOptions,
+                        isCatalogItemWatched = isCatalogItemWatched,
+                        onCatalogItemLongPress = onCatalogItemLongPress,
+                        onItemFocus = onItemFocus,
+                        onPreloadAdjacentItem = onPreloadAdjacentItem,
+                        enrichedCardArtStore = enrichedCardArtStore,
+                        targetFocusStore = targetFocusStore,
+                        onCatalogSelectionFocused = stableOnCatalogSelectionFocused,
+                        onNavigateToDetail = onNavigateToDetail,
+                        onNavigateToFolderDetail = onNavigateToFolderDetail,
+                        onLoadMoreCatalog = onLoadMoreCatalog,
+                        onBackdropInteraction = onBackdropInteraction,
+                        onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChange,
+                        sharedPlaceholderShimmerOffsetState = sharedPlaceholderShimmerOffsetState,
+                        isVerticalRowsScrollingState = isVerticalRowsScrollingState,
+                        itemFocusRequesters = stableItemFocusRequestersByRow.getOrPut(row.key) {
+                            StableRef(mutableMapOf())
+                        }
+                    )
+                }
             }
         }
     }

@@ -364,9 +364,7 @@ class SearchViewModel @Inject constructor(
     fun onEvent(event: SearchEvent) {
         when (event) {
             is SearchEvent.QueryChanged -> onQueryChanged(event.query)
-            SearchEvent.ClearQuery -> {
-                onQueryChanged("")
-            }
+            SearchEvent.ClearQuery -> onQueryChanged("")
             SearchEvent.SubmitSearch -> submitSearch()
             SearchEvent.RememberSearchFromTextInput -> rememberSearchFromTextInput()
             SearchEvent.ClearRecentSearches -> clearRecentSearches()
@@ -391,7 +389,6 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun onQueryChanged(query: String) {
-        // Skip if query is exactly the same (no change at all)
         if (query == _uiState.value.query) {
             return
         }

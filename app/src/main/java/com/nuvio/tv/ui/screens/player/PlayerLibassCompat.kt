@@ -14,6 +14,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.mkv.MatroskaExtractor as StockMatroskaExtractor
 import androidx.media3.extractor.text.SubtitleParser
+import com.nuvio.tv.core.player.PgsPassthroughSubtitleParserFactory
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor as DvMatroskaExtractor
 import com.nuvio.tv.libass.media.AssHandler
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncLibassSubtitles
@@ -34,7 +35,8 @@ internal fun ExoPlayer.Builder.buildWithAssSupportCompat(
     renderersFactory: RenderersFactory = DefaultRenderersFactory(context)
 ): ExoPlayer {
     val assHandler = AssHandler()
-    val assSubtitleParserFactory = CompatAssSubtitleParserFactory(assHandler)
+    // PGS is left raw for the text renderer, so only the selected track is decoded.
+    val assSubtitleParserFactory = PgsPassthroughSubtitleParserFactory(CompatAssSubtitleParserFactory(assHandler))
     val assExtractorsFactory = extractorsFactory.withAssMkvSupportCompat(
         subtitleParserFactory = assSubtitleParserFactory,
         assHandler = assHandler

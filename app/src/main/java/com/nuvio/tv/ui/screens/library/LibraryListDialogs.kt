@@ -44,7 +44,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibraryListPrivacy
-import kotlinx.coroutines.delay
 import com.nuvio.tv.domain.model.localizedTitle
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextDirection
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingListManagementCapabilities
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
+import com.nuvio.tv.ui.screens.collection.requestFocusWhenReady
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -73,18 +73,12 @@ internal fun ManageListsDialog(
     val personalTabs = remember(tabs) { tabs.filter { it.type == LibraryListTab.Type.PERSONAL } }
     val firstFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(personalTabs.size, pending) {
-        if (pending) return@LaunchedEffect
-        val target = firstFocusRequester
-        val focused = runCatching { target.requestFocus() }.isSuccess
-        if (!focused) {
-            delay(16)
-            runCatching { target.requestFocus() }
-        }
-    }
-
     Dialog(onDismissRequest = onDismiss) {
         AmbientDialogEffect(onDismiss)
+        LaunchedEffect(personalTabs.size, pending) {
+            if (pending) return@LaunchedEffect
+            requestFocusWhenReady(firstFocusRequester)
+        }
         Box(
             modifier = Modifier
                 .width(620.dp)

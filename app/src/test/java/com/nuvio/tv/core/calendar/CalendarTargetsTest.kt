@@ -82,6 +82,22 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `nuvio library paused and dropped series are left out`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-hold", listedAt = 40, status = "local:status:hold"),
+                libraryEntry("tt-dropped", listedAt = 30, status = "local:status:dropped"),
+                libraryEntry("tt-watching", listedAt = 20, status = "local:status:watching"),
+                libraryEntry("tt-plan", listedAt = 10, status = "local:status:plantowatch")
+            ),
+            progress = listOf(progress("tt-dropped", lastWatched = now - day)),
+            nowMs = now
+        )
+
+        assertEquals(listOf("tt-watching", "tt-plan"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `completed simkl series come after the watch history`() {
         val targets = calendarTargets(
             library = listOf(

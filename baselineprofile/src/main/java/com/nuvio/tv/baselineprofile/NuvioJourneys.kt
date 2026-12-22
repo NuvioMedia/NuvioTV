@@ -3,6 +3,8 @@ package com.nuvio.tv.baselineprofile
 import android.util.Log
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 private const val LOG_TAG = "NuvioJourneys"
 
@@ -72,7 +74,7 @@ internal fun UiDevice.performJourney(journey: Journey): JourneyResult {
 }
 
 /** Moves focus out of the drawer into the content grid. */
-private fun UiDevice.focusContentGrid() {
+internal fun UiDevice.focusContentGrid() {
     pressDPadRight()
     waitForIdle()
     Thread.sleep(300)
@@ -81,7 +83,7 @@ private fun UiDevice.focusContentGrid() {
 /**
  * Home scroll: 20+ horizontal poster steps plus a vertical pass over the rows.
  */
-private fun UiDevice.homeScrollJourney(): JourneyResult {
+internal fun UiDevice.homeScrollJourney(): JourneyResult {
     // Horizontal poster scroll, well past 20 items so the lazy rows keep composing.
     dpad("right", steps = 24, delayMs = 130L)
     // Vertical pass over the rows.
@@ -126,17 +128,81 @@ private fun UiDevice.navigationJourney(): JourneyResult {
         return JourneyResult(Journey.NAVIGATION, degraded = true, note = "no title could be opened")
     }
 
-    // Walk the detail screen horizontally to reach the episodes section.
     dpad("right", steps = 4, delayMs = 200L)
-    if (awaitExactText(Labels.EPISODES, timeoutMs = 4_000)) {
-        focusAndSelect(Labels.EPISODES)
-        Thread.sleep(1_500)
+    val seriesAttempt = focusSeriesDetail()
+    val series = seriesAttempt >= 0
+    if (series) {
+        dpad("right", steps = 8, delayMs = 250L)
+        dpad("left", steps = 5, delayMs = 250L)
+        dpad("down", steps = 1, delayMs = 400L)
+        dpad("right", steps = 10, delayMs = 250L)
+        dpad("left", steps = 10, delayMs = 250L)
+        dpad("up", steps = 1, delayMs = 400L)
+        dpad("right", steps = 1, delayMs = 600L)
+        dpad("down", steps = 1, delayMs = 400L)
+        dpad("right", steps = 6, delayMs = 250L)
+        dpad("left", steps = 3, delayMs = 250L)
+        dpad("up", steps = 3, delayMs = 300L)
     }
     dpad("down", steps = 3, delayMs = 200L)
     dpad("up", steps = 2, delayMs = 200L)
 
-    goBack(steps = 2)
-    return JourneyResult(Journey.NAVIGATION, reachedDetail = true)
+    repeat(3) {
+        if (awaitDetailScreen(timeoutMs = 1_000)) goBack(steps = 1)
+    }
+    if (seriesAttempt != 0) {
+        pressDPadUp()
+        waitForIdle()
+    }
+    return JourneyResult(
+        Journey.NAVIGATION,
+        reachedDetail = true,
+        note = "episodes=$series"
+    )
+}
+
+private fun UiDevice.focusSeriesDetail(attempts: Int = 4): Int {
+    repeat(attempts) { attempt ->
+        repeat(2) {
+            pressDPadDown()
+            waitForIdle()
+            if (awaitSeasonTabs(timeoutMs = 4_000)) return attempt
+        }
+        dpad("up", steps = 2, delayMs = 300L)
+        goBack(steps = 1)
+        if (attempt == 0) pressDPadDown() else pressDPadRight()
+        waitForIdle()
+        Thread.sleep(400)
+        pressDPadCenter()
+        waitForIdle()
+        if (!awaitDetailScreen(timeoutMs = 12_000)) return -1
+    }
+    return -1
+}
+
+private fun UiDevice.awaitPlayLabel(timeoutMs: Long): String? {
+    val pattern = Pattern.compile("^(${Pattern.quote(Labels.PLAY)}|${Pattern.quote(Labels.RESUME)})( S\\d+ E\\d+)?$")
+    val deadline = System.currentTimeMillis() + timeoutMs
+    do {
+        val label = runCatching {
+            findObject(By.text(pattern))?.text ?: findObject(By.desc(pattern))?.contentDescription
+        }.getOrNull()
+        if (label != null) return label
+        Thread.sleep(200)
+    } while (System.currentTimeMillis() < deadline)
+    return null
+}
+
+private fun UiDevice.awaitSeasonTabs(timeoutMs: Long): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    do {
+        val found = runCatching {
+            findObject(By.textStartsWith("Season ")) != null || findObject(By.text("Specials")) != null
+        }.getOrDefault(false)
+        if (found) return true
+        Thread.sleep(200)
+    } while (System.currentTimeMillis() < deadline)
+    return false
 }
 
 /**
@@ -155,9 +221,10 @@ private fun UiDevice.playerJourney(): JourneyResult {
     var inPlayer = false
     // Prefer the real playback button, fall back to the trailer player. Both buttons carry
     // their label as content-desc on the emulator (no text node), so both accessors are checked.
-    if (awaitExactText(Labels.PLAY, timeoutMs = 2_000) || awaitExactDesc(Labels.PLAY, timeoutMs = 1_500)) {
-        focusAndSelect(Labels.PLAY, maxSteps = 8, requireGone = false)
-        inPlayer = awaitPlayerSurface()
+    val playLabel = awaitPlayLabel(timeoutMs = 3_500)
+    if (playLabel != null) {
+        focusAndSelect(playLabel, maxSteps = 8, requireGone = false)
+        inPlayer = playFromStreamPicker() || awaitPlayerSurface()
     }
     if (!inPlayer && (awaitExactText(Labels.PLAY_TRAILER, timeoutMs = 2_000) || awaitExactDesc(Labels.PLAY_TRAILER, timeoutMs = 1_500))) {
         focusAndSelect(Labels.PLAY_TRAILER, maxSteps = 12, requireGone = false)
@@ -210,6 +277,22 @@ private fun UiDevice.awaitPlayerSurface(timeoutMs: Long = 20_000): Boolean {
     return false
 }
 
+private fun UiDevice.playFromStreamPicker(): Boolean {
+    val pickerShown = awaitExactDesc(Labels.STREAM_PICKER_REFRESH, timeoutMs = CONTENT_TIMEOUT_MS) &&
+        awaitExactText(Labels.STREAM_PICKER_ALL, timeoutMs = 2_000)
+    if (!pickerShown) return false
+    Thread.sleep(3_000)
+    pressDPadDown()
+    waitForIdle()
+    Thread.sleep(600)
+    pressDPadCenter()
+    waitForIdle()
+    val left = wait(Until.gone(By.text(Labels.STREAM_PICKER_ALL)), 30_000) == true
+    Log.i(LOG_TAG, "Stream picker: second stream selected, picker closed=$left")
+    if (left) Thread.sleep(10_000)
+    return left
+}
+
 /** Shows the player overlay and hides it again. */
 private fun UiDevice.toggleOverlay() {
     // Center shows the transport controls.
@@ -253,7 +336,7 @@ private fun UiDevice.settingsLibraryJourney(): JourneyResult {
  */
 internal fun UiDevice.openDetail(): Boolean {
     // The detail screen exposes its own actions, the home screen does not.
-    if (awaitAnyExactText(*Labels.DETAIL_MARKERS.toTypedArray(), timeoutMs = 1_000)) return true
+    if (awaitDetailScreen(timeoutMs = 1_000)) return true
 
     // Walk into the grid and pick the first focused title.
     repeat(4) {
@@ -263,7 +346,25 @@ internal fun UiDevice.openDetail(): Boolean {
     }
     pressDPadCenter()
     waitForIdle()
-    return awaitAnyExactText(*Labels.DETAIL_MARKERS.toTypedArray(), timeoutMs = 12_000)
+    if (awaitDetailScreen(timeoutMs = 12_000)) return true
+    if (!awaitExactDesc(Labels.STREAM_PICKER_REFRESH, timeoutMs = 1_000)) return false
+
+    goBack(steps = 1)
+    pressDPadDown()
+    waitForIdle()
+    Thread.sleep(600)
+    pressDPadCenter()
+    waitForIdle()
+    return awaitDetailScreen(timeoutMs = 12_000)
+}
+
+private fun UiDevice.awaitDetailScreen(timeoutMs: Long): Boolean {
+    val markers = Labels.DETAIL_MARKERS.toTypedArray()
+    val deadline = System.currentTimeMillis() + timeoutMs
+    do {
+        if (awaitAnyExactText(*markers, timeoutMs = 300) || awaitAnyExactDesc(*markers, timeoutMs = 300)) return true
+    } while (System.currentTimeMillis() < deadline)
+    return false
 }
 
 /**
@@ -272,7 +373,7 @@ internal fun UiDevice.openDetail(): Boolean {
  * The drawer sits on the left edge, so the focus is first pushed left and then walked down
  * until the requested entry owns the focus.
  */
-private fun UiDevice.openDrawerItem(label: String): Boolean {
+internal fun UiDevice.openDrawerItem(label: String): Boolean {
     for (step in 0 until 6) {
         pressDPadLeft()
         waitForIdle()

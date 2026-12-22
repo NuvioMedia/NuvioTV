@@ -1,8 +1,42 @@
 <resources>
 
-    <style name="Theme.MyApplication" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <attr name="launchAnimation" format="reference" />
 
-    <style name="Theme.MyApplication.Launcher" parent="Theme.MyApplication">
-        <item name="android:windowBackground">@drawable/splash_screen_background</item>
+    <style name="Theme.MyApplication" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher" parent="Theme.SplashScreen">
+        <item name="android:windowFullscreen">true</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="launchAnimation">@raw/splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.MyApplication</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher.ArcticBlue">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_arctic_blue</item>
+        <item name="launchAnimation">@raw/splash_arctic_blue</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher.Emerald">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_emerald</item>
+        <item name="launchAnimation">@raw/splash_emerald</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher.RoseGold">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_rose_gold</item>
+        <item name="launchAnimation">@raw/splash_rose_gold</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher.Copper">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_copper</item>
+        <item name="launchAnimation">@raw/splash_copper</item>
+    </style>
+
+    <style name="Theme.MyApplication.Launcher.Graphite">
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_graphite</item>
+        <item name="launchAnimation">@raw/splash_graphite</item>
     </style>
 </resources>

@@ -15,4 +15,7 @@
     <string name="tracking_ratings_off_description">Oculta el botón para calificar.</string>
     <string name="tracking_ratings_simkl_description">Califica películas y programas. Calificar un título que no está en tus listas Simkl lo agrega a ellas.</string>
     <string name="tracking_ratings_mdblist_description">Califica películas, programas y episodios.</string>
+
+    <!-- Nuevas traducciones es-419 -->
+    <string name="tracking_ratings_trakt_description">Califica películas, series y episodios.</string>
 </resources>

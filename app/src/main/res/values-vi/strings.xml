@@ -218,6 +218,7 @@
     <string name="detail_added_to_library">Đã thêm vào thư viện</string>
     <string name="cd_in_library">Trong thư viện</string>
     <string name="detail_removed_from_library">Đã xóa khỏi thư viện</string>
+    <string name="library_added_to_status">Đã thêm vào %1$s</string>
     <string name="detail_episode_marked_watched">Đã đánh dấu đã xem tập này</string>
     <string name="detail_episode_marked_unwatched">Đã đánh dấu chưa xem tập này</string>
     <string name="detail_episode_marked_rewatched">Đã đánh dấu tập phim đã xem lại</string>
@@ -515,7 +516,7 @@
     <string name="tracking_simkl_anime_id_kitsu">Ưu tiên Kitsu</string>
     <string name="tracking_simkl_anime_id_tvdb">Ưu tiên TVDB</string>
     <string name="settings_tracking_completion_title">Ngưỡng đã xem</string>
-    <string name="settings_tracking_completion_subtitle">Phần trăm phát lại cần thiết để đánh dấu đã xem một nội dung. Ưu tiên điểm đánh dấu danh đề kết thúc khi có sẵn.</string>
+    <string name="settings_tracking_completion_subtitle">Phần trăm phát lại cần thiết để đánh dấu đã xem một nội dung. Ưu tiên mốc đánh dấu danh đề kết thúc khi có sẵn.</string>
     <string name="settings_tracking_completion_value">%1$s%%</string>
     <string name="settings_tracking_rewatch_title">Theo dõi xem lại</string>
     <string name="settings_tracking_rewatch_subtitle">Ghi nhận các lần xem lại nội dung đã xong hơn 2 ngày trước thành các phiên xem lại riêng biệt trên Simkl, và theo dõi các lần xem đang diễn ra trong Tiếp tục xem.</string>
@@ -3629,6 +3630,7 @@
     <string name="autosync_label_synced">Đã tự động đồng bộ</string>
     <string name="autosync_status_title">Trạng thái tự động đồng bộ</string>
     <string name="autosync_status_synced">Đã đồng bộ</string>
+    <string name="autosync_status_partial">Đã đồng bộ một phần</string>
     <string name="autosync_status_not_needed">Không cần thiết</string>
     <string name="autosync_status_in_progress">Đang tiến hành</string>
     <string name="autosync_status_no_fit">Có thể không khớp</string>

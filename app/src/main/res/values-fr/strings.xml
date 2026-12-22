@@ -218,6 +218,7 @@
     <string name="detail_added_to_library">Ajouté à la bibliothèque.</string>
     <string name="cd_in_library">Dans la bibliothèque</string>
     <string name="detail_removed_from_library">Retiré de la bibliothèque.</string>
+    <string name="library_added_to_status">Ajouté à «&#160;%1$s&#160;».</string>
     <string name="detail_episode_marked_watched">Épisode marqué comme vu.</string>
     <string name="detail_episode_marked_unwatched">Épisode marqué comme non vu.</string>
     <string name="detail_episode_marked_rewatched">Épisode marqué comme revu.</string>
@@ -489,6 +490,9 @@
     <string name="settings_layout">Disposition</string>
     <string name="settings_content_discovery">Contenu et découverte</string>
     <string name="settings_content_discovery_subtitle">Addons, plugins, catalogues et sources de découverte</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Installer, supprimer et ordonner vos addons.</string>
+    <string name="settings_content_discovery_section_sources">Sources</string>
+    <string name="settings_content_discovery_section_home">Accueil</string>
     <string name="settings_content_discovery_plugins_subtitle">Gérer les dépôts et les fournisseurs de flux.</string>
     <string name="settings_plugins">Plugins</string>
     <string name="settings_plugins_subtitle">Dépôts et fournisseurs</string>
@@ -1906,7 +1910,7 @@
     <string name="addon_refresh_default_subtitle">Récupérer les dernières modifications des addons pour le profil actuel.</string>
     <string name="addon_refresh_done_subtitle">Addons actualisés à l’instant.</string>
     <string name="addon_pending_collections_updated">Collections mises à jour.</string>
-    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles</string>
+    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles.</string>
     <string name="addon_confirm_total_addons">Total des addons&#160;: %1$d</string>
     <string name="addon_confirm_total_catalogs">Total des catalogues&#160;: %1$d</string>
     <string name="addon_catalogs_types">Catalogues&#160;: %1$d – Types&#160;: %2$s</string>
@@ -3626,6 +3630,7 @@
     <string name="autosync_label_synced">Synchronisé automatiquement</string>
     <string name="autosync_status_title">État de la synchronisation automatique</string>
     <string name="autosync_status_synced">Synchronisé</string>
+    <string name="autosync_status_partial">Synchronisé partiellement</string>
     <string name="autosync_status_not_needed">Non nécessaire</string>
     <string name="autosync_status_in_progress">En cours</string>
     <string name="autosync_status_no_fit">Peut ne pas correspondre</string>

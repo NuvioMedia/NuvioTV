@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.util.contentTextDirection
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -88,7 +89,7 @@ fun CastSection(
     restorePersonId: Int? = null,
     restoreFocusToken: Int = 0,
     blockDefaultRestore: Boolean = false,
-    lastFocusedPersonKey: String? = null,
+    lastFocusedPersonKey: () -> String? = { null },
     onLastFocusedPersonKeyChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onCastMemberFocused: (MetaCastMember) -> Unit = {},
@@ -107,15 +108,14 @@ fun CastSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreTargetRequester by remember { mutableStateOf(firstItemFocusRequester) }
-    val lastFocusedRequester = remember(lastFocusedPersonKey, leadingCast, cast) {
+    fun lastFocusedRequester(): FocusRequester =
         resolveCastFocusRequester(
-            key = lastFocusedPersonKey,
+            key = lastFocusedPersonKey(),
             leadingCast = leadingCast,
             cast = cast,
             firstItemFocusRequester = firstItemFocusRequester,
             itemFocusRequesters = itemFocusRequesters
         )
-    }
 
     LaunchedEffect(cast, leadingCast) {
         val validKeys = buildSet {
@@ -253,7 +253,7 @@ fun CastSection(
                     when {
                         restorePending -> restoreTargetRequester
                         blockDefaultRestore -> FocusRequester.Cancel
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),
@@ -551,7 +551,8 @@ private fun CastMemberItem(
         ) {
             Text(
                 text = member.name,
-                style = nameStyle,
+                modifier = Modifier.align(member.name.contentTextDirection().toAbsoluteAlignment()),
+                style = nameStyle.copy(textDirection = member.name.contentTextDirection()),
                 color = NuvioTheme.colors.TextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -568,6 +569,7 @@ private fun CastMemberItem(
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
                 Text(
                     text = displayCharacter,
+                    modifier = Modifier.align(displayCharacter.contentTextDirection().toAbsoluteAlignment()),
                     style = characterStyle.copy(
                         textDirection = displayCharacter.contentTextDirection()
                     ),

@@ -61,6 +61,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -131,6 +132,7 @@ import com.nuvio.tv.R
 
 /** Skeleton rows shown while a search is pending, matching the two mobile renders. */
 private const val SEARCH_SKELETON_ROW_COUNT = 2
+private const val IME_FOCUS_RESET_WINDOW_MS = 500L
 
 private val NAVIGATION_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP,
@@ -309,6 +311,8 @@ fun SearchScreen(
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
+                    .replace("\u200E", "")
+                    .replace("\u200F", "")
                     .trim()
                 onVoiceQueryResultState.value(recognized)
             }
@@ -474,7 +478,6 @@ fun SearchScreen(
     val submitRecentSearch: (String) -> Unit = { recentQuery ->
         val trimmedRecentQuery = recentQuery.trim()
         if (trimmedRecentQuery.isNotEmpty()) {
-            runCatching { topInputFocusRequester.requestFocus() }
             viewModel.onEvent(SearchEvent.QueryChanged(trimmedRecentQuery))
             submitCurrentQuery(trimmedRecentQuery)
         }
@@ -1543,6 +1546,11 @@ private fun SearchInputField(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
         }
 
+        // The Leanback IME restarts its input session when the field regains focus or is selected
+        // again, and within milliseconds reports an empty value that nobody typed. Such an edit
+        // is dropped so the query survives.
+        var focusGainedAtMs by remember { mutableLongStateOf(Long.MIN_VALUE) }
+
         // Hold the TextFieldValue here instead of using the String overload. That overload starts
         // its selection at 0 whenever the field is recreated, which happens each time this
         // LazyColumn item scrolls out and back in, so the cursor landed before the query.
@@ -1558,7 +1566,9 @@ private fun SearchInputField(
             value = fieldValue,
             onValueChange = { newValue ->
                 val nowMs = SystemClock.uptimeMillis()
-                if (shouldIgnoreFocusRecompositionEmptyQuery(
+                val isImeResetOnFocus = newValue.text.isEmpty() && fieldValue.text.isNotEmpty() &&
+                    nowMs - focusGainedAtMs < IME_FOCUS_RESET_WINDOW_MS
+                if (isImeResetOnFocus || shouldIgnoreFocusRecompositionEmptyQuery(
                         currentQuery = query,
                         incomingQuery = newValue.text,
                         isTextFieldFocused = isTextFieldFocused,
@@ -1583,9 +1593,16 @@ private fun SearchInputField(
                         isTextFieldFocused = focusState.isFocused
                         lastTextFieldFocusTransitionAtMs = SystemClock.uptimeMillis()
                     }
+                    if (focusState.isFocused) focusGainedAtMs = SystemClock.uptimeMillis()
                     onSearchFieldFocusChanged(focusState.isFocused)
                 }
                 .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
+                    ) {
+                        // Selecting the field reopens the keyboard, which resets the same way.
+                        focusGainedAtMs = SystemClock.uptimeMillis()
+                    }
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DEL,
                         KeyEvent.KEYCODE_FORWARD_DEL -> {

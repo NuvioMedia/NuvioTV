@@ -38,7 +38,7 @@ internal fun subtitleSyncActions(
     if (panel.override == AutoSyncOverride.DISABLED) return listOf(SubtitleSyncAction.ENABLE)
     return buildList {
         val embeddedResult = via == AutoSyncVia.EMBEDDED &&
-            (state == AutoSyncState.SYNCED || state == AutoSyncState.NOT_NEEDED)
+            (state == AutoSyncState.SYNCED || state == AutoSyncState.PARTIAL || state == AutoSyncState.NOT_NEEDED)
         if (panel.override != AutoSyncOverride.AUDIO && panel.audioSyncAvailable && embeddedResult) {
             add(SubtitleSyncAction.FORCE_AUDIO)
         }
@@ -103,8 +103,10 @@ internal fun PlayerRuntimeController.applySubtitleSyncAction(action: SubtitleSyn
 }
 
 private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtitle: Subtitle) {
-    val assHandler = _exoPlayer?.getAssHandlerCompat() ?: return
+    val player = _exoPlayer ?: return
+    val assHandler = player.getAssHandlerCompat() ?: return
     if (PlayerSubtitleUtils.mimeTypeFromUrl(subtitle.url) != MimeTypes.TEXT_SSA) return
+    val useExternalTrack = activeLibassExternalSubtitleKey != null
     val body = try {
         downloadSubtitleBody(subtitle.url, subtitle.lang, subtitle.headers)
     } catch (cancel: CancellationException) {
@@ -112,11 +114,25 @@ private suspend fun PlayerRuntimeController.restoreLibassOriginalSubtitle(subtit
     } catch (error: Exception) {
         return
     }
-    AutoSyncLibassSubtitles.restoreOriginal(
+    if (_exoPlayer !== player || _uiState.value.selectedAddonSubtitle?.url != subtitle.url) return
+    val committed = AutoSyncLibassSubtitles.restoreOriginal(
         assHandler = assHandler,
-        trackId = buildAddonSubtitleTrackId(subtitle),
+        trackId = activeLibassAutoSyncTrackId ?: buildAddonSubtitleTrackId(subtitle),
         originalText = SubtitleMojibakeSanitizer.sanitize(body).toString(),
+        preferExternalTrack = useExternalTrack,
+        shouldCommit = {
+            _exoPlayer === player &&
+                _uiState.value.selectedAddonSubtitle?.url == subtitle.url &&
+                (!useExternalTrack || activeLibassExternalSubtitleKey == subtitle.url)
+        },
+        onCommitted = {
+            if (useExternalTrack) cancelLibassAddonSubtitleLoad()
+        },
     )
+    if (committed) {
+        invalidateLibassOverlay()
+        activeLibassAutoSyncTrackId = null
+    }
 }
 
 internal fun PlayerRuntimeController.selectInternalSubtitleByUser(index: Int) {
@@ -125,7 +141,7 @@ internal fun PlayerRuntimeController.selectInternalSubtitleByUser(index: Int) {
     pendingAddonSubtitleTrackId = null
     pendingAudioSelectionAfterSubtitleRefresh = null
     resetSubtitleAutoSyncState()
-    cancelAutomaticSubtitleSync() // AutoSync hook
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     if (_uiState.value.serverSubtitleTracks.isNotEmpty()) {
         selectServerSubtitle(index)
     } else {
@@ -141,7 +157,7 @@ internal fun PlayerRuntimeController.disableSubtitlesByUser() {
     pendingAddonSubtitleTrackId = null
     pendingAudioSelectionAfterSubtitleRefresh = null
     resetSubtitleAutoSyncState()
-    cancelAutomaticSubtitleSync() // AutoSync hook
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     rememberSubtitleDisabled()
     disableSubtitles()
     if (hasBurnedInServerSubtitle) clearServerSubtitle()
@@ -149,6 +165,7 @@ internal fun PlayerRuntimeController.disableSubtitlesByUser() {
 }
 
 internal fun PlayerRuntimeController.selectAddonSubtitleByUser(subtitle: Subtitle) {
+    invalidateAutomaticSubtitleSyncUserIntent() // AutoSync hook
     autoSubtitleSelected = true
     rememberAddonSubtitleSelection(subtitle)
     selectAddonSubtitle(subtitle)
