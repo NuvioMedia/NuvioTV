@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.extractor.DtsUtil
 import com.nuvio.tv.ui.screens.player.PassthroughWaterLevelPacer
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -219,22 +220,23 @@ internal class IecPassthroughAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int
     ): Boolean {
-        if (mode == Mode.FORWARD) {
-            dropForwardReplayTailIfMatches(buffer, presentationTimeUs)
-            if (!drainForwardReplay()) return false
-            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (mode != Mode.FORWARD) {
+            maybeReportHealth()
+            notePts(presentationTimeUs)
+            if (!drainPending()) return false
         }
-        maybeReportHealth()
-        notePts(presentationTimeUs)
-        if (!drainPending()) return false
         if (mode == Mode.FORWARD) {
-            dropForwardReplayTailIfMatches(buffer, presentationTimeUs)
+            // Replays belong to previously accepted buffers. A new buffer can have identical data and PTS.
             if (!drainForwardReplay()) return false
             return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
         val accepted = queueForIec(buffer, presentationTimeUs, encodedAccessUnitCount)
         drainPending()
-        if (mode == Mode.FORWARD) return true
+        if (mode == Mode.FORWARD) {
+            // Even a frame rejected by the packer has already been copied for RAW replay.
+            buffer.position(buffer.limit())
+            return true
+        }
         return accepted
     }
 
@@ -369,8 +371,7 @@ internal class IecPassthroughAudioSink(
                 resetIecState(keepTrack = true, keepCounters = true)
             }
         } else {
-            forwardReplay.clear()
-            forwardEndOfStreamPending = false
+            // A discontinuity only re-anchors the wrapped sink. It still owns any partial buffer.
             super.handleDiscontinuity()
         }
     }
@@ -442,8 +443,9 @@ internal class IecPassthroughAudioSink(
     override fun hasPendingData(): Boolean {
         if (!isIecActive) return forwardReplay.isNotEmpty() || super.hasPendingData()
         val track = iecTrack ?: return false
-        return pendingFrames.isNotEmpty() || leftover.isNotEmpty() ||
-            synchronized(writeLock) { realEndFrames > track.playbackHeadFrames() }
+        return synchronized(writeLock) {
+            pendingFrames.isNotEmpty() || leftover.isNotEmpty() || realEndFrames > track.playbackHeadFrames()
+        }
     }
 
     override fun setAudioSessionId(audioSessionId: Int) {
@@ -741,8 +743,7 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun moveDtsCarrier(format: Format, from: Int, to: Int) {
-        val queued = ArrayList(uncommitted)
-        resetIecState(keepTrack = false)
+        val queued = takeUncommittedAndResetIec()
         dtsCarrierOverride = to
         var opened = openIec(format)
         if (!opened) {
@@ -750,7 +751,7 @@ internal class IecPassthroughAudioSink(
             opened = openIec(format)
         }
         if (!opened) {
-            uncommitted.addAll(queued)
+            synchronized(writeLock) { uncommitted.addAll(queued) }
             fallbackToWrappedSink("carrier_move from=$from to=$to")
             return
         }
@@ -972,52 +973,51 @@ internal class IecPassthroughAudioSink(
         val keepAlive = isKeepAliveActive
         // Paused: content waits here while the filler keeps the output alive, otherwise it would play.
         if (keepAlive && !playing) return false
-        while (pendingFrames.isNotEmpty()) {
-            val frame = pendingFrames.first()
-            while (pendingOffset < frame.size) {
-                var capHeld = false
-                val written = synchronized(writeLock) {
-                    if (keepAlive) {
-                        if (!writeFiller(track)) {
-                            return@synchronized if (fillerWriteCode == WRITE_ERROR_DEAD_OBJECT) fillerWriteCode else 0
-                        }
-                        val head = track.playbackHeadFrames()
-                        val moving = headMoving(track, head)
-                        val queued = writtenFrames - head
-                        if (queued >= keepAliveCapFrames(track) && moving) {
-                            capHeld = true
-                            return@synchronized 0
-                        }
+        while (true) {
+            var capHeld = false
+            val written = synchronized(writeLock) {
+                // keepAliveTick can also drain content. Select, write and retire the same head under one lock.
+                val frame = pendingFrames.peekFirst() ?: return true
+                if (keepAlive) {
+                    if (!writeFiller(track)) {
+                        return@synchronized if (fillerWriteCode == WRITE_ERROR_DEAD_OBJECT) fillerWriteCode else 0
                     }
-                    writeContentChunkLocked(track, frame)
-                }
-                if (written == WRITE_ERROR_DEAD_OBJECT) return reopenAfterDeadOutput(stallIsFatal)
-                if (written < 0) {
-                    return fallbackToWrappedSink("write_error code=$written")
-                }
-                if (written == 0) {
-                    if (playing) {
-                        val now = nanoTime()
-                        val headNow = synchronized(writeLock) { track.playbackHeadFrames() }
-                        if (writeStallStartedNanos == WRITE_STALL_NOT_STARTED ||
-                            (keepAlive && headNow != stallHeadFrames)
-                        ) {
-                            writeStallStartedNanos = now
-                            stallHeadFrames = headNow
-                        }
-                        val stalledFor = now - writeStallStartedNanos
-                        if (!capHeld && stalledFor >= WRITE_STALL_COUNT_NANOS) totalWriteStalls++
-                        if (stallIsFatal && stalledFor >= WRITE_STALL_BUDGET_NANOS) {
-                            return fallbackToWrappedSink("write_stall_ms=${stalledFor / 1_000_000L}")
-                        }
+                    val head = track.playbackHeadFrames()
+                    val moving = headMoving(track, head)
+                    val queued = writtenFrames - head
+                    if (queued >= keepAliveCapFrames(track) && moving) {
+                        capHeld = true
+                        return@synchronized 0
                     }
-                    return false
                 }
-                writeStallStartedNanos = WRITE_STALL_NOT_STARTED
+                val count = writeContentChunkLocked(track, frame)
+                if (count > 0 && pendingOffset == frame.size) completeContentFrame(track)
+                count
             }
-            synchronized(writeLock) { completeContentFrame(track) }
+            if (written == WRITE_ERROR_DEAD_OBJECT) return reopenAfterDeadOutput(stallIsFatal)
+            if (written < 0) {
+                return fallbackToWrappedSink("write_error code=$written")
+            }
+            if (written == 0) {
+                if (playing) {
+                    val now = nanoTime()
+                    val headNow = synchronized(writeLock) { track.playbackHeadFrames() }
+                    if (writeStallStartedNanos == WRITE_STALL_NOT_STARTED ||
+                        (keepAlive && headNow != stallHeadFrames)
+                    ) {
+                        writeStallStartedNanos = now
+                        stallHeadFrames = headNow
+                    }
+                    val stalledFor = now - writeStallStartedNanos
+                    if (!capHeld && stalledFor >= WRITE_STALL_COUNT_NANOS) totalWriteStalls++
+                    if (stallIsFatal && stalledFor >= WRITE_STALL_BUDGET_NANOS) {
+                        return fallbackToWrappedSink("write_stall_ms=${stalledFor / 1_000_000L}")
+                    }
+                }
+                return false
+            }
+            writeStallStartedNanos = WRITE_STALL_NOT_STARTED
         }
-        return true
     }
 
     private fun startTrack(track: IecAudioTrack) {
@@ -1506,13 +1506,12 @@ internal class IecPassthroughAudioSink(
             "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()} " +
                 "stalls=$totalWriteStalls"
         }
-        val queued = ArrayList(uncommitted)
         val endOfStreamRequested = handledEndOfStream
-        resetIecState(keepTrack = false)
+        val queued = takeUncommittedAndResetIec()
         reopenedAtNanos = now
         reopensForFormat++
         if (!(if (dtsCore) openDtsCoreTrack(format) else openIec(format))) {
-            uncommitted.addAll(queued)
+            synchronized(writeLock) { uncommitted.addAll(queued) }
             handledEndOfStream = endOfStreamRequested
             return fallbackToWrappedSink("$reason reopen=failed")
         }
@@ -1538,15 +1537,15 @@ internal class IecPassthroughAudioSink(
     }
 
     private fun fallbackToWrappedSink(reason: String): Boolean {
-        val replays = ArrayList(uncommitted)
         val format = configuredFormat
         val endOfStreamRequested = handledEndOfStream
         val snapshot = synchronized(writeLock) {
-            "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()}"
+            "head=${iecTrack?.playbackHeadFrames()} written=$writtenFrames ${keepAliveState()} stalls=$totalWriteStalls"
         }
+        val replays = takeUncommittedAndResetIec()
         android.util.Log.w(
             "IecPassthrough",
-            "IEC write failed; falling back to RAW reason=$reason $snapshot stalls=$totalWriteStalls"
+            "IEC write failed; falling back to RAW reason=$reason $snapshot"
         )
         onDiagnosticEvent?.invoke(
             "iec_fallback_to_raw reason=$reason mime=${format?.sampleMimeType} replay=${replays.size}"
@@ -1558,7 +1557,6 @@ internal class IecPassthroughAudioSink(
             trackFactory.markIecUnusable()
             iecFailedThisSession = true
         }
-        resetIecState(keepTrack = false)
         mode = Mode.FORWARD
         dtsCore = false
         if (format != null) {
@@ -1574,16 +1572,8 @@ internal class IecPassthroughAudioSink(
                     .apply { initCause(e) }
             }
             if (playing) super.play()
-            var handedOff = true
-            for (i in replays.indices) {
-                val replay = replays[i]
-                val bytes = ByteBuffer.wrap(replay.bytes)
-                if (!super.handleBuffer(bytes, replay.ptsUs, replay.count)) {
-                    for (j in i until replays.size) forwardReplay.add(replays[j])
-                    handedOff = false
-                    break
-                }
-            }
+            forwardReplay.addAll(replays)
+            val handedOff = drainForwardReplay()
             if (endOfStreamRequested) {
                 if (handedOff) {
                     forwardEndOfStreamPending = false
@@ -1602,21 +1592,17 @@ internal class IecPassthroughAudioSink(
     private fun drainForwardReplay(): Boolean {
         while (forwardReplay.isNotEmpty()) {
             val replay = forwardReplay.first()
-            val bytes = ByteBuffer.wrap(replay.bytes)
-            if (!super.handleBuffer(bytes, replay.ptsUs, replay.count)) return false
+            if (!super.handleBuffer(replay.rawBuffer(), replay.ptsUs, replay.count)) return false
             forwardReplay.removeFirst()
         }
         return true
     }
 
-    private fun dropForwardReplayTailIfMatches(buffer: ByteBuffer, ptsUs: Long) {
-        val last = forwardReplay.lastOrNull() ?: return
-        if (last.ptsUs != ptsUs || last.bytes.size != buffer.remaining()) return
-        val view = buffer.duplicate()
-        for (expected in last.bytes) {
-            if (view.get() != expected) return
-        }
-        forwardReplay.removeLast()
+    private fun takeUncommittedAndResetIec(): List<UncommittedAu> = synchronized(writeLock) {
+        // The keep-alive writer must not commit a frame between the snapshot and releasing the track.
+        val queued = uncommitted.toList()
+        resetIecState(keepTrack = false)
+        queued
     }
 
     private fun rememberSource(buffer: ByteBuffer, ptsUs: Long, count: Int) {
@@ -1654,18 +1640,12 @@ internal class IecPassthroughAudioSink(
         }
     }
 
-    private fun clearUncommitted() {
+    private fun resetIecState(keepTrack: Boolean, keepCounters: Boolean = false) {
+        matPacker.reset()
         synchronized(writeLock) {
             uncommitted.clear()
             sourcesOnFrame.clear()
             sourcesSinceFrame = 0
-        }
-    }
-
-    private fun resetIecState(keepTrack: Boolean, keepCounters: Boolean = false) {
-        clearUncommitted()
-        matPacker.reset()
-        synchronized(writeLock) {
             while (pendingFrames.isNotEmpty()) recycleFrame(pendingFrames.removeFirst())
             clearWrittenHistory()
             pendingOffset = 0
@@ -1746,7 +1726,19 @@ internal class IecPassthroughAudioSink(
         dtsFillerCore = null
     }
 
-    private class UncommittedAu(val bytes: ByteArray, val ptsUs: Long, val count: Int)
+    private class UncommittedAu(val bytes: ByteArray, val ptsUs: Long, val count: Int) {
+        private var replayBuffer: ByteBuffer? = null
+
+        // Media3 requires the same buffer, including its advanced position, until handleBuffer succeeds.
+        fun rawBuffer(): ByteBuffer {
+            replayBuffer?.let { return it }
+            val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.LITTLE_ENDIAN)
+            buffer.put(bytes)
+            buffer.flip()
+            replayBuffer = buffer
+            return buffer
+        }
+    }
 
     private class WrittenFrame(val bytes: ByteArray, val startByte: Long, val endByte: Long)
 

@@ -14,6 +14,11 @@ import org.junit.Before
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 class IecKeepAliveTest {
 
@@ -642,6 +647,55 @@ class IecKeepAliveTest {
         track.playOut()
         sink.keepAliveTick()
         assertTrue(track.writes.last().filler)
+    }
+
+    @Test
+    fun dtsHd_concurrentPlaybackAndKeepAlive_consumeEachBurstOnce() {
+        val filler = dtsFiller()
+        val track = object : IecAudioTrack by HeadTrack() {
+            var contentWrites = 0
+            var writtenBytes = 0L
+
+            override fun write(data: ByteArray, offset: Int, size: Int): Int {
+                // Keep the queue below low water so both writers contend for every content burst.
+                if (data.contentEquals(filler)) return 0
+                contentWrites++
+                writtenBytes += size
+                return size
+            }
+
+            override fun playbackHeadFrames() = writtenBytes / frameSizeBytes
+        }
+        val sink = sink(track)
+        sink.configure(dtsHdFormat(), 0, null)
+        sink.play()
+        val packet = ByteBuffer.wrap(silence51() + ByteArray(64) { 1 })
+        assertTrue(sink.handleBuffer(packet, 0L, 1))
+        assertTrue(sink.isKeepAliveActive)
+
+        val started = CountDownLatch(1)
+        val running = AtomicBoolean(true)
+        val ticks = FutureTask {
+            started.countDown()
+            while (running.get()) {
+                sink.keepAliveTick()
+                Thread.yield()
+            }
+        }
+        thread(isDaemon = true) { ticks.run() }
+        val count = 8_192
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            for (i in 1..count) {
+                packet.rewind()
+                assertTrue(sink.handleBuffer(packet, i * DTS_AU_US, 1))
+            }
+        } finally {
+            running.set(false)
+            ticks.get(5, TimeUnit.SECONDS)
+            sink.release()
+        }
+        assertEquals(count + 1, track.contentWrites)
     }
 
     @Test

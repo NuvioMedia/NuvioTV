@@ -11,10 +11,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class IecPassthroughAudioSinkTest {
 
@@ -702,6 +704,106 @@ class IecPassthroughAudioSinkTest {
         assertEquals(4_000L, inner.payloadPts[0])
         assertTrue(inner.payloads[1].contentEquals(second))
         assertEquals(8_000L, inner.payloadPts[1])
+    }
+
+    @Test
+    fun dtsHd_fallbackReplay_usesDirectLittleEndianBuffers() {
+        val inner = object : AudioSink by RecordingSink() {
+            var writes = 0
+            override fun handleBuffer(
+                buffer: ByteBuffer,
+                presentationTimeUs: Long,
+                encodedAccessUnitCount: Int
+            ): Boolean {
+                assertEquals(ByteOrder.LITTLE_ENDIAN, buffer.order())
+                assertTrue(buffer.isDirect)
+                writes++
+                buffer.position(buffer.limit())
+                return true
+            }
+        }
+        val sink = failingDtsHdSink(inner)
+        assertTrue(sink.handleBuffer(ByteBuffer.allocate(64), 4_000L, 1))
+        assertEquals(1, inner.writes)
+    }
+
+    @Test
+    fun dtsHd_fallbackReplay_resumesPartialWritesThroughEndOfStream() {
+        val recording = RecordingSink()
+        val received = java.io.ByteArrayOutputStream()
+        val inner = object : AudioSink by recording {
+            var pending: ByteBuffer? = null
+            override fun handleBuffer(
+                buffer: ByteBuffer,
+                presentationTimeUs: Long,
+                encodedAccessUnitCount: Int
+            ): Boolean {
+                if (pending == null) pending = buffer
+                assertSame(pending, buffer)
+                assertEquals(received.size(), buffer.position())
+                assertEquals(4_000L, presentationTimeUs)
+                assertEquals(2, encodedAccessUnitCount)
+                repeat(minOf(16, buffer.remaining())) { received.write(buffer.get().toInt()) }
+                return !buffer.hasRemaining()
+            }
+        }
+        val sink = failingDtsHdSink(inner)
+        val packet = ByteArray(64) { it.toByte() }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(packet), 4_000L, 2))
+        assertEquals(16, received.size())
+        sink.handleDiscontinuity()
+        assertTrue(sink.hasPendingData())
+        sink.playToEndOfStream()
+        assertFalse(recording.endOfStreamRequested)
+        assertFalse(sink.isEnded())
+        assertTrue(sink.isEnded())
+        assertTrue(recording.endOfStreamRequested)
+        assertTrue(received.toByteArray().contentEquals(packet))
+    }
+
+    @Test
+    fun dtsHd_fallbackReplay_flushDropsThePartialBuffer() {
+        val recording = RecordingSink()
+        val inner = object : AudioSink by recording {
+            override fun handleBuffer(
+                buffer: ByteBuffer,
+                presentationTimeUs: Long,
+                encodedAccessUnitCount: Int
+            ): Boolean {
+                if (presentationTimeUs == 4_000L) {
+                    buffer.get()
+                    return false
+                }
+                return recording.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            }
+        }
+        val sink = failingDtsHdSink(inner)
+        assertTrue(sink.handleBuffer(ByteBuffer.allocate(64), 4_000L, 1))
+        assertTrue(sink.hasPendingData())
+        sink.flush()
+        assertFalse(sink.hasPendingData())
+        assertTrue(sink.handleBuffer(ByteBuffer.allocate(64), 8_000L, 1))
+        assertEquals(listOf(8_000L), recording.payloadPts)
+    }
+
+    @Test
+    fun dtsHd_fallbackReplay_keepsIdenticalNextPacketWithSamePts() {
+        val inner = RecordingSink()
+        val sink = failingDtsHdSink(inner)
+        inner.failNextBuffers = 1
+        val packet = ByteArray(64) { 0x31 }
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(packet), 4_000L, 1))
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(packet), 4_000L, 1))
+        assertEquals(listOf(4_000L, 4_000L), inner.payloadPts)
+        assertTrue(inner.payloads.all { it.contentEquals(packet) })
+    }
+
+    private fun failingDtsHdSink(inner: AudioSink): IecPassthroughAudioSink {
+        val factory = ReadyFactory(FakeIecAudioTrack(192_000, 16, fixedWriteResult = -1))
+        return IecPassthroughAudioSink(sink = inner, trackFactory = factory).apply {
+            configure(dtsHdFormat(), 0, null)
+            play()
+        }
     }
 
     @Test
