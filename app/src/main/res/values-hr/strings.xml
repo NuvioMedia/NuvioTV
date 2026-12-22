@@ -1853,6 +1853,9 @@
     <string name="addon_delete_no">Ne</string>
     <string name="addon_delete_yes">Da</string>
     <string name="addons_badge_disabled">Onemogućeno</string>
+    <string name="addons_badge_not_responding">Ne odgovara</string>
+    <string name="addons_badge_http_error">Greška %1$d</string>
+    <string name="addons_badge_invalid_manifest">Neispravan manifest</string>
     <string name="addon_manage_from_phone_title">Upravljaj s mobitela</string>
     <string name="addon_manage_from_phone_subtitle">Skeniraj QR kôd za upravljanje dodacima, katalozima i kolekcijama s mobitela</string>
     <string name="addon_manage_addons_only_from_phone_subtitle">Skeniraj QR kôd za instaliranje ili uklanjanje dodataka s mobitela</string>
