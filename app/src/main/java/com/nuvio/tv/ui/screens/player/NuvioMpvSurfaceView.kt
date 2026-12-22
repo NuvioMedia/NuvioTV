@@ -263,6 +263,12 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         )
     }
 
+    /** True from a load or a seek until its first frame or sound, or until EOF when it finds no data. */
+    fun isSeekingNow(): Boolean {
+        if (!initialized) return false
+        return mpv.getPropertyBoolean("seeking") != false
+    }
+
     fun isEofReached(): Boolean {
         if (!initialized) return false
         return mpv.getPropertyBoolean("eof-reached") == true

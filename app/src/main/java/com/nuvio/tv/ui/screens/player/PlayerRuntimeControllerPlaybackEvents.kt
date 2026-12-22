@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val AUDIO_AMPLIFICATION_MIN_DB = 0
 internal const val AUDIO_AMPLIFICATION_MAX_DB = 10
@@ -46,6 +47,8 @@ internal const val AUDIO_DELAY_HOLD_THRESHOLD_MS = 1000L
 internal const val AUDIO_DELAY_HOLD_FAST_THRESHOLD_MS = 2000L
 internal const val AUDIO_DELAY_HOLD_REPEAT_INTERVAL_MS = 100L
 internal const val WATCH_PROGRESS_SAVE_INTERVAL_MS = 90_000L
+private const val SEEK_ARRIVAL_POLL_MS = 250L
+private const val SEEK_ARRIVAL_TIMEOUT_MS = 60_000L
 
 /**
  * Audio delay split into its sources, so the stream hint and the user's tweak on that stream
@@ -456,7 +459,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val mpvEofReached = mpvEofSeenClear && eofNow
                     val ended = !view.isLiveStreamNow() && (nearEnd || mpvEofReached)
                     val naturalEnded = ended && shouldTreatAsNaturalPlaybackCompletion(
-                        hasRenderedFirstFrame = firstFrameReady && mpvReachedPosition.hasPlayed,
+                        hasRenderedFirstFrame = firstFrameReady && reachedPosition.hasRendered,
                         hasFatalError = !_uiState.value.error.isNullOrBlank(),
                         positionMs = pos,
                         durationMs = effectiveDuration
@@ -501,7 +504,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
             }
 
             _exoPlayer?.let { player ->
-                val pos = player.currentPosition.coerceAtLeast(0L)
+                val pos = exoPlaybackPositionMs(player).coerceAtLeast(0L)
                 val playerDuration = player.duration
                 if (playerDuration > lastKnownDuration) {
                     lastKnownDuration = playerDuration
@@ -887,7 +890,7 @@ internal fun PlayerRuntimeController.saveWatchProgressIfNeeded() {
     // A live stream's position is no point to come back to: resuming there seeks past what the
     // stream holds and nothing plays
     if (_playbackTimeline.value.isLive) return
-    val currentPosition = currentPlaybackPositionMs() ?: return
+    val currentPosition = reachedPlaybackPositionMs() ?: return
     val duration = getEffectiveDuration(currentPosition)
     // Don't save progress for very short streams (< 2:01) — these are
     // typically error/warning messages or "stream not ready" placeholders that
@@ -903,7 +906,7 @@ internal fun PlayerRuntimeController.saveWatchProgressIfNeeded() {
 internal fun PlayerRuntimeController.saveWatchProgress(naturalEnd: Boolean = false) {
     if (!hasRenderedFirstFrame) return
     if (_playbackTimeline.value.isLive) return
-    val currentPosition = currentPlaybackPositionMs() ?: return
+    val currentPosition = reachedPlaybackPositionMs() ?: return
     val duration = getEffectiveDuration(currentPosition)
     if (isShortPlaceholderDuration(duration)) return
     saveWatchProgressInternal(currentPosition, duration, naturalEnd = naturalEnd)
@@ -1117,7 +1120,7 @@ private fun PlayerRuntimeController.saveCloudLibraryProgress(
 
 internal fun PlayerRuntimeController.currentPlaybackProgressPercent(): Float {
     if (!hasRenderedFirstFrame) return 0f
-    val position = currentPlaybackPositionMs() ?: return 0f
+    val position = reachedPlaybackPositionMs() ?: return 0f
     val duration = currentPlaybackDurationMs().takeIf { it > 0 } ?: lastKnownDuration
     if (duration <= 0L) return 0f
     return ((position.toFloat() / duration.toFloat()) * 100f).coerceIn(0f, 100f)
@@ -1538,6 +1541,10 @@ internal fun PlayerRuntimeController.scheduleProgressSyncAfterSeek() {
     seekProgressSyncJob?.cancel()
     seekProgressSyncJob = scope.launch {
         delay(seekProgressSyncDebounceMs)
+        // The target is progress only once it shows, which a dead stream never does.
+        withTimeoutOrNull(SEEK_ARRIVAL_TIMEOUT_MS) {
+            while (isSeekOnItsWay()) delay(SEEK_ARRIVAL_POLL_MS)
+        }
         saveWatchProgress()
         lastAddonPlayerAction?.let { action -> emitAddonPlayerEvent(action, resend = true) }
 

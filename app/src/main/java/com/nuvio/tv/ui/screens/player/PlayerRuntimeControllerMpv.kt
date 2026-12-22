@@ -32,7 +32,7 @@ internal fun PlayerRuntimeController.attachMpvView(view: NuvioMpvSurfaceView?) {
         mpvLastRequestedStartPositionMs = 0L
         mpvLastRequestedStartPercent = null
         view.setMedia(currentStreamUrl, effectiveHeaders)
-        mpvReachedPosition.onLoad(0L)
+        reachedPosition.onLoad(0L)
         view.setPlaybackSpeed(_uiState.value.playbackSpeed)
         view.applyAudioAmplificationDb(_uiState.value.audioAmplificationDb)
         view.applyAudioLanguagePreferences(mpvPreferredAudioLanguages)
@@ -149,7 +149,7 @@ internal fun PlayerRuntimeController.initializeMpvPlayer(
         mpvLastRequestedStartPositionMs = initialResumePosition.coerceAtLeast(0L)
         mpvLastRequestedStartPercent = initialResumePercent
         view.setMedia(url, effectiveHeaders, initialResumePosition, initialResumePercent)
-        mpvReachedPosition.onLoad(initialResumePosition)
+        reachedPosition.onLoad(initialResumePosition)
         playbackAnalyticsDiagnostics.recordRawEventLine(
             "PLAYER_INIT: engine=MPV host=${url.safeMpvTraceHost()} " +
                 "playbackSpeed=${_uiState.value.playbackSpeed} resumePositionMs=$initialResumePosition"
@@ -611,7 +611,7 @@ internal fun PlayerRuntimeController.applyPendingMpvSeekIfNeeded(
     if (!canSeekNow) return
 
     view.seekToMs(target)
-    mpvReachedPosition.onSeek(target)
+    reachedPosition.onSeek(target)
     view.setSubtitleDelayMs(mpvSubtitleDelayMs(state.subtitleDelayMs))
     view.setAudioDelayMs(state.audioDelayMs)
     if (state.pendingSeekPosition != target) {
@@ -627,7 +627,7 @@ internal fun PlayerRuntimeController.currentPlaybackPositionMs(): Long? {
     return if (isUsingMpvEngine()) {
         mpvView?.let { mpvPlaybackPositionMs(it) }
     } else {
-        _exoPlayer?.currentPosition
+        _exoPlayer?.let { exoPlaybackPositionMs(it) }
     }
 }
 
@@ -668,10 +668,10 @@ internal fun PlayerRuntimeController.seekPlaybackTo(
     seekParameters: SeekParameters = SeekParameters.CLOSEST_SYNC,
     exact: Boolean = false
 ) {
+    reachedPosition.onSeek(positionMs)
     if (isUsingMpvEngine()) {
         mpvView?.let { view ->
             if (exact) view.seekToMsExact(positionMs) else view.seekToMs(positionMs)
-            mpvReachedPosition.onSeek(positionMs)
             // Keep subtitle/audio delay sticky during FF/RW seeks.
             view.setSubtitleDelayMs(mpvSubtitleDelayMs(_uiState.value.subtitleDelayMs))
             view.setAudioDelayMs(_uiState.value.audioDelayMs)
