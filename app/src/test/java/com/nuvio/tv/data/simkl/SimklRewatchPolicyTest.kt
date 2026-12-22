@@ -1,5 +1,10 @@
 package com.nuvio.tv.data.simkl
 
+import com.nuvio.tv.core.tracking.TrackingEpisode
+import com.nuvio.tv.core.tracking.TrackingExternalIds
+import com.nuvio.tv.core.tracking.TrackingHistoryItem
+import com.nuvio.tv.core.tracking.TrackingMediaKind
+import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -451,4 +456,81 @@ class SimklRewatchPolicyTest {
         assertFalse(simklHistoryRewatchWasRecorded("something_new", addedCount = 1))
     }
 
+    private fun historyMark(
+        episode: Int,
+        wasWatched: Boolean,
+        isRewatch: Boolean = false,
+        rewatchId: Long? = null,
+        imdb: String = "tt1520211"
+    ) = SimklHistoryMark(
+        item = TrackingHistoryItem(
+            media = TrackingMediaReference(
+                kind = TrackingMediaKind.SHOW,
+                title = "The Walking Dead",
+                ids = TrackingExternalIds(imdb = imdb),
+                episode = TrackingEpisode(season = 1, number = episode)
+            ),
+            isRewatch = isRewatch,
+            rewatchId = rewatchId
+        ),
+        wasWatched = wasWatched
+    )
+
+    private fun List<TrackingHistoryItem>.numbers() = map { it.media.episode?.number }
+
+    @Test
+    fun `marking several episodes leaves out the ones Simkl already has`() {
+        val writes = simklHistoryWrites(
+            listOf(
+                historyMark(1, wasWatched = true),
+                historyMark(2, wasWatched = true, isRewatch = true),
+                historyMark(3, wasWatched = false)
+            )
+        )
+
+        assertEquals(listOf<Int?>(3), writes.numbers())
+        assertFalse(writes.single().isRewatch)
+    }
+
+    @Test
+    fun `marking several watched episodes does not open a rewatch`() {
+        val writes = simklHistoryWrites(
+            listOf(
+                historyMark(1, wasWatched = true, isRewatch = true),
+                historyMark(2, wasWatched = true, isRewatch = true)
+            )
+        )
+
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun `marking several watched episodes still continues a running rewatch`() {
+        val marks = listOf(
+            historyMark(1, wasWatched = true, isRewatch = true, rewatchId = 7482L),
+            historyMark(2, wasWatched = true, isRewatch = true, rewatchId = 7482L)
+        )
+
+        assertEquals(marks.map { it.item }, simklHistoryWrites(marks))
+    }
+
+    @Test
+    fun `a new episode marked together with a running rewatch goes as a first watch on its own`() {
+        val writes = simklHistoryWrites(
+            listOf(
+                historyMark(1, wasWatched = true, isRewatch = true, rewatchId = 7482L),
+                historyMark(2, wasWatched = false)
+            )
+        )
+
+        assertEquals(listOf<Int?>(2), writes.numbers())
+        assertFalse(writes.single().isRewatch)
+    }
+
+    @Test
+    fun `a single watched episode is always sent`() {
+        val mark = historyMark(1, wasWatched = true)
+
+        assertEquals(listOf(mark.item), simklHistoryWrites(listOf(mark)))
+    }
 }

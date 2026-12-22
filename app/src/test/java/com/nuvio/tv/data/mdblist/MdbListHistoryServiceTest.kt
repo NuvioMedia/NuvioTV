@@ -1,7 +1,8 @@
 package com.nuvio.tv.data.mdblist
 
-import com.nuvio.tv.core.tracking.TrackingHistoryItem
+import com.nuvio.tv.core.tracking.TrackingEpisode
 import com.nuvio.tv.core.tracking.TrackingExternalIds
+import com.nuvio.tv.core.tracking.TrackingHistoryItem
 import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import kotlinx.coroutines.CancellationException
@@ -158,4 +159,71 @@ class MdbListHistoryServiceTest {
         TrackingMediaReference(TrackingMediaKind.MOVIE, "Movie $id", ids = TrackingExternalIds(imdb = "tt$id")),
         mdbListTimestamp(MDBLIST_TEST_TIME)
     )
+
+    private fun episodeItem(number: Int) = TrackingHistoryItem(
+        TrackingMediaReference(
+            TrackingMediaKind.SHOW, "Show 1", ids = TrackingExternalIds(imdb = "tt1"),
+            episode = TrackingEpisode(season = 1, number = number)
+        ),
+        mdbListTimestamp(MDBLIST_TEST_TIME)
+    )
+
+    private fun sentEpisodes(harness: MdbListSyncTestHarness): List<Long?> =
+        harness.http.engine.requests.flatMap { request ->
+            mdbListResponseElement(request.body).objectValue().arrayValue("shows").flatMap { show ->
+                show.objectValue().arrayValue("seasons").flatMap { season ->
+                    season.objectValue().arrayValue("episodes").map { it.objectValue().integer("number")?.toLong() }
+                }
+            }
+        }
+
+    @Test
+    fun `marking several episodes sends only the ones MDBList does not have`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.seed(harness.snapshot().copy(watched = listOf(mdbListTestEpisode(1, 1), mdbListTestEpisode(1, 2))))
+        harness.http.reply(body = """{"updated":{"episodes":1}}""")
+
+        service(harness).addMissing(harness.repository.currentScope(), listOf(episodeItem(1), episodeItem(2), episodeItem(3)))
+
+        assertEquals(listOf<Long?>(3), sentEpisodes(harness))
+    }
+
+    @Test
+    fun `marking several episodes MDBList already has sends nothing`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.seed(harness.snapshot().copy(watched = listOf(mdbListTestEpisode(1, 1), mdbListTestEpisode(1, 2))))
+
+        val result = service(harness).addMissing(harness.repository.currentScope(), listOf(episodeItem(1), episodeItem(2)))
+
+        assertTrue(result.isComplete)
+        assertTrue(harness.http.engine.requests.isEmpty())
+    }
+
+    @Test
+    fun `a watched episode with a paused replay is still sent`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.seed(
+            harness.snapshot().copy(
+                watched = listOf(mdbListTestEpisode(1, 1), mdbListTestEpisode(1, 2)),
+                playback = listOf(mdbListTestPlayback().copy(type = MdbListItemType.EPISODE, season = 1, episode = 2))
+            )
+        )
+        harness.http.reply(body = """{"updated":{"episodes":1}}""")
+
+        service(harness).addMissing(harness.repository.currentScope(), listOf(episodeItem(1), episodeItem(2)))
+
+        assertEquals(listOf<Long?>(2), sentEpisodes(harness))
+        assertTrue(harness.repository.currentSnapshot()?.playback?.isEmpty() == true)
+    }
+
+    @Test
+    fun `a single watched episode is always sent`() = runTest {
+        val harness = MdbListSyncTestHarness(backgroundScope)
+        harness.seed(harness.snapshot().copy(watched = listOf(mdbListTestEpisode(1, 1))))
+        harness.http.reply(body = """{"updated":{"episodes":1}}""")
+
+        service(harness).addMissing(harness.repository.currentScope(), listOf(episodeItem(1)))
+
+        assertEquals(listOf<Long?>(1), sentEpisodes(harness))
+    }
 }
