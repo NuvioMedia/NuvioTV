@@ -315,6 +315,47 @@ class PluginManagerRefreshTest {
     }
 
     @Test
+    fun `refreshing a disabled JS repository that replaces every scraper keeps new scrapers disabled`() = runBlocking {
+        val server = MockWebServer()
+        val code = "module.exports = {}"
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"name":"JS repo","version":"2","scrapers":[{"id":"added","name":"Added","version":"1","filename":"added.js"}]}""",
+                ),
+        )
+        server.enqueue(MockResponse().setHeader("Content-Length", code.toByteArray().size))
+        server.enqueue(MockResponse().setBody(code))
+        server.start()
+
+        val repo = PluginRepository(
+            id = "repo-js",
+            name = "JS repo",
+            url = server.url("/manifest.json").toString(),
+            scraperCount = 1,
+        )
+        val dataStore = mockk<PluginDataStore>(relaxed = true)
+        every { dataStore.repositories } returns flowOf(listOf(repo))
+        every { dataStore.scrapers } returns flowOf(
+            listOf(
+                scraper("repo-js", idSuffix = "old-one", enabled = false),
+                scraper("repo-js", idSuffix = "old-two", enabled = false),
+            ),
+        )
+        val savedSlot = slot<List<ScraperInfo>>()
+        coEvery { dataStore.saveScrapers(capture(savedSlot)) } returns Unit
+
+        newManager(dataStore).refreshRepository("repo-js")
+
+        assertEquals(listOf("repo-js:added"), savedSlot.captured.map { it.id })
+        assertFalse(savedSlot.captured.single().enabled)
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:old-one") }
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:old-two") }
+        server.shutdown()
+    }
+
+    @Test
     fun `refreshing a disabled JS repository keeps newly added scrapers disabled`() = runBlocking {
         val server = MockWebServer()
         val code = "module.exports = {}"

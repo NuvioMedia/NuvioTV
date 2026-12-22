@@ -1152,12 +1152,12 @@ class PluginManager @Inject constructor(
         val baseUrl = manifestUrl.substringBeforeLast("/")
         val manifestScraperIds = scraperInfos.mapTo(HashSet()) { "$repoId:${it.id}" }
         val existingScrapers = dataStore.scrapers.first().toMutableList()
-        val existingRepoScrapers = existingScrapers.filter {
-            it.repositoryId == repoId && it.id in manifestScraperIds
-        }
-        val repoDisabled = existingRepoScrapers.any {
+        val existingRepoScrapers = existingScrapers.filter { it.repositoryId == repoId }
+        val retainedRepoScrapers = existingRepoScrapers.filter { it.id in manifestScraperIds }
+        val repoStateScrapers = retainedRepoScrapers.ifEmpty { existingRepoScrapers }
+        val repoDisabled = repoStateScrapers.any {
             it.manifestEnabled && !PluginSafety.isVideoEasyScraper(it.id, it.name, it.filename)
-        } && existingRepoScrapers.none { it.enabled }
+        } && repoStateScrapers.none { it.enabled }
         
         scraperInfos.forEach { info ->
             try {
