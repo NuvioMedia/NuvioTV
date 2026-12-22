@@ -4,6 +4,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.DolbyVisionConfig
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import java.io.ByteArrayOutputStream
 
 /**
@@ -38,44 +39,76 @@ internal class DolbyVisionMatroskaTransformer(
     private val onRpuMetadataDetected: (DolbyVisionRpuMetadata) -> Unit = DolbyVisionConversionStats::recordRpuMetadata,
     private val onBlSignalCompatibilityDetected: (Int) -> Unit = DolbyVisionConversionStats::recordBlSignalCompatibilityId,
     private val statsGeneration: Long? = null,
+    private val dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
+    private val onFelFallbackApplied: (preservedHdr10Plus: Boolean) -> Unit = { preservedHdr10Plus ->
+        DolbyVisionConversionStats.recordFelFallbackApplied(preservedHdr10Plus, statsGeneration)
+    },
 ) : MatroskaExtractor.DolbyVisionSampleTransformer {
 
+    private class TrackState {
+        var rpuInspectionFinalized = false
+        var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
+        var rpuInspectAttempts = 0
+        var melSamplesSeen = 0
+        var blSignalCompatibilityRecorded = false
+        var rpuInspectSamplesChecked = 0
+        var felFallbackApplied = false
+        var felFallbackPreservedHdr10Plus = false
+        var felDecisionFinalized = false
+        var deferredLateFelFallbackReady = false
+        var hdr10PlusSeiDetected = false
+        var felHdr10PlusSamplesChecked = 0
+        var allFelHdr10PlusProbeCount = 0
+        var pendingFelFallbackFormatDowngrade = false
+        // Cached per-track once resolved. SEI carrying mastering-display/CLL info
+        // is typically only sent on keyframes, so we keep checking each sample
+        // until we find it or hit the detection window, rather than deciding off
+        // just the first frame.
+        var dv5StripDecision: Boolean? = null
+        var dv5DetectionSamplesChecked = 0
+    }
+
     private var lastTransformedLength = 0
-    private var rpuInspectionFinalized = false
-    private var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
-    private var rpuInspectAttempts = 0
-    private var melSamplesSeen = 0
-    private var blSignalCompatibilityRecorded = false
-    private var rpuInspectSamplesChecked = 0
+    private val trackStates = HashMap<Int, TrackState>()
+    private var primaryStatsTrackNumber: Int? = null
 
     // Reused across samples; grows to the largest frame once.
     private val scratch = ExposedByteArrayOutputStream(64 * 1024)
 
-    // Cached per-stream once resolved. SEI carrying mastering-display/CLL info
-    // is typically only sent on keyframes, so we keep checking each sample
-    // until we find it or hit the detection window, rather than deciding off
-    // just the first frame.
-    private var dv5StripDecision: Boolean? = null
-    private var dv5DetectionSamplesChecked = 0
+    private fun stateFor(trackNumber: Int): TrackState =
+        trackStates.getOrPut(trackNumber) { TrackState() }
+
+    private fun isPrimaryStatsTrack(trackNumber: Int): Boolean {
+        val primary = primaryStatsTrackNumber
+        if (primary == null) {
+            primaryStatsTrackNumber = trackNumber
+            return true
+        }
+        return primary == trackNumber
+    }
 
     private fun shouldStripDv5Rpu(
+        state: TrackState,
         sample: ByteArray,
         sampleLength: Int,
         nalUnitLengthFieldLength: Int
     ): Boolean {
-        dv5StripDecision?.let { return it }
+        state.dv5StripDecision?.let { return it }
         val detected = HevcDvRpuStripper.containsHdr10StaticMetadataSei(
             sample, sampleLength, nalUnitLengthFieldLength
         )
         if (detected) {
-            dv5StripDecision = true
+            state.dv5StripDecision = true
             android.util.Log.i("DVStrip", "DV5_STRIP_DECISION: hdr10StaticSeiPresent=true -> STRIP")
             return true
         }
-        dv5DetectionSamplesChecked++
-        if (dv5DetectionSamplesChecked >= DV5_DETECTION_SAMPLE_LIMIT) {
-            dv5StripDecision = false
-            android.util.Log.i("DVStrip", "DV5_STRIP_DECISION: hdr10StaticSeiPresent=false after $dv5DetectionSamplesChecked samples -> SKIP")
+        state.dv5DetectionSamplesChecked++
+        if (state.dv5DetectionSamplesChecked >= DV5_DETECTION_SAMPLE_LIMIT) {
+            state.dv5StripDecision = false
+            android.util.Log.i(
+                "DVStrip",
+                "DV5_STRIP_DECISION: hdr10StaticSeiPresent=false after ${state.dv5DetectionSamplesChecked} samples -> SKIP"
+            )
             return false
         }
         return false
@@ -87,15 +120,42 @@ internal class DolbyVisionMatroskaTransformer(
         blockAdditionalData: ByteArray?,
         blockAddIdType: Int,
         dolbyVisionConfigBytes: ByteArray?
+    ): ByteArray? = onDolbyVisionBlockAdditionalData(
+        MatroskaExtractor.DolbyVisionSampleTransformer.DEFAULT_TRACK_NUMBER,
+        blockAdditionalData,
+        blockAddIdType,
+        dolbyVisionConfigBytes
+    )
+
+    override fun onDolbyVisionBlockAdditionalData(
+        trackNumber: Int,
+        blockAdditionalData: ByteArray?,
+        blockAddIdType: Int,
+        dolbyVisionConfigBytes: ByteArray?
     ): ByteArray? {
         if (blockAdditionalData == null) return null
+        val state = stateFor(trackNumber)
         // Inspect the source RPU before any conversion or stripping mutates/drops it.
-        inspectRpuNalOnce(blockAdditionalData, 0, blockAdditionalData.size, dolbyVisionConfigBytes)
-        if (stripRpuOnly) return ByteArray(0)
+        inspectRpuNalOnce(state, trackNumber, blockAdditionalData, 0, blockAdditionalData.size, dolbyVisionConfigBytes)
         val profile = resolveProfile(null, dolbyVisionConfigBytes)
+        // BlockAdditional may arrive after the sample's main Block payload or before it; never
+        // downgrade mid-sample here—arm deferred switch so transformHevcSample applies it cleanly
+        // on an HEVC IRAP keyframe (including the current sample when BlockGroup defers writing).
+        maybeActivateLateFelFallback(
+            state = state,
+            trackNumber = trackNumber,
+            profile = profile,
+            countHdr10PlusSample = false,
+            isKeyframeSample = false
+        )
+        if (stripRpuOnly || isFelFallbackStripActiveFor(state, profile)) return ByteArray(0)
         if (config.shouldConvert(profile)) {
             // Single conversion site for BlockAdditional RPUs; transformHevcSample appends as-is.
-            return convertRpuNal(blockAdditionalData, config.conversionMode(profile))
+            return convertRpuNal(
+                nal = blockAdditionalData,
+                primaryMode = config.conversionMode(profile),
+                recordStats = isPrimaryStatsTrack(trackNumber)
+            )
         }
         if (zeroDoviLevel5) {
             return zeroRpuLevel5Nal(blockAdditionalData)
@@ -104,12 +164,174 @@ internal class DolbyVisionMatroskaTransformer(
     }
 
     override fun needsDolbyVisionRpuInspection(): Boolean =
-        !rpuInspectionFinalized && rpuInspectAttempts < RPU_INSPECT_SAMPLE_LIMIT && canInspectRpu()
+        needsDolbyVisionRpuInspection(MatroskaExtractor.DolbyVisionSampleTransformer.DEFAULT_TRACK_NUMBER)
+
+    override fun needsDolbyVisionRpuInspection(trackNumber: Int): Boolean {
+        val state = stateFor(trackNumber)
+        return !state.rpuInspectionFinalized &&
+            state.rpuInspectAttempts < RPU_INSPECT_SAMPLE_LIMIT &&
+            state.rpuInspectSamplesChecked < RPU_INSPECT_SAMPLE_LIMIT &&
+            canInspectRpu()
+    }
 
     override fun onDolbyVisionRpuNal(
         rpuNalData: ByteArray,
         dolbyVisionConfigBytes: ByteArray?
-    ): Boolean = inspectRpuNalOnce(rpuNalData, 0, rpuNalData.size, dolbyVisionConfigBytes)
+    ): Boolean = onDolbyVisionRpuNal(
+        MatroskaExtractor.DolbyVisionSampleTransformer.DEFAULT_TRACK_NUMBER,
+        rpuNalData,
+        dolbyVisionConfigBytes
+    )
+
+    override fun onDolbyVisionRpuNal(
+        trackNumber: Int,
+        rpuNalData: ByteArray,
+        dolbyVisionConfigBytes: ByteArray?
+    ): Boolean = inspectRpuNalOnce(
+        stateFor(trackNumber),
+        trackNumber,
+        rpuNalData,
+        0,
+        rpuNalData.size,
+        dolbyVisionConfigBytes
+    )
+
+    override fun wantsProfile7FelFallback(
+        trackNumber: Int,
+        codecs: String?,
+        dolbyVisionConfigBytes: ByteArray?
+    ): Boolean {
+        if (dv7FelFallbackMode == Dv7FelFallbackMode.OFF || stripRpuOnly || !canInspectRpu()) {
+            return false
+        }
+        val state = trackStates[trackNumber]
+        if (state != null && (state.felFallbackApplied || state.felDecisionFinalized)) {
+            return false
+        }
+        if (resolveProfile(codecs, dolbyVisionConfigBytes) != 7) {
+            return false
+        }
+        isPrimaryStatsTrack(trackNumber)
+        return true
+    }
+
+    override fun isProfile7FelFallbackApplied(trackNumber: Int): Boolean =
+        trackStates[trackNumber]?.felFallbackApplied == true
+
+    override fun inspectHdr10PlusSei(
+        sampleData: ByteArray,
+        sampleOffset: Int,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int
+    ): Int = HevcHdr10PlusStripper.inspectHdr10PlusSeiLengthDelimited(
+        sample = sampleData,
+        offset = sampleOffset,
+        length = sampleLength,
+        nalLengthFieldLength = nalUnitLengthFieldLength
+    )
+
+    override fun evaluateProfile7FelFallback(
+        trackNumber: Int,
+        rpuNalData: ByteArray,
+        dolbyVisionConfigBytes: ByteArray?,
+        hdr10PlusSeiState: Int
+    ): Int {
+        val state = stateFor(trackNumber)
+        if (dv7FelFallbackMode == Dv7FelFallbackMode.OFF || stripRpuOnly || state.felDecisionFinalized) {
+            return MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_KEEP_DV
+        }
+        if (hdr10PlusSeiState == MatroskaExtractor.DolbyVisionSampleTransformer.HDR10_PLUS_STATE_PRESENT) {
+            state.hdr10PlusSeiDetected = true
+        }
+        if (state.felFallbackApplied) {
+            return MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_APPLY
+        }
+        if (rpuNalData.isNotEmpty()) {
+            inspectRpuNalOnce(state, trackNumber, rpuNalData, 0, rpuNalData.size, dolbyVisionConfigBytes)
+        }
+        val metadata = state.detectedRpuMetadata
+        if (metadata?.profile == 7 &&
+            metadata.enhancementLayer == DolbyVisionEnhancementLayer.FEL
+        ) {
+            return when (dv7FelFallbackMode) {
+                Dv7FelFallbackMode.ALL_FEL -> {
+                    activateFelFallback(state, trackNumber, markPendingFormatDowngrade = false)
+                    MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_APPLY
+                }
+                Dv7FelFallbackMode.HDR10_PLUS_ONLY -> {
+                    if (state.hdr10PlusSeiDetected) {
+                        activateFelFallback(state, trackNumber, markPendingFormatDowngrade = false)
+                        MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_APPLY
+                    } else if (hdr10PlusSeiState == MatroskaExtractor.DolbyVisionSampleTransformer.HDR10_PLUS_STATE_ABSENT) {
+                        state.felHdr10PlusSamplesChecked++
+                        if (state.felHdr10PlusSamplesChecked >= HDR10_PLUS_CONFIRM_SAMPLE_LIMIT) {
+                            state.felDecisionFinalized = true
+                            MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_KEEP_DV
+                        } else {
+                            MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_CONTINUE
+                        }
+                    } else {
+                        // Block could not be inspected for HDR10+ SEI (e.g. truncated/oversized);
+                        // do not count it as absent.
+                        MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_CONTINUE
+                    }
+                }
+                Dv7FelFallbackMode.OFF ->
+                    MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_KEEP_DV
+            }
+        }
+        if (state.rpuInspectionFinalized || state.rpuInspectAttempts >= RPU_INSPECT_SAMPLE_LIMIT) {
+            state.felDecisionFinalized = true
+            return MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_KEEP_DV
+        }
+        return MatroskaExtractor.DolbyVisionSampleTransformer.FEL_FALLBACK_CONTINUE
+    }
+
+    override fun wantsMoreProfile7FelSamples(trackNumber: Int): Boolean {
+        val state = stateFor(trackNumber)
+        if (dv7FelFallbackMode == Dv7FelFallbackMode.OFF ||
+            stripRpuOnly ||
+            state.felFallbackApplied ||
+            state.felDecisionFinalized
+        ) {
+            return false
+        }
+        if (state.deferredLateFelFallbackReady) return true
+        if (needsDolbyVisionRpuInspection(trackNumber)) return true
+        return dv7FelFallbackMode == Dv7FelFallbackMode.HDR10_PLUS_ONLY &&
+            state.detectedRpuMetadata?.profile == 7 &&
+            state.detectedRpuMetadata?.enhancementLayer == DolbyVisionEnhancementLayer.FEL &&
+            !state.hdr10PlusSeiDetected &&
+            state.felHdr10PlusSamplesChecked < HDR10_PLUS_CONFIRM_SAMPLE_LIMIT
+    }
+
+    override fun disarmProfile7FelFallback(trackNumber: Int) {
+        val state = stateFor(trackNumber)
+        if (!state.felFallbackApplied) {
+            state.felDecisionFinalized = true
+            state.deferredLateFelFallbackReady = false
+            state.pendingFelFallbackFormatDowngrade = false
+        }
+    }
+
+    override fun resetEarlyProfile7FelInspection(trackNumber: Int) {
+        val state = trackStates[trackNumber] ?: return
+        if (state.felFallbackApplied || state.felDecisionFinalized) return
+        state.felHdr10PlusSamplesChecked = 0
+        state.deferredLateFelFallbackReady = false
+        if (!state.rpuInspectionFinalized) {
+            state.rpuInspectAttempts = 0
+            state.rpuInspectSamplesChecked = 0
+            state.melSamplesSeen = 0
+        }
+    }
+
+    override fun consumePendingFelFallbackFormatDowngrade(trackNumber: Int): Boolean {
+        val state = trackStates[trackNumber] ?: return false
+        if (!state.pendingFelFallbackFormatDowngrade) return false
+        state.pendingFelFallbackFormatDowngrade = false
+        return true
+    }
 
     override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?): Boolean {
         if (stripHdr10PlusSei) return true
@@ -152,24 +374,102 @@ internal class DolbyVisionMatroskaTransformer(
         nalUnitLengthFieldLength: Int,
         blockAdditionalData: ByteArray?,
         dolbyVisionConfigBytes: ByteArray?
+    ): ByteArray? = transformHevcSample(
+        trackNumber = MatroskaExtractor.DolbyVisionSampleTransformer.DEFAULT_TRACK_NUMBER,
+        sampleLengthDelimitedData = sampleLengthDelimitedData,
+        sampleLength = sampleLength,
+        nalUnitLengthFieldLength = nalUnitLengthFieldLength,
+        blockAdditionalData = blockAdditionalData,
+        dolbyVisionConfigBytes = dolbyVisionConfigBytes,
+        allowLateFelDowngrade = true
+    )
+
+    override fun transformHevcSample(
+        trackNumber: Int,
+        sampleLengthDelimitedData: ByteArray?,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int,
+        blockAdditionalData: ByteArray?,
+        dolbyVisionConfigBytes: ByteArray?,
+        allowLateFelDowngrade: Boolean
     ): ByteArray? {
         val sample = sampleLengthDelimitedData ?: return null
+        val state = stateFor(trackNumber)
         val profile = resolveProfile(null, dolbyVisionConfigBytes)
 
         lastTransformedLength = sampleLength
 
-        if (!rpuInspectionFinalized && rpuInspectAttempts < RPU_INSPECT_SAMPLE_LIMIT && canInspectRpu()) {
+        var lateHdr10PlusState = HevcHdr10PlusStripper.SEI_STATE_UNKNOWN
+        val shouldProbeHdr10PlusForFel = !state.hdr10PlusSeiDetected &&
+            dv7FelFallbackMode != Dv7FelFallbackMode.OFF &&
+            !stripRpuOnly &&
+            profile == 7 &&
+            (wantsMoreProfile7FelSamples(trackNumber) ||
+                (state.felFallbackApplied &&
+                    shouldPreserveHdr10PlusOnFelFallback() &&
+                    state.allFelHdr10PlusProbeCount < HDR10_PLUS_CONFIRM_SAMPLE_LIMIT))
+        if (shouldProbeHdr10PlusForFel) {
+            if (state.felFallbackApplied) {
+                state.allFelHdr10PlusProbeCount++
+            }
+            lateHdr10PlusState = HevcHdr10PlusStripper.inspectHdr10PlusSeiLengthDelimited(
+                sample = sample,
+                offset = 0,
+                length = sampleLength,
+                nalLengthFieldLength = nalUnitLengthFieldLength
+            )
+            if (lateHdr10PlusState == HevcHdr10PlusStripper.SEI_STATE_PRESENT) {
+                state.hdr10PlusSeiDetected = true
+                if (state.felFallbackApplied &&
+                    !state.felFallbackPreservedHdr10Plus &&
+                    shouldPreserveHdr10PlusOnFelFallback()
+                ) {
+                    state.felFallbackPreservedHdr10Plus = true
+                    if (isPrimaryStatsTrack(trackNumber)) {
+                        onFelFallbackApplied(true)
+                    }
+                }
+            }
+        }
+
+        if (needsDolbyVisionRpuInspection(trackNumber)) {
             inspectFirstRpuInLengthDelimitedSample(
+                state = state,
+                trackNumber = trackNumber,
                 sample = sample,
                 sampleLength = sampleLength,
                 nalUnitLengthFieldLength = nalUnitLengthFieldLength,
                 configBytes = dolbyVisionConfigBytes
             )
         }
+        if (dv7FelFallbackMode != Dv7FelFallbackMode.OFF &&
+            !stripRpuOnly &&
+            !state.felFallbackApplied &&
+            !state.felDecisionFinalized &&
+            profile == 7
+        ) {
+            val isKeyframeSample = allowLateFelDowngrade &&
+                containsHevcIrapNal(sample, sampleLength, nalUnitLengthFieldLength)
+            if (state.deferredLateFelFallbackReady) {
+                if (isKeyframeSample) {
+                    state.deferredLateFelFallbackReady = false
+                    activateFelFallback(state, trackNumber, markPendingFormatDowngrade = true)
+                }
+            } else {
+                maybeActivateLateFelFallback(
+                    state = state,
+                    trackNumber = trackNumber,
+                    profile = profile,
+                    countHdr10PlusSample = lateHdr10PlusState == HevcHdr10PlusStripper.SEI_STATE_ABSENT,
+                    isKeyframeSample = isKeyframeSample
+                )
+            }
+        }
 
-        if (stripRpuOnly) {
-            if (profile == 5) {
-                if (!shouldStripDv5Rpu(sample, sampleLength, nalUnitLengthFieldLength)) {
+        val stripForFelFallback = isFelFallbackStripActiveFor(state, profile)
+        if (stripRpuOnly || stripForFelFallback) {
+            if (stripRpuOnly && !stripForFelFallback && profile == 5) {
+                if (!shouldStripDv5Rpu(state, sample, sampleLength, nalUnitLengthFieldLength)) {
                     if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {
                         val sanitized = finishScratch()
                         return stripHdr10PlusIfEnabled(sanitized, lastTransformedLength, nalUnitLengthFieldLength) ?: sanitized
@@ -177,20 +477,42 @@ internal class DolbyVisionMatroskaTransformer(
                     return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
                 }
             }
+            val allowHdr10PlusStrip = !(stripForFelFallback && dv7FelFallbackMode == Dv7FelFallbackMode.HDR10_PLUS_ONLY)
             // Use the shared ExposedByteArrayOutputStream scratch buffer to avoid GC allocations on every frame
             val changed = HevcDvRpuStripper.stripRpuLengthDelimited(
                 sample, sampleLength, nalUnitLengthFieldLength, scratch
             )
             if (changed) {
                 val stripped = finishScratch()
-                return stripHdr10PlusIfEnabled(stripped, lastTransformedLength, nalUnitLengthFieldLength) ?: stripped
+                return if (allowHdr10PlusStrip) {
+                    stripHdr10PlusIfEnabled(stripped, lastTransformedLength, nalUnitLengthFieldLength) ?: stripped
+                } else {
+                    stripped
+                }
             }
-            return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
+            return if (allowHdr10PlusStrip) {
+                stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
+            } else {
+                sample
+            }
         }
 
         val shouldConvertSample = config.shouldConvert(profile) && !(profile == 5 && !config.convertDv5Rpu)
         if (!shouldConvertSample) {
-            if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {
+            val sanitizedChanged = zeroDoviLevel5 &&
+                zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)
+            if (blockAdditionalData != null && blockAdditionalData.isNotEmpty()) {
+                if (!sanitizedChanged) {
+                    scratch.reset()
+                    scratch.write(sample, 0, sampleLength)
+                }
+                if (!appendLengthDelimitedNalToScratch(blockAdditionalData, nalUnitLengthFieldLength)) {
+                    return null
+                }
+                val withRpu = finishScratch()
+                return stripHdr10PlusIfEnabled(withRpu, lastTransformedLength, nalUnitLengthFieldLength) ?: withRpu
+            }
+            if (sanitizedChanged) {
                 val sanitized = finishScratch()
                 return stripHdr10PlusIfEnabled(sanitized, lastTransformedLength, nalUnitLengthFieldLength) ?: sanitized
             }
@@ -200,7 +522,7 @@ internal class DolbyVisionMatroskaTransformer(
         val mode = config.conversionMode(profile)
         val baseChanged = rewriteMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength, mode)
 
-        if (blockAdditionalData == null) {
+        if (blockAdditionalData == null || blockAdditionalData.isEmpty()) {
             if (!baseChanged) {
                 return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
             }
@@ -239,18 +561,34 @@ internal class DolbyVisionMatroskaTransformer(
     override fun onDolbyVisionCodecString(
         codecs: String?,
         dolbyVisionConfigBytes: ByteArray?
+    ): String? = onDolbyVisionCodecString(
+        MatroskaExtractor.DolbyVisionSampleTransformer.DEFAULT_TRACK_NUMBER,
+        codecs,
+        dolbyVisionConfigBytes
+    )
+
+    override fun onDolbyVisionCodecString(
+        trackNumber: Int,
+        codecs: String?,
+        dolbyVisionConfigBytes: ByteArray?
     ): String? {
-        recordBlSignalCompatibilityOnce(dolbyVisionConfigBytes)
-        if (stripRpuOnly) {
+        val state = stateFor(trackNumber)
+        val primary = isPrimaryStatsTrack(trackNumber)
+        recordBlSignalCompatibilityOnce(state, trackNumber, dolbyVisionConfigBytes)
+        if (stripRpuOnly || state.felFallbackApplied) {
             return null
         }
         val profile = resolveProfile(codecs, dolbyVisionConfigBytes)
         if (!config.shouldConvert(profile)) return null
-        DolbyVisionConversionStats.recordSourceProfile(profile, statsGeneration)
-        DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile), statsGeneration)
+        if (primary) {
+            DolbyVisionConversionStats.recordSourceProfile(profile, statsGeneration)
+            DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile), statsGeneration)
+        }
         val normalized = normalizeDolbyVisionCodecString(codecs)
         return if (normalized != null && normalized != codecs) {
-            DolbyVisionConversionStats.recordCodecStringRewrite(statsGeneration)
+            if (primary) {
+                DolbyVisionConversionStats.recordCodecStringRewrite(statsGeneration)
+            }
             normalized
         } else {
             null
@@ -278,59 +616,197 @@ internal class DolbyVisionMatroskaTransformer(
 
     // ── Conversion + NAL helpers ──
 
-    private fun recordBlSignalCompatibilityOnce(configBytes: ByteArray?) {
-        if (blSignalCompatibilityRecorded) return
+    private fun isFelFallbackStripActiveFor(state: TrackState, profile: Int?): Boolean =
+        state.felFallbackApplied && profile == 7
+
+    private fun shouldPreserveHdr10PlusOnFelFallback(): Boolean =
+        dv7FelFallbackMode == Dv7FelFallbackMode.HDR10_PLUS_ONLY || !stripHdr10PlusSei
+
+    private fun maybeActivateLateFelFallback(
+        state: TrackState,
+        trackNumber: Int,
+        profile: Int?,
+        countHdr10PlusSample: Boolean,
+        isKeyframeSample: Boolean
+    ): Boolean {
+        if (state.felFallbackApplied ||
+            state.felDecisionFinalized ||
+            dv7FelFallbackMode == Dv7FelFallbackMode.OFF ||
+            stripRpuOnly
+        ) {
+            return false
+        }
+        if (profile != 7) return false
+        val metadata = state.detectedRpuMetadata ?: return false
+        if (metadata.profile != 7 || metadata.enhancementLayer != DolbyVisionEnhancementLayer.FEL) {
+            if (state.rpuInspectionFinalized) {
+                state.felDecisionFinalized = true
+            }
+            return false
+        }
+        val shouldFallback = when (dv7FelFallbackMode) {
+            Dv7FelFallbackMode.ALL_FEL -> true
+            Dv7FelFallbackMode.HDR10_PLUS_ONLY -> {
+                if (state.hdr10PlusSeiDetected) {
+                    true
+                } else {
+                    if (countHdr10PlusSample) {
+                        state.felHdr10PlusSamplesChecked++
+                        if (state.felHdr10PlusSamplesChecked >= HDR10_PLUS_CONFIRM_SAMPLE_LIMIT) {
+                            state.felDecisionFinalized = true
+                        }
+                    }
+                    false
+                }
+            }
+            Dv7FelFallbackMode.OFF -> false
+        }
+        if (!shouldFallback) return false
+        if (isKeyframeSample) {
+            activateFelFallback(state, trackNumber, markPendingFormatDowngrade = true)
+            return true
+        }
+        // Defer late mime downgrade + strip until the next HEVC IRAP keyframe so we never
+        // restart the decoder mid-GOP on a P/B frame.
+        state.deferredLateFelFallbackReady = true
+        return false
+    }
+
+    private fun activateFelFallback(
+        state: TrackState,
+        trackNumber: Int,
+        markPendingFormatDowngrade: Boolean
+    ) {
+        state.felFallbackApplied = true
+        state.felDecisionFinalized = true
+        state.deferredLateFelFallbackReady = false
+        if (state.detectedRpuMetadata?.cmVersion != null) {
+            state.rpuInspectionFinalized = true
+        }
+        val preservedHdr10Plus = state.hdr10PlusSeiDetected && shouldPreserveHdr10PlusOnFelFallback()
+        state.felFallbackPreservedHdr10Plus = preservedHdr10Plus
+        if (markPendingFormatDowngrade) {
+            state.pendingFelFallbackFormatDowngrade = true
+        }
+        if (isPrimaryStatsTrack(trackNumber)) {
+            onFelFallbackApplied(preservedHdr10Plus)
+        }
+    }
+
+    private fun containsHevcIrapNal(
+        sample: ByteArray,
+        sampleLength: Int,
+        nalUnitLengthFieldLength: Int
+    ): Boolean {
+        if (nalUnitLengthFieldLength !in 1..4) return false
+        var offset = 0
+        while (offset + nalUnitLengthFieldLength <= sampleLength) {
+            val nalSize = readLengthField(sample, offset, nalUnitLengthFieldLength)
+            if (nalSize <= 0) return false
+            offset += nalUnitLengthFieldLength
+            if (nalSize > sampleLength - offset) return false
+            val nalType = nalUnitTypeAt(sample, offset)
+            val layerId = nuhLayerIdAt(sample, offset, nalSize)
+            if (layerId == 0 && nalType in NAL_TYPE_BLA_W_LP..NAL_TYPE_CRA_NUT) {
+                return true
+            }
+            offset += nalSize
+        }
+        return false
+    }
+
+    private fun recordBlSignalCompatibilityOnce(
+        state: TrackState,
+        trackNumber: Int,
+        configBytes: ByteArray?
+    ) {
+        if (state.blSignalCompatibilityRecorded) return
         val id = DolbyVisionRpuMetadata.parseBlSignalCompatibilityId(configBytes) ?: return
-        blSignalCompatibilityRecorded = true
-        onBlSignalCompatibilityDetected(id)
+        state.blSignalCompatibilityRecorded = true
+        if (isPrimaryStatsTrack(trackNumber)) {
+            onBlSignalCompatibilityDetected(id)
+        }
     }
 
     private fun inspectRpuNalOnce(
+        state: TrackState,
+        trackNumber: Int,
         data: ByteArray,
         offset: Int,
         len: Int,
         configBytes: ByteArray?
     ): Boolean {
-        recordBlSignalCompatibilityOnce(configBytes)
-        if (rpuInspectionFinalized) return true
-        if (rpuInspectAttempts >= RPU_INSPECT_SAMPLE_LIMIT || !canInspectRpu()) return false
-        rpuInspectAttempts++
+        recordBlSignalCompatibilityOnce(state, trackNumber, configBytes)
+        if (state.rpuInspectionFinalized) return true
+        if (state.rpuInspectAttempts >= RPU_INSPECT_SAMPLE_LIMIT || !canInspectRpu()) return false
+        state.rpuInspectAttempts++
         val metadata = inspectRpu(data, offset, len) ?: return false
 
-        val previous = detectedRpuMetadata
-        val upgraded = previous == null ||
-            (previous.enhancementLayer != DolbyVisionEnhancementLayer.FEL &&
-                metadata.enhancementLayer == DolbyVisionEnhancementLayer.FEL) ||
-            (previous.cmVersion == null && metadata.cmVersion != null)
-        if (upgraded) {
-            detectedRpuMetadata = metadata
-            onRpuMetadataDetected(metadata)
+        val previous = state.detectedRpuMetadata
+        val merged = if (previous == null) {
+            metadata
+        } else {
+            val upgradingToFel = previous.enhancementLayer != DolbyVisionEnhancementLayer.FEL &&
+                metadata.enhancementLayer == DolbyVisionEnhancementLayer.FEL
+            val mergedEl = if (previous.enhancementLayer == DolbyVisionEnhancementLayer.FEL || upgradingToFel) {
+                DolbyVisionEnhancementLayer.FEL
+            } else {
+                previous.enhancementLayer ?: metadata.enhancementLayer
+            }
+            val mergedCm = if (upgradingToFel) {
+                metadata.cmVersion ?: previous.cmVersion
+            } else {
+                previous.cmVersion ?: metadata.cmVersion
+            }
+            metadata.copy(
+                profile = previous.profile,
+                enhancementLayer = mergedEl,
+                cmVersion = mergedCm
+            )
+        }
+        if (previous == null || merged != previous) {
+            state.detectedRpuMetadata = merged
+            if (isPrimaryStatsTrack(trackNumber)) {
+                onRpuMetadataDetected(merged)
+            }
         }
 
-        val isMelCandidate = metadata.profile == 7 &&
-            metadata.enhancementLayer == DolbyVisionEnhancementLayer.MEL
+        val effective = state.detectedRpuMetadata ?: merged
+        val isMelCandidate = effective.profile == 7 &&
+            effective.enhancementLayer == DolbyVisionEnhancementLayer.MEL
         if (isMelCandidate) {
-            melSamplesSeen++
-            if (melSamplesSeen >= MEL_CONFIRM_SAMPLE_LIMIT) {
-                rpuInspectionFinalized = true
+            state.melSamplesSeen++
+            if (state.melSamplesSeen >= MEL_CONFIRM_SAMPLE_LIMIT) {
+                state.rpuInspectionFinalized = true
                 return true
             }
             return false
         }
 
-        rpuInspectionFinalized = true
+        // If a Profile 7 FEL RPU lacked a CM version (e.g. black lead-in frame without DM
+        // extension block), allow subsequent samples within the inspection budget to populate it.
+        if (effective.profile == 7 &&
+            effective.enhancementLayer == DolbyVisionEnhancementLayer.FEL &&
+            effective.cmVersion == null
+        ) {
+            return false
+        }
+
+        state.rpuInspectionFinalized = true
         return true
     }
 
     private fun inspectFirstRpuInLengthDelimitedSample(
+        state: TrackState,
+        trackNumber: Int,
         sample: ByteArray,
         sampleLength: Int,
         nalUnitLengthFieldLength: Int,
         configBytes: ByteArray?
     ) {
-        if (rpuInspectionFinalized || rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) return
+        if (state.rpuInspectionFinalized || state.rpuInspectSamplesChecked >= RPU_INSPECT_SAMPLE_LIMIT) return
         if (nalUnitLengthFieldLength !in 1..4) return
-        rpuInspectSamplesChecked++
+        state.rpuInspectSamplesChecked++
         var offset = 0
         while (offset + nalUnitLengthFieldLength <= sampleLength) {
             val nalSize = readLengthField(sample, offset, nalUnitLengthFieldLength)
@@ -338,19 +814,21 @@ internal class DolbyVisionMatroskaTransformer(
             offset += nalUnitLengthFieldLength
             if (nalSize > sampleLength - offset) return
             if (nalSize >= 2 && nalUnitTypeAt(sample, offset) == NAL_TYPE_UNSPEC62) {
-                inspectRpuNalOnce(sample, offset, nalSize, configBytes)
+                inspectRpuNalOnce(state, trackNumber, sample, offset, nalSize, configBytes)
                 return
             }
             offset += nalSize
         }
     }
 
-    private fun convertRpuNal(nal: ByteArray, primaryMode: Int): ByteArray? {
+    private fun convertRpuNal(nal: ByteArray, primaryMode: Int, recordStats: Boolean = true): ByteArray? {
         val outLen = DoviBridge.convertDv7RpuToDv81NonAllocating(
             nal, 0, nal.size, primaryMode, zeroLevel5 = zeroDoviLevel5
         )
         if (outLen > 0) {
-            DolbyVisionConversionStats.recordConversionMode(primaryMode, statsGeneration)
+            if (recordStats) {
+                DolbyVisionConversionStats.recordConversionMode(primaryMode, statsGeneration)
+            }
             return DoviBridge.rpuOutBuffer.copyOfRange(0, outLen)
         }
         if (config.allowMode2Fallback && primaryMode == 2) {
@@ -358,7 +836,9 @@ internal class DolbyVisionMatroskaTransformer(
                 nal, 0, nal.size, 1, zeroLevel5 = zeroDoviLevel5
             )
             if (fallbackLen > 0) {
-                DolbyVisionConversionStats.recordConversionMode(1, statsGeneration)
+                if (recordStats) {
+                    DolbyVisionConversionStats.recordConversionMode(1, statsGeneration)
+                }
                 return DoviBridge.rpuOutBuffer.copyOfRange(0, fallbackLen)
             }
         }
@@ -590,6 +1070,8 @@ internal class DolbyVisionMatroskaTransformer(
     }
 
     private companion object {
+        const val NAL_TYPE_BLA_W_LP = 16
+        const val NAL_TYPE_CRA_NUT = 21
         const val NAL_TYPE_UNSPEC62 = 62
         const val NAL_TYPE_UNSPEC63 = 63
         const val DV5_DETECTION_SAMPLE_LIMIT = 15
@@ -597,5 +1079,8 @@ internal class DolbyVisionMatroskaTransformer(
         // Sample up to 3 leading frames when Profile 7 initially looks like MEL so
         // FEL titles with a minimal/black leading frame still upgrade to FEL.
         const val MEL_CONFIRM_SAMPLE_LIMIT = 3
+        // Sample up to 3 leading FEL frames in HDR10_PLUS_ONLY mode before finalizing
+        // that a FEL stream does not carry HDR10+ SEI metadata.
+        const val HDR10_PLUS_CONFIRM_SAMPLE_LIMIT = 3
     }
 }

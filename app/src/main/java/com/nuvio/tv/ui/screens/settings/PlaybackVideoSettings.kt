@@ -39,6 +39,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.DisplayCapabilities
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.MpvHardwareDecodeMode
@@ -51,6 +52,7 @@ internal fun PlaybackVideoSection(
     settings: PlayerSettings,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
+    dv7FelFallbackMode: Dv7FelFallbackMode,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -101,6 +103,8 @@ internal fun PlaybackVideoSection(
 
     if (settings.usesExoPlayerEngine) {
         val dv81Conversion = settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI
+        val felFallbackApplicable = settings.dv7HandlingMode == Dv7HandlingMode.AUTO ||
+            settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI
         SettingsSectionLabel(text = stringResource(R.string.playback_dv_hdr_label))
         SettingsActionRow(
             title = stringResource(R.string.dv7_handling_title),
@@ -108,6 +112,15 @@ internal fun PlaybackVideoSection(
             value = dv7HandlingModeLabel(settings.dv7HandlingMode),
             enabled = enabled,
             onClick = { onOpenDialog(PlaybackDialog.DV7_HANDLING_MODE) }
+        )
+        SettingsActionRow(
+            title = stringResource(R.string.dv7_fel_fallback_title),
+            subtitle = null,
+            value = dv7FelFallbackModeLabel(
+                if (felFallbackApplicable) dv7FelFallbackMode else Dv7FelFallbackMode.OFF
+            ),
+            enabled = enabled && felFallbackApplicable,
+            onClick = { onOpenDialog(PlaybackDialog.DV7_FEL_FALLBACK_MODE) }
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_dv7_preserve_mapping_title),
@@ -206,6 +219,13 @@ private fun dv7HandlingModeLabel(mode: Dv7HandlingMode): String = when (mode) {
 }
 
 @Composable
+private fun dv7FelFallbackModeLabel(mode: Dv7FelFallbackMode): String = when (mode) {
+    Dv7FelFallbackMode.OFF -> stringResource(R.string.dv7_fel_mode_off)
+    Dv7FelFallbackMode.HDR10_PLUS_ONLY -> stringResource(R.string.dv7_fel_mode_hdr10_plus_only)
+    Dv7FelFallbackMode.ALL_FEL -> stringResource(R.string.dv7_fel_mode_all_fel)
+}
+
+@Composable
 private fun mpvHardwareDecodeModeLabel(mode: MpvHardwareDecodeMode): String = when (mode) {
     MpvHardwareDecodeMode.LEGACY_DIRECT_COPY -> stringResource(R.string.audio_mpv_hwdec_legacy_direct_copy)
     MpvHardwareDecodeMode.AUTO_SAFE -> stringResource(R.string.audio_mpv_hwdec_auto_safe)
@@ -297,6 +317,7 @@ private fun AfrCapabilityWarningCard(
 internal fun VideoSettingsDialogs(
     dialog: PlaybackDialog?,
     settings: PlayerSettings,
+    dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
     onUpdate: PlaybackSettingsUpdate,
     onDismiss: () -> Unit
 ) {
@@ -313,6 +334,14 @@ internal fun VideoSettingsDialogs(
             selectedMode = settings.dv7HandlingMode,
             onModeSelected = { mode ->
                 onUpdate { setDv7HandlingMode(mode) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.DV7_FEL_FALLBACK_MODE -> Dv7FelFallbackModeDialog(
+            selectedMode = dv7FelFallbackMode,
+            onModeSelected = { mode ->
+                onUpdate { setDv7FelFallbackMode(mode) }
                 onDismiss()
             },
             onDismiss = onDismiss
@@ -407,6 +436,42 @@ private fun Dv7HandlingModeDialog(
         onDismiss = onDismiss,
         width = 460.dp,
         maxHeight = 360.dp
+    )
+}
+
+@Composable
+private fun Dv7FelFallbackModeDialog(
+    selectedMode: Dv7FelFallbackMode,
+    onModeSelected: (Dv7FelFallbackMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val options = listOf(
+        SettingsPickerOption(
+            Dv7FelFallbackMode.OFF,
+            stringResource(R.string.dv7_fel_mode_off),
+            stringResource(R.string.dv7_fel_mode_off_desc)
+        ),
+        SettingsPickerOption(
+            Dv7FelFallbackMode.HDR10_PLUS_ONLY,
+            stringResource(R.string.dv7_fel_mode_hdr10_plus_only),
+            stringResource(R.string.dv7_fel_mode_hdr10_plus_only_desc)
+        ),
+        SettingsPickerOption(
+            Dv7FelFallbackMode.ALL_FEL,
+            stringResource(R.string.dv7_fel_mode_all_fel),
+            stringResource(R.string.dv7_fel_mode_all_fel_desc)
+        )
+    )
+
+    SettingsSingleChoiceDialog(
+        title = stringResource(R.string.dv7_fel_fallback_title),
+        subtitle = stringResource(R.string.dv7_fel_fallback_dialog_subtitle),
+        options = options,
+        selectedValue = selectedMode,
+        onOptionSelected = onModeSelected,
+        onDismiss = onDismiss,
+        width = 460.dp,
+        maxHeight = 340.dp
     )
 }
 
