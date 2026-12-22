@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.MainDispatcherRule
 import com.nuvio.tv.cachedInProgress
+import com.nuvio.tv.cachedNextUp
 import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.StartupSyncService
@@ -153,6 +154,62 @@ class HomeProfileSwitchIsolationTest {
                 runCurrent()
                 assertNotSame(p1RestoreJob, viewModel.cwSnapshotRestoreJob)
                 assertNothingPublished()
+            }
+        }
+
+    @Test
+    fun `a hidden release schedules a refresh without a card and switching profiles cancels it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val active = MutableStateFlow(1)
+            val repo = defaultWatchProgressRepository(progressProviderResolved = false)
+            withViewModel(newViewModel(profileManagerMock(active), emptyCwCache(), watchProgressRepository = repo)) { vm ->
+                runCurrent()
+                val initial = vm.cwPipelineRefreshTrigger.value
+                vm.cwNoNextUpSeeds.value = mapOf("show1" to System.currentTimeMillis() + 60_000L)
+                advanceTimeBy(62_000L)
+                assertEquals(initial + 1, vm.cwPipelineRefreshTrigger.value)
+
+                active.value = 2
+                runCurrent()
+                assertTrue(vm.cwNoNextUpSeeds.value.isEmpty())
+                val afterSwitch = vm.cwPipelineRefreshTrigger.value
+                advanceTimeBy(62_000L)
+                assertEquals(afterSwitch, vm.cwPipelineRefreshTrigger.value)
+            }
+        }
+
+    @Test
+    fun `a profile hiding unaired episodes skips a stale card and retries a remapped seed at airtime`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val seed = testWatchProgress("tt1234567", "series", season = 1, episode = 3, progressPercent = 100f)
+            val remapped = seed.copy(episode = 1)
+            val seedKey = buildNextUpSeedCacheKey(seed, false)
+            val remappedKey = buildNextUpSeedCacheKey(remapped, false)
+            val cache = emptyCwCache().also {
+                val stale = cachedNextUp(seed.contentId, hasAired = false).copy(released = "2099-01-01T01:00:00Z")
+                coEvery { it.getNextUpSnapshot(1) } returns listOf(stale)
+                coEvery { it.getNoNextUpSeeds(1) } returns mapOf(seedKey to 1L)
+            }
+            val ready = MutableStateFlow(false)
+            val repo = defaultWatchProgressRepository().also {
+                every { it.progressProviderResolved } returns ready
+                every { it.observeNextUpSeeds() } returns MutableStateFlow(listOf(seed))
+                every { it.activeProviderContinueWatchingCutoffEpochMs(any(), any()) } returns null
+                every { it.shouldUseAsNextUpSeed(any(), any()) } returns true
+                coEvery { it.prepareNextUpSeed(seed) } returns remapped
+            }
+            withViewModel(newViewModel(profileManagerMock(), cache, watchProgressRepository = repo, showUnaired = false)) { vm ->
+                runCurrent()
+                awaitRealTime { vm.cwSnapshotRestoreJob?.join() }
+                assertTrue(vm._uiState.value.continueWatchingItems.isEmpty())
+
+                val videos = listOf(video(seed.contentId, 1), video(seed.contentId, 2))
+                vm.cwMetaCache["series:${seed.contentId}"] = sampleMeta(seed.contentId, "Show", videos)
+                vm.cwNextUpResolutionCache[remappedKey] = null
+                vm.cwNextUpNegativeCacheTimestamps[remappedKey] = android.os.SystemClock.elapsedRealtime()
+                ready.value = true
+                pumpUntil { vm.cwNextUpResolutionCache[remappedKey] != null }
+                assertEquals(2, vm.cwNextUpResolutionCache[remappedKey]?.episode)
             }
         }
 
@@ -457,11 +514,12 @@ class HomeProfileSwitchIsolationTest {
         watchProgressRepository: WatchProgressRepository = defaultWatchProgressRepository(),
         dismissedNextUpKeys: Flow<Set<String>> = MutableStateFlow(emptySet()),
         watchProgressSource: MutableStateFlow<WatchProgressSource> = MutableStateFlow(WatchProgressSource.NUVIO_SYNC),
-        watchedSeriesProfileManager: ProfileManager = profileManager
+        watchedSeriesProfileManager: ProfileManager = profileManager,
+        showUnaired: Boolean = true
     ): HomeViewModel {
         val layoutPrefs = mockk<LayoutPreferenceDataStore>(relaxed = true) {
             every { heroCatalogSelections } returns MutableStateFlow(emptyList())
-            every { showUnairedNextUp } returns MutableStateFlow(true)
+            every { showUnairedNextUp } returns MutableStateFlow(showUnaired)
             every { showPremieresInCw } returns MutableStateFlow(false)
             every { continueWatchingSortMode } returns MutableStateFlow(ContinueWatchingSortMode.DEFAULT)
             every { nextUpFromFurthestEpisode } returns MutableStateFlow(false)
