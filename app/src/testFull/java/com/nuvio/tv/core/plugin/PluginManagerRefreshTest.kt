@@ -226,6 +226,136 @@ class PluginManagerRefreshTest {
     }
 
     @Test
+    fun `refreshing a JS repository removes scrapers deleted from the manifest`() = runBlocking {
+        val server = MockWebServer()
+        val code = "module.exports = {}"
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"name":"JS repo","version":"2","scrapers":[{"id":"kept","name":"Kept","version":"2","filename":"kept.js"},{"id":"added","name":"Added","version":"1","filename":"added.js"}]}""",
+                ),
+        )
+        repeat(2) {
+            server.enqueue(MockResponse().setHeader("Content-Length", code.toByteArray().size))
+            server.enqueue(MockResponse().setBody(code))
+        }
+        server.start()
+
+        val repo = PluginRepository(
+            id = "repo-js",
+            name = "JS repo",
+            url = server.url("/manifest.json").toString(),
+            scraperCount = 2,
+        )
+        val dataStore = mockk<PluginDataStore>(relaxed = true)
+        every { dataStore.repositories } returns flowOf(listOf(repo))
+        every { dataStore.scrapers } returns flowOf(
+            listOf(
+                scraper("repo-js", idSuffix = "kept", enabled = false),
+                scraper("repo-js", idSuffix = "removed", enabled = true),
+                scraper("repo-other", idSuffix = "scraper", enabled = true),
+            ),
+        )
+        val savedSlot = slot<List<ScraperInfo>>()
+        coEvery { dataStore.saveScrapers(capture(savedSlot)) } returns Unit
+
+        newManager(dataStore).refreshRepository("repo-js")
+
+        assertEquals(
+            setOf("repo-js:kept", "repo-js:added", "repo-other:scraper"),
+            savedSlot.captured.map { it.id }.toSet(),
+        )
+        assertFalse(savedSlot.captured.single { it.id == "repo-js:kept" }.enabled)
+        assertFalse(savedSlot.captured.single { it.id == "repo-js:added" }.enabled)
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:removed") }
+        coVerify(exactly = 0) { dataStore.deleteScraperCode("repo-js:kept") }
+        coVerify(exactly = 0) { dataStore.deleteScraperCode("repo-other:scraper") }
+        server.shutdown()
+    }
+
+    @Test
+    fun `refreshing a JS repository keeps a manifest scraper whose code download fails`() = runBlocking {
+        val server = MockWebServer()
+        val code = "module.exports = {}"
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"name":"JS repo","version":"2","scrapers":[{"id":"kept","name":"Kept","version":"2","filename":"kept.js"}]}""",
+                ),
+        )
+        server.enqueue(MockResponse().setHeader("Content-Length", code.toByteArray().size))
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.start()
+
+        val repo = PluginRepository(
+            id = "repo-js",
+            name = "JS repo",
+            url = server.url("/manifest.json").toString(),
+            scraperCount = 2,
+        )
+        val dataStore = mockk<PluginDataStore>(relaxed = true)
+        every { dataStore.repositories } returns flowOf(listOf(repo))
+        every { dataStore.scrapers } returns flowOf(
+            listOf(
+                scraper("repo-js", idSuffix = "kept", enabled = true),
+                scraper("repo-js", idSuffix = "removed", enabled = true),
+            ),
+        )
+        val savedSlot = slot<List<ScraperInfo>>()
+        coEvery { dataStore.saveScrapers(capture(savedSlot)) } returns Unit
+
+        newManager(dataStore).refreshRepository("repo-js")
+
+        assertEquals(listOf("repo-js:kept"), savedSlot.captured.map { it.id })
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:removed") }
+        coVerify(exactly = 0) { dataStore.deleteScraperCode("repo-js:kept") }
+        server.shutdown()
+    }
+
+    @Test
+    fun `refreshing a disabled JS repository that replaces every scraper keeps new scrapers disabled`() = runBlocking {
+        val server = MockWebServer()
+        val code = "module.exports = {}"
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"name":"JS repo","version":"2","scrapers":[{"id":"added","name":"Added","version":"1","filename":"added.js"}]}""",
+                ),
+        )
+        server.enqueue(MockResponse().setHeader("Content-Length", code.toByteArray().size))
+        server.enqueue(MockResponse().setBody(code))
+        server.start()
+
+        val repo = PluginRepository(
+            id = "repo-js",
+            name = "JS repo",
+            url = server.url("/manifest.json").toString(),
+            scraperCount = 1,
+        )
+        val dataStore = mockk<PluginDataStore>(relaxed = true)
+        every { dataStore.repositories } returns flowOf(listOf(repo))
+        every { dataStore.scrapers } returns flowOf(
+            listOf(
+                scraper("repo-js", idSuffix = "old-one", enabled = false),
+                scraper("repo-js", idSuffix = "old-two", enabled = false),
+            ),
+        )
+        val savedSlot = slot<List<ScraperInfo>>()
+        coEvery { dataStore.saveScrapers(capture(savedSlot)) } returns Unit
+
+        newManager(dataStore).refreshRepository("repo-js")
+
+        assertEquals(listOf("repo-js:added"), savedSlot.captured.map { it.id })
+        assertFalse(savedSlot.captured.single().enabled)
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:old-one") }
+        coVerify(exactly = 1) { dataStore.deleteScraperCode("repo-js:old-two") }
+        server.shutdown()
+    }
+
+    @Test
     fun `refreshing a disabled JS repository keeps newly added scrapers disabled`() = runBlocking {
         val server = MockWebServer()
         val code = "module.exports = {}"

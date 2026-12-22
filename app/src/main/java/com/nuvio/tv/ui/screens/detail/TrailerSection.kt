@@ -83,7 +83,13 @@ fun TrailerSection(
             val title = trailer.name?.takeIf { it.isNotBlank() }
                 ?: trailer.type?.takeIf { it.isNotBlank() }
                 ?: trailerFallbackTitle
-            val subtitle = buildList {
+            val description = trailer.description
+                ?.lines()
+                ?.map(String::trim)
+                ?.filter(String::isNotBlank)
+                ?.joinToString(" • ")
+                ?.takeIf(String::isNotBlank)
+            val subtitle = description ?: buildList {
                 trailer.type?.takeIf { it.isNotBlank() }?.let(::add)
                 trailer.lang?.takeIf { it.isNotBlank() }?.uppercase()?.let(::add)
             }.joinToString(" • ")
