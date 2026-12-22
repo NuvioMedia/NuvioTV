@@ -3,9 +3,11 @@ package com.nuvio.tv.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.HardwareRenderer
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.os.Handler
@@ -18,6 +20,7 @@ import android.view.SurfaceHolder
 import android.view.animation.PathInterpolator
 import androidx.annotation.ColorInt
 import androidx.annotation.RawRes
+import androidx.annotation.RequiresApi
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
 import kotlinx.coroutines.CompletableDeferred
@@ -28,6 +31,7 @@ import kotlin.math.roundToInt
  * on its own thread and surface, so it stays smooth while the main thread composes Home.
  * The surface sits above the window, so Compose shows nothing under it once [onFirstFrame] fires.
  */
+@RequiresApi(Build.VERSION_CODES.Q)
 internal class LaunchAnimationPlayer(
     context: Context,
     @param:RawRes private val resource: Int,
@@ -52,9 +56,13 @@ internal class LaunchAnimationPlayer(
     private val surfaceLock = Any()
 
     // Guarded by surfaceLock.
-    private var holder: SurfaceHolder? = null
+    private var renderer: HardwareRenderer? = null
+    private var width = 0
+    private var height = 0
+    private var released = false
 
     // Everything below is only touched on the render thread.
+    private val renderNode = RenderNode(TAG)
     private var drawable: LottieDrawable? = null
     private var durationNanos = 0L
     private var onFinished: (() -> Unit)? = null
@@ -178,27 +186,26 @@ internal class LaunchAnimationPlayer(
 
     private fun drawFrame(lottie: LottieDrawable, progress: Float, frameTimeNanos: Long, opacity: Float): Boolean {
         synchronized(surfaceLock) {
-            val target = holder ?: return false
-            val canvas = try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) target.lockHardwareCanvas() else target.lockCanvas()
-            } catch (e: Exception) {
-                null
-            } ?: return false
+            val target = renderer ?: return false
+            if (width <= 0 || height <= 0) return false
+            renderNode.setPosition(0, 0, width, height)
+            val canvas = renderNode.beginRecording()
             try {
                 val alpha = (opacity * 255).roundToInt()
                 if (alpha <= 0) {
                     canvas.drawColor(0, PorterDuff.Mode.CLEAR)
-                    return true
+                } else {
+                    canvas.drawColor(background)
+                    drawWordmark(canvas, lottie, progress)
+                    if (finishedAtNanos >= 0) drawSpinner(canvas, (frameTimeNanos - finishedAtNanos) / 1_000_000f)
+                    // Scales every finished pixel by the fade, like a layer alpha but without an offscreen buffer.
+                    if (alpha < 255) canvas.drawColor(android.graphics.Color.argb(alpha, 0, 0, 0), PorterDuff.Mode.DST_IN)
                 }
-                canvas.drawColor(background)
-                drawWordmark(canvas, lottie, progress)
-                if (finishedAtNanos >= 0) drawSpinner(canvas, (frameTimeNanos - finishedAtNanos) / 1_000_000f)
-                // Scales every finished pixel by the fade, like a layer alpha but without an offscreen buffer.
-                if (alpha < 255) canvas.drawColor(android.graphics.Color.argb(alpha, 0, 0, 0), PorterDuff.Mode.DST_IN)
-                return true
             } finally {
-                target.unlockCanvasAndPost(canvas)
+                renderNode.endRecording()
             }
+            val result = target.createRenderRequest().setVsyncTime(frameTimeNanos).syncAndDraw()
+            return result and (HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND or HardwareRenderer.SYNC_CONTEXT_IS_STOPPED) == 0
         }
     }
 
@@ -236,7 +243,8 @@ internal class LaunchAnimationPlayer(
     }
 
     fun release() {
-        synchronized(surfaceLock) { holder = null }
+        synchronized(surfaceLock) { released = true }
+        destroyRenderer()
         handler.post {
             done = true
             drawable = null
@@ -245,15 +253,36 @@ internal class LaunchAnimationPlayer(
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        synchronized(surfaceLock) { this.holder = holder }
+        synchronized(surfaceLock) {
+            if (released) return
+            val frame = holder.surfaceFrame
+            width = frame.width()
+            height = frame.height()
+            renderer = HardwareRenderer().apply {
+                setOpaque(false)
+                setContentRoot(renderNode)
+                setSurface(holder.surface)
+            }
+        }
         handler.post(::scheduleFrame)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        synchronized(surfaceLock) {
+            this.width = width
+            this.height = height
+        }
+    }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        // Blocks until any in-flight frame is posted, so the surface is never used after this returns.
-        synchronized(surfaceLock) { this.holder = null }
+    override fun surfaceDestroyed(holder: SurfaceHolder) = destroyRenderer()
+
+    // HardwareRenderer.destroy waits for RenderThread to finish the last frame and closes its EGL surface.
+    // SurfaceView disconnects the surface right after surfaceDestroyed, and a frame still in flight then aborts the app.
+    private fun destroyRenderer() {
+        synchronized(surfaceLock) {
+            renderer?.destroy()
+            renderer = null
+        }
     }
 
     private companion object {

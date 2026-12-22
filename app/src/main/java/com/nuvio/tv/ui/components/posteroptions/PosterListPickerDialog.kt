@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -72,6 +73,7 @@ fun PosterListPickerDialog(
         sources.firstOrNull { (sourceId, _) -> sourceId == preferredSourceId }?.first ?: sources.firstOrNull()?.first
     }
     var selectedSourceId by remember(sources) { mutableStateOf(initialSourceId) }
+    var returnToList by remember(sources) { mutableStateOf(false) }
     val isSplit = sources.size > 1
     val sourceRequesters = remember(sources) { sources.associate { (sourceId, _) -> sourceId to FocusRequester() } }
     val firstItemRequester = remember { FocusRequester() }
@@ -113,6 +115,7 @@ fun PosterListPickerDialog(
                 Column(
                     modifier = Modifier
                         .width(240.dp)
+                        .padding(vertical = NuvioTheme.spacing.xs)
                         .focusRestorer(sourceRequesters[selectedSourceId] ?: FocusRequester.Default),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -122,7 +125,10 @@ fun PosterListPickerDialog(
                             tabs = sourceTabs,
                             membership = membership,
                             isSelected = sourceId == selectedSourceId,
-                            onFocused = { selectedSourceId = sourceId },
+                            onFocused = {
+                                selectedSourceId = sourceId
+                                returnToList = false
+                            },
                             onClick = { listFocusRequester.requestFocus() },
                             modifier = Modifier.focusRequester(sourceRequesters.getValue(sourceId))
                         )
@@ -135,9 +141,11 @@ fun PosterListPickerDialog(
                     onToggle = onToggle,
                     modifier = Modifier
                         .weight(1f)
+                        .onFocusChanged { state -> if (state.hasFocus) returnToList = true }
                         .focusRequester(listFocusRequester)
                         .focusRestorer(firstItemRequester),
                     firstItemModifier = Modifier.focusRequester(firstItemRequester),
+                    startRequester = sourceRequesters[selectedSourceId] ?: FocusRequester.Default,
                     endRequester = saveRequester
                 )
             }
@@ -162,7 +170,17 @@ fun PosterListPickerDialog(
             Button(
                 onClick = onSave,
                 enabled = !isPending,
-                modifier = Modifier.focusRequester(saveRequester),
+                modifier = Modifier
+                    .focusRequester(saveRequester)
+                    .focusProperties {
+                        if (isSplit) {
+                            up = if (returnToList) {
+                                listFocusRequester
+                            } else {
+                                sourceRequesters[selectedSourceId] ?: FocusRequester.Default
+                            }
+                        }
+                    },
                 colors = ButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
@@ -231,10 +249,12 @@ private fun ListOptions(
     onToggle: (String) -> Unit,
     modifier: Modifier = Modifier,
     firstItemModifier: Modifier = Modifier,
+    startRequester: FocusRequester = FocusRequester.Default,
     endRequester: FocusRequester = FocusRequester.Default
 ) {
     LazyColumn(
         modifier = modifier,
+        contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(tabs, key = { it.key }) { tab ->
@@ -244,7 +264,11 @@ private fun ListOptions(
                 enabled = !isPending,
                 modifier = (if (tab.key == tabs.firstOrNull()?.key) firstItemModifier else Modifier)
                     .fillMaxWidth()
-                    .focusProperties { end = endRequester }
+                    .focusProperties {
+                        start = startRequester
+                        end = endRequester
+                        if (tab.key == tabs.lastOrNull()?.key) down = endRequester
+                    }
                     .semantics {
                         role = Role.Checkbox
                         toggleableState = if (isChecked) ToggleableState.On else ToggleableState.Off
