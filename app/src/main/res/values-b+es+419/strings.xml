@@ -3218,7 +3218,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Traductor</string>
-    <string name="contributor_role_maintainer">Mantenedor</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Cuerpo de respuesta vacío</string>

@@ -2396,7 +2396,6 @@
 
     
     <string name="contributor_role_translator">Prekladateľ</string>
-    <string name="contributor_role_maintainer">Správca</string>
 
     
     <string name="network_error_empty_response_body">Prázdne telo odpovede</string>

@@ -2994,7 +2994,6 @@
   <string name="sponsors_error_api_http">Σφάλμα API χορηγών: %1$d</string>
   <!-- Contributor role badges -->
   <string name="contributor_role_translator">Μεταφραστής</string>
-  <string name="contributor_role_maintainer">Συντηρητής</string>
   <!-- Network / safe API errors -->
   <string name="network_error_empty_response_body">Κενό σώμα απάντησης</string>
   <string name="network_error_unknown">Προέκυψε άγνωστο σφάλμα</string>

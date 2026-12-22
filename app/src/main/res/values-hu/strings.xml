@@ -3273,7 +3273,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Fordító</string>
-    <string name="contributor_role_maintainer">Karbantartó</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Üres választörzs (body)</string>

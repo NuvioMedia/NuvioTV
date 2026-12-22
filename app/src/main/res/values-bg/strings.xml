@@ -3059,7 +3059,6 @@
 
 <!-- Contributor role badges --> 
     <string name="contributor_role_translator">Преводач</string>
-    <string name="contributor_role_maintainer">Поддържащ</string>
 
 <!-- Network / safe API errors --> 
     <string name="network_error_empty_response_body">Празно тяло на отговора</string>

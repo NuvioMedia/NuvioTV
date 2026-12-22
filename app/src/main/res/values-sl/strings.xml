@@ -2110,7 +2110,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Prevajalec</string>
-    <string name="contributor_role_maintainer">Vzdrževalec</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Prazno telo odgovora</string>

@@ -3265,7 +3265,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">תרגום</string>
-    <string name="contributor_role_maintainer">תחזוקה</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">גוף תגובה ריק</string>

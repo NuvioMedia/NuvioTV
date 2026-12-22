@@ -3212,7 +3212,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Traducător</string>
-    <string name="contributor_role_maintainer">Responsabil proiect</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Răspuns gol de la server</string>
