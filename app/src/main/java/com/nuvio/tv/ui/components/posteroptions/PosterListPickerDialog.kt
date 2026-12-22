@@ -73,6 +73,7 @@ fun PosterListPickerDialog(
         sources.firstOrNull { (sourceId, _) -> sourceId == preferredSourceId }?.first ?: sources.firstOrNull()?.first
     }
     var selectedSourceId by remember(sources) { mutableStateOf(initialSourceId) }
+    var returnToList by remember(sources) { mutableStateOf(false) }
     val isSplit = sources.size > 1
     val sourceRequesters = remember(sources) { sources.associate { (sourceId, _) -> sourceId to FocusRequester() } }
     val firstItemRequester = remember { FocusRequester() }
@@ -124,7 +125,10 @@ fun PosterListPickerDialog(
                             tabs = sourceTabs,
                             membership = membership,
                             isSelected = sourceId == selectedSourceId,
-                            onFocused = { selectedSourceId = sourceId },
+                            onFocused = {
+                                selectedSourceId = sourceId
+                                returnToList = false
+                            },
                             onClick = { listFocusRequester.requestFocus() },
                             modifier = Modifier.focusRequester(sourceRequesters.getValue(sourceId))
                         )
@@ -137,6 +141,7 @@ fun PosterListPickerDialog(
                     onToggle = onToggle,
                     modifier = Modifier
                         .weight(1f)
+                        .onFocusChanged { state -> if (state.hasFocus) returnToList = true }
                         .focusRequester(listFocusRequester)
                         .focusRestorer(firstItemRequester),
                     firstItemModifier = Modifier.focusRequester(firstItemRequester),
@@ -168,7 +173,13 @@ fun PosterListPickerDialog(
                 modifier = Modifier
                     .focusRequester(saveRequester)
                     .focusProperties {
-                        if (isSplit) up = sourceRequesters.getValue(sources.last().first)
+                        if (isSplit) {
+                            up = if (returnToList) {
+                                listFocusRequester
+                            } else {
+                                sourceRequesters[selectedSourceId] ?: FocusRequester.Default
+                            }
+                        }
                     },
                 colors = ButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
