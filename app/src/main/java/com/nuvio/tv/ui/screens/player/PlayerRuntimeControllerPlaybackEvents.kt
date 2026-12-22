@@ -385,7 +385,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                         }
                         return@launch
                     }
-                    val pos = view.currentPositionMs().coerceAtLeast(0L)
+                    val pos = mpvPlaybackPositionMs(view)
                     val playerDuration = view.durationMs().coerceAtLeast(0L)
                     applyPendingMpvSeekIfNeeded(
                         view = view,
@@ -456,7 +456,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     val mpvEofReached = mpvEofSeenClear && eofNow
                     val ended = !view.isLiveStreamNow() && (nearEnd || mpvEofReached)
                     val naturalEnded = ended && shouldTreatAsNaturalPlaybackCompletion(
-                        hasRenderedFirstFrame = firstFrameReady,
+                        hasRenderedFirstFrame = firstFrameReady && mpvReachedPosition.hasPlayed,
                         hasFatalError = !_uiState.value.error.isNullOrBlank(),
                         positionMs = pos,
                         durationMs = effectiveDuration
@@ -978,7 +978,8 @@ internal fun PlayerRuntimeController.handleMpvPlaybackInterrupted() {
     mpvEofSeenClear = false
     Log.i(
         PlayerRuntimeController.TAG,
-        "MPV EOF before the end: positionMs=${currentPlaybackPositionMs()} durationMs=${currentPlaybackDurationMs()}"
+        "MPV EOF before the end: positionMs=${currentPlaybackPositionMs()} " +
+            "mpvPositionMs=${mpvView?.currentPositionMs()} durationMs=${currentPlaybackDurationMs()}"
     )
     emitStopScrobbleForCurrentProgress()
     saveWatchProgress()

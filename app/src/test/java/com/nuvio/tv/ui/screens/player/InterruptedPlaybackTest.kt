@@ -22,14 +22,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** mpv reports EOF at the real end, and also when the stream dies mid-way. */
+/** mpv reports EOF at the real end, when the stream dies mid-way and when a seek finds no data. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class InterruptedPlaybackTest {
     private val state = MutableStateFlow(PlayerUiState())
     private val repository = mockk<WatchProgressRepository>(relaxed = true)
     private val coordinator = mockk<TrackingScrobbleCoordinator>(relaxed = true)
+    private val view = mockk<NuvioMpvSurfaceView>(relaxed = true)
     private var positionMs = 0L
     private var eofReached = false
+    private var idle = false
 
     @Test
     fun `an EOF mid-way stops at the real position`() = runTest {
@@ -60,6 +62,7 @@ class InterruptedPlaybackTest {
         controller.startProgressUpdates()
         advanceTimeBy(600)
         positionMs = DURATION_MS - 1_000L
+        advanceTimeBy(500)
         eofReached = true
         advanceTimeBy(5_000)
 
@@ -70,19 +73,85 @@ class InterruptedPlaybackTest {
         assertTrue(state.value.playbackEnded)
     }
 
+    @Test
+    fun `a seek onto a dead stream does not finish the playback`() = runTest {
+        val controller = playingMpvController()
+        positionMs = DURATION_MS * 20 / 100
+        controller.startProgressUpdates()
+        advanceTimeBy(600)
+
+        seekPastTheData(controller, DURATION_MS / 2)
+        advanceTimeBy(5_000)
+
+        val stop = slot<TrackingScrobbleEvent>()
+        coVerify(exactly = 1) { coordinator.scrobble(TrackingScrobbleAction.STOP, capture(stop)) }
+        assertEquals(20.0, stop.captured.progressPercent, 0.01)
+        val saved = slot<WatchProgress>()
+        coVerify(exactly = 1) { repository.saveProgress(capture(saved), any<Int>(), any()) }
+        assertEquals(DURATION_MS * 20 / 100, saved.captured.position)
+        assertFalse(state.value.playbackEnded)
+
+        // Leaving the player reads the position again.
+        controller.flushPlaybackSnapshotForSwitchOrExit()
+        advanceTimeBy(100)
+        coVerify(exactly = 1) { coordinator.scrobble(TrackingScrobbleAction.STOP, any()) }
+        coVerify(exactly = 0) { repository.markAsCompleted(any(), any<Int>(), any()) }
+    }
+
+    @Test
+    fun `a seek to the last moments still completes the playback`() = runTest {
+        val controller = playingMpvController()
+        positionMs = DURATION_MS * 20 / 100
+        controller.startProgressUpdates()
+        advanceTimeBy(600)
+
+        seekPastTheData(controller, DURATION_MS - 300L)
+        advanceTimeBy(5_000)
+
+        val stop = slot<TrackingScrobbleEvent>()
+        coVerify(exactly = 1) { coordinator.scrobble(TrackingScrobbleAction.STOP, capture(stop)) }
+        assertEquals(100.0, stop.captured.progressPercent, 0.0)
+        assertTrue(state.value.playbackEnded)
+    }
+
+    @Test
+    fun `a resume that never plays does not finish the playback`() = runTest {
+        val controller = playingMpvController()
+        controller.mpvReachedPosition.onLoad(DURATION_MS * 85 / 100)
+        idle = true
+        positionMs = DURATION_MS * 85 / 100
+        controller.startProgressUpdates()
+        advanceTimeBy(600)
+        positionMs = DURATION_MS
+        eofReached = true
+        advanceTimeBy(5_000)
+
+        coVerify(exactly = 0) { coordinator.scrobble(TrackingScrobbleAction.STOP, any()) }
+        coVerify(exactly = 0) { repository.markAsCompleted(any(), any<Int>(), any()) }
+        assertFalse(state.value.playbackEnded)
+    }
+
+    /** With no frame to show at the target, mpv with keep-open moves to the end of the file. */
+    private fun seekPastTheData(controller: PlayerRuntimeController, targetMs: Long) {
+        controller.seekPlaybackTo(targetMs)
+        positionMs = DURATION_MS
+        eofReached = true
+    }
+
     private fun TestScope.playingMpvController(): PlayerRuntimeController {
-        val view = mockk<NuvioMpvSurfaceView>(relaxed = true)
         every { view.currentPositionMs() } answers { positionMs }
         every { view.durationMs() } returns DURATION_MS
         every { view.isEofReached() } answers { eofReached }
         // At EOF mpv pauses itself and reports an idle core.
         every { view.isPlayingNow() } answers { !eofReached }
-        every { view.isCoreIdleNow() } answers { eofReached }
+        every { view.isCoreIdleNow() } answers { eofReached || idle }
         every { view.isPositionFromRequestedMedia() } returns true
         coEvery { repository.normalizeParentContentId(any(), any(), any()) } answers { firstArg() }
 
         // The mock keeps no state of its own, so the fields the end of a playback goes through are real.
         val controller = mockk<PlayerRuntimeController>(relaxed = true)
+        val reachedPosition = MpvReachedPosition()
+        every { controller.mpvReachedPosition } returns reachedPosition
         every { controller.mpvEofSeenClear } answers { callOriginal() }
         every { controller.mpvEofSeenClear = any() } answers { callOriginal() }
         every { controller.hasRequestedScrobbleStartForCurrentItem } answers { callOriginal() }
