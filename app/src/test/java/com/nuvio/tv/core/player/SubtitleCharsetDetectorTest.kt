@@ -372,4 +372,26 @@ class SubtitleCharsetDetectorTest {
         val decoded = SubtitleCharsetDetector.decode(rawBytes, languageHint = null)
         assertEquals(elText, decoded)
     }
+
+    @Test
+    fun decodesDoubleEncodedArabicUtf8IncludingC1Bytes() {
+        val original = "1\n00:00:20,240 --> 00:00:29,210\n<font face=\"Adobe Arabic\"><font size=\"26\"><b>.فريرن، انتهى كل شيء</b></font></font>\n"
+        val utf8Bytes = original.toByteArray(Charsets.UTF_8)
+        val win1252 = Charset.forName("windows-1252")
+        val mojibake = buildString(utf8Bytes.size) {
+            for (b in utf8Bytes) {
+                val u = b.toInt() and 0xFF
+                append(
+                    when (u) {
+                        0x81, 0x8D, 0x8F, 0x90, 0x9D -> u.toChar()
+                        else -> String(byteArrayOf(b), win1252)
+                    }
+                )
+            }
+        }
+        val decoded = SubtitleCharsetDetector.decode(mojibake.toByteArray(Charsets.UTF_8), languageHint = "ara")
+        assertEquals(original, decoded)
+        val french = "1\n00:00:01,000 --> 00:00:03,000\nCafé déjà vu — ça va ?"
+        assertEquals(french, SubtitleCharsetDetector.decode(french.toByteArray(Charsets.UTF_8), languageHint = "fra"))
+    }
 }
