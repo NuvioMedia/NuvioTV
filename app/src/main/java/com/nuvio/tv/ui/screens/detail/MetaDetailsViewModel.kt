@@ -463,6 +463,7 @@ class MetaDetailsViewModel @Inject constructor(
             MetaDetailsEvent.OnTrailerButtonClick -> handleTrailerButtonClick()
             MetaDetailsEvent.OnTrailerEnded -> handleTrailerEnded()
             MetaDetailsEvent.OnTrailerBackPress -> handleTrailerBackPress()
+            MetaDetailsEvent.OnTrailerTakeControls -> handleTrailerTakeControls()
             MetaDetailsEvent.OnBackgroundTrailerPlaying -> {
                 backgroundTrailerPlaybackStarted = true
                 startBackgroundTrailerFullscreenTimer()
@@ -3494,6 +3495,22 @@ class MetaDetailsViewModel @Inject constructor(
             isPlaying = true,
             showControls = true,
             hideLogo = true
+        )
+    }
+
+    /**
+     * A seek or pause key during the fullscreen trailer preview hands the remote to the trailer, as the
+     * Trailer button does. The logo stays, so the page can show it again whenever the seek bar hides.
+     */
+    private fun handleTrailerTakeControls() {
+        val state = _uiState.value
+        if (!state.isTrailerPlaying || state.showTrailerControls) return
+        idleTimerJob?.cancel()
+        backgroundTrailerFullscreenJob?.cancel()
+        setTrailerPlaybackState(
+            isPlaying = true,
+            showControls = true,
+            hideLogo = false
         )
     }
 

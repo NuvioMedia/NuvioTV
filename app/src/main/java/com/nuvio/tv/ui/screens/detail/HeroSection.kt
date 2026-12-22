@@ -131,6 +131,7 @@ fun HeroContentSection(
     onRandomEpisodeClick: () -> Unit = {},
     randomEpisodeFocusRequester: FocusRequester? = null,
     hideLogoDuringTrailer: Boolean = false,
+    trailerSeekBarVisible: Boolean = false,
     mdbListRatings: MDBListRatings? = null,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     hideMetaInfoImdb: Boolean = false,
@@ -181,16 +182,18 @@ fun HeroContentSection(
     }
 
     // When the logo is hidden for the trailer it stays in layout (so nothing jumps) and the
-    // whole block slides down and fades together. Leaving the trailer snaps back instantly.
-    val hideForTrailer = isTrailerPlaying && hideLogoDuringTrailer
+    // whole block slides down and fades together, also while the trailer's seek bar shows.
+    // It comes back the same way when the seek bar hides. Leaving the trailer, the block snaps back
+    // into place (the hero is resizing then) but the logo still fades in rather than popping.
+    val hideForTrailer = isTrailerPlaying && (hideLogoDuringTrailer || trailerSeekBarVisible)
     val hideSlideOffset by animateDpAsState(
         targetValue = if (hideForTrailer) 140.dp else 0.dp,
-        animationSpec = if (hideForTrailer) tween(600) else snap(),
+        animationSpec = if (isTrailerPlaying) tween(600) else snap(),
         label = "heroHideSlide"
     )
     val logoHideAlpha by animateFloatAsState(
         targetValue = if (hideForTrailer) 0f else 1f,
-        animationSpec = if (hideForTrailer) tween(NuvioMotion.tokens.durations.overlay) else snap(),
+        animationSpec = tween(NuvioMotion.tokens.durations.overlay),
         label = "logoHideAlpha"
     )
     // Animate logo properties for trailer mode
@@ -273,7 +276,9 @@ fun HeroContentSection(
                     text = stringResource(R.string.hero_press_back_trailer),
                     style = MaterialTheme.typography.labelMedium,
                     color = NuvioTheme.colors.TextTertiary,
-                    modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
+                    modifier = Modifier
+                        .padding(bottom = NuvioTheme.spacing.sm)
+                        .graphicsLayer { alpha = logoHideAlpha }
                 )
             }
 

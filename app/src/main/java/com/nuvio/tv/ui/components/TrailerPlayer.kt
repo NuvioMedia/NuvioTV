@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,6 +23,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.util.lerp
 import kotlin.math.max
 import kotlin.math.min
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,6 +38,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -115,7 +118,20 @@ fun TrailerPlayer(
     val currentOnFirstFrameRendered by rememberUpdatedState(onFirstFrameRendered)
     val currentOnProgressChanged by rememberUpdatedState(onProgressChanged)
     val currentOnRemoteKey by rememberUpdatedState(onRemoteKey)
-    val zoomScale = if (cropToFill) overscanZoom.coerceAtLeast(1f) else 1f
+    // Cropping to fill is a scale over the fitted video rather than the view's zoom resize mode, so
+    // switching between fit and fill (fullscreen and background trailer on details) animates
+    // instead of jumping in one frame.
+    val cropProgress = remember { Animatable(if (cropToFill) 1f else 0f) }
+    LaunchedEffect(cropToFill) {
+        val target = if (cropToFill) 1f else 0f
+        if (cropProgress.value == target) return@LaunchedEffect
+        // The switch comes with the page changing around the trailer; start once frames are steady.
+        awaitSteadyFrames()
+        cropProgress.animateTo(target, tween(durationMillis = CROP_ANIMATION_MS))
+    }
+    var videoAspectRatio by remember(trailerUrl) { mutableFloatStateOf(0f) }
+    var areaAspectRatio by remember { mutableFloatStateOf(0f) }
+    val overscanScale = overscanZoom.coerceAtLeast(1f)
     val resolvedPool = trailerPlayerPool ?: LocalTrailerPlayerPool.current
     val ownerToken = remember { Any() }
     val rootView = LocalView.current
@@ -288,6 +304,10 @@ fun TrailerPlayer(
                 }
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoAspectRatio = videoSize.aspectRatio()
+            }
+
             override fun onRenderedFirstFrame() {
                 currentHasRenderedFirstFrameState.value = true
                 currentOnFirstFrameRendered()
@@ -336,6 +356,8 @@ fun TrailerPlayer(
             }
         }
         player.addListener(listener)
+        // A player handed over from another screen already knows its video size.
+        player.videoSize.aspectRatio().takeIf { it > 0f }?.let { videoAspectRatio = it }
         activityLifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             runCatching { activityLifecycleOwner.lifecycle.removeObserver(observer) }
@@ -370,11 +392,7 @@ fun TrailerPlayer(
                             setApplyEmbeddedFontSizes(false)
                             setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
                         }
-                        resizeMode = if (cropToFill) {
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        } else {
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        }
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 },
                 update = { view ->
@@ -383,11 +401,6 @@ fun TrailerPlayer(
                         view.player = trailerPlayer
                     }
                     view.subtitleView?.applyTrailerSubtitleStyle(subtitleStyle, subtitleTypeface)
-                    view.resizeMode = if (cropToFill) {
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    } else {
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    }
                 },
                 onRelease = { view ->
                     playerViewRef.value = null
@@ -398,13 +411,18 @@ fun TrailerPlayer(
                     .onGloballyPositioned { coordinates ->
                         val bounds = coordinates.boundsInWindow()
                         lastBounds[0] = bounds
+                        val size = coordinates.size
+                        if (size.height > 0) areaAspectRatio = size.width.toFloat() / size.height
                         resolvedPool?.onOwnerBounds(ownerToken, bounds)
                     }
                     .clipToBounds()
                     .graphicsLayer {
                         alpha = playerAlphaState.value
-                        scaleX = zoomScale * letterboxZoomState.value
-                        scaleY = zoomScale * letterboxZoomState.value
+                        val crop = cropProgress.value
+                        val fillScale = fillScale(videoAspectRatio, areaAspectRatio)
+                        val scale = lerp(1f, fillScale * overscanScale, crop) * letterboxZoomState.value
+                        scaleX = scale
+                        scaleY = scale
                     }
             )
         }
@@ -450,3 +468,14 @@ private fun Rect.coversView(viewWidth: Int, viewHeight: Int): Boolean {
 }
 
 private const val FULL_SCREEN_SOURCE_COVERAGE = 0.95f
+
+private const val CROP_ANIMATION_MS = 400
+
+private fun VideoSize.aspectRatio(): Float =
+    if (width > 0 && height > 0) width * pixelWidthHeightRatio / height else 0f
+
+/** How much the fitted video must grow to cover the whole area, as the zoom resize mode would. */
+private fun fillScale(videoAspectRatio: Float, areaAspectRatio: Float): Float {
+    if (videoAspectRatio <= 0f || areaAspectRatio <= 0f) return 1f
+    return max(videoAspectRatio / areaAspectRatio, areaAspectRatio / videoAspectRatio)
+}
