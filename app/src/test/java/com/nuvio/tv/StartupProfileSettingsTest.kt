@@ -26,7 +26,7 @@ class StartupProfileSettingsTest {
         val ready = CompletableDeferred<Unit>()
         val firstMode = async {
             mode.restoreBeforeProfileSetup(2, flowOf(AuthState.Loading, account), flowOf(false), mode) { user, id ->
-                assertEquals("user", user)
+                assertEquals(account.session, user)
                 assertEquals(2, id)
                 ready.await()
                 mode.value = ExperienceMode.ADVANCED

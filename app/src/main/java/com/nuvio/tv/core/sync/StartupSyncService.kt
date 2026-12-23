@@ -95,7 +95,7 @@ class StartupSyncService @Inject constructor(
     @param:StartupSyncScope private val scope: CoroutineScope
 ) {
     private val startupPulls = StartupPullScheduler(scope, ::activeProfileIdFor, ::runStartupPull)
-    private var activityPullJob: Job? = null
+    @Volatile private var activityPullJob: Job? = null
     private var periodicSurfacePullJob: Job? = null
     private val pluginStartupRefreshStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pluginSyncGenerationLock = Any()
@@ -111,12 +111,12 @@ class StartupSyncService @Inject constructor(
     ) { profileId, generation ->
         pullPlugins(profileId, generation)
     }
-    private var lastPulledKey: String? = null
-    private var lastPulledIncludedProfileSettings: Boolean = false
-    private var lastPulledAtMs: Long = 0L
-    private var activityPullFreshness = SurfacePullFreshness()
-    private var foregroundPanelPullJob: Job? = null
-    private var foregroundPanelPullFreshness = SurfacePullFreshness()
+    private data class CompletedPull(val key: String, val includedSettings: Boolean, val atMs: Long)
+
+    @Volatile private var lastPull: CompletedPull? = null
+    @Volatile private var activityPullFreshness = SurfacePullFreshness()
+    @Volatile private var foregroundPanelPullJob: Job? = null
+    @Volatile private var foregroundPanelPullFreshness = SurfacePullFreshness()
     @Volatile
     private var forceSyncRequested: Boolean = false
     @Volatile
@@ -151,16 +151,14 @@ class StartupSyncService @Inject constructor(
                         periodicSurfacePullJob?.cancel()
                         periodicSurfacePullJob = null
                         pluginSyncScheduler.cancel()
-                        lastPulledKey = null
-                        lastPulledIncludedProfileSettings = false
-                        lastPulledAtMs = 0L
+                        lastPull = null
                         activityPullFreshness = SurfacePullFreshness()
                         foregroundPanelPullFreshness = SurfacePullFreshness()
                         forceSyncRequested = false
                         forceSyncIncludesProfileSettings = true
                     }
                     is AuthState.Loading -> {
-                        if (startupPulls.isBusy) lastPulledKey = null
+                        if (startupPulls.isBusy) lastPull = null
                     }
                 }
             }
@@ -455,8 +453,9 @@ class StartupSyncService @Inject constructor(
         val request = StartupPull(session, profileManager.activeProfileId.value, force, includeProfileSettings)
         val key = request.key
         val now = SystemClock.elapsedRealtime()
-        val sameKey = lastPulledKey == key
-        val coversProfileSettings = !includeProfileSettings || lastPulledIncludedProfileSettings
+        val previous = lastPull
+        val sameKey = previous?.key == key
+        val coversProfileSettings = !includeProfileSettings || previous?.includedSettings == true
         if (!force && sameKey && coversProfileSettings) {
             return false
         }
@@ -465,7 +464,7 @@ class StartupSyncService @Inject constructor(
             sameKey &&
             coversProfileSettings &&
             !startupPulls.isBusy &&
-            now - lastPulledAtMs < FORCE_RESYNC_MIN_INTERVAL_MS
+            now - previous.atMs < FORCE_RESYNC_MIN_INTERVAL_MS
         ) {
             return false
         }
@@ -509,22 +508,15 @@ class StartupSyncService @Inject constructor(
             // Keep plugins available but allow an immediate retry after a failed settings
             // request or a local addon edit that superseded the response.
             if (result.getOrNull() == StartupPullOutcome.INCOMPLETE) {
-                if (lastPulledKey == key) lastPulledKey = null
+                if (lastPull?.key == key) lastPull = null
                 break
             }
             if (result.isSuccess) {
-                lastPulledKey = key
-                lastPulledIncludedProfileSettings = request.includeProfileSettings
-                lastPulledAtMs = SystemClock.elapsedRealtime()
-                activityPullFreshness = SurfacePullFreshness(
-                    key = key,
-                    pulledAtMs = lastPulledAtMs
-                )
+                val now = SystemClock.elapsedRealtime()
+                lastPull = CompletedPull(key, request.includeProfileSettings, now)
+                activityPullFreshness = SurfacePullFreshness(key, now)
                 if (request.includeProfileSettings) {
-                    foregroundPanelPullFreshness = SurfacePullFreshness(
-                        key = key,
-                        pulledAtMs = lastPulledAtMs
-                    )
+                    foregroundPanelPullFreshness = SurfacePullFreshness(key, now)
                 }
                 syncCompleted = true
                 break
@@ -546,8 +538,8 @@ class StartupSyncService @Inject constructor(
     private fun isCurrent(request: StartupPull): Boolean =
         activeProfileIdFor(request.session) == request.profileId
 
-    internal suspend fun restoreProfileSettings(userId: String, profileId: Int) {
-        profileSettingsSyncService.pullStartupSettings(userId, profileId)
+    internal suspend fun restoreProfileSettings(session: AccountSession, profileId: Int) {
+        profileSettingsSyncService.pullStartupSettings(session, profileId)
     }
 
     private suspend fun pullRemoteData(request: StartupPull): Result<StartupPullOutcome> {
@@ -555,9 +547,10 @@ class StartupSyncService @Inject constructor(
         val userId = session.userId
         try {
             val syncState = startupSyncPreferences.getState(profileId)
+            val previous = lastPull
             val canUseWarmSync = !force &&
-                lastPulledKey == request.key &&
-                lastPulledAtMs > 0L &&
+                previous?.key == request.key &&
+                previous.atMs > 0L &&
                 syncState.lastFullPullUserId == userId &&
                 syncState.lastFullPullAtMs > 0L &&
                 System.currentTimeMillis() - syncState.lastFullPullAtMs < FULL_STARTUP_PULL_TTL_MS &&
@@ -642,7 +635,7 @@ class StartupSyncService @Inject constructor(
         val userId = session.userId
         if (!isCurrent(request)) return StartupPullOutcome.SUPERSEDED
         val settingsFailed = includeProfileSettings &&
-            profileSettingsSyncService.pullStartupSettings(userId, profileId)
+            profileSettingsSyncService.pullStartupSettings(session, profileId)
                 .onSuccess { applied ->
                     Log.d(TAG, "Profile settings blob pull completed for profile $profileId (applied=$applied)")
                 }

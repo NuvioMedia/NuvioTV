@@ -13,6 +13,7 @@ import com.nuvio.tv.data.local.AmbientModeDataStore
 import com.nuvio.tv.data.local.PluginDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.AmbientModeSettings
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.UserProfile
 import com.squareup.moshi.Moshi
@@ -26,6 +27,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -335,7 +337,7 @@ class ProfileSettingsPluginSyncTest {
         }
         runCurrent()
         harness.remote[1] = settings(grouping(true), theme = "restored")
-        assertTrue(harness.service.pullStartupSettings("user", 1).getOrThrow())
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 1).getOrThrow())
         advanceTimeBy(3_000)
         assertTrue(harness.pushes.isEmpty())
     }
@@ -351,12 +353,12 @@ class ProfileSettingsPluginSyncTest {
         advanceTimeBy(500)
         harness.activeProfileId.value = 2
         runCurrent()
-        harness.service.pullStartupSettings("user", 2).getOrThrow()
+        harness.service.pullStartupSettings(AccountSession("user", 0), 2).getOrThrow()
         advanceTimeBy(2_000)
         assertEquals(listOf(1), harness.pushes)
         harness.activeProfileId.value = 1
         runCurrent()
-        harness.service.pullStartupSettings("user", 1).getOrThrow()
+        harness.service.pullStartupSettings(AccountSession("user", 0), 1).getOrThrow()
         assertEquals("new", harness.store(1, "theme_settings").value[theme])
     }
 
@@ -390,31 +392,36 @@ class ProfileSettingsPluginSyncTest {
     }
 
     @Test
-    fun `secondary setup restores the saved mode once without uploading defaults`() = runTest(dispatcher) {
-        val harness = harness(profileId = 2, authenticated = true)
+    fun `primary QR setup restores the saved mode once without uploading defaults`() = checkSetupRestore(1)
+
+    @Test
+    fun `secondary setup restores the saved mode once without uploading defaults`() = checkSetupRestore(2)
+
+    private fun checkSetupRestore(profileId: Int) = runTest(dispatcher) {
+        val harness = harness(profileId = profileId, authenticated = true)
         val saved = buildJsonObject {
             put("features", buildJsonObject {
                 put("experience_settings", buildJsonObject { put("mode", encodedString("ADVANCED")) })
                 put("layout_settings", buildJsonObject { put("has_chosen_layout", encodedBoolean(true)) })
             })
         }
-        harness.remote[2] = saved
+        harness.remote[profileId] = saved
         runCurrent()
         mockkStatic(SystemClock::class)
         try {
             every { SystemClock.elapsedRealtime() } returns 10_000L
-            assertTrue(harness.service.pullStartupSettings("user", 2).getOrThrow())
-            assertFalse(harness.service.pullStartupSettings("user", 2).getOrThrow())
+            assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), profileId).getOrThrow())
+            assertFalse(harness.service.pullStartupSettings(AccountSession("user", 0), profileId).getOrThrow())
         } finally {
             unmockkStatic(SystemClock::class)
         }
         advanceTimeBy(2_000)
         runCurrent()
-        assertEquals(listOf(2), harness.pulls)
-        assertEquals("ADVANCED", harness.store(2, "experience_settings").data.first()[stringPreferencesKey("mode")])
-        assertEquals(true, harness.store(2, "layout_settings").data.first()[booleanPreferencesKey("has_chosen_layout")])
+        assertEquals(listOf(profileId), harness.pulls)
+        assertEquals("ADVANCED", harness.store(profileId, "experience_settings").data.first()[stringPreferencesKey("mode")])
+        assertEquals(true, harness.store(profileId, "layout_settings").data.first()[booleanPreferencesKey("has_chosen_layout")])
         assertTrue(harness.pushes.isEmpty())
-        assertEquals(saved, harness.remote[2])
+        assertEquals(saved, harness.remote[profileId])
     }
 
     @Test
@@ -422,7 +429,7 @@ class ProfileSettingsPluginSyncTest {
         val harness = harness(profileId = 2, authenticated = true) {
             withTimeout(250L) { awaitCancellation() }
         }
-        val result = harness.service.pullStartupSettings("user", 2)
+        val result = harness.service.pullStartupSettings(AccountSession("user", 0), 2)
         assertTrue(result.isFailure)
         assertEquals(250L, testScheduler.currentTime)
     }
@@ -433,12 +440,33 @@ class ProfileSettingsPluginSyncTest {
         val harness = harness(profileId = 2, authenticated = true) {
             if (stalled) awaitCancellation()
         }
-        val result = withTimeoutOrNull(5_000L) { harness.service.pullStartupSettings("user", 2) }
+        val result = withTimeoutOrNull(5_000L) { harness.service.pullStartupSettings(AccountSession("user", 0), 2) }
         assertEquals(null, result)
         stalled = false
         harness.remote[2] = settings(grouping(true))
-        assertTrue(harness.service.pullStartupSettings("user", 2).getOrThrow())
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 2).getOrThrow())
         assertEquals(listOf(2, 2), harness.pulls)
+    }
+
+    @Test
+    fun `refresh during an edit finishes the local write without holding DataStore for auth`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2)
+        val theme = harness.store(2, "theme_settings")
+        every { harness.factory.get(2, "theme_settings") } returns object : DataStore<Preferences> by theme {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                harness.auth.value = AuthState.Loading
+                return try {
+                    theme.updateData(transform)
+                } finally {
+                    harness.auth.value = AuthState.FullAccount("user", "test@example.org")
+                }
+            }
+        }
+        harness.remote[2] = settings(grouping(true), theme = "new theme")
+        val started = testScheduler.currentTime
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 2).getOrThrow())
+        assertEquals(started, testScheduler.currentTime)
+        assertTrue(theme.value.asMap().isNotEmpty())
     }
 
     @Test
@@ -454,7 +482,7 @@ class ProfileSettingsPluginSyncTest {
             }
         }
         harness.remote[2] = settings(grouping(true), theme = "old account")
-        harness.service.pullStartupSettings("user", 2)
+        harness.service.pullStartupSettings(AccountSession("user", 0), 2)
         assertEquals(AuthState.SignedOut, session.value)
         assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
     }
@@ -471,7 +499,7 @@ class ProfileSettingsPluginSyncTest {
             }
         }
         harness.remote[2] = settings(grouping(true), theme = "old account")
-        assertTrue(harness.service.pullStartupSettings("user", 2).isFailure)
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 2).isFailure)
         assertTrue(theme.value.asMap().isEmpty())
         assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
     }
@@ -482,7 +510,7 @@ class ProfileSettingsPluginSyncTest {
             auth.value = AuthState.FullAccount("next", "next@example.org")
         }
         harness.remote[1] = settings(grouping(true))
-        harness.service.pullStartupSettings("user", 3)
+        harness.service.pullStartupSettings(AccountSession("user", 0), 3)
         assertTrue(harness.pluginStore(1).value.asMap().isEmpty())
         assertEquals(listOf(1), harness.pulls)
     }
@@ -490,14 +518,99 @@ class ProfileSettingsPluginSyncTest {
     @Test
     fun `stale startup requests cannot restore a different account or profile`() = runTest(dispatcher) {
         val harness = harness(profileId = 2, authenticated = true)
-        harness.service.pullStartupSettings("previous", 2).getOrThrow()
-        harness.service.pullStartupSettings("user", 1).getOrThrow()
+        assertTrue(harness.service.pullStartupSettings(AccountSession("previous", 0), 2).isFailure)
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 1).isFailure)
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 1), 2).isFailure)
         assertTrue(harness.pulls.isEmpty())
+    }
+
+    @Test
+    fun `refresh during startup waits for the original session and never caches a skipped pull`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2)
+        val session = AccountSession("user", 0)
+        harness.remote[2] = settings(grouping(true))
+        harness.auth.value = AuthState.Loading
+        val result = async { harness.service.pullStartupSettings(session, 2) }
+        runCurrent()
+        assertFalse(result.isCompleted)
+        assertTrue(harness.pulls.isEmpty())
+        harness.auth.value = AuthState.FullAccount("user", "test@example.org")
+        assertTrue(result.await().getOrThrow())
+        assertEquals(listOf(2), harness.pulls)
+    }
+
+    @Test
+    fun `a stuck refresh fails startup and releases the settings mutex`() = runTest(dispatcher) {
+        val harness = harness()
+        harness.auth.value = AuthState.Loading
+        assertTrue(harness.service.pullStartupSettings(AccountSession("user", 0), 1).isFailure)
+        harness.auth.value = AuthState.FullAccount("user", "test@example.org")
+        harness.service.pullStartupSettings(AccountSession("user", 0), 1).getOrThrow()
+        assertEquals(listOf(1), harness.pulls)
+    }
+
+    @Test
+    fun `foreground settings cannot cross a sign out and login to the same user`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2) {
+            it.value = AuthState.FullAccount("user", "test@example.org", 1)
+        }
+        harness.remote[2] = settings(grouping(true))
+        assertTrue(harness.service.pullCurrentProfileFromRemote().isFailure)
+        assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
+    }
+
+    @Test
+    fun `a foreground pull discards settings after a profile switch or deletion`() = runTest(dispatcher) {
+        val active = MutableStateFlow(2)
+        var deleted = false
+        val harness = harness(profileId = 2, activeProfileId = active, isDeleted = { deleted }) {
+            active.value = 1
+        }
+        harness.remote[2] = settings(grouping(true))
+        assertTrue(harness.service.pullCurrentProfileFromRemote().isFailure)
+        active.value = 2
+        deleted = true
+        assertTrue(harness.service.pullCurrentProfileFromRemote().isFailure)
+        assertEquals(listOf(2), harness.pulls)
+        assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
+    }
+
+    @Test
+    fun `profile copy during refresh waits for the same account and does not echo the import`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2)
+        harness.remote[1] = settings(grouping(true))
+        runCurrent()
+        harness.auth.value = AuthState.Loading
+        val copy = async { harness.service.copyProfileSetup(1, 2) }
+        runCurrent()
+        assertFalse(copy.isCompleted)
+        harness.auth.value = AuthState.FullAccount("user", "test@example.org")
+        copy.await().getOrThrow()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(listOf(1, 2), harness.pulls)
+        assertTrue(harness.plugins.groupStreamsByRepository.first())
+        assertTrue(harness.pushes.isEmpty())
+    }
+
+    @Test
+    fun `a queued push resumes after the same session refreshes`() = runTest(dispatcher) {
+        val harness = harness()
+        runCurrent()
+        harness.auth.value = AuthState.Loading
+        val push = async { harness.service.pushCurrentProfileToRemote() }
+        runCurrent()
+        assertFalse(push.isCompleted)
+        harness.auth.value = AuthState.FullAccount("user", "test@example.org")
+        push.await().getOrThrow()
+        assertEquals(listOf(1), harness.pushes)
     }
 
     private fun harness(
         profileId: Int = 1,
-        authenticated: Boolean = false,
+        authenticated: Boolean = true,
+        activeProfileId: MutableStateFlow<Int> = MutableStateFlow(profileId),
+        isDeleted: () -> Boolean = { false },
         onPull: suspend (MutableStateFlow<AuthState>) -> Unit = {}
     ): Harness {
         val stores = mutableMapOf<Pair<Int, String>, TestPreferencesStore>()
@@ -506,7 +619,6 @@ class ProfileSettingsPluginSyncTest {
             stores.getOrPut(firstArg<Int>() to secondArg<String>()) { TestPreferencesStore() }
         }
         every { factory.corruptedFileNames } returns mutableSetOf()
-        val activeProfileId = MutableStateFlow(profileId)
         val profiles = MutableStateFlow(listOf(
             UserProfile(1, "Primary", "#000000"),
             UserProfile(2, "Independent", "#000000"),
@@ -514,7 +626,7 @@ class ProfileSettingsPluginSyncTest {
         ))
         val profileManager = mockk<ProfileManager>()
         every { profileManager.activeProfileId } returns activeProfileId
-        every { profileManager.isProfileDeleted(any()) } returns false
+        every { profileManager.isProfileDeleted(any()) } answers { isDeleted() }
         every { profileManager.profiles } returns profiles
         every { profileManager.activeProfile } answers { profiles.value.first { it.id == activeProfileId.value } }
         val authManager = mockk<AuthManager>(relaxed = true)
@@ -523,6 +635,9 @@ class ProfileSettingsPluginSyncTest {
         )
         every { authManager.isAuthenticated } answers { auth.value is AuthState.FullAccount }
         every { authManager.authState } returns auth
+        every { authManager.localSession } answers {
+            if (auth.value is AuthState.Loading) AccountSession("user", 0) else auth.value.session
+        }
         val identity = mockk<SyncClientIdentity>()
         every { identity.currentClientId() } returns "nuvio-tv-plugin-sync-test"
         val remote = mutableMapOf<Int, JsonObject>()
@@ -532,6 +647,13 @@ class ProfileSettingsPluginSyncTest {
         every { postgrest.serializer } returns KotlinXSerializer()
         coEvery { postgrest.rpc(any(), any<JsonObject>()) } coAnswers {
             val params = secondArg<JsonObject>()
+            if (firstArg<String>() == "sync_copy_profile_setup") {
+                val source = params.getValue("p_source_profile_id").jsonPrimitive.int
+                val target = params.getValue("p_target_profile_id").jsonPrimitive.int
+                remote[target] = remote.getValue(source)
+                val result = """[{"source_profile_id":$source,"target_profile_id":$target,"tv_status":"copied","provider_credentials_status":"unchanged"}]"""
+                return@coAnswers PostgrestResult(result, Headers.Empty, postgrest)
+            }
             val requestedProfile = params.getValue("p_profile_id").jsonPrimitive.int
             val response = when (firstArg<String>()) {
                 "sync_push_profile_settings_blob" -> {

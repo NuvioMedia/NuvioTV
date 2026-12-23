@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.ExperienceMode
 import kotlinx.coroutines.flow.Flow
@@ -14,10 +15,10 @@ internal fun <T> Flow<T>.restoreBeforeProfileSetup(
     authState: Flow<AuthState>,
     hasChosenLayout: Flow<Boolean>,
     mode: Flow<ExperienceMode?>,
-    restore: suspend (String, Int) -> Unit
+    restore: suspend (AccountSession, Int) -> Unit
 ): Flow<T> = onStart {
     if (profileId == 1) return@onStart
     val account = authState.first { it !is AuthState.Loading } as? AuthState.FullAccount ?: return@onStart
     if (hasChosenLayout.first() || mode.first() != null) return@onStart
-    withTimeoutOrNull(5_000L) { restore(account.userId, profileId) }
+    withTimeoutOrNull(5_000L) { restore(account.session, profileId) }
 }

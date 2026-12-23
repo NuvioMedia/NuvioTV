@@ -3,6 +3,7 @@ package com.nuvio.tv.core.sync
 import com.nuvio.tv.data.local.PluginSyncProfile
 import com.nuvio.tv.data.local.AddonUpdate
 import com.nuvio.tv.data.local.StartupSyncState
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.UserProfile
@@ -261,7 +262,7 @@ class StartupSyncServiceTest {
                 },
                 profileSettingsSyncService = mockk {
                     coEvery { pullStartupSettings(any(), any()) } coAnswers {
-                        settings += firstArg<String>() to secondArg<Int>()
+                        settings += firstArg<AccountSession>().userId to secondArg<Int>()
                         onSettings()
                         settingsResult()
                     }

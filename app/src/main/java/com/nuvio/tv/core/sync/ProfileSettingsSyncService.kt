@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -203,7 +204,7 @@ class ProfileSettingsSyncService @Inject constructor(
     private var lastStartupAccount: AccountSession? = null
 
     // Accessed under syncMutex. A restore in one profile must not consume another profile's edit.
-    private val importedSignatures = mutableMapOf<Int, Pair<AccountSession?, String>>()
+    private val importedSignatures = mutableMapOf<Int, Pair<AccountSession, String>>()
     private var foregroundPullJob: Job? = null
     private var lastForegroundPullAtMs: Long = 0L
 
@@ -232,25 +233,38 @@ class ProfileSettingsSyncService @Inject constructor(
         return try {
             block()
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             if (!authManager.refreshSessionIfJwtExpired(e)) throw e
             block()
         }
     }
 
-    suspend fun pushCurrentProfileToRemote(): Result<Unit> =
-        pushProfileSettingsToRemote(profileManager.activeProfileId.value)
+    // Network operations wait for a usable session. Local edits check identity synchronously.
+    private suspend fun currentAccount(): AccountSession? {
+        val state = authManager.authState.value
+        if (state !is AuthState.Loading) return state.session
+        return withTimeoutOrNull(5_000L) {
+            authManager.authState.first { it !is AuthState.Loading }
+        }?.session
+    }
+
+    suspend fun pushCurrentProfileToRemote(): Result<Unit> {
+        val profileId = profileManager.activeProfileId.value
+        val account = authManager.localSession ?: return Result.success(Unit)
+        return pushProfileSettingsToRemote(profileId, account)
+    }
 
     private suspend fun pushProfileSettingsToRemote(
         profileId: Int,
-        account: AccountSession? = null,
+        account: AccountSession,
         signature: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
-                if (account != null) {
-                    if (authManager.authState.value.session != account || profileManager.isProfileDeleted(profileId)) {
-                        return@withLock Result.success(Unit)
-                    }
+                if (currentAccount() != account || profileManager.isProfileDeleted(profileId)) {
+                    return@withLock Result.success(Unit)
+                }
+                if (signature != null) {
                     val imported = importedSignatures[profileId]
                     if (imported?.first == account) {
                         // A timer for an intermediate import can be queued behind syncMutex.
@@ -265,41 +279,46 @@ class ProfileSettingsSyncService @Inject constructor(
                 Log.d(TAG, "Pushed profile settings blob for profile $profileId")
                 Result.success(Unit)
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Failed to push profile settings blob", e)
                 Result.failure(e)
             }
         }
     }
 
-    suspend fun pullCurrentProfileFromRemote(): Result<Boolean> = pullSettings(null)
+    suspend fun pullCurrentProfileFromRemote(): Result<Boolean> {
+        val profileId = profileManager.activeProfileId.value
+        val account = authManager.localSession ?: return Result.success(false)
+        return pullSettings(account, profileId, startup = false)
+    }
 
-    internal suspend fun pullStartupSettings(userId: String, profileId: Int): Result<Boolean> =
-        pullSettings("${userId}_p$profileId")
+    internal suspend fun pullStartupSettings(account: AccountSession, profileId: Int): Result<Boolean> =
+        pullSettings(account, profileId, startup = true)
 
-    private fun isCurrentStartupPull(account: AccountSession, profileId: Int): Boolean =
-        authManager.authState.value.session == account && profileManager.activeProfileId.value == profileId
+    private suspend fun checkPullTarget(account: AccountSession, profileId: Int) {
+        check(currentAccount() == account && profileManager.activeProfileId.value == profileId &&
+            !profileManager.isProfileDeleted(profileId)
+        ) { "Session or profile changed during settings pull" }
+    }
 
-    private suspend fun pullSettings(startupKey: String?): Result<Boolean> = withContext(Dispatchers.IO) {
+    private suspend fun pullSettings(
+        account: AccountSession,
+        profileId: Int,
+        startup: Boolean
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val startupAccount = if (startupKey != null) {
-                    val account = authManager.authState.value.session
-                    if (account == null || startupKey != "${account.userId}_p$profileId") {
-                        return@withLock Result.success(false)
-                    }
-                    // A missing local setup can request settings before the broader startup pull.
-                    // Reuse that result only for the same account and profile during startup.
-                    val recent = lastStartupAccount == account && lastStartupPull.isRecent(
-                        startupKey, SystemClock.elapsedRealtime(), STARTUP_SETTINGS_REUSE_MS
+                checkPullTarget(account, profileId)
+                val key = account.pullKey(profileId)
+                if (startup && lastStartupAccount == account && lastStartupPull.isRecent(
+                        key, SystemClock.elapsedRealtime(), STARTUP_SETTINGS_REUSE_MS
                     )
-                    if (profileId != 1 && recent) return@withLock Result.success(false)
-                    account
-                } else null
-                val applied = pullLocked(profileId, startupAccount)
-                if (startupAccount != null && isCurrentStartupPull(startupAccount, profileId)) {
-                    lastStartupAccount = startupAccount
-                    lastStartupPull = SurfacePullFreshness(startupKey, SystemClock.elapsedRealtime())
+                ) return@withLock Result.success(false)
+                val applied = pullLocked(profileId, account)
+                checkPullTarget(account, profileId)
+                if (startup) {
+                    lastStartupAccount = account
+                    lastStartupPull = SurfacePullFreshness(key, SystemClock.elapsedRealtime())
                 }
                 Result.success(applied)
             } catch (e: Exception) {
@@ -311,11 +330,10 @@ class ProfileSettingsSyncService @Inject constructor(
         }
     }
 
-    private suspend fun pullLocked(profileId: Int, startupAccount: AccountSession?): Boolean {
-        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId, startupAccount)
-        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
-        val blob = pullProfileFromRemote(profileId)
-        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
+    private suspend fun pullLocked(profileId: Int, account: AccountSession): Boolean {
+        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId, account)
+        val blob = pullProfileFromRemote(profileId, account)
+        checkPullTarget(account, profileId)
         lastForegroundPullAtMs = SystemClock.elapsedRealtime()
         if (blob == null) {
             Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
@@ -331,16 +349,11 @@ class ProfileSettingsSyncService @Inject constructor(
             return inheritedPluginSettingsApplied
         }
 
-        if (startupAccount == null) {
-            applySettingsBlob(profileId, featuresJson, remoteSignature)
-        } else {
-            currentCoroutineContext().ensureActive()
-            if (!isCurrentStartupPull(startupAccount, profileId)) return false
-            // Finish layout and mode together on a setup timeout or an ordinary profile switch.
-            // Each feature has its own DataStore transaction. Sign-out or deletion may interrupt
-            // the import between features because continuing would repopulate cleared stores.
-            withContext(NonCancellable) { applySettingsBlob(profileId, featuresJson, remoteSignature, startupAccount) }
-        }
+        currentCoroutineContext().ensureActive()
+        checkPullTarget(account, profileId)
+        // Once started, finish both layout and mode for this profile. Sign-out or deletion
+        // still interrupts the import to avoid repopulating stores that have been cleared.
+        withContext(NonCancellable) { applySettingsBlob(profileId, featuresJson, remoteSignature, account) }
         Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
         return true
     }
@@ -349,15 +362,19 @@ class ProfileSettingsSyncService @Inject constructor(
         sourceProfileId: Int,
         targetProfileId: Int,
         copyProviderCredentials: Boolean = false
-    ): Result<Unit> =
-        withContext(Dispatchers.IO) {
+    ): Result<Unit> {
+        val account = authManager.localSession
+        return withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 try {
                     require(sourceProfileId != targetProfileId)
                     require(profileManager.profiles.value.any { it.id == sourceProfileId })
                     require(profileManager.profiles.value.any { it.id == targetProfileId })
 
-                    val targetFeatures = if (authManager.isAuthenticated) {
+                    checkImportTarget(account, sourceProfileId)
+                    checkImportTarget(account, targetProfileId)
+                    val targetFeatures = if (account != null) {
+                        check(currentAccount() == account) { "Session changed before profile copy" }
                         if (
                             copyProviderCredentials &&
                             profileManager.activeProfileId.value in setOf(sourceProfileId, targetProfileId)
@@ -366,12 +383,12 @@ class ProfileSettingsSyncService @Inject constructor(
                         }
                         val sourceBlob = if (sourceProfileId == profileManager.activeProfileId.value) {
                             exportSettingsBlob(sourceProfileId).also { blob ->
-                                pushProfileToRemote(sourceProfileId, blob)
+                                pushProfileToRemote(sourceProfileId, blob, account)
                             }
                         } else {
-                            pullProfileFromRemote(sourceProfileId)
+                            pullProfileFromRemote(sourceProfileId, account, requestedProfileId = null)
                                 ?: exportSettingsBlob(sourceProfileId).also { blob ->
-                                    pushProfileToRemote(sourceProfileId, blob)
+                                    pushProfileToRemote(sourceProfileId, blob, account)
                                 }
                         }
                         require(sourceBlob["features"] is JsonObject)
@@ -387,6 +404,9 @@ class ProfileSettingsSyncService @Inject constructor(
                             putSyncOriginClientId(syncClientIdentity)
                         }
                         val response = withJwtRefreshRetry {
+                            check(currentAccount() == account) { "Session changed during profile copy" }
+                            checkImportTarget(account, sourceProfileId)
+                            checkImportTarget(account, targetProfileId)
                             postgrest.rpc("sync_copy_profile_setup", params)
                         }
                         val copyResult = response.decodeList<SupabaseProfileSetupCopyResult>().firstOrNull()
@@ -405,7 +425,7 @@ class ProfileSettingsSyncService @Inject constructor(
                                 )
                             )
                         }
-                        pullProfileFromRemote(targetProfileId)
+                        pullProfileFromRemote(targetProfileId, account, requestedProfileId = null)
                             ?.get("features")
                             ?.jsonObject
                             ?: error("Copied TV settings are unavailable")
@@ -417,10 +437,12 @@ class ProfileSettingsSyncService @Inject constructor(
                     applySettingsBlob(
                         profileId = targetProfileId,
                         featuresJson = targetFeatures,
-                        signature = buildSettingsSignature(targetFeatures)
+                        signature = buildSettingsSignature(targetFeatures),
+                        expectedAccount = account
                     )
                     if (copyProviderCredentials) {
-                        if (authManager.isAuthenticated) {
+                        checkImportTarget(account, targetProfileId)
+                        if (account != null) {
                             if (profileManager.activeProfileId.value == targetProfileId) {
                                 providerCredentialSyncService.syncFromRemote(targetProfileId).getOrThrow()
                             }
@@ -438,6 +460,7 @@ class ProfileSettingsSyncService @Inject constructor(
                 }
             }
         }
+    }
 
     fun requestForegroundPull(force: Boolean = false) {
         providerCredentialSyncService.requestForegroundPull(force)
@@ -462,7 +485,7 @@ class ProfileSettingsSyncService @Inject constructor(
     private suspend fun pushProfileToRemote(
         profileId: Int,
         settingsJson: JsonObject? = null,
-        expectedAccount: AccountSession? = null
+        expectedAccount: AccountSession
     ) {
         val resolvedSettingsJson = settingsJson ?: exportSettingsBlob(profileId)
         val params = buildJsonObject {
@@ -472,21 +495,29 @@ class ProfileSettingsSyncService @Inject constructor(
             putSyncOriginClientId(syncClientIdentity)
         }
         withJwtRefreshRetry {
-            if (expectedAccount != null) {
-                check(authManager.authState.value.session == expectedAccount && !profileManager.isProfileDeleted(profileId)) {
-                    "Account or profile changed while preparing settings upload"
-                }
+            check(currentAccount() == expectedAccount && !profileManager.isProfileDeleted(profileId)) {
+                "Account or profile changed while preparing settings upload"
             }
             postgrest.rpc("sync_push_profile_settings_blob", params)
         }
     }
 
-    private suspend fun pullProfileFromRemote(profileId: Int): JsonObject? {
+    private suspend fun pullProfileFromRemote(
+        profileId: Int,
+        account: AccountSession,
+        requestedProfileId: Int? = profileId
+    ): JsonObject? {
         val params = buildJsonObject {
             put("p_profile_id", profileId)
             put("p_platform", SETTINGS_SYNC_PLATFORM)
         }
         val response = withJwtRefreshRetry {
+            if (requestedProfileId != null) {
+                checkPullTarget(account, requestedProfileId)
+            } else {
+                check(currentAccount() == account) { "Session changed during profile copy" }
+                checkImportTarget(account, profileId)
+            }
             postgrest.rpc("sync_pull_profile_settings_blob", params)
         }
         return response.decodeList<SupabaseProfileSettingsBlob>().firstOrNull()?.settingsJson
@@ -496,25 +527,23 @@ class ProfileSettingsSyncService @Inject constructor(
         profileId: Int,
         featuresJson: JsonObject,
         signature: String,
-        startupAccount: AccountSession? = null
+        expectedAccount: AccountSession?
     ) {
-        val account = authManager.authState.value.session
-        importSettingsBlob(profileId, featuresJson, startupAccount)
-        importedSignatures[profileId] = account to signature
+        importSettingsBlob(profileId, featuresJson, expectedAccount)
+        if (expectedAccount != null) importedSignatures[profileId] = expectedAccount to signature
     }
 
-    private suspend fun pullInheritedPluginSettings(profileId: Int, startupAccount: AccountSession?): Boolean {
+    private suspend fun pullInheritedPluginSettings(profileId: Int, expectedAccount: AccountSession): Boolean {
         val profile = profileManager.profiles.value.firstOrNull { it.id == profileId }
         if (profileId == 1 || profile?.usesPrimaryPlugins != true) return false
-        val features = pullProfileFromRemote(1)?.get("features") as? JsonObject ?: return false
-        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
+        val features = pullProfileFromRemote(1, expectedAccount, profileId)?.get("features") as? JsonObject ?: return false
+        checkPullTarget(expectedAccount, profileId)
         val pluginSettings = features[PluginDataStore.FEATURE] as? JsonObject ?: return false
-        return importPluginSettings(1, pluginSettings, startupAccount)
+        return importPluginSettings(1, pluginSettings, expectedAccount)
     }
 
     private fun checkImportTarget(account: AccountSession?, profileId: Int) {
-        if (account == null) return
-        check(authManager.authState.value.session == account && !profileManager.isProfileDeleted(profileId)) {
+        check(authManager.localSession == account && !profileManager.isProfileDeleted(profileId)) {
             "Account or profile removed during settings restore"
         }
     }
@@ -522,7 +551,7 @@ class ProfileSettingsSyncService @Inject constructor(
     private suspend fun importPluginSettings(
         profileId: Int,
         featureJson: JsonObject,
-        startupAccount: AccountSession?
+        expectedAccount: AccountSession?
     ): Boolean {
         val keyName = PluginDataStore.GROUP_STREAMS_BY_REPOSITORY
         val encoded = featureJson[keyName] as? JsonObject ?: return false
@@ -531,7 +560,7 @@ class ProfileSettingsSyncService @Inject constructor(
             ?: return false
         var changed = false
         profileDataStoreFactory.get(profileId, PluginDataStore.FEATURE).edit { prefs ->
-            checkImportTarget(startupAccount, profileId)
+            checkImportTarget(expectedAccount, profileId)
             val key = booleanPreferencesKey(keyName)
             changed = prefs[key] != enabled
             prefs[key] = enabled
@@ -576,15 +605,15 @@ class ProfileSettingsSyncService @Inject constructor(
         }
     }
 
-    private suspend fun importSettingsBlob(profileId: Int, featuresJson: JsonObject, startupAccount: AccountSession?) {
+    private suspend fun importSettingsBlob(profileId: Int, featuresJson: JsonObject, expectedAccount: AccountSession?) {
         syncedFeatures.forEach { feature ->
             val featureJson = featuresJson[feature]?.jsonObject ?: return@forEach
             if (feature == PluginDataStore.FEATURE) {
-                importPluginSettings(profileId, featureJson, startupAccount)
+                importPluginSettings(profileId, featureJson, expectedAccount)
                 return@forEach
             }
             profileDataStoreFactory.get(profileId, feature).edit { mutablePrefs ->
-                checkImportTarget(startupAccount, profileId)
+                checkImportTarget(expectedAccount, profileId)
                 val preservedEntries = captureLocalOnlyPreferenceEntries(feature, mutablePrefs)
                 val priorDiscoverLocation = if (feature == "layout_settings") {
                     mutablePrefs[stringPreferencesKey("discover_location")]
