@@ -12,6 +12,7 @@ import com.nuvio.tv.data.remote.supabase.DeviceLoginStartResult
 import com.nuvio.tv.data.remote.supabase.TvLoginExchangeResult
 import com.nuvio.tv.data.remote.supabase.TvLoginPollResult
 import com.nuvio.tv.data.remote.supabase.TvLoginStartResult
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.ServerConfiguration
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -80,6 +81,10 @@ internal class AuthSessionState {
     private val mutableState = MutableStateFlow<AuthState>(AuthState.Loading)
     val state: StateFlow<AuthState> = mutableState.asStateFlow()
 
+    // Local commits may finish during a token refresh. This identity never authorizes an RPC.
+    @Synchronized
+    fun localSession(): AccountSession? = lastUserId?.let { AccountSession(it, generation) }
+
     @Synchronized
     fun authenticated(userId: String, email: String) {
         if (lastUserId != userId) generation++
@@ -118,6 +123,7 @@ class AuthManager @Inject constructor(
 
     private val sessions = AuthSessionState()
     val authState: StateFlow<AuthState> = sessions.state
+    internal val localSession: AccountSession? get() = sessions.localSession()
 
     private var cachedEffectiveUserId: String? = null
     private var cachedEffectiveUserSourceUserId: String? = null

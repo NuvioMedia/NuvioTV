@@ -11,6 +11,8 @@ import com.nuvio.tv.domain.model.UserProfile
 import com.nuvio.tv.domain.model.AccountSession
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +60,7 @@ class ProfileSyncService @Inject constructor(
         return try {
             block()
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             if (!authManager.refreshSessionIfJwtExpired(e)) throw e
             block()
         }
@@ -131,7 +134,7 @@ class ProfileSyncService @Inject constructor(
                 }
 
                 // Applying a stale list can delete profiles belonging to the next account.
-                fun isCurrentAccount() = authManager.authState.value.session == account
+                fun isCurrentAccount() = authManager.localSession == account
                 check(isCurrentAccount()) { "Account changed during profile sync" }
                 if (profiles.isNotEmpty()) {
                     profileManager.replaceAllProfiles(profiles, ::isCurrentAccount)
@@ -148,6 +151,7 @@ class ProfileSyncService @Inject constructor(
                 }
                 Result.success(profiles)
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Failed to pull profiles from remote", e)
                 Result.failure(e)
             }
