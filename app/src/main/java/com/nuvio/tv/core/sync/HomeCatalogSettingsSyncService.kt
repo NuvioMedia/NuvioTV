@@ -6,7 +6,7 @@ import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.remote.supabase.SupabaseHomeCatalogSettingsBlob
-import com.nuvio.tv.domain.model.AuthState
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.repository.AddonRepository
 import io.github.jan.supabase.postgrest.Postgrest
@@ -52,7 +52,7 @@ data class SyncHomeCatalogPayload(
 )
 
 private data class HomeCatalogSyncScope(
-    val userId: String,
+    val session: AccountSession,
     val profileId: Int
 )
 
@@ -118,12 +118,11 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         }
     }
 
-    suspend fun pullFromRemote(): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun pullFromRemote(profileId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            val profileId = profileManager.activeProfileId.value
             val syncScope = currentScope(profileId)
                 ?: return@withContext Result.success(false)
-            val localState = layoutPreferenceDataStore.getHomeCatalogSettingsState()
+            val localState = layoutPreferenceDataStore.getHomeCatalogSettingsState(profileId)
             Log.d(TAG, "Pull start profile=$profileId ${localState.summary()}")
 
             if (localState.disabledKeys.any(::hasLegacyHomeCatalogDisabledKeyFormat)) {
@@ -131,7 +130,10 @@ class HomeCatalogSettingsSyncService @Inject constructor(
                 if (localPayload.items.isNotEmpty()) {
                     isSyncingFromRemote = true
                     try {
-                        layoutPreferenceDataStore.applyCatalogSettingsFromRemote(localPayload)
+                        val applied = layoutPreferenceDataStore.applyCatalogSettingsFromRemote(profileId, localPayload) {
+                            currentScope(profileId) == syncScope
+                        }
+                        if (!applied) return@withContext Result.success(false)
                     } finally {
                         isSyncingFromRemote = false
                     }
@@ -168,7 +170,10 @@ class HomeCatalogSettingsSyncService @Inject constructor(
 
             isSyncingFromRemote = true
             try {
-                layoutPreferenceDataStore.applyCatalogSettingsFromRemote(remotePayload)
+                val applied = layoutPreferenceDataStore.applyCatalogSettingsFromRemote(profileId, remotePayload) {
+                    currentScope(profileId) == syncScope
+                }
+                if (!applied) return@withContext Result.success(false)
             } finally {
                 isSyncingFromRemote = false
             }
@@ -250,9 +255,9 @@ class HomeCatalogSettingsSyncService @Inject constructor(
     }
 
     private fun currentScope(profileId: Int): HomeCatalogSyncScope? {
-        val state = authManager.authState.value as? AuthState.FullAccount ?: return null
+        val session = authManager.authState.value.session ?: return null
         if (profileManager.activeProfileId.value != profileId) return null
-        return HomeCatalogSyncScope(userId = state.userId, profileId = profileId)
+        return HomeCatalogSyncScope(session, profileId)
     }
 
 }

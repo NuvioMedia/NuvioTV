@@ -1,6 +1,8 @@
 package com.nuvio.tv.core.sync
 
 import android.os.SystemClock
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -26,13 +28,18 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -314,6 +321,75 @@ class ProfileSettingsPluginSyncTest {
     }
 
     @Test
+    fun `intermediate signatures of a slow settings import never echo to the server`() = runTest(dispatcher) {
+        val harness = harness(authenticated = true)
+        val plugin = harness.pluginStore(1)
+        every { harness.factory.get(1, PluginDataStore.FEATURE) } returns object : DataStore<Preferences> by plugin {
+            override val data = plugin.data.onEach { prefs ->
+                if (prefs.asMap().isNotEmpty()) delay(100)
+            }
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                delay(2_000)
+                return plugin.updateData(transform)
+            }
+        }
+        runCurrent()
+        harness.remote[1] = settings(grouping(true), theme = "restored")
+        assertTrue(harness.service.pullStartupSettings("user", 1).getOrThrow())
+        advanceTimeBy(3_000)
+        assertTrue(harness.pushes.isEmpty())
+    }
+
+    @Test
+    fun `restoring another profile does not cancel an edit still waiting to upload`() = runTest(dispatcher) {
+        val harness = harness(authenticated = true)
+        val theme = stringPreferencesKey("theme")
+        harness.remote[1] = settings(null, theme = "old")
+        harness.remote[2] = settings(null, theme = "secondary")
+        runCurrent()
+        harness.store(1, "theme_settings").edit { it[theme] = "new" }
+        advanceTimeBy(500)
+        harness.activeProfileId.value = 2
+        runCurrent()
+        harness.service.pullStartupSettings("user", 2).getOrThrow()
+        advanceTimeBy(2_000)
+        assertEquals(listOf(1), harness.pushes)
+        harness.activeProfileId.value = 1
+        runCurrent()
+        harness.service.pullStartupSettings("user", 1).getOrThrow()
+        assertEquals("new", harness.store(1, "theme_settings").value[theme])
+    }
+
+    @Test
+    fun `changes on two profiles inside one debounce interval both upload`() = runTest(dispatcher) {
+        val harness = harness(authenticated = true)
+        val theme = stringPreferencesKey("theme")
+        runCurrent()
+        harness.store(1, "theme_settings").edit { it[theme] = "one" }
+        advanceTimeBy(500)
+        harness.activeProfileId.value = 2
+        runCurrent()
+        harness.store(2, "theme_settings").edit { it[theme] = "two" }
+        advanceTimeBy(2_000)
+        assertEquals(listOf(1, 2), harness.pushes)
+    }
+
+    @Test
+    fun `a pending edit and sign out cleanup never upload under the next account`() = runTest(dispatcher) {
+        val harness = harness(authenticated = true)
+        val theme = harness.store(1, "theme_settings")
+        runCurrent()
+        theme.edit { it[stringPreferencesKey("theme")] = "one" }
+        runCurrent()
+        harness.auth.value = AuthState.SignedOut
+        theme.edit { it.clear() }
+        advanceTimeBy(500)
+        harness.auth.value = AuthState.FullAccount("other", "other@example.org")
+        advanceTimeBy(2_000)
+        assertTrue(harness.pushes.isEmpty())
+    }
+
+    @Test
     fun `secondary setup restores the saved mode once without uploading defaults`() = runTest(dispatcher) {
         val harness = harness(profileId = 2, authenticated = true)
         val saved = buildJsonObject {
@@ -342,6 +418,76 @@ class ProfileSettingsPluginSyncTest {
     }
 
     @Test
+    fun `an RPC timeout fails the pull without cancelling the startup preferences collector`() = runTest(dispatcher) {
+        val harness = harness(profileId = 2, authenticated = true) {
+            withTimeout(250L) { awaitCancellation() }
+        }
+        val result = harness.service.pullStartupSettings("user", 2)
+        assertTrue(result.isFailure)
+        assertEquals(250L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `the caller can still time out a stalled settings pull and release the sync lock`() = runTest(dispatcher) {
+        var stalled = true
+        val harness = harness(profileId = 2, authenticated = true) {
+            if (stalled) awaitCancellation()
+        }
+        val result = withTimeoutOrNull(5_000L) { harness.service.pullStartupSettings("user", 2) }
+        assertEquals(null, result)
+        stalled = false
+        harness.remote[2] = settings(grouping(true))
+        assertTrue(harness.service.pullStartupSettings("user", 2).getOrThrow())
+        assertEquals(listOf(2, 2), harness.pulls)
+    }
+
+    @Test
+    fun `sign out during a settings import stops further writes from that account`() = runTest(dispatcher) {
+        lateinit var session: MutableStateFlow<AuthState>
+        val harness = harness(profileId = 2, authenticated = true) { session = it }
+        val theme = harness.store(2, "theme_settings")
+        every { harness.factory.get(2, "theme_settings") } returns object : DataStore<Preferences> by theme {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                val result = theme.updateData(transform)
+                session.value = AuthState.SignedOut
+                return result
+            }
+        }
+        harness.remote[2] = settings(grouping(true), theme = "old account")
+        harness.service.pullStartupSettings("user", 2)
+        assertEquals(AuthState.SignedOut, session.value)
+        assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
+    }
+
+    @Test
+    fun `signing out while an edit waits for its turn prevents that edit from restoring cleared data`() = runTest(dispatcher) {
+        lateinit var session: MutableStateFlow<AuthState>
+        val harness = harness(profileId = 2, authenticated = true) { session = it }
+        val theme = harness.store(2, "theme_settings")
+        every { harness.factory.get(2, "theme_settings") } returns object : DataStore<Preferences> by theme {
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
+                session.value = AuthState.SignedOut
+                return theme.updateData(transform)
+            }
+        }
+        harness.remote[2] = settings(grouping(true), theme = "old account")
+        assertTrue(harness.service.pullStartupSettings("user", 2).isFailure)
+        assertTrue(theme.value.asMap().isEmpty())
+        assertTrue(harness.pluginStore(2).value.asMap().isEmpty())
+    }
+
+    @Test
+    fun `a late response for shared plugins cannot write the previous account's settings`() = runTest(dispatcher) {
+        val harness = harness(profileId = 3, authenticated = true) { auth ->
+            auth.value = AuthState.FullAccount("next", "next@example.org")
+        }
+        harness.remote[1] = settings(grouping(true))
+        harness.service.pullStartupSettings("user", 3)
+        assertTrue(harness.pluginStore(1).value.asMap().isEmpty())
+        assertEquals(listOf(1), harness.pulls)
+    }
+
+    @Test
     fun `stale startup requests cannot restore a different account or profile`() = runTest(dispatcher) {
         val harness = harness(profileId = 2, authenticated = true)
         harness.service.pullStartupSettings("previous", 2).getOrThrow()
@@ -349,7 +495,11 @@ class ProfileSettingsPluginSyncTest {
         assertTrue(harness.pulls.isEmpty())
     }
 
-    private fun harness(profileId: Int = 1, authenticated: Boolean = false): Harness {
+    private fun harness(
+        profileId: Int = 1,
+        authenticated: Boolean = false,
+        onPull: suspend (MutableStateFlow<AuthState>) -> Unit = {}
+    ): Harness {
         val stores = mutableMapOf<Pair<Int, String>, TestPreferencesStore>()
         val factory = mockk<ProfileDataStoreFactory>()
         every { factory.get(any(), any()) } answers {
@@ -364,13 +514,15 @@ class ProfileSettingsPluginSyncTest {
         ))
         val profileManager = mockk<ProfileManager>()
         every { profileManager.activeProfileId } returns activeProfileId
+        every { profileManager.isProfileDeleted(any()) } returns false
         every { profileManager.profiles } returns profiles
         every { profileManager.activeProfile } answers { profiles.value.first { it.id == activeProfileId.value } }
         val authManager = mockk<AuthManager>(relaxed = true)
-        every { authManager.isAuthenticated } returns authenticated
-        every { authManager.authState } returns MutableStateFlow(
+        val auth = MutableStateFlow<AuthState>(
             if (authenticated) AuthState.FullAccount("user", "test@example.org") else AuthState.SignedOut
         )
+        every { authManager.isAuthenticated } answers { auth.value is AuthState.FullAccount }
+        every { authManager.authState } returns auth
         val identity = mockk<SyncClientIdentity>()
         every { identity.currentClientId() } returns "nuvio-tv-plugin-sync-test"
         val remote = mutableMapOf<Int, JsonObject>()
@@ -378,7 +530,7 @@ class ProfileSettingsPluginSyncTest {
         val pushes = mutableListOf<Int>()
         val postgrest = mockk<Postgrest>()
         every { postgrest.serializer } returns KotlinXSerializer()
-        coEvery { postgrest.rpc(any(), any<JsonObject>()) } answers {
+        coEvery { postgrest.rpc(any(), any<JsonObject>()) } coAnswers {
             val params = secondArg<JsonObject>()
             val requestedProfile = params.getValue("p_profile_id").jsonPrimitive.int
             val response = when (firstArg<String>()) {
@@ -389,6 +541,7 @@ class ProfileSettingsPluginSyncTest {
                 }
                 "sync_pull_profile_settings_blob" -> {
                     pulls += requestedProfile
+                    onPull(auth)
                     val blob = remote[requestedProfile]
                     JsonArray(if (blob == null) emptyList() else listOf(buildJsonObject {
                         put("profile_id", requestedProfile)
@@ -405,7 +558,7 @@ class ProfileSettingsPluginSyncTest {
         )
         services += service
         val plugins = PluginDataStore(mockk(relaxed = true), Moshi.Builder().build(), factory, profileManager)
-        return Harness(service, plugins, factory, activeProfileId, remote, pulls, pushes)
+        return Harness(service, plugins, factory, activeProfileId, remote, pulls, pushes, auth)
     }
 
     private fun grouping(enabled: Boolean) = buildJsonObject {
@@ -439,7 +592,8 @@ class ProfileSettingsPluginSyncTest {
         val activeProfileId: MutableStateFlow<Int>,
         val remote: MutableMap<Int, JsonObject>,
         val pulls: MutableList<Int>,
-        val pushes: MutableList<Int>
+        val pushes: MutableList<Int>,
+        val auth: MutableStateFlow<AuthState>
     ) {
         fun store(profileId: Int, feature: String) = factory.get(profileId, feature) as TestPreferencesStore
         fun pluginStore(profileId: Int) = store(profileId, PluginDataStore.FEATURE)

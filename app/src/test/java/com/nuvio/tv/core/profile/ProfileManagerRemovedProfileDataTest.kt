@@ -59,7 +59,7 @@ class ProfileManagerRemovedProfileDataTest {
             every { confirmExitEnabled } returns flowOf(false)
             every { startupSplashEnabled } returns flowOf(true)
         }
-        coEvery { profileDataStore.replaceAllProfiles(any()) } answers { storedProfiles.value = firstArg() }
+        coEvery { profileDataStore.replaceAllProfiles(any(), any()) } answers { storedProfiles.value = firstArg() }
         coEvery { profileDataStore.deleteProfile(any()) } answers {
             storedProfiles.value = storedProfiles.value.filterNot { it.id == firstArg<Int>() }
         }
@@ -71,6 +71,76 @@ class ProfileManagerRemovedProfileDataTest {
     @After
     fun tearDown() {
         tempDir.deleteRecursively()
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a superseded selection releases the profile list and fails without waiting forever`() = runTest {
+        val active = MutableStateFlow(1)
+        every { profileDataStore.activeProfileId } returns active
+        val manager = ProfileManager(
+            profileDataStore, factory, emptySet(), context, StandardTestDispatcher(testScheduler)
+        )
+        runCurrent()
+        val selection = launch {
+            val result = runCatching { manager.setActiveProfile(2) }
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+        }
+        runCurrent()
+        active.value = 3
+        val refresh = launch { manager.replaceAllProfiles(listOf(profile(1), profile(3))) }
+        runCurrent()
+        assertTrue(refresh.isCompleted)
+        assertFalse(selection.isCompleted)
+        advanceUntilIdle()
+        assertTrue(selection.isCompleted)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a conflated fallback to an unlisted id cannot block a refresh or the next deletion`() = runTest {
+        val active = MutableStateFlow(2)
+        every { profileDataStore.activeProfileId } returns active
+        val manager = ProfileManager(
+            profileDataStore, factory, emptySet(), context, StandardTestDispatcher(testScheduler)
+        )
+        runCurrent()
+        val refresh = launch { manager.replaceAllProfiles(listOf(profile(1), profile(3))) }
+        runCurrent()
+        active.value = 1
+        active.value = 4
+        runCurrent()
+        assertEquals(4, manager.activeProfileId.value)
+        val deletion = launch { manager.deleteProfile(3) }
+        runCurrent()
+        assertTrue("Profile refresh did not return", refresh.isCompleted)
+        assertTrue("Delete still waiting for the profile list lock", deletion.isCompleted)
+        coVerify(exactly = 1) { profileDataStore.deleteProfile(3) }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `an old account cannot publish profiles after waiting behind a deletion`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        coEvery { profileDataStore.deleteProfile(3) } coAnswers { release.await() }
+        val manager = ProfileManager(
+            profileDataStore, factory, emptySet(), context, StandardTestDispatcher(testScheduler)
+        )
+        runCurrent()
+        launch { manager.deleteProfile(3) }
+        runCurrent()
+        var current = true
+        val refresh = launch {
+            val result = runCatching { manager.replaceAllProfiles(listOf(profile(1))) { current } }
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+        }
+        runCurrent()
+        assertFalse(refresh.isCompleted)
+        current = false
+        release.complete(Unit)
+        refresh.join()
+        coVerify(exactly = 0) { profileDataStore.replaceAllProfiles(any(), any()) }
+        coVerify(exactly = 0) { factory.clearProfile(2) }
     }
 
     @Test
@@ -128,7 +198,7 @@ class ProfileManagerRemovedProfileDataTest {
         manager.profiles.first { profiles -> profiles.any { it.id == 3 } }
         manager.deleteProfile(3)
         assertTrue(realFactory.isProfileDeleted(3))
-        coEvery { profileDataStore.replaceAllProfiles(any()) } coAnswers {
+        coEvery { profileDataStore.replaceAllProfiles(any(), any()) } coAnswers {
             storedProfiles.value = firstArg()
             cache.saveNextUpSnapshot(listOf(cachedNextUp("tt_new_profile_3")), force = true, profileId = 3)
         }

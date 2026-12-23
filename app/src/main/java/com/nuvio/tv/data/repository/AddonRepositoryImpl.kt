@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.data.local.AddonPreferences
+import com.nuvio.tv.data.local.AddonUpdate
 import com.nuvio.tv.data.mapper.toDomain
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.domain.model.Addon
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.sync.AddonSyncService
+import com.nuvio.tv.core.sync.RemoteAddons
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,8 +109,6 @@ class AddonRepositoryImpl(
         }
         return cleanPath + query
     }
-
-    private fun normalizeUrl(url: String): String = canonicalizeUrl(url).lowercase()
 
     private fun triggerRemoteSync() {
         if (isSyncingFromRemote) {
@@ -387,63 +387,20 @@ class AddonRepositoryImpl(
         triggerRemoteSync()
     }
 
-    suspend fun reconcileWithRemoteAddonUrls(
-        remoteUrls: List<String>,
-        removeMissingLocal: Boolean = true
-    ) {
-        val normalizedRemote = remoteUrls
-            .map { canonicalizeUrl(it) }
-            .filter { it.isNotBlank() }
-            .distinctBy { normalizeUrl(it) }
-        val remoteSet = normalizedRemote.map { normalizeUrl(it) }.toSet()
-
-        val initialLocalUrls = preferences.installedAddonUrls.first()
-        val initialLocalSet = initialLocalUrls.map { normalizeUrl(it) }.toSet()
-        val shouldRemoveMissingLocal = if (removeMissingLocal && normalizedRemote.isEmpty() && initialLocalUrls.isNotEmpty()) {
-            Log.w(
-                TAG,
-                "reconcileWithRemoteAddonUrls: remote list empty while local has ${initialLocalUrls.size} entries; preserving local addons"
-            )
-            false
-        } else {
-            removeMissingLocal
-        }
-
-     
-        val localByNormalized = linkedMapOf<String, String>()
-        initialLocalUrls.forEach { url ->
-            localByNormalized.putIfAbsent(normalizeUrl(url), canonicalizeUrl(url))
-        }
-
-        val remoteOrdered = normalizedRemote.map { remote ->
-            localByNormalized[normalizeUrl(remote)] ?: remote
-        }
-
-        val finalList = if (shouldRemoveMissingLocal) {
-            remoteOrdered
-        } else {
-            val extras = initialLocalUrls
-                .map { canonicalizeUrl(it) }
-                .filter { normalizeUrl(it) !in remoteSet }
-            remoteOrdered + extras
-        }
-
-        if (shouldRemoveMissingLocal) {
-            val removedAny = initialLocalUrls
-                .filter { normalizeUrl(it) !in remoteSet }
-                .map { canonicalizeUrl(it) }
-                .fold(false) { removed, url -> removeCachedManifest(url) || removed }
+    internal suspend fun reconcileWithRemoteAddonUrls(remote: RemoteAddons): AddonUpdate? {
+        fun sameSession() = authManager.authState.value.session == remote.account
+        if (!sameSession() || !preferences.isCurrentTarget(remote)) return null
+        val update = preferences.applyRemoteAddons(remote, ::sameSession) ?: return null
+        val removed = update.removedUrls
+        // The manifest cache is shared across profiles. Invalidate only after the edit commits.
+        if (removed.isNotEmpty() && sameSession() && preferences.isCurrentTarget(remote)) {
+            val removedAny = removed.fold(false) { changed, url -> removeCachedManifest(url) || changed }
             if (removedAny) {
                 persistManifestCacheToDisk()
                 bumpManifestCacheRevision()
             }
         }
-
-
-        val currentCanonical = initialLocalUrls.map { canonicalizeUrl(it) }
-        if (finalList != currentCanonical) {
-            preferences.setAddonOrder(finalList)
-        }
+        return update
     }
 
     private fun placeholderAddon(

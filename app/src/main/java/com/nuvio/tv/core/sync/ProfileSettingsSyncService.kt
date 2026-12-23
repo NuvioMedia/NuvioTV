@@ -24,6 +24,7 @@ import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSetupCopyResult
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSettingsBlob
 import com.nuvio.tv.domain.model.AuthState
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.repository.MetaRepository
 import io.github.jan.supabase.postgrest.Postgrest
@@ -33,13 +34,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -197,12 +200,10 @@ class ProfileSettingsSyncService @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
     private var lastStartupPull = SurfacePullFreshness()
+    private var lastStartupAccount: AccountSession? = null
 
-    @Volatile
-    private var applyingRemoteBlob: Boolean = false
-
-    @Volatile
-    private var skipNextPushSignature: String? = null
+    // Accessed under syncMutex. A restore in one profile must not consume another profile's edit.
+    private val importedSignatures = mutableMapOf<Int, Pair<AccountSession?, String>>()
     private var foregroundPullJob: Job? = null
     private var lastForegroundPullAtMs: Long = 0L
 
@@ -239,10 +240,28 @@ class ProfileSettingsSyncService @Inject constructor(
     suspend fun pushCurrentProfileToRemote(): Result<Unit> =
         pushProfileSettingsToRemote(profileManager.activeProfileId.value)
 
-    private suspend fun pushProfileSettingsToRemote(profileId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    private suspend fun pushProfileSettingsToRemote(
+        profileId: Int,
+        account: AccountSession? = null,
+        signature: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
-                pushProfileToRemote(profileId)
+                if (account != null) {
+                    if (authManager.authState.value.session != account || profileManager.isProfileDeleted(profileId)) {
+                        return@withLock Result.success(Unit)
+                    }
+                    val imported = importedSignatures[profileId]
+                    if (imported?.first == account) {
+                        // A timer for an intermediate import can be queued behind syncMutex.
+                        // Leave the final signature available for the last emission.
+                        if (imported.second == signature || buildSettingsSignature(profileId) != signature) {
+                            return@withLock Result.success(Unit)
+                        }
+                    }
+                    importedSignatures.remove(profileId)
+                }
+                pushProfileToRemote(profileId, expectedAccount = account)
                 Log.d(TAG, "Pushed profile settings blob for profile $profileId")
                 Result.success(Unit)
             } catch (e: Exception) {
@@ -257,39 +276,46 @@ class ProfileSettingsSyncService @Inject constructor(
     internal suspend fun pullStartupSettings(userId: String, profileId: Int): Result<Boolean> =
         pullSettings("${userId}_p$profileId")
 
+    private fun isCurrentStartupPull(account: AccountSession, profileId: Int): Boolean =
+        authManager.authState.value.session == account && profileManager.activeProfileId.value == profileId
+
     private suspend fun pullSettings(startupKey: String?): Result<Boolean> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
                 val profileId = profileManager.activeProfileId.value
-                if (startupKey != null) {
-                    val account = authManager.authState.value as? AuthState.FullAccount
+                val startupAccount = if (startupKey != null) {
+                    val account = authManager.authState.value.session
                     if (account == null || startupKey != "${account.userId}_p$profileId") {
                         return@withLock Result.success(false)
                     }
                     // A missing local setup can request settings before the broader startup pull.
                     // Reuse that result only for the same account and profile during startup.
-                    val recent = lastStartupPull.isRecent(
+                    val recent = lastStartupAccount == account && lastStartupPull.isRecent(
                         startupKey, SystemClock.elapsedRealtime(), STARTUP_SETTINGS_REUSE_MS
                     )
                     if (profileId != 1 && recent) return@withLock Result.success(false)
-                }
-                val applied = pullLocked(profileId, startupKey)
-                if (startupKey != null) {
+                    account
+                } else null
+                val applied = pullLocked(profileId, startupAccount)
+                if (startupAccount != null && isCurrentStartupPull(startupAccount, profileId)) {
+                    lastStartupAccount = startupAccount
                     lastStartupPull = SurfacePullFreshness(startupKey, SystemClock.elapsedRealtime())
                 }
                 Result.success(applied)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                // Propagate caller cancellation, but let startup continue after an RPC's own timeout.
+                currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Failed to pull profile settings blob", e)
                 Result.failure(e)
             }
         }
     }
 
-    private suspend fun pullLocked(profileId: Int, startupKey: String?): Boolean {
-        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId)
+    private suspend fun pullLocked(profileId: Int, startupAccount: AccountSession?): Boolean {
+        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId, startupAccount)
+        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
         val blob = pullProfileFromRemote(profileId)
+        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
         lastForegroundPullAtMs = SystemClock.elapsedRealtime()
         if (blob == null) {
             Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
@@ -305,16 +331,15 @@ class ProfileSettingsSyncService @Inject constructor(
             return inheritedPluginSettingsApplied
         }
 
-        if (startupKey == null) {
+        if (startupAccount == null) {
             applySettingsBlob(profileId, featuresJson, remoteSignature)
         } else {
             currentCoroutineContext().ensureActive()
-            val account = authManager.authState.value as? AuthState.FullAccount
-            check(account != null && startupKey == "${account.userId}_p${profileManager.activeProfileId.value}") {
-                "Profile changed during settings restore"
-            }
-            // Once local writes start, a setup timeout must not split layout and mode across versions.
-            withContext(NonCancellable) { applySettingsBlob(profileId, featuresJson, remoteSignature) }
+            if (!isCurrentStartupPull(startupAccount, profileId)) return false
+            // Finish layout and mode together on a setup timeout or an ordinary profile switch.
+            // Each feature has its own DataStore transaction. Sign-out or deletion may interrupt
+            // the import between features because continuing would repopulate cleared stores.
+            withContext(NonCancellable) { applySettingsBlob(profileId, featuresJson, remoteSignature, startupAccount) }
         }
         Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
         return true
@@ -436,7 +461,8 @@ class ProfileSettingsSyncService @Inject constructor(
 
     private suspend fun pushProfileToRemote(
         profileId: Int,
-        settingsJson: JsonObject? = null
+        settingsJson: JsonObject? = null,
+        expectedAccount: AccountSession? = null
     ) {
         val resolvedSettingsJson = settingsJson ?: exportSettingsBlob(profileId)
         val params = buildJsonObject {
@@ -446,6 +472,11 @@ class ProfileSettingsSyncService @Inject constructor(
             putSyncOriginClientId(syncClientIdentity)
         }
         withJwtRefreshRetry {
+            if (expectedAccount != null) {
+                check(authManager.authState.value.session == expectedAccount && !profileManager.isProfileDeleted(profileId)) {
+                    "Account or profile changed while preparing settings upload"
+                }
+            }
             postgrest.rpc("sync_push_profile_settings_blob", params)
         }
     }
@@ -464,24 +495,35 @@ class ProfileSettingsSyncService @Inject constructor(
     private suspend fun applySettingsBlob(
         profileId: Int,
         featuresJson: JsonObject,
-        signature: String
+        signature: String,
+        startupAccount: AccountSession? = null
     ) {
-        val isActiveProfile = profileManager.activeProfileId.value == profileId
-        importSettingsBlob(profileId, featuresJson)
-        if (isActiveProfile) {
-            skipNextPushSignature = signature
-        }
+        val account = authManager.authState.value.session
+        importSettingsBlob(profileId, featuresJson, startupAccount)
+        importedSignatures[profileId] = account to signature
     }
 
-    private suspend fun pullInheritedPluginSettings(profileId: Int): Boolean {
+    private suspend fun pullInheritedPluginSettings(profileId: Int, startupAccount: AccountSession?): Boolean {
         val profile = profileManager.profiles.value.firstOrNull { it.id == profileId }
         if (profileId == 1 || profile?.usesPrimaryPlugins != true) return false
         val features = pullProfileFromRemote(1)?.get("features") as? JsonObject ?: return false
+        if (startupAccount != null && !isCurrentStartupPull(startupAccount, profileId)) return false
         val pluginSettings = features[PluginDataStore.FEATURE] as? JsonObject ?: return false
-        return importPluginSettings(1, pluginSettings)
+        return importPluginSettings(1, pluginSettings, startupAccount)
     }
 
-    private suspend fun importPluginSettings(profileId: Int, featureJson: JsonObject): Boolean {
+    private fun checkImportTarget(account: AccountSession?, profileId: Int) {
+        if (account == null) return
+        check(authManager.authState.value.session == account && !profileManager.isProfileDeleted(profileId)) {
+            "Account or profile removed during settings restore"
+        }
+    }
+
+    private suspend fun importPluginSettings(
+        profileId: Int,
+        featureJson: JsonObject,
+        startupAccount: AccountSession?
+    ): Boolean {
         val keyName = PluginDataStore.GROUP_STREAMS_BY_REPOSITORY
         val encoded = featureJson[keyName] as? JsonObject ?: return false
         if ((encoded["type"] as? JsonPrimitive)?.contentOrNull != "boolean") return false
@@ -489,6 +531,7 @@ class ProfileSettingsSyncService @Inject constructor(
             ?: return false
         var changed = false
         profileDataStoreFactory.get(profileId, PluginDataStore.FEATURE).edit { prefs ->
+            checkImportTarget(startupAccount, profileId)
             val key = booleanPreferencesKey(keyName)
             changed = prefs[key] != enabled
             prefs[key] = enabled
@@ -533,119 +576,122 @@ class ProfileSettingsSyncService @Inject constructor(
         }
     }
 
-    private suspend fun importSettingsBlob(profileId: Int, featuresJson: JsonObject) {
-        applyingRemoteBlob = true
-        try {
-            syncedFeatures.forEach { feature ->
-                val featureJson = featuresJson[feature]?.jsonObject ?: return@forEach
-                if (feature == PluginDataStore.FEATURE) {
-                    importPluginSettings(profileId, featureJson)
-                    return@forEach
-                }
-                profileDataStoreFactory.get(profileId, feature).edit { mutablePrefs ->
-                    val preservedEntries = captureLocalOnlyPreferenceEntries(feature, mutablePrefs)
-                    val priorDiscoverLocation = if (feature == "layout_settings") {
-                        mutablePrefs[stringPreferencesKey("discover_location")]
-                    } else null
-                    val priorLastNonOff = if (feature == "layout_settings") {
-                        mutablePrefs[stringPreferencesKey("last_non_off_discover_location")]?.let {
-                            runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
-                        }?.takeIf { it != DiscoverLocation.OFF }
-                    } else null
+    private suspend fun importSettingsBlob(profileId: Int, featuresJson: JsonObject, startupAccount: AccountSession?) {
+        syncedFeatures.forEach { feature ->
+            val featureJson = featuresJson[feature]?.jsonObject ?: return@forEach
+            if (feature == PluginDataStore.FEATURE) {
+                importPluginSettings(profileId, featureJson, startupAccount)
+                return@forEach
+            }
+            profileDataStoreFactory.get(profileId, feature).edit { mutablePrefs ->
+                checkImportTarget(startupAccount, profileId)
+                val preservedEntries = captureLocalOnlyPreferenceEntries(feature, mutablePrefs)
+                val priorDiscoverLocation = if (feature == "layout_settings") {
+                    mutablePrefs[stringPreferencesKey("discover_location")]
+                } else null
+                val priorLastNonOff = if (feature == "layout_settings") {
+                    mutablePrefs[stringPreferencesKey("last_non_off_discover_location")]?.let {
+                        runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
+                    }?.takeIf { it != DiscoverLocation.OFF }
+                } else null
 
-                    mutablePrefs.clear()
-                    val hasWellFormedNewDiscoverKey = feature == "layout_settings" &&
-                        extractDiscoverLocationString(featureJson) != null
-                    featureJson.forEach { (keyName, encodedValue) ->
-                        if (shouldExcludePreferenceFromProfileSettingsSync(feature, keyName)) {
-                            if (feature != "layout_settings" || keyName != "search_discover_enabled") return@forEach
-                            if (!hasWellFormedNewDiscoverKey) {
-                                val legacy = (encodedValue as? JsonObject)
-                                    ?.get("value")?.jsonPrimitive?.contentOrNull
-                                    ?.toBooleanStrictOrNull()
-                                if (legacy != null) {
-                                    val translated = DiscoverLocation.fromLegacySearchDiscoverEnabled(legacy)
-                                    val priorLocation = priorDiscoverLocation?.let {
-                                        runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
-                                    }
-                                    val priorIsValidNonOff = priorLocation != null && priorLocation != DiscoverLocation.OFF
-                                    when {
-                                        translated == DiscoverLocation.OFF ->
-                                            mutablePrefs[stringPreferencesKey("discover_location")] = translated.name
-                                        priorIsValidNonOff -> {}
-                                        priorLastNonOff != null ->
-                                            mutablePrefs[stringPreferencesKey("discover_location")] = priorLastNonOff.name
-                                        else ->
-                                            mutablePrefs[stringPreferencesKey("discover_location")] = translated.name
-                                    }
+                mutablePrefs.clear()
+                val hasWellFormedNewDiscoverKey = feature == "layout_settings" &&
+                    extractDiscoverLocationString(featureJson) != null
+                featureJson.forEach { (keyName, encodedValue) ->
+                    if (shouldExcludePreferenceFromProfileSettingsSync(feature, keyName)) {
+                        if (feature != "layout_settings" || keyName != "search_discover_enabled") return@forEach
+                        if (!hasWellFormedNewDiscoverKey) {
+                            val legacy = (encodedValue as? JsonObject)
+                                ?.get("value")?.jsonPrimitive?.contentOrNull
+                                ?.toBooleanStrictOrNull()
+                            if (legacy != null) {
+                                val translated = DiscoverLocation.fromLegacySearchDiscoverEnabled(legacy)
+                                val priorLocation = priorDiscoverLocation?.let {
+                                    runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
+                                }
+                                val priorIsValidNonOff = priorLocation != null && priorLocation != DiscoverLocation.OFF
+                                when {
+                                    translated == DiscoverLocation.OFF ->
+                                        mutablePrefs[stringPreferencesKey("discover_location")] = translated.name
+                                    priorIsValidNonOff -> {}
+                                    priorLastNonOff != null ->
+                                        mutablePrefs[stringPreferencesKey("discover_location")] = priorLastNonOff.name
+                                    else ->
+                                        mutablePrefs[stringPreferencesKey("discover_location")] = translated.name
                                 }
                             }
-                            return@forEach
                         }
-                        if (feature == "layout_settings" && keyName == "discover_location" && !hasWellFormedNewDiscoverKey) return@forEach
-                        applyEncodedPreference(mutablePrefs, keyName, encodedValue)
+                        return@forEach
                     }
+                    if (feature == "layout_settings" && keyName == "discover_location" && !hasWellFormedNewDiscoverKey) return@forEach
+                    applyEncodedPreference(mutablePrefs, keyName, encodedValue)
+                }
 
-                    restorePreferenceEntries(mutablePrefs, preservedEntries)
-                    if (feature == "layout_settings" && priorDiscoverLocation != null) {
-                        val discoverKey = stringPreferencesKey("discover_location")
-                        if (mutablePrefs[discoverKey] == null) {
-                            mutablePrefs[discoverKey] = priorDiscoverLocation
-                        }
+                restorePreferenceEntries(mutablePrefs, preservedEntries)
+                if (feature == "layout_settings" && priorDiscoverLocation != null) {
+                    val discoverKey = stringPreferencesKey("discover_location")
+                    if (mutablePrefs[discoverKey] == null) {
+                        mutablePrefs[discoverKey] = priorDiscoverLocation
                     }
-                    if (feature == "layout_settings") {
-                        val finalDiscover = mutablePrefs[stringPreferencesKey("discover_location")]?.let {
-                            runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
-                        }
-                        if (finalDiscover != null && finalDiscover != DiscoverLocation.OFF) {
-                            mutablePrefs[stringPreferencesKey("last_non_off_discover_location")] =
-                                finalDiscover.name
-                        }
+                }
+                if (feature == "layout_settings") {
+                    val finalDiscover = mutablePrefs[stringPreferencesKey("discover_location")]?.let {
+                        runCatching { DiscoverLocation.valueOf(it) }.getOrNull()
+                    }
+                    if (finalDiscover != null && finalDiscover != DiscoverLocation.OFF) {
+                        mutablePrefs[stringPreferencesKey("last_non_off_discover_location")] =
+                            finalDiscover.name
                     }
                 }
             }
-        } finally {
-            applyingRemoteBlob = false
         }
     }
 
     private fun observeLocalSettingsChangesAndSync() {
         scope.launch {
-            profileManager.activeProfileId
-                .flatMapLatest { profileId ->
-                    val featureFlows = syncedFeatures.map { feature ->
-                        profileDataStoreFactory.get(profileId, feature).data
-                            .map { prefs ->
-                                "$feature={${buildFeatureSignature(prefs, feature)}}"
-                            }
-                    }
-                    combine(featureFlows) { signatures ->
-                        profileId to signatures.joinToString(separator = "||")
-                    }
-                        .distinctUntilChanged()
-                        // The first value is the profile's stored state, not a local edit. On a
-                        // profile switch it can be older than the cloud copy that is about to be
-                        // pulled, so pushing it would overwrite newer settings.
-                        .drop(1)
+            authManager.authState
+                .filter { it !is AuthState.Loading }
+                .map { it.session }
+                .distinctUntilChanged()
+                .collectLatest { account -> if (account != null) observeAccountSettings(account) }
+        }
+    }
+
+    private suspend fun observeAccountSettings(account: AccountSession) = coroutineScope {
+        val pending = mutableMapOf<Int, Job>()
+        profileManager.activeProfileId
+            .flatMapLatest { profileId ->
+                val featureFlows = syncedFeatures.map { feature ->
+                    profileDataStoreFactory.get(profileId, feature).data
+                        .map { prefs ->
+                            "$feature={${buildFeatureSignature(prefs, feature)}}"
+                        }
                 }
-                .debounce(SETTINGS_PUSH_DEBOUNCE_MS)
-                .collect { (profileId, signature) ->
-                    if (!authManager.isAuthenticated) return@collect
-                    if (applyingRemoteBlob) return@collect
+                combine(featureFlows) { signatures ->
+                    profileId to signatures.joinToString(separator = "||")
+                }
+                    .distinctUntilChanged()
+                    // The first value is the profile's stored state, not a local edit. On a
+                    // profile switch it can be older than the cloud copy that is about to be
+                    // pulled, so pushing it would overwrite newer settings.
+                    .drop(1)
+            }
+            .collect { (profileId, signature) ->
+                // Debounce each profile independently. Leaving the account cancels all timers.
+                pending[profileId]?.cancel()
+                pending[profileId] = launch {
+                    delay(SETTINGS_PUSH_DEBOUNCE_MS)
+                    if (authManager.authState.first { it !is AuthState.Loading }.session != account) return@launch
                     if (profileDataStoreFactory.corruptedFileNames.isNotEmpty()) {
-                        Log.w(TAG, "DataStore corruption detected (${profileDataStoreFactory.corruptedFileNames}) — pulling from remote instead of pushing")
+                        Log.w(TAG, "DataStore corruption detected, pulling from remote instead of pushing")
                         profileDataStoreFactory.corruptedFileNames.clear()
                         pullCurrentProfileFromRemote()
-                        return@collect
+                        return@launch
                     }
-                    if (signature == skipNextPushSignature) {
-                        skipNextPushSignature = null
-                        return@collect
-                    }
-                    // A change debounced across a profile switch still belongs to the profile it was made on.
-                    pushProfileSettingsToRemote(profileId)
+                    pushProfileSettingsToRemote(profileId, account, signature)
                 }
-        }
+            }
     }
 
     private suspend fun buildSettingsSignature(profileId: Int): String {

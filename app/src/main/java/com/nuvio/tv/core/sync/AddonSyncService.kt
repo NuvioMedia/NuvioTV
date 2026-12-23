@@ -5,6 +5,7 @@ import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.remote.supabase.SupabaseAddon
+import com.nuvio.tv.domain.model.AccountSession
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "AddonSyncService"
+
+internal data class RemoteAddons(
+    val account: AccountSession,
+    val requestedProfileId: Int,
+    val profileId: Int,
+    val localUrlsAtRequest: List<String>,
+    val urls: List<String>,
+    val names: Map<String, String>,
+    val enabled: Map<String, Boolean>
+)
 
 @Singleton
 class AddonSyncService @Inject constructor(
@@ -86,16 +97,18 @@ class AddonSyncService @Inject constructor(
         }
     }
 
-    suspend fun getRemoteAddonUrls(): Result<List<String>> = withContext(Dispatchers.IO) {
+    internal suspend fun getRemoteAddons(requestedProfileId: Int): Result<RemoteAddons> = withContext(Dispatchers.IO) {
         try {
+            val account = authManager.authState.value.session
+                ?: error("No account for addon sync")
+            val active = profileManager.activeProfile
+            check(profileManager.activeProfileId.value == requestedProfileId) { "Profile changed before addon sync" }
+            val profileId = if (active?.id == requestedProfileId && active.usesPrimaryAddons) 1 else requestedProfileId
+            val localUrls = addonPreferences.installedUrlsFor(profileId)
             val effectiveUserId = authManager.getEffectiveUserId(fallbackToOwnIdOnFailure = false)
                 ?: return@withContext Result.failure(
                     IllegalStateException("Unable to resolve sync owner for addon sync")
                 )
-
-            val activeProfile = profileManager.activeProfile
-            val profileId = if (activeProfile != null && !activeProfile.isPrimary && activeProfile.usesPrimaryAddons) 1
-                            else profileManager.activeProfileId.value
 
             val remoteAddons = withJwtRefreshRetry {
                 postgrest.from("addons")
@@ -115,15 +128,12 @@ class AddonSyncService @Inject constructor(
                 }
                 enabledMap[canonicalUrl] = addon.enabled
             }
-            if (remoteAddons.isNotEmpty()) {
-                addonPreferences.setUserSetNames(nameMap)
-                addonPreferences.setAddonEnabledStates(enabledMap)
-            }
-
+            // Publish metadata together with the URL list, after the caller checks the request.
             Result.success(
-                remoteAddons
-                .sortedBy { it.sortOrder }
-                .map { it.url }
+                RemoteAddons(
+                    account, requestedProfileId, profileId, localUrls,
+                    remoteAddons.sortedBy { it.sortOrder }.map { it.url }, nameMap, enabledMap
+                )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get remote addon URLs", e)

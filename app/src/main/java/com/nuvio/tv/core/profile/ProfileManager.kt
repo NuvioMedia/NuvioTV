@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -43,6 +44,7 @@ class ProfileManager internal constructor(
 
     companion object {
         const val MAX_PROFILES = 6
+        internal const val ACTIVE_PROFILE_TIMEOUT_MS = 2_000L
     }
 
     /**
@@ -114,9 +116,12 @@ class ProfileManager internal constructor(
         profileListMutex.withLock {
             check(profileDataStore.profilesList.first().any { it.id == id }) { "Profile no longer exists" }
             profileDataStore.setActiveProfile(id)
-            // Selection callbacks immediately use this StateFlow to schedule the profile pull.
+        }
+        // Selection callbacks read this flow. A superseding write must not lock out later selections.
+        val selected = withTimeoutOrNull(ACTIVE_PROFILE_TIMEOUT_MS) {
             activeProfileId.first { it == id }
         }
+        check(selected != null) { "Selected profile did not become active" }
     }
 
     suspend fun setRememberLastProfileEnabled(enabled: Boolean) {
@@ -179,15 +184,22 @@ class ProfileManager internal constructor(
      * were deleted on another device, so their local data goes too: profile ids are reused, and
      * the next profile created with the same id would otherwise inherit it.
      */
-    suspend fun replaceAllProfiles(remoteProfiles: List<UserProfile>) = profileListMutex.withLock {
+    suspend fun replaceAllProfiles(
+        remoteProfiles: List<UserProfile>,
+        isCurrentAccount: () -> Boolean = { true }
+    ): Unit = profileListMutex.withLock {
         val previousIds = profileDataStore.profilesList.first().map { it.id }.toSet()
         val remoteIds = remoteProfiles.map { it.id }.toSet()
+        check(isCurrentAccount()) { "Account changed while waiting to replace profiles" }
         // Every listed id, before the list is published: a listed profile can become active at once,
         // and its writes are skipped while its id is still marked deleted (a reused id, or a local
         // delete of the same id that finished before this sync).
         remoteIds.forEach { id -> factory.markProfileCreated(id) }
-        profileDataStore.replaceAllProfiles(remoteProfiles)
-        (previousIds - remoteIds).forEach { id -> removeLocalProfileData(id) }
+        profileDataStore.replaceAllProfiles(remoteProfiles, isCurrentAccount)
+        (previousIds - remoteIds).forEach { id ->
+            check(isCurrentAccount()) { "Account changed during profile cleanup" }
+            removeLocalProfileData(id)
+        }
     }
 
     private suspend fun removeLocalProfileData(id: Int) = withContext(dispatcher) {

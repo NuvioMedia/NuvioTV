@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.sync.RemoteAddons
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal data class AddonUpdate(val applied: Boolean, val removedUrls: List<String> = emptyList())
 
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -169,14 +172,46 @@ class AddonPreferences @Inject constructor(
         return changed
     }
 
-    suspend fun setAddonEnabledStates(states: Map<String, Boolean>) {
-        val active = profileManager.activeProfile
-        if (active != null && !active.isPrimary && active.usesPrimaryAddons) return
-        store().edit { preferences ->
+    internal suspend fun installedUrlsFor(profileId: Int): List<String> =
+        getCurrentList(store(profileId).data.first())
+
+    internal fun isCurrentTarget(remote: RemoteAddons): Boolean =
+        profileManager.activeProfileId.value == remote.requestedProfileId &&
+            effectiveProfileId() == remote.profileId && !profileManager.isProfileDeleted(remote.profileId)
+
+    /** Null means the target changed. Only committed removals can evict cached manifests. */
+    internal suspend fun applyRemoteAddons(
+        remote: RemoteAddons,
+        isCurrentAccount: () -> Boolean
+    ): AddonUpdate? {
+        var result: AddonUpdate? = null
+        store(remote.profileId).edit { preferences ->
+            if (!isCurrentAccount() || !isCurrentTarget(remote)) return@edit
+            val local = getCurrentList(preferences)
+            // A local install, removal or reorder during the fetch wins over the stale response.
+            if (local != remote.localUrlsAtRequest) {
+                result = AddonUpdate(applied = false)
+                return@edit
+            }
+            result = AddonUpdate(applied = true)
+            val urls = remote.urls.map(::canonicalizeUrl).filter(String::isNotBlank).distinctBy { it.lowercase() }
+            if (urls.isEmpty()) return@edit
+            preferences[userSetNamesKey] = gson.toJson(remote.names)
+            // A secondary profile sharing the primary list cannot reorder it or toggle addons.
+            if (remote.requestedProfileId != remote.profileId) return@edit
+            val canonical = local.map(::canonicalizeUrl)
+            val byKey = canonical.associateBy { it.lowercase() }
+            val order = urls.map { byKey[it.lowercase()] ?: it }
+            if (order != canonical) {
+                preferences[orderedUrlsKey] = gson.toJson(order)
+                val retained = order.mapTo(mutableSetOf()) { it.lowercase() }
+                result = AddonUpdate(applied = true, removedUrls = canonical.filter { it.lowercase() !in retained })
+            }
             preferences[addonEnabledStatesKey] = gson.toJson(
-                states.mapKeys { (url, _) -> canonicalizeUrl(url) }
+                order.zip(urls) { key, url -> key to (remote.enabled[url] ?: true) }.toMap()
             )
         }
+        return result
     }
 
     private fun getCurrentList(preferences: Preferences): List<String> {
@@ -202,14 +237,6 @@ class AddonPreferences @Inject constructor(
         factory.get(pid, FEATURE).data.map { preferences ->
             val json = preferences[userSetNamesKey]
             if (json != null) parseNameMap(json) else emptyMap()
-        }
-    }
-
-    suspend fun setUserSetNames(names: Map<String, String>) {
-        store().edit { preferences ->
-            preferences[userSetNamesKey] = gson.toJson(
-                names.mapKeys { (url, _) -> canonicalizeUrl(url) }
-            )
         }
     }
 

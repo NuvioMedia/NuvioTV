@@ -72,6 +72,30 @@ class CollectionsDataStore @Inject constructor(
         }
     }
 
+    internal suspend fun applyRemoteCollections(
+        profileId: Int,
+        remoteJson: String,
+        collections: List<Collection>,
+        isCurrentAccount: () -> Boolean
+    ): Boolean {
+        var applied = false
+        store(profileId).edit { prefs ->
+            if (!isCurrentAccount() || profileManager.activeProfileId.value != profileId ||
+                profileManager.isProfileDeleted(profileId)
+            ) return@edit
+            val local = prefs[collectionsKey]
+            if (local == remoteJson) return@edit
+            if (collections.isEmpty()) {
+                if (local == null || parseCollections(local).isNotEmpty()) return@edit
+                prefs.remove(collectionsKey)
+            } else {
+                prefs[collectionsKey] = exportToJson(collections)
+            }
+            applied = true
+        }
+        return applied
+    }
+
     suspend fun addCollection(collection: Collection) {
         store().edit { prefs ->
             val current = parseCollections(prefs[collectionsKey]).toMutableList()
@@ -118,8 +142,8 @@ class CollectionsDataStore @Inject constructor(
         return parseCollections(prefs[collectionsKey])
     }
 
-    suspend fun exportCurrentProfileJson(): String? {
-        val prefs = store().data.first()
+    suspend fun exportProfileJson(profileId: Int): String? {
+        val prefs = store(profileId).data.first()
         return prefs[collectionsKey]
     }
 

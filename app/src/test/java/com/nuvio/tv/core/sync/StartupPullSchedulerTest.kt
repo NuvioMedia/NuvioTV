@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.sync
 
+import com.nuvio.tv.domain.model.AccountSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -13,7 +14,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StartupPullSchedulerTest {
-    private val primary = StartupPull("user", 1, force = true, includeProfileSettings = true)
+    private val primary = StartupPull(AccountSession("user", 1), 1, force = true, includeProfileSettings = true)
     private val secondary = primary.copy(profileId = 2)
 
     @Test
@@ -35,6 +36,56 @@ class StartupPullSchedulerTest {
         advanceUntilIdle()
         assertEquals(listOf(1, 2), calls)
         assertFalse(scheduler.isBusy)
+    }
+
+    @Test
+    fun `repeat auth for the running account does not queue a stale profile`() = runTest {
+        val calls = mutableListOf<StartupPull>()
+        val scheduler = StartupPullScheduler(this, activeProfileIdFor = { 1 }) {
+            calls += it
+            true
+        }
+        scheduler.enqueue(primary)
+        scheduler.enqueue(secondary.copy(force = false))
+        advanceUntilIdle()
+        assertEquals(listOf(primary), calls)
+    }
+
+    @Test
+    fun `a refresh retries the same key only when the running pull could not finish`() = runTest {
+        for (success in listOf(false, true)) {
+            val calls = mutableListOf<StartupPull>()
+            val scheduler = StartupPullScheduler(this) { calls += it; success }
+            scheduler.enqueue(primary)
+            scheduler.enqueue(primary.copy(force = false))
+            advanceUntilIdle()
+            assertEquals(if (success) 1 else 2, calls.size)
+        }
+    }
+
+    @Test
+    fun `a same-user login in a new session cannot be covered by the previous pull`() = runTest {
+        val next = primary.copy(session = primary.session.copy(generation = 2), force = false)
+        val calls = mutableListOf<StartupPull>()
+        val scheduler = StartupPullScheduler(this) { calls.add(it) }
+        scheduler.enqueue(primary)
+        scheduler.enqueue(next)
+        advanceUntilIdle()
+        assertEquals(listOf(primary, next), calls)
+    }
+
+    @Test
+    fun `a pending selection takes precedence over an automatic profile change`() = runTest {
+        val selection = primary.copy(includeProfileSettings = false)
+        val calls = mutableListOf<StartupPull>()
+        val scheduler = StartupPullScheduler(this, activeProfileIdFor = { primary.profileId }) {
+            calls += it
+            it.profileId == primary.profileId
+        }
+        scheduler.enqueue(secondary)
+        scheduler.enqueue(selection)
+        advanceUntilIdle()
+        assertEquals(listOf(secondary, selection), calls)
     }
 
     @Test
@@ -88,7 +139,7 @@ class StartupPullSchedulerTest {
         runCurrent()
         scheduler.enqueue(secondary)
         scheduler.cancel()
-        val next = primary.copy(userId = "new")
+        val next = primary.copy(session = AccountSession("new", 2))
         scheduler.enqueue(next)
         scheduler.enqueue(next.copy(profileId = 2))
         advanceUntilIdle()

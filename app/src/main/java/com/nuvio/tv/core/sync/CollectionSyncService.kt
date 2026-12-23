@@ -53,7 +53,7 @@ class CollectionSyncService @Inject constructor(
     suspend fun pushToRemote(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val profileId = profileManager.activeProfileId.value
-            val json = collectionsDataStore.exportCurrentProfileJson()
+            val json = collectionsDataStore.exportProfileJson(profileId)
 
             val collectionsJsonElement = if (json.isNullOrBlank()) {
                 JsonArray(emptyList())
@@ -83,9 +83,11 @@ class CollectionSyncService @Inject constructor(
      * Pull remote collections JSON and apply locally.
      * Returns true if local state was updated.
      */
-    suspend fun pullFromRemote(): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun pullFromRemote(profileId: Int): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            val profileId = profileManager.activeProfileId.value
+            val account = authManager.authState.value.session
+                ?: return@withContext Result.success(false)
+            if (profileManager.activeProfileId.value != profileId) return@withContext Result.success(false)
 
             val params = buildJsonObject {
                 put("p_profile_id", profileId)
@@ -104,29 +106,15 @@ class CollectionSyncService @Inject constructor(
             val remoteJson = blob.collectionsJson.toString()
             val remoteCollections = collectionsDataStore.importFromJson(remoteJson)
 
-            // Preserve local if remote is empty but local has data
-            val localCollections = collectionsDataStore.getCurrentCollections()
-            if (remoteCollections.isEmpty() && localCollections.isNotEmpty()) {
-                Log.w(TAG, "Remote collections empty while local has ${localCollections.size}; preserving local")
-                return@withContext Result.success(false)
-            }
-
-            // Check if different
-            val localJson = collectionsDataStore.exportCurrentProfileJson() ?: ""
-            if (remoteJson == localJson) {
-                Log.d(TAG, "Remote collections already match local for profile $profileId")
-                return@withContext Result.success(false)
-            }
-
             isSyncingFromRemote = true
             try {
-                collectionsDataStore.setCollections(remoteCollections)
+                val applied = collectionsDataStore.applyRemoteCollections(profileId, remoteJson, remoteCollections) {
+                    authManager.authState.value.session == account
+                }
+                Result.success(applied)
             } finally {
                 isSyncingFromRemote = false
             }
-
-            Log.d(TAG, "Applied ${remoteCollections.size} remote collections for profile $profileId")
-            Result.success(true)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to pull collections from remote", e)
             Result.failure(e)
