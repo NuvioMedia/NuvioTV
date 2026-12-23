@@ -75,6 +75,28 @@ class ProfileManagerRemovedProfileDataTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun `two rapid selections both see their observable id before the next write`() = runTest {
+        val active = MutableStateFlow(1)
+        every { profileDataStore.activeProfileId } returns active
+        coEvery { profileDataStore.setActiveProfile(any()) } answers { active.value = firstArg() }
+        val manager = ProfileManager(
+            profileDataStore, factory, emptySet(), context, StandardTestDispatcher(testScheduler)
+        )
+        runCurrent()
+        val selected = mutableListOf<Int>()
+        listOf(2, 3).forEach { id ->
+            launch {
+                manager.setActiveProfile(id)
+                selected += manager.activeProfileId.value
+            }
+        }
+        advanceUntilIdle()
+        assertEquals(listOf(2, 3), selected)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun `a superseded selection releases the profile list and fails without waiting forever`() = runTest {
         val active = MutableStateFlow(1)
         every { profileDataStore.activeProfileId } returns active
@@ -141,6 +163,33 @@ class ProfileManagerRemovedProfileDataTest {
         refresh.join()
         coVerify(exactly = 0) { profileDataStore.replaceAllProfiles(any(), any()) }
         coVerify(exactly = 0) { factory.clearProfile(2) }
+    }
+
+    @Test
+    fun `a cancelled remote replacement completes cleanup before an id can be reused`() = runTest {
+        val removed = profileFiles(2)
+        val published = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        coEvery { profileDataStore.replaceAllProfiles(any(), any()) } coAnswers {
+            storedProfiles.value = firstArg()
+            published.complete(Unit)
+            resume.await()
+        }
+        coEvery { profileDataStore.upsertProfile(any()) } coAnswers {
+            assertTrue(removed.none { it.exists() })
+            storedProfiles.value += firstArg<UserProfile>()
+        }
+        val replacement = launch { manager.replaceAllProfiles(listOf(profile(1), profile(3))) }
+        published.await()
+        replacement.cancel()
+        val creation = launch { assertEquals(2, manager.createProfile("New", "#000000")?.id) }
+        kotlinx.coroutines.yield()
+        coVerify(exactly = 0) { profileDataStore.upsertProfile(any()) }
+        resume.complete(Unit)
+        replacement.join()
+        creation.join()
+        verify(exactly = 1) { credentialStore.removeProfile(2) }
+        coVerify(exactly = 1) { factory.clearProfile(2) }
     }
 
     @Test

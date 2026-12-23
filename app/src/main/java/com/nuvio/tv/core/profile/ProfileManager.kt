@@ -59,6 +59,7 @@ class ProfileManager internal constructor(
      * an unlisted, unmarked id whose in-flight writes recreate its files for the next profile to reuse it.
      */
     private val profileListMutex = Mutex()
+    private val selectionMutex = Mutex()
 
     val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -112,7 +113,9 @@ class ProfileManager internal constructor(
      */
     fun isProfileDeleted(profileId: Int): Boolean = factory.isProfileDeleted(profileId)
 
-    suspend fun setActiveProfile(id: Int) {
+    // Serialize only competing selections while the observable id catches up. A profile
+    // replacement or deletion can still proceed during that wait.
+    suspend fun setActiveProfile(id: Int): Unit = selectionMutex.withLock {
         profileListMutex.withLock {
             check(profileDataStore.profilesList.first().any { it.id == id }) { "Profile no longer exists" }
             profileDataStore.setActiveProfile(id)
@@ -143,23 +146,25 @@ class ProfileManager internal constructor(
         usesPrimaryPlugins: Boolean = false,
         avatarId: String? = null
     ): UserProfile? {
-        val current = profiles.value
-        if (current.size >= MAX_PROFILES) return null
-
-        val usedIds = current.map { it.id }.toSet()
-        val nextId = (2..MAX_PROFILES).firstOrNull { it !in usedIds } ?: return null
-
-        val profile = UserProfile(
-            id = nextId,
-            name = name.trim().ifEmpty { context.getString(R.string.profile_default_name, nextId) },
-            avatarColorHex = avatarColorHex,
-            usesPrimaryAddons = usesPrimaryAddons,
-            usesPrimaryPlugins = usesPrimaryPlugins,
-            avatarId = avatarId
-        )
-        factory.markProfileCreated(nextId)
-        profileDataStore.upsertProfile(profile)
-        profiles.first { entries -> entries.any { it.id == nextId } }
+        // A remote replacement can publish a free id before its old files have been removed.
+        val profile = profileListMutex.withLock {
+            val current = profileDataStore.profilesList.first()
+            if (current.size >= MAX_PROFILES) return null
+            val usedIds = current.map { it.id }.toSet()
+            val nextId = (2..MAX_PROFILES).firstOrNull { it !in usedIds } ?: return null
+            val created = UserProfile(
+                id = nextId,
+                name = name.trim().ifEmpty { context.getString(R.string.profile_default_name, nextId) },
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                usesPrimaryPlugins = usesPrimaryPlugins,
+                avatarId = avatarId
+            )
+            factory.markProfileCreated(nextId)
+            profileDataStore.upsertProfile(created)
+            created
+        }
+        profiles.first { entries -> entries.any { it.id == profile.id } }
         return profile
     }
 
@@ -191,14 +196,15 @@ class ProfileManager internal constructor(
         val previousIds = profileDataStore.profilesList.first().map { it.id }.toSet()
         val remoteIds = remoteProfiles.map { it.id }.toSet()
         check(isCurrentAccount()) { "Account changed while waiting to replace profiles" }
-        // Every listed id, before the list is published: a listed profile can become active at once,
-        // and its writes are skipped while its id is still marked deleted (a reused id, or a local
-        // delete of the same id that finished before this sync).
-        remoteIds.forEach { id -> factory.markProfileCreated(id) }
-        profileDataStore.replaceAllProfiles(remoteProfiles, isCurrentAccount)
-        (previousIds - remoteIds).forEach { id ->
-            check(isCurrentAccount()) { "Account changed during profile cleanup" }
-            removeLocalProfileData(id)
+        // A later pull cannot discover removed ids after the new list has been committed.
+        // Finish their cleanup even if the caller times out during publication.
+        withContext(NonCancellable) {
+            remoteIds.forEach { id -> factory.markProfileCreated(id) }
+            profileDataStore.replaceAllProfiles(remoteProfiles, isCurrentAccount)
+            (previousIds - remoteIds).forEach { id ->
+                check(isCurrentAccount()) { "Account changed during profile cleanup" }
+                removeLocalProfileData(id)
+            }
         }
     }
 
