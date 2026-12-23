@@ -1537,7 +1537,11 @@ internal object AutomaticSubtitleSync {
         // shortcut whenever local starts contradict or leave a loose median residual.
         val looseDelay = checked.alignmentSource == "delay-only-validated" &&
             checked.medianGroupResidualMs > 175.0
-        if ((!checked.confident || looseDelay) && timeline.confident && !track.sampled) {
+        // An affine result vetoed by the weak-window check already ran full DP
+        // and retried nearby standard scales. Disabling delay-only cannot refine it.
+        val rejectedAffine = timeline.alignmentSource == "activity-correlation" &&
+            checked.rejectReason == AutoSyncLocalAlignment.WEAK_CUT_REJECTION
+        if ((!checked.confident || looseDelay) && timeline.confident && !track.sampled && !rejectedAffine) {
             buildTimelineRetimeResult(
                 track, target, preparedReference, targetActivity,
                 delayOnlyEvidence = preflightEvidence,

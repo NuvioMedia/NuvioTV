@@ -17,6 +17,10 @@ internal object AutoSyncLocalAlignment {
     private const val PLATEAU_MERGE_MS = 650L
     private const val MAX_SECTIONS = 4
     private const val MIN_SECTION_CUES = 25
+    private const val MIN_WEAK_RUN = 3
+    private const val MAX_WEAK_SPREAD_MS = 2_000L
+    private const val MIN_DISPLACEMENT_MS = 4_500L
+    const val WEAK_CUT_REJECTION = "inconsistent local timing across sections"
 
     // A median group residual above this suggests the global fit hides a local shift.
     private const val LOOSE_RESIDUAL_MS = 260.0
@@ -25,6 +29,23 @@ internal object AutoSyncLocalAlignment {
         1.0, 24.0 / 23.976, 23.976 / 24.0,
         25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0,
     )
+
+    // Reuse the histogram across windows. Only the full scan consults weaker peaks,
+    // and only to veto a fit. They never become repair or drift anchors.
+    private class PeakBuffer {
+        val bins = IntArray(2 * RADIUS_MS / BIN_MS + 1)
+        var best = 0
+
+        fun tentativeShift(count: Int): Long? {
+            val votes = bins[best]
+            if (votes < count * 0.30) return null
+            if (bins.indices.any { abs(it - best) >= 10 && bins[it] > votes - count * 0.05 }) return null
+            // Tied bins outside this neighbourhood already failed the margin check.
+            var last = minOf(best + 9, bins.lastIndex)
+            while (bins[last] != votes) last--
+            return (best + last).toLong() * BIN_MS / 2 - RADIUS_MS
+        }
+    }
 
     private data class Probe(
         val startIndex: Int,
@@ -55,9 +76,11 @@ internal object AutoSyncLocalAlignment {
         val checked = checkTransform(reference, target, starts, result, estimatedEnds, cancellationCheck)
         // A span-derived scale can absorb cuts. Retry nearby standard frame rates,
         // only replacing a result when the corrected timeline passes every gate.
-        if (!checked.confident || (checked.alignmentSource == "activity-correlation" &&
-                checked.medianGroupResidualMs > LOOSE_RESIDUAL_MS)
-        ) {
+        // A loose delay-only fit already gets a full affine retry in evaluatePair.
+        // Weak evidence must not add another sweep through standard scales.
+        val looseAffine = checked.alignmentSource == "activity-correlation" &&
+            checked.medianGroupResidualMs > LOOSE_RESIDUAL_MS
+        if (looseAffine || (!checked.confident && checked.rejectReason != WEAK_CUT_REJECTION)) {
             // Two 15-second edits distort an episode's span ratio much more than a movie's.
             val span = (target.last().startTimeMs - target.first().startTimeMs).coerceAtLeast(1)
             val rateWindow = (35_000.0 / span).coerceIn(0.006, 0.016)
@@ -86,9 +109,8 @@ internal object AutoSyncLocalAlignment {
             (target[it].startTimeMs * result.alignmentScale + result.alignmentInterceptMs).roundToLong()
         }
         val window = minOf(120, target.size / 5)
-        fun peakAt(index: Int, count: Int = window): Long? {
-            val safeIndex = index.coerceIn(0, (target.size - count).coerceAtLeast(0))
-            val offset = peak(starts, mapped, safeIndex, count, cancellationCheck) ?: return null
+        val buffer = PeakBuffer()
+        fun accountForAnchors(offset: Long, safeIndex: Int, count: Int): Long {
             // Group anchoring may already have absorbed a small local shift. Compare
             // against the final cue times before treating it as conflicting evidence.
             if (abs(offset) >= MIN_STEP_MS && result.confident) {
@@ -100,9 +122,15 @@ internal object AutoSyncLocalAlignment {
             return offset
         }
 
-        val first = peakAt(0) ?: peak(starts, mapped, 0, window / 2, cancellationCheck)
+        fun peakAt(index: Int, count: Int = window): Long? {
+            val safeIndex = index.coerceIn(0, (target.size - count).coerceAtLeast(0))
+            val offset = peak(starts, mapped, safeIndex, count, cancellationCheck, buffer) ?: return null
+            return accountForAnchors(offset, safeIndex, count)
+        }
+
+        val first = peakAt(0) ?: peak(starts, mapped, 0, window / 2, cancellationCheck, buffer)
         val last = peakAt(target.size - window)
-            ?: peak(starts, mapped, target.size - window / 2, window / 2, cancellationCheck)
+            ?: peak(starts, mapped, target.size - window / 2, window / 2, cancellationCheck, buffer)
         val middle = peakAt((target.size - window) / 2)
         val fastPeaks = listOfNotNull(first, middle, last)
 
@@ -122,13 +150,22 @@ internal object AutoSyncLocalAlignment {
         val probeCount = 13
         val probeWindow = minOf(80, maxOf(35, target.size / 14))
         val probes = ArrayList<Probe>(probeCount)
+        val tentative = if (result.confident && result.medianGroupResidualMs > LOOSE_RESIDUAL_MS &&
+            (result.alignmentSource == "activity-correlation" || result.alignmentSource == "delay-only-validated")
+        ) arrayOfNulls<Long>(probeCount) else null
         for (p in 0 until probeCount) {
             val startIdx = if (p == probeCount - 1) {
                 target.size - probeWindow
             } else {
                 ((target.size - probeWindow).toLong() * p / (probeCount - 1)).toInt()
             }
-            val found = peakAt(startIdx, probeWindow)
+            val full = peakAt(startIdx, probeWindow)
+            if (tentative != null) {
+                tentative[p] = full ?: buffer.tentativeShift(probeWindow)?.let {
+                    accountForAnchors(it, startIdx, probeWindow)
+                }
+            }
+            val found = full
                 ?: if (p == 0) peakAt(0, maxOf(30, probeWindow / 2))
                 else if (p == probeCount - 1) peakAt(target.size - maxOf(30, probeWindow / 2), maxOf(30, probeWindow / 2))
                 else null
@@ -153,6 +190,9 @@ internal object AutoSyncLocalAlignment {
                         ?.takeIf { it.medianGroupResidualMs + 60.0 < result.medianGroupResidualMs }
                         ?.let { return it }
                 }
+            }
+            if (tentative != null && contradictsGlobalFit(tentative)) {
+                return result.copy(confident = false, rejectReason = WEAK_CUT_REJECTION)
             }
             return result
         }
@@ -240,6 +280,37 @@ internal object AutoSyncLocalAlignment {
             reference, target, starts, mapped, result, estimatedEnds,
             first, middle, last, window, cancellationCheck,
         ) ?: reject()
+    }
+
+    // One run must agree with the fit, the other must be consistently far away.
+    // Allow one inconclusive window (e.g. straddling a cut), never a gradual ramp.
+    private fun contradictsGlobalFit(shifts: Array<Long?>): Boolean {
+        for (start in 0..shifts.size - 2 * MIN_WEAK_RUN) {
+            val startsAligned = abs(shifts[start] ?: continue) < MIN_STEP_MS
+            var low = Long.MAX_VALUE
+            var high = Long.MIN_VALUE
+            var seen = 0
+            var missed = false
+            for (i in start until shifts.size) {
+                val shift = shifts[i]
+                if (shift == null) {
+                    if (missed) break
+                    missed = true
+                    continue
+                }
+                val expectAligned = if (seen < MIN_WEAK_RUN) startsAligned else !startsAligned
+                if (expectAligned) {
+                    if (abs(shift) >= MIN_STEP_MS) break
+                } else {
+                    if (abs(shift) < MIN_DISPLACEMENT_MS) break
+                    low = minOf(low, shift)
+                    high = maxOf(high, shift)
+                    if (high - low > MAX_WEAK_SPREAD_MS) break
+                }
+                if (++seen == 2 * MIN_WEAK_RUN) return true
+            }
+        }
+        return false
     }
 
     private fun tryClassicCutRepair(
@@ -436,10 +507,11 @@ internal object AutoSyncLocalAlignment {
     ): AutoSyncTimelineRetimeResult? {
         val blocks = (target.size / 60).coerceIn(5, 30)
         val anchors = mutableListOf<Pair<Int, Long>>()
+        val buffer = PeakBuffer()
         for (block in 0 until blocks) {
             val lo = block * target.size / blocks
             val hi = (block + 1) * target.size / blocks
-            val shift = peak(starts, mapped, lo, hi - lo, cancellationCheck) ?: continue
+            val shift = peak(starts, mapped, lo, hi - lo, cancellationCheck, buffer) ?: continue
             val index = (lo + hi) / 2
             if (abs(shift) > 5_000L || index - (anchors.lastOrNull()?.first ?: 0) > 260) return null
             if (anchors.isNotEmpty() && abs(shift - anchors.last().second) > 1_400L) return null
@@ -492,10 +564,12 @@ internal object AutoSyncLocalAlignment {
         from: Int,
         count: Int,
         cancellationCheck: (() -> Unit)?,
+        buffer: PeakBuffer,
     ): Long? {
         if (count < 10 || from < 0 || from + count > mapped.size) return null
         // Count each target cue at most once per 500 ms window, even for stacked captions.
-        val bins = IntArray(2 * RADIUS_MS / BIN_MS + 1)
+        val bins = buffer.bins
+        bins.fill(0)
         for (i in from until from + count) {
             if (i % 32 == 0) cancellationCheck?.invoke()
             val lower = mapped[i] - RADIUS_MS
@@ -505,11 +579,25 @@ internal object AutoSyncLocalAlignment {
             while (j < starts.size && starts[j] <= mapped[i] + RADIUS_MS) {
                 val bin = ((starts[j++] - lower + BIN_MS / 2) / BIN_MS).toInt()
                 val end = minOf(bin + 2, bins.lastIndex)
-                for (k in maxOf(bin - 2, previous + 1)..end) bins[k]++
+                // Record the boundaries of each new range instead of incrementing
+                // all five bins for every reference cue in the search radius.
+                val start = maxOf(bin - 2, previous + 1)
+                if (start <= end) {
+                    bins[start]++
+                    if (end < bins.lastIndex) bins[end + 1]--
+                }
                 previous = end
             }
         }
-        val best = bins.indices.maxBy { bins[it] }
+        // Recover the vote counts and retain the first maximum, as in maxBy.
+        var best = 0
+        var votes = 0
+        for (i in bins.indices) {
+            votes += bins[i]
+            bins[i] = votes
+            if (votes > bins[best]) best = i
+        }
+        buffer.best = best
         if (bins[best] < count * 0.55) return null
         if (bins.indices.any { abs(it - best) >= 10 && bins[it] >= bins[best] - count * 0.15 }) return null
         val last = bins.indexOfLast { it == bins[best] }

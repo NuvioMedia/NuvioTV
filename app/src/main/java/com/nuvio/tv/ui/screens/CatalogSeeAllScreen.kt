@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +57,7 @@ import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.home.HomeEvent
 import com.nuvio.tv.ui.screens.home.HomeViewModel
 import com.nuvio.tv.ui.screens.search.SearchEvent
@@ -87,14 +87,16 @@ fun CatalogSeeAllScreen(
     val posterOptionsController = searchViewModel?.posterOptions ?: posterOptionsViewModel.controller
     val uiState by viewModel.uiState.collectAsState()
     val fullCatalogRows by viewModel.fullCatalogRows.collectAsState()
-    val computedHeightDp = (uiState.posterCardWidthDp * 1.5f).roundToInt()
-    val posterCardStyle = PosterCardStyle(
-        width = uiState.posterCardWidthDp.dp,
-        height = computedHeightDp.dp,
-        cornerRadius = uiState.posterCardCornerRadiusDp.dp,
-        focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
-        focusedScale = PosterCardDefaults.Style.focusedScale
-    )
+    val posterCardStyle = remember(uiState.posterCardWidthDp, uiState.posterCardCornerRadiusDp) {
+        val computedHeightDp = (uiState.posterCardWidthDp * 1.5f).roundToInt()
+        PosterCardStyle(
+            width = uiState.posterCardWidthDp.dp,
+            height = computedHeightDp.dp,
+            cornerRadius = uiState.posterCardCornerRadiusDp.dp,
+            focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
+            focusedScale = PosterCardDefaults.Style.focusedScale
+        )
+    }
 
     BackHandler { onBackPress() }
 
@@ -106,11 +108,12 @@ fun CatalogSeeAllScreen(
     val searchUiState = searchViewModel?.uiState?.collectAsState()
     val searchWatchedMovieIds = searchViewModel?.watchedMovieIds?.collectAsState()
     val searchWatchedSeriesIds = searchViewModel?.watchedSeriesIds?.collectAsState()
-    val searchCatalogRow = searchUiState?.value?.catalogRows?.find {
-        it.legacyKey() == catalogKey
+    val searchCatalogRows = searchUiState?.value?.catalogRows
+    val searchCatalogRow = remember(searchCatalogRows, catalogKey) {
+        searchCatalogRows?.find { it.legacyKey() == catalogKey }
     }
-    val homeCatalogRow = fullCatalogRows.find {
-        it.legacyKey() == catalogKey
+    val homeCatalogRow = remember(fullCatalogRows, catalogKey) {
+        fullCatalogRows.find { it.legacyKey() == catalogKey }
     }
     val serverRow = serverCatalog?.row?.collectAsState()
     val serverFailed = serverCatalog?.failed?.collectAsState()
@@ -134,10 +137,13 @@ fun CatalogSeeAllScreen(
     var shouldRestoreFocus by rememberSaveable(catalogKey) { mutableStateOf(true) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val focusedItemIndex = remember(catalogRow?.items, focusedItemKey) {
+    // Only observe the saved key during restoration. D-pad moves then skip the list scan.
+    val restoreKey = if (shouldRestoreFocus) focusedItemKey else null
+    val restoreTargetIndex = remember(shouldRestoreFocus, restoreKey, catalogRow?.items) {
+        if (!shouldRestoreFocus) return@remember -1
         val items = catalogRow?.items.orEmpty()
-        if (items.isEmpty()) return@remember 0
-        val key = focusedItemKey
+        if (items.isEmpty()) return@remember -1
+        val key = restoreKey
         if (key.isNullOrBlank()) return@remember 0
         items.indexOfFirst { catalogItemFocusKey(it) == key }.takeIf { it >= 0 } ?: 0
     }
@@ -182,22 +188,19 @@ fun CatalogSeeAllScreen(
         }
     }
 
-    LaunchedEffect(shouldRestoreFocus, catalogRow?.items?.size, focusedItemKey) {
-        if (!shouldRestoreFocus) return@LaunchedEffect
+    LaunchedEffect(shouldRestoreFocus, catalogRow?.items?.size, restoreTargetIndex) {
+        if (!shouldRestoreFocus || restoreTargetIndex < 0) return@LaunchedEffect
         val items = catalogRow?.items.orEmpty()
         if (items.isEmpty()) return@LaunchedEffect
 
-        val targetIndex = focusedItemIndex.coerceIn(0, items.lastIndex)
+        val targetIndex = restoreTargetIndex.coerceIn(0, items.lastIndex)
         val isTargetVisible = gridState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
         if (!isTargetVisible) {
             gridState.animateScrollToItem(targetIndex)
         }
-        repeat(2) { withFrameNanos { } }
-        try {
-            restoreFocusRequester.requestFocus()
-            shouldRestoreFocus = false
-        } catch (_: IllegalStateException) {
-        }
+        restoreFocusRequester.requestFocusAfterFrames()
+        // A removed or still-unavailable poster must not block subsequent D-pad focus updates.
+        shouldRestoreFocus = false
     }
 
     Column(
@@ -271,13 +274,14 @@ fun CatalogSeeAllScreen(
                             posterCardStyle = posterCardStyle,
                             showLabel = uiState.posterLabelsEnabled,
                             isWatched = isWatched,
-                            focusRequester = if (index == focusedItemIndex) restoreFocusRequester else null,
+                            focusRequester = if (shouldRestoreFocus && index == restoreTargetIndex) restoreFocusRequester else null,
                             onFocused = {
                                 // While restoring after Details/resume, ignore transient focus on the
                                 // first/leftmost cell so it cannot overwrite the saved poster key.
+                                val currentFocusedKey = focusedItemKey
                                 if (shouldRestoreFocus &&
-                                    focusedItemKey != null &&
-                                    itemFocusKey != focusedItemKey
+                                    currentFocusedKey != null &&
+                                    itemFocusKey != currentFocusedKey
                                 ) {
                                     return@GridContentCard
                                 }

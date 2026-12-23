@@ -1899,7 +1899,7 @@
     <string name="addon_refresh_default_subtitle">Récupérer les dernières modifications des addons pour le profil actuel.</string>
     <string name="addon_refresh_done_subtitle">Addons actualisés à l’instant.</string>
     <string name="addon_pending_collections_updated">Collections mises à jour.</string>
-    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles</string>
+    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles.</string>
     <string name="addon_confirm_total_addons">Total des addons&#160;: %1$d</string>
     <string name="addon_confirm_total_catalogs">Total des catalogues&#160;: %1$d</string>
     <string name="addon_catalogs_types">Catalogues&#160;: %1$d – Types&#160;: %2$s</string>
@@ -3277,7 +3277,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Traducteur</string>
-    <string name="contributor_role_maintainer">Mainteneur</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Réponse vide</string>

@@ -301,6 +301,10 @@ class PlayerViewModel @Inject constructor(
         controller.releaseForBackground()
     }
 
+    fun stopScrobbleForBackground() {
+        controller.emitBackgroundStopScrobble()
+    }
+
     fun resumeForLifecycle() {
         controller.resumeForLifecycle()
     }

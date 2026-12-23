@@ -21,6 +21,36 @@ import java.io.ByteArrayOutputStream
 class MatroskaDolbyVisionRpuPeekTest {
 
     @Test
+    fun `eligible DV8 track keeps same source IDR without consuming the first sample`() {
+        val idr = byteArrayOf(0x28, 1, -128, 42)
+        val rpu = byteArrayOf(0x7c, 1, 99)
+        val mkv = buildMinimalHevcDvMkv(
+            byteArrayOf(1, 0, 0x10, 0x1e, 0x10),
+            lengthDelimited(idr, rpu), lengthDelimited(byteArrayOf(2, 1, -128, 33)),
+        )
+        val transformer = object : MatroskaExtractor.DolbyVisionSampleTransformer {
+            override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?) = false
+            override fun needsDolbyVisionIdr() = true
+        }
+        val output = CapturingTrackOutput()
+        val extractor = MatroskaExtractor(DefaultSubtitleParserFactory(), 0, transformer)
+        extractor.init(object : ExtractorOutput {
+            override fun track(id: Int, type: Int): TrackOutput = output
+            override fun endTracks() = Unit
+            override fun seekMap(seekMap: SeekMap) = Unit
+        })
+        val input = DefaultExtractorInput(ChunkedDataReader(mkv, 2), 0L, mkv.size.toLong())
+        val holder = PositionHolder()
+        while (extractor.read(input, holder) != Extractor.RESULT_END_OF_INPUT) {}
+        assertEquals("dvhe.08.03", output.trackFormat.codecs)
+        val cache = output.trackFormat.customData as MatroskaExtractor.DolbyVisionPrimer
+        val prefix = byteArrayOf(0, 0, 0, 1)
+        assertArrayEquals(prefix + idr + prefix + rpu, cache.idr)
+        assertEquals(2, output.emittedSamples.size)
+        assertArrayEquals(cache.idr, output.emittedSamples.first())
+    }
+
+    @Test
     fun `passthrough HEVC DV MKV peeks NAL 62 once under partial reads and emits byte-identical Annex-B`() {
         val idrNal = byteArrayOf(0x26, 0x01, 0x11, 0x22, 0x33, 0x44, 0x55)
         val rpuNal1 = byteArrayOf(0x7C.toByte(), 0x01, 0x19, 0x08, 0x09, 0x0A, 0x0B)
@@ -226,7 +256,8 @@ class MatroskaDolbyVisionRpuPeekTest {
         private val current = ByteArrayOutputStream()
         val emittedSamples = mutableListOf<ByteArray>()
 
-        override fun format(format: Format) = Unit
+        lateinit var trackFormat: Format
+        override fun format(format: Format) { trackFormat = format }
 
         override fun sampleData(
             input: DataReader,

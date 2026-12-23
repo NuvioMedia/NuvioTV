@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Clock
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -346,8 +347,8 @@ class HomeViewModel @Inject constructor(
     internal val cwEnrichedNextUpOverlay = ConcurrentHashMap<String, NextUpInfo>()
     /** Next-up overlay entries restored from the disk snapshot and not enriched yet in this session. */
     internal val cwDiskSeededNextUpOverlayIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** Next-up seed keys an earlier launch found without a next episode, with their recheck time. */
-    internal val cwNoNextUpSeeds = ConcurrentHashMap<String, Long>()
+    /** Hidden episodes can change the next recheck time without changing any visible cards. */
+    internal val cwNoNextUpSeeds = MutableStateFlow<Map<String, Long>>(emptyMap())
     /** Profile whose [cwNoNextUpSeeds] are loaded; null loads them again from disk. */
     @Volatile internal var cwNoNextUpSeedsProfileId: Int? = null
     /** Wall clock time the last Continue Watching cycle started, to spot releases passed since. */
@@ -493,7 +494,7 @@ class HomeViewModel @Inject constructor(
                     cwTmdbIdCache.clear()
                     cwNextUpResolutionCache.clear()
                     cwNextUpNegativeCacheTimestamps.clear()
-                    cwNoNextUpSeeds.clear()
+                    cwNoNextUpSeeds.value = emptyMap()
                     cwNoNextUpSeedsProfileId = null
                     discoveredOlderNextUpItems.clear()
                     cwLastProcessedNextUpContentIds.clear()
@@ -595,7 +596,7 @@ class HomeViewModel @Inject constructor(
         cwTmdbIdCache.clear()
         cwNextUpResolutionCache.clear()
         cwNextUpNegativeCacheTimestamps.clear()
-        cwNoNextUpSeeds.clear()
+        cwNoNextUpSeeds.value = emptyMap()
         cwNoNextUpSeedsProfileId = null
         discoveredOlderNextUpItems.clear()
         cwLastProcessedNextUpContentIds.clear()
@@ -975,7 +976,10 @@ class HomeViewModel @Inject constructor(
                         releaseInfo = cached.releaseInfo
                     )
                 }
+            val showUnaired = layoutPreferenceDataStore.showUnairedNextUp.first()
+            val clock = Clock.systemDefaultZone()
             val nextUpItems = cachedNextUp
+                .filter { showUnaired || !isNextUpEpisodeUnaired(it.released, clock) }
                 .filter { !watchProgressRepository.isDroppedShow(it.contentId) }
                 .filter { nextUpDismissKey(it.contentId, it.seedSeason, it.seedEpisode) !in dismissedNextUp }
                 .map { cached ->
