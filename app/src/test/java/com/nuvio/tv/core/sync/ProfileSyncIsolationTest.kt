@@ -79,8 +79,8 @@ class ProfileSyncIsolationTest {
     fun `addon names states and order are committed only for the requested profile and session`() = runTest {
         val prefs = AddonPreferences(factory, manager)
         val url = "https://example.org"
-        val primary = RemoteAddons(account.session, 1, 1, prefs.installedUrlsFor(1), listOf(url), mapOf(url to "Primary"), mapOf(url to true))
-        val secondary = RemoteAddons(account.session, 2, 2, prefs.installedUrlsFor(2), listOf(url), mapOf(url to "Secondary"), mapOf(url to false))
+        val primary = RemoteAddons(account.session, 1, 1, prefs.snapshotFor(1), listOf(url), mapOf(url to "Primary"), mapOf(url to true))
+        val secondary = RemoteAddons(account.session, 2, 2, prefs.snapshotFor(2), listOf(url), mapOf(url to "Secondary"), mapOf(url to false))
         assertNotNull(prefs.applyRemoteAddons(primary) { true })
         assertNull(prefs.applyRemoteAddons(secondary) { true })
         assertEquals("Primary", prefs.userSetNames.first()[url])
@@ -92,7 +92,7 @@ class ProfileSyncIsolationTest {
         assertEquals("Secondary", prefs.userSetNames.first()[url])
         assertEquals(false, prefs.addonEnabledStates.first()[url])
         active.value = 3
-        val shared = secondary.copy(requestedProfileId = 3, profileId = 1, localUrlsAtRequest = listOf(url))
+        val shared = secondary.copy(requestedProfileId = 3, profileId = 1, localAtRequest = prefs.snapshotFor(1))
         assertEquals(emptyList<String>(), prefs.applyRemoteAddons(shared) { true }?.removedUrls)
         assertEquals(true, prefs.addonEnabledStates.first()[url])
         assertEquals(listOf(url), prefs.installedAddonUrls.first())
@@ -103,25 +103,38 @@ class ProfileSyncIsolationTest {
         val prefs = AddonPreferences(factory, manager)
         val url = "https://example.org/addon"
         val variants = listOf("$url/", url, "$url/manifest.json", "${url.uppercase()}/")
-        val remote = RemoteAddons(account.session, 1, 1, prefs.installedUrlsFor(1), variants, emptyMap(), emptyMap())
+        val remote = RemoteAddons(account.session, 1, 1, prefs.snapshotFor(1), variants, emptyMap(), emptyMap())
         assertEquals(true, prefs.applyRemoteAddons(remote) { true }?.applied)
-        assertEquals(listOf(url), prefs.installedUrlsFor(1))
+        assertEquals(listOf(url), prefs.snapshotFor(1).urls)
     }
 
     @Test
     fun `an addon installed during a fetch survives and only committed removals invalidate manifests`() = runTest {
         val prefs = AddonPreferences(factory, manager)
-        val initial = prefs.installedUrlsFor(1)
+        val initial = prefs.snapshotFor(1).urls
         val url = "https://example.org/new"
-        val remote = RemoteAddons(account.session, 1, 1, initial, listOf(initial.first()), emptyMap(), emptyMap())
+        val remote = RemoteAddons(account.session, 1, 1, prefs.snapshotFor(1), listOf(initial.first()), emptyMap(), emptyMap())
         assertTrue(prefs.addAddon(url))
         val skipped = requireNotNull(prefs.applyRemoteAddons(remote) { true })
         assertFalse(skipped.applied)
         assertTrue(skipped.removedUrls.isEmpty())
-        assertEquals(initial + url, prefs.installedUrlsFor(1))
-        val fresh = remote.copy(localUrlsAtRequest = initial + url, urls = listOf(url, initial.first()))
+        assertEquals(initial + url, prefs.snapshotFor(1).urls)
+        val fresh = remote.copy(localAtRequest = prefs.snapshotFor(1), urls = listOf(url, initial.first()))
         assertEquals(initial.drop(1), prefs.applyRemoteAddons(fresh) { true }?.removedUrls)
-        assertEquals(fresh.urls, prefs.installedUrlsFor(1))
+        assertEquals(fresh.urls, prefs.snapshotFor(1).urls)
+    }
+
+    @Test
+    fun `toggling an addon during a pull preserves the new state even when URLs did not change`() = runTest {
+        val prefs = AddonPreferences(factory, manager)
+        val before = prefs.snapshotFor(1)
+        val url = before.urls.first()
+        val remote = RemoteAddons(account.session, 1, 1, before, before.urls, emptyMap(), emptyMap())
+        assertTrue(prefs.setAddonEnabled(url, false))
+        assertEquals(false, prefs.applyRemoteAddons(remote) { true }?.applied)
+        assertEquals(false, prefs.snapshotFor(1).enabled[url])
+        assertEquals(1, prefs.effectiveProfileId(3))
+        assertEquals(2, prefs.effectiveProfileId(2))
     }
 
     @Test

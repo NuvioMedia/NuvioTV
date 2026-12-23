@@ -20,6 +20,12 @@ import javax.inject.Singleton
 
 internal data class AddonUpdate(val applied: Boolean, val removedUrls: List<String> = emptyList())
 
+internal data class AddonSnapshot(
+    val urls: List<String>,
+    val names: Map<String, String>,
+    val enabled: Map<String, Boolean>
+)
+
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
 class AddonPreferences @Inject constructor(
@@ -30,9 +36,9 @@ class AddonPreferences @Inject constructor(
         private const val FEATURE = "addon_preferences"
     }
 
-    private fun effectiveProfileId(): Int {
-        val active = profileManager.activeProfile
-        return if (active != null && active.usesPrimaryAddons) 1 else profileManager.activeProfileId.value
+    internal fun effectiveProfileId(profileId: Int = profileManager.activeProfileId.value): Int {
+        val profile = profileManager.profiles.value.firstOrNull { it.id == profileId }
+        return if (profile?.usesPrimaryAddons == true) 1 else profileId
     }
 
     private fun store(profileId: Int = effectiveProfileId()) =
@@ -172,12 +178,19 @@ class AddonPreferences @Inject constructor(
         return changed
     }
 
-    internal suspend fun installedUrlsFor(profileId: Int): List<String> =
-        getCurrentList(store(profileId).data.first())
+    internal suspend fun snapshotFor(profileId: Int): AddonSnapshot =
+        snapshot(store(profileId).data.first())
+
+    private fun snapshot(prefs: Preferences) = AddonSnapshot(
+        getCurrentList(prefs),
+        prefs[userSetNamesKey]?.let(::parseNameMap).orEmpty(),
+        getCurrentEnabledStates(prefs)
+    )
 
     internal fun isCurrentTarget(remote: RemoteAddons): Boolean =
         profileManager.activeProfileId.value == remote.requestedProfileId &&
-            effectiveProfileId() == remote.profileId && !profileManager.isProfileDeleted(remote.profileId)
+            effectiveProfileId(remote.requestedProfileId) == remote.profileId &&
+            !profileManager.isProfileDeleted(remote.requestedProfileId) && !profileManager.isProfileDeleted(remote.profileId)
 
     /** Null means the target changed. Only committed removals can evict cached manifests. */
     internal suspend fun applyRemoteAddons(
@@ -187,9 +200,8 @@ class AddonPreferences @Inject constructor(
         var result: AddonUpdate? = null
         store(remote.profileId).edit { preferences ->
             if (!isCurrentAccount() || !isCurrentTarget(remote)) return@edit
-            val local = getCurrentList(preferences)
-            // A local install, removal or reorder during the fetch wins over the stale response.
-            if (local != remote.localUrlsAtRequest) {
+            // Compare the full snapshot, including renames and toggles, inside this edit.
+            if (snapshot(preferences) != remote.localAtRequest) {
                 result = AddonUpdate(applied = false)
                 return@edit
             }
@@ -199,7 +211,7 @@ class AddonPreferences @Inject constructor(
             preferences[userSetNamesKey] = gson.toJson(remote.names)
             // A secondary profile sharing the primary list cannot reorder it or toggle addons.
             if (remote.requestedProfileId != remote.profileId) return@edit
-            val canonical = local.map(::canonicalizeUrl)
+            val canonical = remote.localAtRequest.urls.map(::canonicalizeUrl)
             val byKey = canonical.associateBy { it.lowercase() }
             val order = urls.map { byKey[it.lowercase()] ?: it }
             if (order != canonical) {

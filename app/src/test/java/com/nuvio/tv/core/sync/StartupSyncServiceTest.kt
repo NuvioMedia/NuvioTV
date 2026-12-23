@@ -2,6 +2,7 @@ package com.nuvio.tv.core.sync
 
 import com.nuvio.tv.data.local.PluginSyncProfile
 import com.nuvio.tv.data.local.AddonUpdate
+import com.nuvio.tv.data.local.AddonSnapshot
 import com.nuvio.tv.data.local.StartupSyncState
 import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
@@ -288,7 +289,8 @@ class StartupSyncServiceTest {
                         val id = firstArg<Int>()
                         val account = requireNotNull(auth.value.session)
                         onAddons()
-                        Result.success(RemoteAddons(account, id, id, emptyList(), listOf("https://example.org/$id"), emptyMap(), emptyMap()))
+                        val local = AddonSnapshot(emptyList(), emptyMap(), emptyMap())
+                        Result.success(RemoteAddons(account, id, id, local, listOf("https://example.org/$id"), emptyMap(), emptyMap()))
                     }
                 },
                 collectionSyncService = mockk {
