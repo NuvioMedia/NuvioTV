@@ -221,6 +221,7 @@ fun ProfileSelectionScreen(
     val profiles by viewModel.profiles.collectAsState()
     val activeProfileId by viewModel.activeProfileId.collectAsState()
     val avatarCatalog by viewModel.avatarCatalog.collectAsState()
+    val hasProfileAvatarAccess by viewModel.hasProfileAvatarAccess.collectAsState()
     val profileBackgroundCatalog by viewModel.profileBackgroundCatalog.collectAsState()
     val hasProfileBackgroundAccess by viewModel.hasProfileBackgroundAccess.collectAsState()
     val isCreating by viewModel.isCreating.collectAsState()
@@ -228,14 +229,7 @@ fun ProfileSelectionScreen(
     val isCopyingSettings by viewModel.isCopyingSettings.collectAsState()
     val profilePinEnabled by viewModel.profilePinEnabled.collectAsState()
     val isPinOperationInProgress by viewModel.isPinOperationInProgress.collectAsState()
-    val avatarImageUrlsById = remember(avatarCatalog, profiles) {
-        buildMap {
-            avatarCatalog.forEach { avatar -> put(avatar.id, avatar.imageUrl) }
-            profiles.mapNotNull(UserProfile::avatarId).forEach { avatarId ->
-                viewModel.getAvatarImageUrl(avatarId)?.let { imageUrl -> putIfAbsent(avatarId, imageUrl) }
-            }
-        }
-    }
+    val avatarImageUrlsById by viewModel.avatarImageUrlsById.collectAsState()
     val profileBackgroundsById = remember(profileBackgroundCatalog) {
         profileBackgroundCatalog.associateBy { it.id }
     }
@@ -310,6 +304,11 @@ fun ProfileSelectionScreen(
             focusedProfileId = profile.id
             focusedAvatarColor = parseProfileColor(profile.avatarColorHex)
         }
+    }
+
+    val showAvatarEditor = showCreateProfile || profileToEdit != null
+    LaunchedEffect(showAvatarEditor, hasProfileAvatarAccess) {
+        if (showAvatarEditor && hasProfileAvatarAccess) viewModel.loadEditorAvatars()
     }
 
     LaunchedEffect(profileToEdit, hasProfileBackgroundAccess) {
@@ -602,7 +601,7 @@ fun ProfileSelectionScreen(
                 profileBackgroundCatalog = profileBackgroundCatalog,
                 hasProfileBackgroundAccess = hasProfileBackgroundAccess,
                 isSaving = isSaving,
-                avatarUrlResolver = { avatarId -> viewModel.getAvatarImageUrl(avatarId) },
+                avatarUrlResolver = { avatarId -> avatarId?.let(avatarImageUrlsById::get) },
                 onDismiss = { profileToEdit = null },
                 onSaveProfile = { updated ->
                     viewModel.updateProfile(updated)

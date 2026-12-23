@@ -65,6 +65,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -170,6 +171,7 @@ import com.nuvio.tv.data.local.StartupAuthNotice
 import com.nuvio.tv.data.local.ThemeDataStore
 import com.nuvio.tv.data.repository.MemberAccessRepository
 import com.nuvio.tv.data.remote.supabase.AvatarRepository
+import com.nuvio.tv.data.remote.supabase.profileAvatarIds
 import com.nuvio.tv.data.simkl.SimklRewatchConsentRepository
 import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AppFont
@@ -559,23 +561,27 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            var avatarCatalog by remember { mutableStateOf(emptyList<com.nuvio.tv.data.remote.supabase.AvatarCatalogItem>()) }
             val avatarMemberAccess by memberAccessRepository.access.collectAsState()
             val hasProfileAvatarAccess = avatarMemberAccess.entitlements
                 .includes(CosmeticEntitlement.PROFILE_AVATARS)
-
-            LaunchedEffect(postStartupReady, hasProfileAvatarAccess) {
-                if (!postStartupReady) return@LaunchedEffect
-                avatarCatalog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        avatarRepository.getAvatarCatalog(hasProfileAvatarAccess)
-                    }.getOrDefault(emptyList())
-                }
+            val avatarCatalog by remember(hasProfileAvatarAccess) {
+                avatarRepository.observeAvatarCatalog(hasProfileAvatarAccess)
+            }.collectAsState(initial = emptyList())
+            val assignedAvatars = remember(profiles) { profileAvatarIds(profiles) }
+            // Warm the public catalog while the QR code is on screen, in parallel with login.
+            val loadAvatars = postStartupReady || hasSeenAuthQrOnFirstLaunch == false || assignedAvatars.isNotEmpty()
+            LaunchedEffect(loadAvatars) {
+                if (loadAvatars) avatarRepository.loadStandardAvatars()
+            }
+            LaunchedEffect(hasProfileAvatarAccess, assignedAvatars) {
+                if (hasProfileAvatarAccess) avatarRepository.loadMemberAvatars(assignedAvatars)
             }
 
-            val activeProfileAvatarImageUrl = remember(activeProfile, avatarCatalog) {
-                activeProfile?.avatarUrl?.takeIf { it.isNotBlank() }
-                    ?: activeProfile?.avatarId?.let { avatarRepository.getAvatarImageUrl(it, avatarCatalog) }
+            val activeProfileAvatarImageUrl by key(activeProfileId, activeProfile?.avatarId, activeProfile?.avatarUrl) {
+                val custom = activeProfile?.avatarUrl?.takeIf { it.isNotBlank() }
+                produceState<String?>(initialValue = custom, key1 = avatarCatalog) {
+                    value = custom ?: activeProfile?.avatarId?.let { avatarRepository.getAvatarImageUrl(it, avatarCatalog) }
+                }
             }
 
             val shouldShowProfileSelection =

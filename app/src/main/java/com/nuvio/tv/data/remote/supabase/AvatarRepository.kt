@@ -17,8 +17,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -39,6 +46,10 @@ internal fun isAvatarCatalogRefreshDue(lastRefreshAtMs: Long, nowMs: Long): Bool
         nowMs < lastRefreshAtMs ||
         nowMs - lastRefreshAtMs >= AvatarCatalogRefreshIntervalMs
 }
+
+internal fun profileAvatarIds(profiles: List<UserProfile>): Set<String> = profiles
+    .filter { it.avatarUrl.isNullOrBlank() }
+    .mapNotNullTo(mutableSetOf()) { it.avatarId?.takeIf(String::isNotBlank) }
 
 @Serializable
 private data class StoredAvatarCatalogPayload(
@@ -64,64 +75,70 @@ class AvatarRepository @Inject constructor(
     private val storage: Storage,
     private val serverConfiguration: ServerConfiguration,
     private val memberCatalogStorage: MemberCatalogStorage,
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val storedCatalog = loadStoredCatalog()
-    private var standardMetadata = storedCatalog?.standardItems.orEmpty()
-    private var memberMetadata = storedCatalog?.memberItems.orEmpty()
-    private var standardCatalogLoaded = storedCatalog?.standardLoaded == true
-    private var memberCatalogLoaded = storedCatalog?.memberLoaded == true
-    private var cachedStandardCatalog = if (standardCatalogLoaded) {
+    @Volatile private var standardMetadata = storedCatalog?.standardItems.orEmpty()
+    @Volatile private var memberMetadata = storedCatalog?.memberItems.orEmpty()
+    @Volatile private var standardCatalogLoaded = storedCatalog?.standardLoaded == true
+    @Volatile private var memberCatalogLoaded = storedCatalog?.memberLoaded == true
+    private val standardMutex = Mutex()
+    private val memberMutex = Mutex()
+    @Volatile private var cacheGeneration = 0L
+    private val cachedStandardCatalog = MutableStateFlow(if (standardCatalogLoaded) {
         standardMetadata.map(::toStandardCatalogItem)
     } else {
         null
-    }
-    private var cachedMemberCatalog = if (memberCatalogLoaded) {
-        memberMetadata.mapNotNull(::loadCachedMemberAvatar)
-    } else {
-        null
-    }
+    })
+    private val cachedMemberCatalog = MutableStateFlow(memberMetadata.mapNotNull(::loadCachedMemberAvatar))
     private var standardRefreshJob: Job? = null
-    private var memberRefreshJob: Job? = null
     private var lastStandardRefreshAtMs = 0L
     private var lastMemberRefreshAtMs = 0L
 
+    fun observeAvatarCatalog(hasMemberAccess: Boolean): Flow<List<AvatarCatalogItem>> {
+        if (!hasMemberAccess) return cachedStandardCatalog.map { it.orEmpty() }
+        return combine(cachedStandardCatalog, cachedMemberCatalog) { standard, members ->
+            standard.orEmpty() + members
+        }
+    }
+
+    suspend fun loadStandardAvatars(): Unit = withContext(Dispatchers.IO) {
+        try {
+            getAvatarCatalog()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(MemberAvatarTag, "Unable to load avatar catalog", error)
+        }
+    }
+
     suspend fun getAvatarCatalog(hasMemberAccess: Boolean = false): List<AvatarCatalogItem> {
-        val hadStandardCache = cachedStandardCatalog != null
-        val standardCatalog = getStandardAvatarCatalog()
-        if (hadStandardCache) refreshStandardCatalogInBackground()
-        if (!hasMemberAccess) return standardCatalog
-        val hadMemberCache = cachedMemberCatalog != null
-        val memberCatalog = getMemberAvatarCatalog()
-        if (hadMemberCache) refreshMemberCatalogInBackground()
-        return standardCatalog + memberCatalog
+        val standard = cachedStandardCatalog.value?.also { refreshStandardCatalogInBackground() } ?: standardMutex.withLock {
+            cachedStandardCatalog.value ?: fetchStandardAvatarCatalog(cacheGeneration)
+        }
+        if (!hasMemberAccess) return standard
+        loadMemberAvatars()
+        return standard + cachedMemberCatalog.value
     }
 
-    private suspend fun getStandardAvatarCatalog(): List<AvatarCatalogItem> {
-        cachedStandardCatalog?.let { return it }
-        return fetchStandardAvatarCatalog()
-    }
-
-    private suspend fun fetchStandardAvatarCatalog(): List<AvatarCatalogItem> {
+    private suspend fun fetchStandardAvatarCatalog(generation: Long): List<AvatarCatalogItem> {
         val response = postgrest.rpc("get_avatar_catalog")
         val remote = response.decodeList<SupabaseAvatarCatalogItem>()
-        standardMetadata = remote
-        standardCatalogLoaded = true
         val catalog = remote.map(::toStandardCatalogItem)
-        cachedStandardCatalog = catalog
-        lastStandardRefreshAtMs = SystemClock.elapsedRealtime()
-        saveStoredCatalog()
+        synchronized(this) {
+            if (generation != cacheGeneration) return emptyList()
+            standardMetadata = remote
+            standardCatalogLoaded = true
+            lastStandardRefreshAtMs = SystemClock.elapsedRealtime()
+            cachedStandardCatalog.value = catalog
+            saveStoredCatalog()
+        }
         return catalog
     }
 
-    private suspend fun getMemberAvatarCatalog(): List<AvatarCatalogItem> {
-        cachedMemberCatalog?.let { return it }
-        return fetchMemberAvatarCatalog()
-    }
-
-    private suspend fun fetchMemberAvatarCatalog(): List<AvatarCatalogItem> {
+    private suspend fun refreshMemberMetadata(generation: Long) {
         val remote = try {
             postgrest.rpc("get_member_profile_avatar_catalog")
                 .decodeList<SupabaseMemberAvatarCatalogItem>()
@@ -129,17 +146,62 @@ class AvatarRepository @Inject constructor(
             throw error
         } catch (error: Exception) {
             Log.w(MemberAvatarTag, "Unable to load supporter avatar catalog", error)
-            return emptyList()
+            return
         }
+        publishMemberMetadata(remote, generation)
+    }
+
+    @Synchronized
+    private fun publishMemberMetadata(remote: List<SupabaseMemberAvatarCatalogItem>, generation: Long) {
+        if (generation != cacheGeneration) return
+        val previous = memberMetadata.associateBy { it.id }
         memberMetadata = remote
         memberCatalogLoaded = true
         lastMemberRefreshAtMs = SystemClock.elapsedRealtime()
         saveStoredCatalog()
+        // Do not stat every image on a first login. Only carry over unchanged assets.
+        val unchanged = remote.filter { it == previous[it.id] }.mapTo(mutableSetOf()) { it.id }
+        cachedMemberCatalog.update { catalog -> catalog.filter { it.id in unchanged } }
+    }
+
+    // Only the editor needs the entire catalog. The profile picker publishes each
+    // assigned avatar as it arrives, independently of the other profiles.
+    suspend fun loadMemberAvatars(ids: Set<String>? = null): Unit = withContext(Dispatchers.IO) {
+        if (ids != null && ids.isEmpty()) return@withContext
+        val generation = cacheGeneration
+        // Join the QR screen's standard lookup before classifying unknown ids. A failed
+        // public request must still allow authenticated avatars to load.
+        if (ids != null && !standardCatalogLoaded && ids.any { id -> memberMetadata.none { it.id == id } }) {
+            loadStandardAvatars()
+        }
+        val memberIds = ids?.filterNotTo(mutableSetOf()) { id -> standardMetadata.any { it.id == id } }
+        if (memberIds != null && memberIds.isEmpty()) return@withContext
+        try {
+            memberMutex.withLock {
+                if (generation != cacheGeneration) return@withLock
+                if (!memberCatalogLoaded || isAvatarCatalogRefreshDue(lastMemberRefreshAtMs, SystemClock.elapsedRealtime())) {
+                    refreshMemberMetadata(generation)
+                }
+                val requested = memberMetadata.filter { memberIds == null || it.id in memberIds }
+                loadMemberImages(requested, generation, publishIndividually = ids != null)
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(MemberAvatarTag, "Unable to load supporter avatars", error)
+        }
+    }
+
+    private suspend fun loadMemberImages(
+        items: List<SupabaseMemberAvatarCatalogItem>,
+        generation: Long,
+        publishIndividually: Boolean
+    ) {
         val downloadSemaphore = Semaphore(6)
         val catalog = coroutineScope {
-            remote.map { item ->
+            items.map { item ->
                 async {
-                    downloadSemaphore.withPermit {
+                    val avatar = downloadSemaphore.withPermit {
                         try {
                             toMemberCatalogItem(item, cacheMemberAvatar(item))
                         } catch (error: CancellationException) {
@@ -149,11 +211,18 @@ class AvatarRepository @Inject constructor(
                             toMemberCatalogFallbackItem(item)
                         }
                     }
+                    if (publishIndividually) synchronized(this@AvatarRepository) {
+                        if (generation == cacheGeneration) cachedMemberCatalog.update { current ->
+                            if (avatar in current) current else current.filterNot { it.id == avatar.id } + avatar
+                        }
+                    }
+                    avatar
                 }
             }.awaitAll()
         }
-        cachedMemberCatalog = catalog
-        return catalog
+        if (!publishIndividually) synchronized(this) {
+            if (generation == cacheGeneration) cachedMemberCatalog.value = catalog
+        }
     }
 
     suspend fun shareableImageUrl(profile: UserProfile): String? {
@@ -178,51 +247,43 @@ class AvatarRepository @Inject constructor(
         }
     }
 
-    fun getAvatarImageUrl(avatarId: String, catalog: List<AvatarCatalogItem>): String? {
+    suspend fun getAvatarImageUrl(avatarId: String, catalog: List<AvatarCatalogItem>): String? {
         return catalog.find { it.id == avatarId }?.imageUrl
-            ?: latestCachedMemberAvatar(avatarId)?.toFileUriString()
+            ?: cachedStandardCatalog.value?.find { it.id == avatarId }?.imageUrl
+            ?: withContext(Dispatchers.IO) { latestCachedMemberAvatar(avatarId)?.toFileUriString() }
             ?: memberMetadata.firstOrNull { it.id == avatarId }?.let { toMemberCatalogFallbackItem(it).imageUrl }
     }
 
+    @Synchronized
     fun invalidateCache() {
+        cacheGeneration++
         standardRefreshJob?.cancel()
         standardRefreshJob = null
-        memberRefreshJob?.cancel()
-        memberRefreshJob = null
-        cachedStandardCatalog = null
-        cachedMemberCatalog = null
+        cachedStandardCatalog.value = null
+        cachedMemberCatalog.value = emptyList()
         standardMetadata = emptyList()
         memberMetadata = emptyList()
         standardCatalogLoaded = false
         memberCatalogLoaded = false
         lastStandardRefreshAtMs = 0L
         lastMemberRefreshAtMs = 0L
+        saveStoredCatalog()
     }
 
+    @Synchronized
     private fun refreshStandardCatalogInBackground() {
         if (standardRefreshJob?.isActive == true) return
         if (!isAvatarCatalogRefreshDue(lastStandardRefreshAtMs, SystemClock.elapsedRealtime())) return
+        val generation = cacheGeneration
         standardRefreshJob = scope.launch {
             try {
-                fetchStandardAvatarCatalog()
+                standardMutex.withLock {
+                    if (generation == cacheGeneration) fetchStandardAvatarCatalog(generation)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w(MemberAvatarTag, "Unable to refresh avatar catalog", error)
-            }
-        }
-    }
-
-    private fun refreshMemberCatalogInBackground() {
-        if (memberRefreshJob?.isActive == true) return
-        if (!isAvatarCatalogRefreshDue(lastMemberRefreshAtMs, SystemClock.elapsedRealtime())) return
-        memberRefreshJob = scope.launch {
-            try {
-                fetchMemberAvatarCatalog()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w(MemberAvatarTag, "Unable to refresh supporter avatar catalog", error)
             }
         }
     }
@@ -235,6 +296,7 @@ class AvatarRepository @Inject constructor(
         }.getOrNull()
     }
 
+    @Synchronized
     private fun saveStoredCatalog() {
         memberCatalogStorage.saveAvatarCatalogPayload(
             json.encodeToString(
@@ -258,13 +320,9 @@ class AvatarRepository @Inject constructor(
             bgColor = item.bgColor
         )
 
-    private fun loadCachedMemberAvatar(item: SupabaseMemberAvatarCatalogItem): AvatarCatalogItem {
+    private fun loadCachedMemberAvatar(item: SupabaseMemberAvatarCatalogItem): AvatarCatalogItem? {
         val imageFile = memberAvatarFile(item).takeIf { it.isFile && it.length() > 0L }
-        return if (imageFile != null) {
-            toMemberCatalogItem(item, imageFile)
-        } else {
-            toMemberCatalogFallbackItem(item)
-        }
+        return imageFile?.let { toMemberCatalogItem(item, it) }
     }
 
     private fun toMemberCatalogFallbackItem(item: SupabaseMemberAvatarCatalogItem): AvatarCatalogItem =

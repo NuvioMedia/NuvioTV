@@ -10,6 +10,7 @@ import com.nuvio.tv.core.sync.SetProfilePinResult
 import com.nuvio.tv.data.local.ProfileLockStateDataStore
 import com.nuvio.tv.data.remote.supabase.AvatarCatalogItem
 import com.nuvio.tv.data.remote.supabase.AvatarRepository
+import com.nuvio.tv.data.remote.supabase.profileAvatarIds
 import com.nuvio.tv.data.remote.supabase.ProfileBackgroundCatalogItem
 import com.nuvio.tv.data.remote.supabase.ProfileBackgroundRepository
 import com.nuvio.tv.data.remote.supabase.SupabaseProfilePinVerifyResult
@@ -18,6 +19,7 @@ import com.nuvio.tv.domain.model.CosmeticEntitlement
 import com.nuvio.tv.domain.model.UserProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,7 @@ sealed interface CreateProfileResult {
     data object Failed : CreateProfileResult
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ProfileSelectionViewModel @Inject constructor(
     private val profileManager: ProfileManager,
@@ -61,13 +64,22 @@ class ProfileSelectionViewModel @Inject constructor(
     val canAddProfile: Boolean
         get() = profileManager.canCreateProfile
 
-    private val _avatarCatalog = MutableStateFlow<List<AvatarCatalogItem>>(emptyList())
-    val avatarCatalog: StateFlow<List<AvatarCatalogItem>> = _avatarCatalog.asStateFlow()
-
     val hasProfileAvatarAccess: StateFlow<Boolean> = memberAccessRepository.access
         .map { access -> access.entitlements.includes(CosmeticEntitlement.PROFILE_AVATARS) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val avatarCatalog: StateFlow<List<AvatarCatalogItem>> = hasProfileAvatarAccess
+        .flatMapLatest(avatarRepository::observeAvatarCatalog)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val avatarImageUrlsById = combine(profiles, avatarCatalog) { entries, catalog ->
+        buildMap {
+            profileAvatarIds(entries).forEach { id ->
+                avatarRepository.getAvatarImageUrl(id, catalog)?.let { put(id, it) }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyMap())
 
     val hasProfileBackgroundAccess: StateFlow<Boolean> = memberAccessRepository.access
         .map { access -> access.entitlements.includes(CosmeticEntitlement.PROFILE_BACKGROUNDS) }
@@ -102,11 +114,7 @@ class ProfileSelectionViewModel @Inject constructor(
 
     init {
         refreshProfilePinStates()
-        viewModelScope.launch {
-            hasProfileAvatarAccess.collectLatest { hasAccess ->
-                loadAvatarCatalog(hasAccess)
-            }
-        }
+        viewModelScope.launch { avatarRepository.loadStandardAvatars() }
         viewModelScope.launch {
             hasProfileBackgroundAccess.collectLatest { hasAccess ->
                 if (hasAccess) {
@@ -134,25 +142,8 @@ class ProfileSelectionViewModel @Inject constructor(
         }
     }
 
-    fun loadAvatarCatalog() {
-        viewModelScope.launch {
-            loadAvatarCatalog(hasProfileAvatarAccess.value)
-        }
-    }
-
-    private suspend fun loadAvatarCatalog(hasMemberAccess: Boolean) {
-        try {
-            _avatarCatalog.value = avatarRepository.getAvatarCatalog(hasMemberAccess)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.e("ProfileSelectionVM", "Failed to load avatar catalog", error)
-        }
-    }
-
-    fun getAvatarImageUrl(avatarId: String?): String? {
-        if (avatarId == null) return null
-        return avatarRepository.getAvatarImageUrl(avatarId, _avatarCatalog.value)
+    suspend fun loadEditorAvatars() {
+        if (hasProfileAvatarAccess.value) avatarRepository.loadMemberAvatars()
     }
 
     fun loadProfileBackground(id: String) {
