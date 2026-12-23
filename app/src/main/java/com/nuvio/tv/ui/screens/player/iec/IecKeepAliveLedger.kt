@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player.iec
 
+import com.nuvio.tv.ui.screens.player.iec.IecAudioTimestampClock.Companion.framesToUs
+
 /**
  * Frames written to the IEC track that carry no content (keep-alive filler). The media clock skips
  * over them, so a pause or a seek leaves the picture in step with the sound that follows.
@@ -8,13 +10,6 @@ package com.nuvio.tv.ui.screens.player.iec
 internal class IecKeepAliveLedger {
     private val starts = LongArray(INITIAL_CAPACITY).let { ArrayListLong(it) }
     private val ends = LongArray(INITIAL_CAPACITY).let { ArrayListLong(it) }
-
-    val fillerFrames: Long
-        get() {
-            var total = 0L
-            for (i in 0 until starts.size) total += ends[i] - starts[i]
-            return total
-        }
 
     /** Filler written from [startFrame] (inclusive) to [endFrame] (exclusive). Adjacent runs merge. */
     fun add(startFrame: Long, endFrame: Long) {
@@ -28,19 +23,21 @@ internal class IecKeepAliveLedger {
         }
     }
 
-    /** Filler frames that lie before the absolute track position [frame]. */
-    fun fillerBefore(frame: Long): Long {
-        var total = 0L
+    /** Map a projected track time to content time, counting only filler after the last seek. */
+    fun contentDurationUs(anchorFrame: Long, playedUs: Long, sampleRate: Int): Long {
+        var skipped = 0L
         for (i in 0 until starts.size) {
-            val start = starts[i]
-            if (frame <= start) break
-            total += minOf(frame, ends[i]) - start
+            val end = ends[i] - anchorFrame
+            if (end <= 0L) continue
+            val start = (starts[i] - anchorFrame).coerceAtLeast(0L)
+            if (playedUs < framesToUs(start, sampleRate)) break
+            if (playedUs <= framesToUs(end, sampleRate)) {
+                return framesToUs(start - skipped, sampleRate)
+            }
+            skipped += end - start
         }
-        return total
+        return playedUs - framesToUs(skipped, sampleRate)
     }
-
-    /** Converts an absolute track position to content frames: the same position without its filler. */
-    fun contentFrames(frame: Long): Long = frame - fillerBefore(frame)
 
     fun clear() {
         starts.clear()

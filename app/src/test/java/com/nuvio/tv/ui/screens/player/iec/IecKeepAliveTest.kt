@@ -52,22 +52,26 @@ class IecKeepAliveTest {
         assertEquals(Iec61937Packer.TYPE_TRUEHD, header.getShort(4).toInt())
     }
 
+    // One frame per millisecond makes the gap boundaries easy to read.
+    private fun IecKeepAliveLedger.contentUsAtMs(ms: Long) =
+        contentDurationUs(anchorFrame = 0L, playedUs = ms * 1_000L, sampleRate = 1_000)
+
     @Test
     fun ledger_skipsFillerRunsAndMergesNeighbours() {
         val ledger = IecKeepAliveLedger()
         ledger.add(100, 140)
         ledger.add(140, 180)
         ledger.add(300, 320)
-        assertEquals(100L, ledger.fillerFrames)
-        assertEquals(50L, ledger.contentFrames(50))
-        assertEquals(100L, ledger.contentFrames(100))
-        assertEquals(100L, ledger.contentFrames(120))
-        assertEquals(100L, ledger.contentFrames(180))
-        assertEquals(200L, ledger.contentFrames(280))
-        assertEquals(220L, ledger.contentFrames(310))
-        assertEquals(300L, ledger.contentFrames(400))
+        assertEquals(50_000L, ledger.contentUsAtMs(50))
+        assertEquals(100_000L, ledger.contentUsAtMs(100))
+        assertEquals(100_000L, ledger.contentUsAtMs(120))
+        assertEquals(100_000L, ledger.contentUsAtMs(140))
+        assertEquals(100_000L, ledger.contentUsAtMs(180))
+        assertEquals(200_000L, ledger.contentUsAtMs(280))
+        assertEquals(220_000L, ledger.contentUsAtMs(310))
+        assertEquals(300_000L, ledger.contentUsAtMs(400))
         ledger.clear()
-        assertEquals(400L, ledger.contentFrames(400))
+        assertEquals(400_000L, ledger.contentUsAtMs(400))
     }
 
     @Test
@@ -114,6 +118,79 @@ class IecKeepAliveTest {
         feed(sink, 48 until 72, ptsStartUs = 48 * AU_US)
         assertTrue("content follows the filler", track.written > writtenBefore + 4 * FRAME)
         assertFalse(track.writes.last().filler)
+    }
+
+    @Test
+    fun seekIgnoresEarlierFillerAndSkipsWholeGapsBetweenClockReads() {
+        val ledger = IecKeepAliveLedger()
+        val rate = 176_400
+        val framesPer10Ms = rate / 100L
+        val anchor = 20 * framesPer10Ms
+        ledger.add(0L, 5 * framesPer10Ms)
+        ledger.add(anchor - framesPer10Ms, anchor + framesPer10Ms)
+        ledger.add(anchor + 4 * framesPer10Ms, anchor + 7 * framesPer10Ms)
+        val startUs = 5_000_000L
+        var nowNs = 1_000_000_000L
+        val mediaClock = IecAudioTimestampClock { nowNs }
+        fun position(step: Int): Long {
+            nowNs = 1_000_000_000L + step * 10_000_000L
+            val head = step * framesPer10Ms
+            return mediaClock.positionUs(
+                sampleRate = rate, headFrames = head, writtenFrames = 20 * framesPer10Ms,
+                startPtsUs = startUs, latencyUs = 0L, playHeld = false,
+                timestamp = IecAudioTimestampSample(head, nowNs), fillerLedger = ledger, anchorFrame = anchor
+            )
+        }
+        assertEquals(startUs, position(0))
+        assertEquals(startUs, position(1))
+        assertEquals(startUs + 20_000L, position(3))
+        assertEquals(startUs + 40_000L, position(8))
+        assertEquals(startUs + 50_000L, position(9))
+    }
+
+    @Test
+    fun advancingTimestampSkipsLiveFillerEvenWithNewContentAlreadyQueued() {
+        checkLiveGap(useTimestamp = true, latencyUs = 0L)
+    }
+
+    @Test
+    fun fallbackHeadAppliesLatencyBeforeSkippingLiveFiller() {
+        checkLiveGap(useTimestamp = false, latencyUs = 10_000L)
+    }
+
+    private fun checkLiveGap(useTimestamp: Boolean, latencyUs: Long) {
+        val track = HeadTrack()
+        val sink = sink(track)
+        val originNs = 1_000_000_000L
+        clock[0] = originNs
+        fun position(ms: Int): Long {
+            clock[0] = originNs + ms * 1_000_000L
+            track.playHead = ms * FRAME / 20
+            if (useTimestamp) track.stamp = IecAudioTimestampSample(track.playbackHeadFrames(), clock[0])
+            return sink.getCurrentPositionUs(false)
+        }
+        try {
+            track.latencyUs = latencyUs
+            sink.configure(trueHdFormat(), 0, null)
+            sink.play()
+            feed(sink, 0 until 73, ptsStartUs = 0L)
+            assertEquals(3 * FRAME, track.written)
+            position(0)
+            position(10)
+            position(20)
+            assertEquals(60_000L - latencyUs, position(60))
+
+            // The track keeps moving through 40 ms of filler. Content is queued on both sides.
+            sink.keepAliveTick()
+            assertEquals(5 * FRAME, track.written)
+            feed(sink, 73 until 145, ptsStartUs = 73 * AU_US)
+            assertTrue(track.written > 5 * FRAME)
+            assertEquals(60_000L, position(90))
+            assertEquals(60_000L, position(100))
+            assertEquals(62_000L, position(102 + (latencyUs / 1000).toInt()))
+        } finally {
+            sink.release()
+        }
     }
 
     @Test
@@ -219,12 +296,11 @@ class IecKeepAliveTest {
         ledger.add(300, 320)
         ledger.markFiller(130, 200)
         ledger.markFiller(250, 310)
-        assertEquals(100L, ledger.fillerBefore(250))
-        assertEquals(170L, ledger.fillerFrames)
-        assertEquals(100L, ledger.contentFrames(100))
-        assertEquals(100L, ledger.contentFrames(200))
-        assertEquals(150L, ledger.contentFrames(250))
-        assertEquals(150L, ledger.contentFrames(320))
+        assertEquals(100_000L, ledger.contentUsAtMs(100))
+        assertEquals(100_000L, ledger.contentUsAtMs(200))
+        assertEquals(150_000L, ledger.contentUsAtMs(250))
+        assertEquals(150_000L, ledger.contentUsAtMs(320))
+        assertEquals(230_000L, ledger.contentUsAtMs(400))
     }
 
     @Test
@@ -1817,6 +1893,10 @@ class IecKeepAliveTest {
         override val bufferSizeBytes: Int = 4 * 1024 * 1024
         var written: Int = 0
         var playHead: Int = 0
+        var stamp: IecAudioTimestampSample? = null
+        var latencyUs = 0L
+        override fun timestamp() = stamp
+        override fun outputLatencyUs() = latencyUs
         var plays = 0
         var pauses = 0
         var flushes = 0

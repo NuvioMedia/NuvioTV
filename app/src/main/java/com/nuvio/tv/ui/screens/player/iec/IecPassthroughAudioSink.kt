@@ -51,6 +51,7 @@ internal class IecPassthroughAudioSink(
     private var firstBufferPtsUs: Long = C.TIME_UNSET
     private var discardedAuSinceReset: Int = 0
     private var writtenBytes: Long = 0L
+    // Absolute track frame of the current timeline, including previous keep-alive gaps.
     private var headAnchorFrames: Long = 0L
     private var resetPositionUs: Long = C.TIME_UNSET
     @Volatile
@@ -266,33 +267,38 @@ internal class IecPassthroughAudioSink(
         val track = iecTrack ?: return AudioSink.CURRENT_POSITION_NOT_SET
         val head: Long
         val headSampleNanos: Long
-        val written: Long
         val sample: IecAudioTimestampSample?
         synchronized(writeLock) {
-            val realEnd = realEndFrames
             val rawHead = track.playbackHeadFrames()
             headSampleNanos = nanoTime()
             if (playing) reportedHeadFrames = rawHead
-            val played = minOf(rawHead, realEnd)
-            head = fillerLedger.contentFrames(played) - headAnchorFrames
-            written = (fillerLedger.contentFrames(realEnd) - headAnchorFrames).coerceAtLeast(0L)
+            head = rawHead - headAnchorFrames
             sample = track.timestamp()?.let { stamp ->
-                val adjusted =
-                    fillerLedger.contentFrames(minOf(stamp.framePosition, realEnd)) - headAnchorFrames
-                if (adjusted < 0L) null else stamp.copy(framePosition = adjusted)
+                if (stamp.framePosition < headAnchorFrames) null
+                else if (headAnchorFrames == 0L) stamp
+                else stamp.copy(framePosition = stamp.framePosition - headAnchorFrames)
             }
         }
-        return timestampClock.positionUs(
-            sampleRate = track.sampleRate,
-            headFrames = head.coerceAtLeast(0L),
-            writtenFrames = written,
-            startPtsUs = startPtsUs,
-            latencyUs = track.outputLatencyUs(),
-            playHeld = track.isPlayHeld(),
-            timestamp = sample,
-            headSampleNanos = headSampleNanos,
-            playing = playing
-        )
+        val latencyUs = track.outputLatencyUs()
+        val playHeld = track.isPlayHeld()
+        return synchronized(writeLock) {
+            if (track !== iecTrack || realEndFrames <= headAnchorFrames) return AudioSink.CURRENT_POSITION_NOT_SET
+            // Include written filler, but never present a partially written content packet.
+            val completeFrames = (writtenBytes - pendingOffset) / track.frameSizeBytes
+            timestampClock.positionUs(
+                sampleRate = track.sampleRate,
+                headFrames = head.coerceAtLeast(0L),
+                writtenFrames = completeFrames - headAnchorFrames,
+                startPtsUs = startPtsUs,
+                latencyUs = latencyUs,
+                playHeld = playHeld,
+                timestamp = sample,
+                headSampleNanos = headSampleNanos,
+                playing = playing,
+                fillerLedger = fillerLedger,
+                anchorFrame = headAnchorFrames
+            )
+        }
     }
 
     override fun play() {
@@ -346,7 +352,7 @@ internal class IecPassthroughAudioSink(
                     finishPartialFrame()
                     resetIecState(keepTrack = true, keepCounters = true)
                     // Content written before the seek still plays out; the new timeline starts after it.
-                    headAnchorFrames = fillerLedger.contentFrames(realEndFrames)
+                    headAnchorFrames = realEndFrames
                     if (!playing) heldSinceNanos = nanoTime()
                 }
                 onDiagnosticEvent?.invoke("iec_keepalive_hold reason=flush ${keepAliveState()}")
@@ -367,12 +373,12 @@ internal class IecPassthroughAudioSink(
                 synchronized(writeLock) {
                     finishPartialFrame()
                     resetIecState(keepTrack = true, keepCounters = true)
-                    headAnchorFrames = fillerLedger.contentFrames(realEndFrames)
+                    headAnchorFrames = realEndFrames
                 }
             } else {
                 synchronized(writeLock) {
                     val played = minOf(iecTrack?.playbackHeadFrames() ?: 0L, realEndFrames)
-                    headAnchorFrames = fillerLedger.contentFrames(played)
+                    headAnchorFrames = played
                 }
                 resetIecState(keepTrack = true, keepCounters = true)
             }

@@ -25,6 +25,7 @@ internal class IecAudioTimestampClock(
     private var hasAcceptedTimestamp = false
     private var lastSystemTimeUs = C.TIME_UNSET
     private var lastPositionUs = C.TIME_UNSET
+    private var lastFillerUs = 0L
     private var waitStartsAtNextPoll = false
 
     init {
@@ -38,6 +39,7 @@ internal class IecAudioTimestampClock(
         timestampWraps = 0L
         lastSystemTimeUs = C.TIME_UNSET
         lastPositionUs = C.TIME_UNSET
+        lastFillerUs = 0L
     }
 
     fun positionUs(
@@ -50,7 +52,9 @@ internal class IecAudioTimestampClock(
         timestamp: IecAudioTimestampSample?,
         playbackSpeed: Float = 1f,
         playing: Boolean = true,
-        headSampleNanos: Long = C.TIME_UNSET
+        headSampleNanos: Long = C.TIME_UNSET,
+        fillerLedger: IecKeepAliveLedger? = null,
+        anchorFrame: Long = 0L
     ): Long {
         if (playHeld || writtenFrames <= 0L || startPtsUs == C.TIME_UNSET) {
             return AudioSink.CURRENT_POSITION_NOT_SET
@@ -85,7 +89,16 @@ internal class IecAudioTimestampClock(
         } else {
             headSampleNanos / 1000L
         }
-        return startPtsUs + smooth(positionTimeUs, presentedUs, speed, playing)
+        // Extrapolation and device latency operate on the carrier, which keeps
+        // moving through silence. Only the projected position maps to media time.
+        val contentUs = fillerLedger?.contentDurationUs(anchorFrame, presentedUs, sampleRate) ?: presentedUs
+        val fillerUs = presentedUs - contentUs
+        // Smoothing across a gap would add the elapsed silence back to the clock.
+        if (fillerUs != lastFillerUs) {
+            lastSystemTimeUs = C.TIME_UNSET
+            lastFillerUs = fillerUs
+        }
+        return startPtsUs + smooth(positionTimeUs, contentUs, speed, playing)
     }
 
     private fun resetPoller() {
