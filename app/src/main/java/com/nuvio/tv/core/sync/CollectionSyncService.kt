@@ -8,6 +8,8 @@ import com.nuvio.tv.data.remote.supabase.SupabaseCollectionBlob
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -41,6 +43,7 @@ class CollectionSyncService @Inject constructor(
         return try {
             block()
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             if (!authManager.refreshSessionIfJwtExpired(e)) throw e
             block()
         }
@@ -74,6 +77,7 @@ class CollectionSyncService @Inject constructor(
             Log.d(TAG, "Pushed collections to remote for profile $profileId")
             Result.success(Unit)
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Failed to push collections to remote", e)
             Result.failure(e)
         }
@@ -116,6 +120,7 @@ class CollectionSyncService @Inject constructor(
                 isSyncingFromRemote = false
             }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Failed to pull collections from remote", e)
             Result.failure(e)
         }

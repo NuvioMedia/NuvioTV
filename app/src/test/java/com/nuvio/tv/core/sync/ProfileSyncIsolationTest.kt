@@ -7,6 +7,7 @@ import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
+import com.nuvio.tv.data.repository.AddonRepositoryImpl
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.UserProfile
@@ -135,6 +136,34 @@ class ProfileSyncIsolationTest {
         assertEquals(false, prefs.snapshotFor(1).enabled[url])
         assertEquals(1, prefs.effectiveProfileId(3))
         assertEquals(2, prefs.effectiveProfileId(2))
+    }
+
+    @Test
+    fun `a switch to primary and back during catalog assembly preserves secondary defaults`() = runTest {
+        val layout = LayoutPreferenceDataStore(factory, manager)
+        val collections = CollectionsDataStore(mockk(relaxed = true), factory, manager)
+        collections.setCollections(listOf(Collection("a", "Primary")))
+        active.value = 2
+        collections.setCollections(listOf(Collection("b", "Secondary")))
+        layout.setHideUnreleasedContent(true)
+        val addons = mockk<AddonRepositoryImpl>()
+        coEvery { addons.catalogAddonsFor(2) } answers {
+            active.value = 1
+            emptyList()
+        }
+        val auth = mockk<AuthManager> { every { authState } returns session }
+        val client = mockk<Postgrest> { every { serializer } returns KotlinXSerializer() }
+        coEvery { client.rpc("sync_pull_home_catalog_settings", any<JsonObject>()) } answers {
+            active.value = 2
+            val remote = """[{"profile_id":2,"settings_json":{"items":[{"addon_id":"test","type":"movie","catalog_id":"top"}]}}]"""
+            PostgrestResult(remote, Headers.Empty, client)
+        }
+        val sync = HomeCatalogSettingsSyncService(client, auth, layout, manager, addons, collections, mockk())
+        assertTrue(sync.pullFromRemote(2).getOrThrow())
+        assertTrue(layout.getHomeCatalogSettingsState(2).hideUnreleasedContent)
+        assertFalse(layout.getHomeCatalogSettingsState(1).hideUnreleasedContent)
+        assertEquals("Primary", collections.getCurrentCollections(1).single().title)
+        assertEquals("Secondary", collections.getCurrentCollections(2).single().title)
     }
 
     @Test

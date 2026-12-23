@@ -7,15 +7,15 @@ import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.remote.supabase.SupabaseHomeCatalogSettingsBlob
 import com.nuvio.tv.domain.model.AccountSession
-import com.nuvio.tv.domain.model.enabledAddons
-import com.nuvio.tv.domain.repository.AddonRepository
+import com.nuvio.tv.data.repository.AddonRepositoryImpl
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -75,7 +75,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val profileManager: ProfileManager,
-    private val addonRepository: AddonRepository,
+    private val addonRepository: AddonRepositoryImpl,
     private val collectionsDataStore: CollectionsDataStore,
     private val syncClientIdentity: SyncClientIdentity
 ) {
@@ -96,6 +96,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         return try {
             block()
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             if (!authManager.refreshSessionIfJwtExpired(e)) throw e
             block()
         }
@@ -106,13 +107,14 @@ class HomeCatalogSettingsSyncService @Inject constructor(
             val profileId = profileManager.activeProfileId.value
             val syncScope = currentScope(profileId)
                 ?: return@withContext Result.success(Unit)
-            val payload = loadLocalPayload()
+            val payload = loadLocalPayload(profileId)
             Log.d(TAG, "Push start profile=$profileId reason=$reason ${payload.summary()}")
             pushPayload(syncScope, payload)
 
             Log.d(TAG, "Push success profile=$profileId reason=$reason")
             Result.success(Unit)
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Push failed reason=$reason", e)
             Result.failure(e)
         }
@@ -126,7 +128,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
             Log.d(TAG, "Pull start profile=$profileId ${localState.summary()}")
 
             if (localState.disabledKeys.any(::hasLegacyHomeCatalogDisabledKeyFormat)) {
-                val localPayload = loadLocalPayload()
+                val localPayload = loadLocalPayload(profileId)
                 if (localPayload.items.isNotEmpty()) {
                     isSyncingFromRemote = true
                     try {
@@ -142,7 +144,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
                 }
             }
 
-            val localPayload = loadLocalPayload()
+            val localPayload = loadLocalPayload(profileId)
             val remoteBlob = fetchRemoteBlob(profileId)
             if (currentScope(profileId) != syncScope) {
                 return@withContext Result.success(false)
@@ -181,6 +183,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
             Log.d(TAG, "Pull apply success profile=$profileId ${remotePayload.summary()}")
             Result.success(true)
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Failed to pull home catalog settings", e)
             Result.failure(e)
         }
@@ -196,10 +199,10 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         }
     }
 
-    private suspend fun loadLocalPayload(): SyncHomeCatalogPayload {
-        val addons = addonRepository.getInstalledAddons().first().enabledAddons()
-        val collections = collectionsDataStore.getCurrentCollections()
-        return layoutPreferenceDataStore.exportCatalogSettingsToSyncPayload(addons, collections)
+    private suspend fun loadLocalPayload(profileId: Int): SyncHomeCatalogPayload {
+        val addons = addonRepository.catalogAddonsFor(profileId)
+        val collections = collectionsDataStore.getCurrentCollections(profileId)
+        return layoutPreferenceDataStore.exportCatalogSettingsToSyncPayload(profileId, addons, collections)
     }
 
     private suspend fun pushPayload(syncScope: HomeCatalogSyncScope, payload: SyncHomeCatalogPayload) {
@@ -213,6 +216,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         }
 
         withJwtRefreshRetry {
+            check(currentScope(syncScope.profileId) == syncScope) { "Account or catalog profile changed before upload" }
             postgrest.rpc("sync_push_home_catalog_settings", params)
         }
         cachedSharedSettings = CachedSharedSettings(scope = syncScope, settingsJson = jsonElement)
@@ -256,7 +260,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
 
     private fun currentScope(profileId: Int): HomeCatalogSyncScope? {
         val session = authManager.authState.value.session ?: return null
-        if (profileManager.activeProfileId.value != profileId) return null
+        if (profileManager.activeProfileId.value != profileId || profileManager.isProfileDeleted(profileId)) return null
         return HomeCatalogSyncScope(session, profileId)
     }
 

@@ -992,13 +992,14 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     internal suspend fun exportCatalogSettingsToSyncPayload(
+        profileId: Int,
         addons: List<Addon>,
         collections: List<Collection>
     ): SyncHomeCatalogPayload {
         return buildHomeCatalogSyncPayload(
             addons = addons,
             collections = collections,
-            localState = getHomeCatalogSettingsState()
+            localState = getHomeCatalogSettingsState(profileId)
         )
     }
 

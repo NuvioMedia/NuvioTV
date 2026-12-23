@@ -334,6 +334,17 @@ class AddonRepositoryImpl(
 
     override fun getInstalledAddons(): Flow<List<Addon>> = installedAddonsFlow
 
+    // The UI flow can still contain the previous profile's addons after a fast switch.
+    internal suspend fun catalogAddonsFor(profileId: Int): List<Addon> {
+        val local = preferences.snapshotFor(preferences.effectiveProfileId(profileId))
+        manifestCacheRevision.first { it >= 0L }
+        val addons = local.urls.mapNotNull { url ->
+            val canonical = canonicalizeUrl(url)
+            if (local.enabled[canonical] == false) null else getCachedManifest(canonical)?.copy(enabled = true)
+        }
+        return applyDisplayNames(addons, local.names, local.enabled)
+    }
+
     override suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon> {
         val cleanBaseUrl = canonicalizeUrl(baseUrl)
         val queryStart = cleanBaseUrl.indexOf('?')

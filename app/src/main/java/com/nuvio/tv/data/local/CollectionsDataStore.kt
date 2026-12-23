@@ -137,8 +137,8 @@ class CollectionsDataStore @Inject constructor(
         return parseCollections(json)
     }
 
-    suspend fun getCurrentCollections(): List<Collection> {
-        val prefs = store().data.first()
+    suspend fun getCurrentCollections(profileId: Int = profileManager.activeProfileId.value): List<Collection> {
+        val prefs = store(profileId).data.first()
         return parseCollections(prefs[collectionsKey])
     }
 
