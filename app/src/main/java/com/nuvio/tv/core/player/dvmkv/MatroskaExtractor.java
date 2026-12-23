@@ -126,6 +126,11 @@ public class MatroskaExtractor implements Extractor {
    */
   public interface DolbyVisionSampleTransformer {
 
+    /** Opt in to retaining an unmodified IDR for this track's decoder, including on resume. */
+    default boolean needsDolbyVisionIdr() {
+      return false;
+    }
+
     /**
      * Returns whether this transformer actually wants to process samples for the given track.
      */
@@ -279,6 +284,13 @@ public class MatroskaExtractor implements Extractor {
   private static final int BLOCK_STATE_HEADER = 1;
   private static final int BLOCK_STATE_DATA = 2;
 
+  /** Lives on a single track's Format, never shared between source files. */
+  public static final class DolbyVisionPrimer {
+    @Nullable public volatile byte[] idr;
+    private boolean pending = true;
+  }
+
+  private static final int MAX_DV_PEEK_BYTES = 1024 * 1024;
   // Bounds for the early DTS mime scan that peeks ahead right after the Tracks element.
   private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
@@ -893,7 +905,7 @@ public class MatroskaExtractor implements Extractor {
         pendingFinishTracks = false;
         // Input is positioned right after the Tracks element (typically the first cluster),
         // so the early scan can peek the first DTS block before formats are published.
-        analyzePendingDtsTracksEarly(input);
+        analyzePendingTracksEarly(input);
         finishTracksElement();
       }
       if (continueReading && maybeSeekForCues(seekPosition, input.getPosition())) {
@@ -2993,7 +3005,7 @@ public class MatroskaExtractor implements Extractor {
     // reading media samples, but the loader is allowed to stop before the first sample
     // when the LoadControl target fills with an unprepared period. Gating here deadlocks
     // startup (observed as "Playback stuck buffering and not loading"). Instead, the early
-    // peek scan in analyzePendingDtsTracksEarly() usually refines the mime before formats
+    // peek scan in analyzePendingTracksEarly() usually refines the mime before formats
     // are published; tracks that escape it publish provisional audio/dts and get a late
     // format update from writeSampleData().
     checkNotNull(extractorOutput).endTracks();
@@ -3001,21 +3013,22 @@ public class MatroskaExtractor implements Extractor {
   }
 
   /**
-   * Best-effort refinement of DTS mime types before track formats are published. The input
+   * Best-effort DTS refinement and optional Dolby Vision primer capture. The input
    * must be positioned right after the Tracks element (typically at the first cluster).
    * Peeks forward up to {@link #MAX_EARLY_DTS_SCAN_BYTES} looking for the first block of
    * each DTS track that is still awaiting analysis, and refines its format mime in place.
    * Any failure leaves tracks provisional; the late refinement in writeSampleData() still
    * applies in that case. Never consumes input; always resets the peek position.
    */
-  private void analyzePendingDtsTracksEarly(ExtractorInput input) {
-    if (!hasWaitingDtsTrack()) {
+  private void analyzePendingTracksEarly(ExtractorInput input) {
+    if (!needsEarlyScan(0)) {
       return;
     }
     try {
-      scanElementSequence(input, 0, MAX_EARLY_DTS_SCAN_BYTES);
+      input.resetPeekPosition();
+      scanElementSequence(input, 0, MAX_EARLY_DTS_SCAN_BYTES, 0);
     } catch (IOException | RuntimeException e) {
-      Log.w(TAG, "Early DTS analysis aborted, keeping provisional mime: " + e.getMessage());
+      Log.w(TAG, "Early track analysis aborted: " + e.getMessage());
     } finally {
       try {
         input.resetPeekPosition();
@@ -3025,9 +3038,11 @@ public class MatroskaExtractor implements Extractor {
     }
   }
 
-  private boolean hasWaitingDtsTrack() {
+  private boolean needsEarlyScan(int cursor) {
     for (int i = 0; i < tracks.size(); i++) {
-      if (tracks.valueAt(i).waitingForDtsAnalysis) {
+      Track track = tracks.valueAt(i);
+      if (track.waitingForDtsAnalysis
+          || (cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)) {
         return true;
       }
     }
@@ -3042,17 +3057,22 @@ public class MatroskaExtractor implements Extractor {
       }
       earlyDtsScanBuffer = Arrays.copyOf(earlyDtsScanBuffer, newSize);
     }
-    return input.peekFully(earlyDtsScanBuffer, 0, length, true);
+    // peekFully advances the peek cursor. All EBML offsets are relative to the end of Tracks.
+    int buffered = (int) (input.getPeekPosition() - input.getPosition());
+    return buffered >= length || input.peekFully(earlyDtsScanBuffer, buffered, length - buffered, true);
   }
 
   /**
    * Walks a sequence of EBML elements starting at {@code cursor} (a peek offset), descending
-   * into clusters and block groups and analyzing blocks of DTS tracks. Stops at {@code
-   * sequenceEnd}, at the scan budget, or once every DTS track has been analyzed.
+   * into clusters and block groups. Stops at the scan budget or once all requested
+   * DTS formats and Dolby Vision primers have been inspected.
    */
-  private void scanElementSequence(ExtractorInput input, int cursor, int sequenceEnd)
+  private void scanElementSequence(ExtractorInput input, int cursor, int sequenceEnd, int depth)
       throws IOException {
-    while (cursor < sequenceEnd && hasWaitingDtsTrack()) {
+    if (depth > 2) {
+      return;
+    }
+    while (cursor < sequenceEnd && needsEarlyScan(cursor)) {
       if (!ensureScanBytes(input, cursor + MAX_EBML_HEADER_SIZE)) {
         return;
       }
@@ -3073,10 +3093,10 @@ public class MatroskaExtractor implements Extractor {
       int dataEnd = dataEndLong > sequenceEnd ? sequenceEnd : (int) dataEndLong;
 
       if (id == ID_CLUSTER || id == ID_BLOCK_GROUP) {
-        scanElementSequence(input, dataStart, dataEnd);
+        scanElementSequence(input, dataStart, dataEnd, depth + 1);
         cursor = unknownSize ? sequenceEnd : dataEnd;
       } else if (id == ID_SIMPLE_BLOCK || id == ID_BLOCK) {
-        analyzeDtsBlock(input, dataStart, dataEnd);
+        analyzeEarlyBlock(input, dataStart, dataEnd);
         if (unknownSize) {
           return;
         }
@@ -3091,10 +3111,9 @@ public class MatroskaExtractor implements Extractor {
   }
 
   /**
-   * Parses the header of one SimpleBlock/Block at the given peek range and, if it belongs to
-   * a DTS track awaiting analysis, refines that track's mime type from the frame data.
+   * Inspect one SimpleBlock/Block for a requested video primer or DTS format refinement.
    */
-  private void analyzeDtsBlock(ExtractorInput input, int dataStart, int dataEnd)
+  private void analyzeEarlyBlock(ExtractorInput input, int dataStart, int dataEnd)
       throws IOException {
     if (dataEnd <= dataStart || !ensureScanBytes(input, dataStart + 8)) {
       return;
@@ -3105,7 +3124,7 @@ public class MatroskaExtractor implements Extractor {
     }
     int trackNumber = (int) readEbmlVintValue(dataStart, trackNumberLength);
     Track track = tracks.get(trackNumber);
-    if (track == null || !track.waitingForDtsAnalysis) {
+    if (track == null || (!track.waitingForDtsAnalysis && track.primer == null)) {
       return;
     }
     int pos = dataStart + trackNumberLength;
@@ -3114,6 +3133,18 @@ public class MatroskaExtractor implements Extractor {
     }
     int flags = earlyDtsScanBuffer[pos + 2] & 0xFF;
     pos += 3; // Skip the 2-byte timecode and the flags byte.
+    if (track.primer != null) {
+      if (track.primer.pending) {
+        track.primer.pending = false;
+        if ((flags & 0x06) == 0 && dataEnd <= MAX_DV_PEEK_BYTES && pos < dataEnd
+            && ensureScanBytes(input, dataEnd)) {
+          byte[] sample = Arrays.copyOfRange(earlyDtsScanBuffer, pos, dataEnd);
+          track.primer.idr = convertLengthDelimitedSampleToAnnexB(
+              sample, sample.length, track.nalUnitLengthFieldLength, CODEC_ID_H265);
+        }
+      }
+      return;
+    }
     switch ((flags & 0x06) >> 1) {
       case 1: { // Xiph lacing.
         if (pos >= dataEnd) {
@@ -3488,6 +3519,7 @@ public class MatroskaExtractor implements Extractor {
     public @MonotonicNonNull Format format;
     public int nalUnitLengthFieldLength;
     public boolean requiresDolbyVisionTransform;
+    @Nullable private DolbyVisionPrimer primer;
     public boolean isHevc;
     // Leading HEVC samples still to scan for an alternative transfer SEI.
     public int hevcAlternativeTransferSamplesToCheck = MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES;
@@ -3884,6 +3916,14 @@ public class MatroskaExtractor implements Extractor {
           dolbyVisionSampleTransformer != null
               && dolbyVisionSampleTransformer.shouldTransform(codecs, dolbyVisionConfigBytes);
       isHevc = CODEC_ID_H265.equals(codecId);
+      if (isHevc && !isWebm && !hasContentEncryption && drmInitData == null
+          && contentCompressionAlgorithm == CONTENT_COMPRESSION_NONE
+          && !requiresDolbyVisionTransform && "dvhe.08.03".equals(codecs)
+          && MimeTypes.VIDEO_DOLBY_VISION.equals(mimeType)
+          && dolbyVisionSampleTransformer != null && dolbyVisionSampleTransformer.needsDolbyVisionIdr()) {
+        primer = new DolbyVisionPrimer();
+        format = format.buildUpon().setCustomData(primer).build();
+      }
       dolbyVisionRpuSamplesToInspect =
           (isHevc && isDolbyVisionTrack && dolbyVisionSampleTransformer != null)
               ? MAX_DOVI_RPU_INSPECT_SAMPLES
