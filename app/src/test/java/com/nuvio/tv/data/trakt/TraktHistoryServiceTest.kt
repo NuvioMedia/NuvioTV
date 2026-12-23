@@ -179,4 +179,51 @@ class TraktHistoryServiceTest {
         coVerify(exactly = 0) { api.deletePlayback(any(), 22) }
         assertEquals(listOf(22L), repository.state.value.snapshot.playback.map { it.id })
     }
+
+    private fun sentEpisodes(
+        watched: List<Int>,
+        marked: List<Int>,
+        paused: Int? = null
+    ): List<Int?> = runBlocking {
+        val show = traktShow(
+            "tt0434665", 30984, 30857, "Bleach",
+            episodes = watched.map { watchedEpisode(2, it, "2026-06-10T20:00:00Z") }
+        )
+        val mapping = mockk<TraktEpisodeMappingService> {
+            coEvery { resolveTraktEpisode(any(), any(), any(), any(), any(), any()) } returns TraktEpisodeResolution.Unchanged
+        }
+        val requests = mutableListOf<TraktHistoryAddRequestDto>()
+        coEvery { api.addHistory(any(), capture(requests)) } returns Response.success(
+            TraktHistoryAddResponseDto(added = TraktHistoryRemoveCountDto(episodes = 1))
+        )
+        val (history, repository) = service(
+            TraktSyncSnapshot(
+                schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION,
+                isInitialized = true,
+                activities = TraktSyncActivities(all = "2026-12-09T09:00:00.000Z"),
+                watchedShows = listOf(show),
+                playback = listOfNotNull(paused?.let { episodePlayback(22, show, 2, it, 40f, "2026-12-02T00:00:00Z") })
+            ),
+            mapping
+        )
+        repository.ensureLoaded()
+        history.markSeasonWatchedBatch(marked.map(::bleachEpisode))
+        requests.flatMap { it.shows.orEmpty() }.flatMap { it.seasons.orEmpty() }
+            .flatMap { it.episodes.orEmpty() }.map { it.number }
+    }
+
+    @Test
+    fun `marking several episodes sends only the ones Trakt does not have`() {
+        assertEquals(listOf<Int?>(3), sentEpisodes(watched = listOf(1, 2), marked = listOf(1, 2, 3)))
+    }
+
+    @Test
+    fun `marking several episodes Trakt already has sends nothing`() {
+        assertEquals(emptyList<Int?>(), sentEpisodes(watched = listOf(1, 2), marked = listOf(1, 2)))
+    }
+
+    @Test
+    fun `a watched episode with a paused replay is still sent`() {
+        assertEquals(listOf<Int?>(2), sentEpisodes(watched = listOf(1, 2), marked = listOf(1, 2), paused = 2))
+    }
 }

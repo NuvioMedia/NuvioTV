@@ -105,15 +105,17 @@ class TraktHistoryService @Inject constructor(
         }
         val watchedAtMs = System.currentTimeMillis()
         val title = first.name.takeIf(String::isNotBlank)
-        val episodes = progressList.mapNotNull { item ->
+        val resolved = progressList.mapNotNull { item ->
             val season = item.season ?: return@mapNotNull null
             val episode = item.episode ?: return@mapNotNull null
             traktEpisode(item.contentId, item.contentType, item.videoId, season, episode, item.episodeTitle)
         }.distinct()
-        if (episodes.isEmpty()) {
+        if (resolved.isEmpty()) {
             syncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
             return
         }
+        val episodes = if (progressList.size > 1) withoutWatchedEpisodes(ids, resolved) else resolved
+        if (episodes.isEmpty()) return
         val response = authService.executeAuthorizedWriteRequest { auth ->
             traktApi.addHistory(auth, showHistoryAddRequest(ids, title, episodes, watchedAtMs))
         }
@@ -233,6 +235,17 @@ class TraktHistoryService @Inject constructor(
             if (response?.isSuccessful == true || response?.code() == 404) removed += item.id
         }
         if (removed.isNotEmpty()) commitAndRefresh(TraktMutationReceipt.PlaybackRemoved(removed))
+    }
+
+    private suspend fun withoutWatchedEpisodes(ids: TraktIdsDto, episodes: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+        val syncIds = ids.toSyncIds() ?: return episodes
+        syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC)
+        val snapshot = syncRepository.state.value.snapshot
+        val show = snapshot.watchedShows.filter { it.media.ids.matches(syncIds) }.singleOrNull() ?: return episodes
+        val paused = snapshot.playback
+            .filter { it.show?.ids?.matches(syncIds) == true }
+            .mapNotNullTo(mutableSetOf()) { item -> item.episode?.let { it.season to it.number } }
+        return episodes.filter { episode -> episode in paused || !show.hasWatched(episode.first, episode.second) }
     }
 
     private suspend fun commitAndRefresh(receipt: TraktMutationReceipt) {

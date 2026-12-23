@@ -128,7 +128,7 @@ class MdbListTrackingHistoryWriter @Inject constructor(
         // MDBList answers a show-level mark by marking every episode watched, same as Simkl.
         val pushableItems = items.filterNot(TrackingHistoryItem::isWholeSeriesMark)
         if (pushableItems.isEmpty()) return TrackingMutationResult(0)
-        return service.add(scope, pushableItems.map { item -> item.copy(media = item.media.inMdbListNumbering()) })
+        return service.addMissing(scope, pushableItems.map { item -> item.copy(media = item.media.inMdbListNumbering()) })
     }
 
     override suspend fun removeFromHistory(profileId: Int, items: Collection<TrackingMediaReference>): TrackingMutationResult {
