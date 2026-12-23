@@ -14,8 +14,12 @@ class WeTrakrHistoryService @Inject constructor(
     private val api: WeTrakrApiClient,
     private val sync: WeTrakrSyncRepository
 ) {
-    suspend fun add(scope: WeTrakrAuthScope, items: Collection<TrackingHistoryItem>): TrackingMutationResult =
-        change(scope, items.toList(), remove = false)
+    suspend fun add(scope: WeTrakrAuthScope, items: Collection<TrackingHistoryItem>): TrackingMutationResult {
+        val marks = items.filterNot { it.media.weTrakrTarget()?.type == WeTrakrItemType.SHOW }
+        if (marks.isEmpty()) return TrackingMutationResult(0)
+        if (marks.size > 1) sync.refresh(TrackingRefreshIntent.AUTOMATIC)
+        return change(scope, marks, remove = false)
+    }
 
     suspend fun remove(scope: WeTrakrAuthScope, items: Collection<TrackingMediaReference>): TrackingMutationResult =
         change(scope, items.map { TrackingHistoryItem(it) }, remove = true)
@@ -25,7 +29,7 @@ class WeTrakrHistoryService @Inject constructor(
         items: List<TrackingHistoryItem>,
         remove: Boolean
     ): TrackingMutationResult {
-        val mapped = items.mapNotNull { item ->
+        val resolved = items.mapNotNull { item ->
             item.media.weTrakrTarget()?.let { target ->
                 WeTrakrTrackingChange(
                     target,
@@ -33,11 +37,13 @@ class WeTrakrHistoryService @Inject constructor(
                 )
             }
         }.distinctBy { "${it.target.type}:${it.target.media.ids.contentId}:${it.target.season}:${it.target.episode}" }
-            .let { changes ->
-                val records = sync.currentSnapshot()?.watched.orEmpty()
-                if (remove || records.isEmpty()) changes else changes.filterNot { it.watchedRecently(records) }
-            }
-        var failed = items.size - mapped.size
+        val snapshot = sync.currentSnapshot()
+        val mapped = when {
+            remove || snapshot == null -> resolved
+            items.size > 1 -> weTrakrMissingChanges(resolved, snapshot)
+            else -> resolved.filterNot { it.watchedRecently(snapshot.watched) }
+        }
+        var failed = items.size - resolved.size
         val buckets = setOf(WeTrakrSyncBucket.WATCHED_MOVIES, WeTrakrSyncBucket.WATCHED_EPISODES)
         for (batch in mapped.chunked(BATCH_SIZE)) {
             failed += sync.write(scope, buckets) { snapshot ->
@@ -76,6 +82,20 @@ class WeTrakrHistoryService @Inject constructor(
 
     private companion object {
         const val BATCH_SIZE = 500
+    }
+}
+
+internal fun weTrakrMissingChanges(
+    changes: List<WeTrakrTrackingChange>,
+    snapshot: WeTrakrSyncSnapshot
+): List<WeTrakrTrackingChange> {
+    val watched = snapshot.watched.flatMapTo(HashSet()) { record ->
+        record.media.ids.aliases().map { weTrakrUploadKey(record.type, it, record.season, record.episode) }
+    }
+    return changes.filter { change ->
+        val target = change.target
+        target.media.ids.aliases().none { weTrakrUploadKey(target.type, it, target.season, target.episode) in watched } ||
+            snapshot.playback.any(target::matches)
     }
 }
 

@@ -154,7 +154,7 @@ class TraktSettingsDataStore @Inject constructor(
 
     val weTrakrWatchedPercent: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
-            (prefs[weTrakrWatchedPercentKey] ?: DEFAULT_WETRAKR_WATCHED_PERCENT).coerceIn(50, 100)
+            (prefs[weTrakrWatchedPercentKey] ?: DEFAULT_WETRAKR_WATCHED_PERCENT).coerceIn(80, 100)
         }
     }
 
@@ -244,7 +244,7 @@ class TraktSettingsDataStore @Inject constructor(
 
     suspend fun setWeTrakrWatchedPercent(percent: Int) {
         store().edit { prefs ->
-            prefs[weTrakrWatchedPercentKey] = percent.coerceIn(50, 100)
+            prefs[weTrakrWatchedPercentKey] = percent.coerceIn(80, 100)
         }
     }
 

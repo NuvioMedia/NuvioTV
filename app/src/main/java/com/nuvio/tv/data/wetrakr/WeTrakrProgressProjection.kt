@@ -118,7 +118,7 @@ internal class WeTrakrProgressProjection(
 }
 
 internal const val WETRAKR_DEFAULT_WATCHED_PERCENT = 80
-internal const val WETRAKR_MIN_WATCHED_PERCENT = 50
+internal const val WETRAKR_MIN_WATCHED_PERCENT = 80
 internal const val WETRAKR_MAX_WATCHED_PERCENT = 100
 
 internal fun weTrakrWatchedPercent(value: Int): Int =

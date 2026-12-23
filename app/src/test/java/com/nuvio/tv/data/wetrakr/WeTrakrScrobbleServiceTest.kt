@@ -79,20 +79,20 @@ class WeTrakrScrobbleServiceTest {
     fun `start and stop send the watched setting as min_progress, pause does not`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val harness = WeTrakrTestHarness()
-        val (sync, service) = setup(harness, dispatcher, watchedPercent = 70)
+        val (sync, service) = setup(harness, dispatcher, watchedPercent = 85)
         harness.reply(status = 201, body = """{"action":"start","progress":10}""")
         harness.reply(body = """{"action":"pause","progress":40}""")
-        harness.reply(status = 201, body = """{"action":"scrobble","progress":72}""")
+        harness.reply(status = 201, body = """{"action":"scrobble","progress":87}""")
 
         service.scrobble(sync.currentScope(), TrackingScrobbleAction.START, movie.copy(progressPercent = 10.0))
         service.scrobble(sync.currentScope(), TrackingScrobbleAction.PAUSE, movie.copy(progressPercent = 40.0))
-        service.scrobble(sync.currentScope(), TrackingScrobbleAction.STOP, movie.copy(progressPercent = 72.0))
+        service.scrobble(sync.currentScope(), TrackingScrobbleAction.STOP, movie.copy(progressPercent = 87.0))
 
         val requests = harness.engine.requests
         assertEquals(listOf("/scrobble/start", "/scrobble/pause", "/scrobble/stop"), requests.map { it.path })
-        assertEquals(mapOf("min_progress" to "70"), requests[0].query)
+        assertEquals(mapOf("min_progress" to "85"), requests[0].query)
         assertEquals(emptyMap<String, String>(), requests[1].query)
-        assertEquals(mapOf("min_progress" to "70"), requests[2].query)
+        assertEquals(mapOf("min_progress" to "85"), requests[2].query)
         assertTrue(sync.currentProjection().isWatched("tt0468569", null, null))
     }
 
@@ -116,15 +116,15 @@ class WeTrakrScrobbleServiceTest {
     fun `the watched setting is used when there are no credits or they are out of range`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val harness = WeTrakrTestHarness()
-        val (sync, service) = setup(harness, dispatcher, watchedPercent = 75)
+        val (sync, service) = setup(harness, dispatcher, watchedPercent = 90)
         harness.reply(body = """{"action":"pause","progress":60}""")
 
         service.scrobble(sync.currentScope(), TrackingScrobbleAction.STOP, movie.copy(progressPercent = 60.0))
 
-        assertEquals(mapOf("min_progress" to "75"), harness.engine.requests.single().query)
-        assertEquals(75, weTrakrMinProgress(75, 30.0))
-        assertEquals(75, weTrakrMinProgress(75, null))
-        assertEquals(88, weTrakrMinProgress(75, 88.9))
+        assertEquals(mapOf("min_progress" to "90"), harness.engine.requests.single().query)
+        assertEquals(90, weTrakrMinProgress(90, 70.0))
+        assertEquals(90, weTrakrMinProgress(90, null))
+        assertEquals(88, weTrakrMinProgress(90, 88.9))
     }
 
     @Test

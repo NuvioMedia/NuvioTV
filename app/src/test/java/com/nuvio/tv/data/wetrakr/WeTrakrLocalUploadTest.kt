@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.wetrakr
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.SavedLibraryItem
 import com.nuvio.tv.domain.model.WatchProgress
@@ -131,6 +132,33 @@ class WeTrakrLocalUploadTest {
     }
 
     @Test
+    fun `library keeps the local status and leaves completed titles without history out`() {
+        val preview = weTrakrUploadPreview(
+            watched = listOf(
+                watched("tt0000040", "series", season = 1, episode = 1),
+                watched("tt0000041", "series", season = 1, episode = 1)
+            ),
+            library = listOf(
+                saved("tt0000040", "series", "Dropped after one", status = TrackingListStatus.DROPPED),
+                saved("tt0000041", "series", "Watching with history", status = TrackingListStatus.WATCHING),
+                saved("tt0000042", "series", "Watching", status = TrackingListStatus.WATCHING),
+                saved("tt0000043", "series", "On hold", status = TrackingListStatus.ON_HOLD),
+                saved("tt0000044", "movie", "Dropped movie", status = TrackingListStatus.DROPPED),
+                saved("tt0000045", "movie", "Completed movie", status = TrackingListStatus.COMPLETED),
+                saved("tt0000046", "movie", "Planned movie"),
+                saved("tmdb:55", "series", "Already planned", status = TrackingListStatus.DROPPED)
+            ),
+            snapshot = snapshot
+        )
+
+        assertEquals(
+            listOf("tt0000040 dropped", "tt0000042 watching", "tt0000043 hold", "tt0000044 dropped", "tt0000046 null"),
+            preview.library.changes.map { "${it.target.media.ids.contentId} ${it.status}" }
+        )
+        assertEquals(2, preview.library.alreadyOnWeTrakr)
+    }
+
+    @Test
     fun `request count follows the batch size of the selected kinds`() {
         val many = (1..WETRAKR_UPLOAD_BATCH_SIZE + 1).map { watched("tt1%06d".format(it), "movie") }
         val preview = weTrakrUploadPreview(many, listOf(saved("tt0000003", "movie", "New movie")), snapshot)
@@ -244,7 +272,13 @@ class WeTrakrLocalUploadTest {
         watchedAt: Long = 0L
     ) = WatchedItem(id, type, title, season, episode, watchedAt)
 
-    private fun saved(id: String, type: String, name: String, addedAt: Long = 0L) = SavedLibraryItem(
+    private fun saved(
+        id: String,
+        type: String,
+        name: String,
+        addedAt: Long = 0L,
+        status: TrackingListStatus? = null
+    ) = SavedLibraryItem(
         id = id,
         type = type,
         name = name,
@@ -256,6 +290,7 @@ class WeTrakrLocalUploadTest {
         imdbRating = null,
         genres = emptyList(),
         addonBaseUrl = null,
-        addedAt = addedAt
+        addedAt = addedAt,
+        status = status
     )
 }

@@ -2,6 +2,7 @@ package com.nuvio.tv.data.wetrakr
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,5 +134,34 @@ class WeTrakrLibrarySectionsTest {
         val waiting = weTrakrCurrentSection(snapshot, WeTrakrTarget(WeTrakrItemType.SHOW, show("tt1")))
         assertEquals("wetrakr:status:waiting", waiting?.key)
         assertTrue(waiting?.isMembershipDestination == false)
+    }
+
+    @Test
+    fun `the library badge covers every id and leaves dropped titles out`() {
+        val lookup = weTrakrMembershipLookup(
+            WeTrakrSyncSnapshot(
+                accountId = 1,
+                watchlist = listOf(WeTrakrWatchlistItem(WeTrakrItemType.MOVIE, weTrakrMovie("tt9"))),
+                statuses = listOf(
+                    WeTrakrStatusItem(
+                        WeTrakrItemType.SHOW, WeTrakrMedia(WeTrakrIds(imdb = "tt1", tmdb = 11)), WeTrakrListStatus.WATCHING
+                    ),
+                    WeTrakrStatusItem(WeTrakrItemType.SHOW, show("tt2"), WeTrakrListStatus.DROPPED)
+                )
+            )
+        )
+
+        assertTrue(lookup.contains("tt9", "movie"))
+        assertTrue(lookup.contains("tmdb:11", "series"))
+        assertFalse(lookup.contains("tt2", "series"))
+        assertFalse(lookup.contains("tt1", "movie"))
+        assertFalse(weTrakrMembershipLookup(null).contains("tt9", "movie"))
+    }
+
+    @Test
+    fun `only watched and waiting titles block the library button`() {
+        assertTrue(weTrakrHasWatchHistoryStatus(mapOf("wetrakr:status:watched" to true)))
+        assertTrue(weTrakrHasWatchHistoryStatus(mapOf("wetrakr:status:waiting" to true)))
+        assertFalse(weTrakrHasWatchHistoryStatus(mapOf("wetrakr:status:watching" to true, "wetrakr:status:watched" to false)))
     }
 }

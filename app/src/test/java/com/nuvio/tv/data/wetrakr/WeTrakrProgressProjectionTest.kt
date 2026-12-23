@@ -43,7 +43,7 @@ class WeTrakrProgressProjectionTest {
             listOf("tt2", "tt1"),
             WeTrakrProgressProjection(snapshot, watchedPercent = 95).progress.map { it.contentId }.sorted().reversed()
         )
-        assertEquals(50, weTrakrWatchedPercent(10))
+        assertEquals(80, weTrakrWatchedPercent(10))
         assertEquals(100, weTrakrWatchedPercent(150))
     }
 

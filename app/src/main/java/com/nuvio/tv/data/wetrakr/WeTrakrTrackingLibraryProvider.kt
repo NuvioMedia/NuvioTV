@@ -1,7 +1,11 @@
 package com.nuvio.tv.data.wetrakr
 
+import android.content.Context
+import com.nuvio.tv.R
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.LibraryMembershipLookup
 import com.nuvio.tv.core.tracking.TrackingLibraryProvider
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.domain.model.LibraryEntry
@@ -9,6 +13,7 @@ import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.ListMembershipChanges
 import com.nuvio.tv.domain.model.ListMembershipSnapshot
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -65,6 +70,7 @@ private fun weTrakrSection(status: WeTrakrListStatus): WeTrakrLibrarySection =
 
 @Singleton
 class WeTrakrTrackingLibraryProvider @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val api: WeTrakrApiClient,
     private val sync: WeTrakrSyncRepository,
     auth: WeTrakrAuthStore,
@@ -93,12 +99,17 @@ class WeTrakrTrackingLibraryProvider @Inject constructor(
         current?.let { weTrakrMembershipKeys(it, type) { ids -> itemId in ids.aliases() } }.orEmpty()
     }.distinctUntilChanged()
 
-    override fun toggledDefaultMembership(currentMembership: Map<String, Boolean>): Map<String, Boolean> =
-        currentMembership.mapValues { false }.toMutableMap().apply {
+    override fun observeMembershipLookup(): Flow<LibraryMembershipLookup> =
+        snapshot.map { current -> weTrakrMembershipLookup(current) }.loadOnStart()
+
+    override fun toggledDefaultMembership(currentMembership: Map<String, Boolean>): Map<String, Boolean> {
+        check(!weTrakrHasWatchHistoryStatus(currentMembership)) { context.getString(R.string.wetrakr_library_already_watched) }
+        return currentMembership.mapValues { false }.toMutableMap().apply {
             if (currentMembership.none { (key, selected) -> selected && weTrakrLibrarySection(key)?.isMembershipDestination == true }) {
                 this[WETRAKR_WATCHLIST_KEY] = true
             }
         }
+    }
 
     override suspend fun getMembershipSnapshot(item: LibraryEntryInput): ListMembershipSnapshot {
         sync.ensureLoaded()
@@ -165,10 +176,32 @@ class WeTrakrTrackingLibraryProvider @Inject constructor(
                 trackingProviderId = WeTrakrProgressProjection.PROVIDER_ID,
                 selectionGroup = WETRAKR_STATUS_SELECTION_GROUP.takeIf { section.key != WETRAKR_NEXT_EPISODES_KEY },
                 supportedContentTypes = section.supportedContentTypes,
-                isMembershipDestination = section.isMembershipDestination
+                isMembershipDestination = section.isMembershipDestination,
+                status = section.sharedStatus
             )
         }
     }
+}
+
+internal val WeTrakrLibrarySection.sharedStatus: TrackingListStatus?
+    get() = when {
+        key == WETRAKR_WATCHLIST_KEY -> TrackingListStatus.PLAN_TO_WATCH
+        status == WeTrakrListStatus.WATCHING -> TrackingListStatus.WATCHING
+        status == WeTrakrListStatus.HOLD -> TrackingListStatus.ON_HOLD
+        status == WeTrakrListStatus.DROPPED -> TrackingListStatus.DROPPED
+        else -> null
+    }
+
+internal fun weTrakrHasWatchHistoryStatus(membership: Map<String, Boolean>): Boolean =
+    membership[weTrakrSection(WeTrakrListStatus.WATCHED).key] == true ||
+        membership[weTrakrSection(WeTrakrListStatus.WAITING).key] == true
+
+internal fun weTrakrMembershipLookup(snapshot: WeTrakrSyncSnapshot?): LibraryMembershipLookup {
+    val saved = HashSet<Pair<WeTrakrItemType, String>>()
+    snapshot?.watchlist?.forEach { item -> item.media.ids.aliases().forEach { saved += item.type to it } }
+    snapshot?.statuses?.filter { it.status != WeTrakrListStatus.DROPPED }
+        ?.forEach { item -> item.media.ids.aliases().forEach { saved += item.type to it } }
+    return LibraryMembershipLookup { itemId, itemType -> (weTrakrLibraryType(itemType) to itemId) in saved }
 }
 
 internal fun weTrakrMembershipKeys(

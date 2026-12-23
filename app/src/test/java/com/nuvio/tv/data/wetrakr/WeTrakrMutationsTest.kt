@@ -153,6 +153,33 @@ class WeTrakrMutationsTest {
     }
 
     @Test
+    fun `marking several episodes skips watched ones unless they are being rewatched`() {
+        val target = episode.weTrakrTarget()!!
+        val changes = (2..4).map { WeTrakrTrackingChange(target.copy(episode = it), "2026-12-23T08:00:00Z") }
+        val snapshot = WeTrakrSyncSnapshot(
+            accountId = 1,
+            watched = listOf(target.watched("2026-01-01T08:00:00Z"), target.copy(episode = 3).watched("2026-01-01T08:00:00Z")),
+            playback = listOf(target.copy(episode = 3).playback(40f, "2026-12-01T08:00:00Z", null))
+        )
+
+        assertEquals(listOf(3, 4), weTrakrMissingChanges(changes, snapshot).map { it.target.episode })
+    }
+
+    @Test
+    fun `a change with its own status overrides the status of the request`() {
+        val show = WeTrakrTarget(WeTrakrItemType.SHOW, WeTrakrMedia(WeTrakrIds(tmdb = 1399)))
+        val movie = WeTrakrTarget(WeTrakrItemType.MOVIE, weTrakrMovie("tt0137523"))
+        val body = Json.parseToJsonElement(
+            weTrakrTrackingBody(
+                listOf(WeTrakrTrackingChange(show, null, status = "hold"), WeTrakrTrackingChange(movie, null)), "planning"
+            )
+        ).jsonObject
+
+        assertEquals("hold", body["shows"]!!.jsonArray.single().jsonObject["status"]!!.jsonPrimitive.content)
+        assertEquals("planning", body["movies"]!!.jsonArray.single().jsonObject["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `scrobble body sends every id with the episode numbers`() {
         val body = episode.weTrakrTarget()!!.scrobbleBody(42.519, "1.0").toString()
         val json = Json.parseToJsonElement(body).jsonObject

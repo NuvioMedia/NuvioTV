@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.wetrakr
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.core.tracking.extractTrackingYear
 import com.nuvio.tv.core.tracking.parseTrackingExternalIds
 import com.nuvio.tv.domain.model.SavedLibraryItem
@@ -103,15 +104,17 @@ internal fun weTrakrUploadPreview(
                     }
                 }
             ),
-        library = library.uploadGroup(
+        library = library.filterNot { it.isCompletedWithoutHistory(localTitles, remoteTitles) }.uploadGroup(
             kind = WeTrakrUploadKind.LIBRARY,
             target = { it.weTrakrTarget() },
-            trackedAt = { it.addedAt },
+            trackedAt = { it.listedAt() },
             title = { it.name.ifBlank { it.id } },
             groupKey = { it.id },
             notFound = notFound,
-            isRemote = { _, target ->
-                target.media.ids.aliases().any { titleKey(target.type, it).let { key -> key in remoteTitles || key in localTitles } }
+            status = { it.weTrakrListStatus() },
+            isRemote = { item, target ->
+                val keys = target.media.ids.aliases().map { titleKey(target.type, it) }
+                keys.any { it in remoteTitles } || (item.weTrakrListStatus() !in WETRAKR_SET_ASIDE_STATUSES && keys.any { it in localTitles })
             }
         )
     )
@@ -125,6 +128,7 @@ private inline fun <T> List<T>.uploadGroup(
     groupKey: (T) -> String,
     notFound: Set<String>,
     progress: (T) -> Double? = { null },
+    status: (T) -> String? = { null },
     isRemote: (T, WeTrakrTarget) -> Boolean
 ): WeTrakrUploadGroup {
     val seen = HashSet<String>()
@@ -148,7 +152,7 @@ private inline fun <T> List<T>.uploadGroup(
             continue
         }
         val at = trackedAt(item).takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() }
-        changes += WeTrakrTrackingChange(resolved, at, progress(item))
+        changes += WeTrakrTrackingChange(resolved, at, progress(item), status(item))
     }
     return WeTrakrUploadGroup(
         kind = kind,
@@ -210,6 +214,24 @@ private fun SavedLibraryItem.weTrakrTarget(): WeTrakrTarget? {
         WeTrakrMedia(ids, title = name.takeIf(String::isNotBlank), year = extractTrackingYear(releaseInfo), poster = poster)
     )
 }
+
+private val WETRAKR_SET_ASIDE_STATUSES = setOf(WeTrakrListStatus.HOLD.apiValue, WeTrakrListStatus.DROPPED.apiValue)
+
+private fun SavedLibraryItem.weTrakrListStatus(): String? = when (effectiveStatus) {
+    TrackingListStatus.WATCHING -> WeTrakrListStatus.WATCHING.apiValue.takeUnless { type.isMovieType() }
+    TrackingListStatus.ON_HOLD -> WeTrakrListStatus.HOLD.apiValue.takeUnless { type.isMovieType() }
+    TrackingListStatus.DROPPED -> WeTrakrListStatus.DROPPED.apiValue
+    TrackingListStatus.PLAN_TO_WATCH, TrackingListStatus.COMPLETED -> null
+}
+
+private fun SavedLibraryItem.isCompletedWithoutHistory(localTitles: Set<String>, remoteTitles: Set<String>): Boolean {
+    if (effectiveStatus != TrackingListStatus.COMPLETED) return false
+    val target = weTrakrTarget() ?: return false
+    return target.media.ids.aliases().map { titleKey(target.type, it) }.none { it in localTitles || it in remoteTitles }
+}
+
+private fun SavedLibraryItem.listedAt(): Long =
+    if (effectiveStatus == TrackingListStatus.PLAN_TO_WATCH) addedAt else statusUpdatedAt.takeIf { it > 0L } ?: addedAt
 
 private fun String.isMovieType(): Boolean = trim().lowercase() in setOf("movie", "film")
 

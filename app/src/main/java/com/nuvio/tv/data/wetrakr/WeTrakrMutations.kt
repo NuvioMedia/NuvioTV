@@ -94,7 +94,12 @@ internal fun WeTrakrIds.requestIds(): JsonObject = buildJsonObject {
     anidb?.let { put("anidb", it) }
 }
 
-internal data class WeTrakrTrackingChange(val target: WeTrakrTarget, val trackedAt: String?, val progress: Double? = null)
+internal data class WeTrakrTrackingChange(
+    val target: WeTrakrTarget,
+    val trackedAt: String?,
+    val progress: Double? = null,
+    val status: String? = null
+)
 
 internal fun weTrakrTrackingBody(
     changes: List<WeTrakrTrackingChange>,
@@ -119,7 +124,7 @@ internal fun weTrakrTrackingBody(
     if (movies.isNotEmpty()) put("movies", JsonArray(movies.map { change ->
         buildJsonObject {
             put("ids", change.target.media.ids.requestIds())
-            if (!paused) put("status", status)
+            if (!paused) put("status", change.status ?: status)
             putState(change)
         }
     }))
@@ -128,7 +133,7 @@ internal fun weTrakrTrackingBody(
         val whole = group.filter { it.target.type == WeTrakrItemType.SHOW }.map { change ->
             buildJsonObject {
                 put("ids", ids)
-                put("status", status)
+                put("status", change.status ?: status)
                 change.trackedAt?.let { put("tracked_at", it) }
             }
         }

@@ -120,7 +120,9 @@ class WeTrakrLocalUploader(
             val types = batch.kind.resultTypes()
             val already = (errored.alreadyWatched + weTrakrExistingCount(response.body, types)).coerceAtMost(size - notFound)
             val failed = errored.other.coerceAtMost(size - notFound - already)
-            val added = (weTrakrAddedCount(response.body, types) ?: (size - notFound - already - failed))
+            val reported = weTrakrAddedCount(response.body, types)
+                .takeUnless { batch.changes.any { it.status == WeTrakrListStatus.HOLD.apiValue } }
+            val added = (reported ?: (size - notFound - already - failed))
                 .coerceIn(0, size - notFound - already - failed)
             update(scope) {
                 it.copy(
@@ -179,5 +181,5 @@ private fun WeTrakrUploadKind.resultTypes(): Set<String> = when (this) {
 private fun WeTrakrUploadKind.buckets(): Set<WeTrakrSyncBucket> = when (this) {
     WeTrakrUploadKind.WATCHED -> setOf(WeTrakrSyncBucket.WATCHED_MOVIES, WeTrakrSyncBucket.WATCHED_EPISODES)
     WeTrakrUploadKind.PROGRESS -> setOf(WeTrakrSyncBucket.PLAYBACK)
-    WeTrakrUploadKind.LIBRARY -> setOf(WeTrakrSyncBucket.WATCHLIST)
+    WeTrakrUploadKind.LIBRARY -> setOf(WeTrakrSyncBucket.WATCHLIST, WeTrakrSyncBucket.STATUSES)
 }
