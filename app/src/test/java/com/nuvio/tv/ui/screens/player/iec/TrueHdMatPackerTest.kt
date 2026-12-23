@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrueHdMatPackerTest {
-
     @Test
     fun twentyFourAccessUnits_emitOneMatFrame() {
         val packer = TrueHdMatPacker()
@@ -40,6 +39,41 @@ class TrueHdMatPackerTest {
         for (i in TrueHdMatPacker.MAT_END_CODE.indices) {
             assertEquals(TrueHdMatPacker.MAT_END_CODE[i], frame[endAt + i])
         }
+    }
+
+    @Test
+    fun startAndMiddleCodesUseSpaceInsideEachTimingInterval() {
+        val packer = TrueHdMatPacker()
+        val units = List(48) { i -> trueHdAu(frameTime = i * 40, major = i % 16 == 0) }
+        units.forEach { packer.packAccessUnit(it) }
+        packer.finish()
+        // Two 48 kHz MAT frames. The eight IEC bytes are outside the first slot.
+        repeat(2) { n ->
+            val frame = packer.pollFrame()!!
+            val expected = TrueHdMatPacker.paddingOnlyFrame()
+            for (i in 0 until 24) {
+                val start = if (i == 0) 28 else 8 + 2560 * i
+                units[n * 24 + i].copyInto(expected, start)
+            }
+            assertTrue("MAT interval layout in frame $n", expected.contentEquals(frame))
+        }
+        assertTrue(!packer.hasFrame())
+    }
+
+    @Test
+    fun finishPadsLastFrameOnceAndPreservesItsAccessUnits() {
+        val packer = TrueHdMatPacker()
+        val first = trueHdAu(frameTime = 0, major = true)
+        packer.packAccessUnit(first)
+        packer.finish()
+        packer.finish()
+        val expected = TrueHdMatPacker.paddingOnlyFrame()
+        first.copyInto(expected, 28)
+        assertTrue(expected.contentEquals(packer.pollFrame()))
+        assertTrue(!packer.hasFrame())
+        packer.reset()
+        packer.finish()
+        assertTrue(!packer.hasFrame())
     }
 
     @Test

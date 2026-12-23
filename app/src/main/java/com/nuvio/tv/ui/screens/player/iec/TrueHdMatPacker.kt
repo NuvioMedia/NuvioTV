@@ -4,14 +4,29 @@ import java.util.ArrayDeque
 
 internal class TrueHdMatPacker {
 
-    private val outputQueue = ArrayDeque<ByteArray>()
+    // Retain the AU boundaries across queueing, IEC byte swapping and replay.
+    class Packet(val bytes: ByteArray, private val firstMajorOffset: Int?, val continuation: ByteArray?) {
+        /** Keep the MAT markers and mute only the payload preceding the first decodable AU. */
+        fun copyFromFirstMajor(dst: ByteArray): Boolean {
+            bytes.copyInto(dst)
+            val end = firstMajorOffset ?: MAT_BUFFER_LIMIT
+            dst.fill(0, BURST_HEADER_SIZE + MAT_START_CODE.size, minOf(end, MAT_POS_MIDDLE))
+            val secondStart = MAT_POS_MIDDLE + MAT_MIDDLE_CODE.size
+            if (end > secondStart) dst.fill(0, secondStart, end)
+            return firstMajorOffset != null
+        }
+    }
+
+    private val outputQueue = ArrayDeque<Packet>()
+    private var firstMajorOffset: Int? = null
     private val framePool = ArrayDeque<ByteArray>()
     private var buffer = EMPTY_FRAME
     private var bufferCount = 0
     private val state = MatState()
 
     fun reset(leadingPaddingBytes: Int = 0) {
-        while (outputQueue.isNotEmpty()) recycleFrame(outputQueue.poll())
+        while (outputQueue.isNotEmpty()) recycleFrame(outputQueue.removeFirst().bytes)
+        firstMajorOffset = null
         recycleFrame(buffer)
         buffer = EMPTY_FRAME
         bufferCount = 0
@@ -84,7 +99,8 @@ internal class TrueHdMatPacker {
             writeHeader()
             if (!state.init) {
                 state.init = true
-                state.matFramesize = 0
+                // The start code consumes part of the first AU interval. The IEC header does not.
+                state.matFramesize = MAT_START_CODE.size
             }
         }
 
@@ -96,12 +112,16 @@ internal class TrueHdMatPacker {
             }
         }
 
-        var remaining = fillDataBuffer(data, offset, length, Type.DATA)
+        if (isMajorSync && firstMajorOffset == null) {
+            firstMajorOffset = if (bufferCount == MAT_POS_MIDDLE) bufferCount + MAT_MIDDLE_CODE.size else bufferCount
+        }
+        val remaining = fillDataBuffer(data, offset, length, Type.DATA)
         if (remaining > 0 || bufferCount == MAT_BUFFER_SIZE) {
-            flushPacket()
+            // If playback is interrupted, the next packet may never reach the receiver.
+            flushPacket(if (remaining > 0) data.copyOfRange(offset + length - remaining, offset + length) else null)
             if (remaining > 0) {
                 writeHeader()
-                remaining = fillDataBuffer(data, offset + length - remaining, remaining, Type.DATA)
+                fillDataBuffer(data, offset + length - remaining, remaining, Type.DATA)
             }
         }
 
@@ -123,7 +143,16 @@ internal class TrueHdMatPacker {
 
     fun isAtmos(): Boolean = state.isAtmos
 
-    fun pollFrame(): ByteArray? = outputQueue.poll()
+    fun pollPacket(): Packet? = outputQueue.poll()
+
+    fun pollFrame(): ByteArray? = pollPacket()?.bytes
+
+    /** At EOS there is no next AU to trigger padding and emission of the last packet. */
+    fun finish() {
+        if (bufferCount == 0) return
+        fillDataBuffer(null, 0, MAT_BUFFER_SIZE - bufferCount, Type.PADDING)
+        flushPacket()
+    }
 
     fun hasFrame(): Boolean = outputQueue.isNotEmpty()
 
@@ -203,9 +232,10 @@ internal class TrueHdMatPacker {
         return 0
     }
 
-    private fun flushPacket() {
+    private fun flushPacket(continuation: ByteArray? = null) {
         if (bufferCount == 0) return
-        outputQueue.add(buffer)
+        outputQueue.add(Packet(buffer, firstMajorOffset, continuation))
+        firstMajorOffset = null
         buffer = EMPTY_FRAME
         bufferCount = 0
     }
@@ -286,53 +316,6 @@ internal class TrueHdMatPacker {
             System.arraycopy(MAT_MIDDLE_CODE, 0, frame, MAT_POS_MIDDLE, MAT_MIDDLE_CODE.size)
             System.arraycopy(MAT_END_CODE, 0, frame, MAT_BUFFER_LIMIT, MAT_END_CODE.size)
             return frame
-        }
-
-        /**
-         * Copies [src] into [dst] and replaces every MAT payload byte ahead of the first TrueHD
-         * Major Sync access unit with zero padding, leaving the IEC burst header and MAT
-         * start/middle/end codes untouched. Prevents orphan split-AU tails or pre-Major-Sync
-         * minor AUs from hitting the AVR decoder when content resumes after silence or replay.
-         *
-         * Returns `true` if a Major Sync AU was found in [src], or `false` if the entire payload
-         * was zeroed and sanitization should continue on the following frame.
-         */
-        fun sanitizeUntilMajorSync(src: ByteArray, dst: ByteArray, iecSwapped: Boolean): Boolean {
-            require(src.size == MAT_BUFFER_SIZE && dst.size == MAT_BUFFER_SIZE)
-            System.arraycopy(src, 0, dst, 0, MAT_BUFFER_SIZE)
-            val firstStart = BURST_HEADER_SIZE + MAT_START_CODE.size
-            val halfLen = MAT_POS_MIDDLE - firstStart
-            val secondStart = MAT_POS_MIDDLE + MAT_MIDDLE_CODE.size
-            val logicalLen = halfLen + (MAT_BUFFER_LIMIT - secondStart)
-
-            fun phys(logical: Int): Int {
-                val base = if (logical < halfLen) firstStart + logical else secondStart + (logical - halfLen)
-                return if (iecSwapped) base xor 1 else base
-            }
-
-            fun u8(logical: Int): Int = src[phys(logical)].toInt() and 0xFF
-
-            var majorAt = -1
-            for (pos in 0..logicalLen - 8 step 2) {
-                if (u8(pos + 4) == 0xF8 &&
-                    u8(pos + 5) == 0x72 &&
-                    u8(pos + 6) == 0x6F &&
-                    (u8(pos + 7) and 0xFE) == 0xBA
-                ) {
-                    val word = (u8(pos) shl 8) or u8(pos + 1)
-                    val auSize = (word and 0x0FFF) * 2
-                    if (auSize >= 10) {
-                        majorAt = pos
-                        break
-                    }
-                }
-            }
-
-            val zeroEnd = if (majorAt >= 0) majorAt else logicalLen
-            for (i in 0 until zeroEnd) {
-                dst[phys(i)] = 0
-            }
-            return majorAt >= 0
         }
 
         fun trueHdAccessUnitSize(data: ByteArray, offset: Int): Int {

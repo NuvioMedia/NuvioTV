@@ -333,6 +333,21 @@ class IecAudioTimestampClockTest {
     }
 
     @Test
+    fun firstHeadMovementAfterSeek_onlyCountsThePlayedPartOfThePoll() {
+        val clock = ClockRig()
+        repeat(4) {
+            assertEquals(ANCHOR, clock.pos(head = 0L))
+            clock.advanceUs(10_000L)
+        }
+        // Only the last 2 ms of this poll advanced beyond the seek anchor.
+        for (i in 0..10) {
+            val head = 384L + i * 1920L
+            assertEquals(ANCHOR + us(head), clock.pos(head = head))
+            clock.advanceUs(10_000L)
+        }
+    }
+
+    @Test
     fun smallHeadJitter_isSmoothedOnceTheClockIsMoving() {
         val clock = ClockRig()
         val first = clock.pos(head = 192_000L, written = 384_000L)
@@ -515,6 +530,33 @@ class IecAudioTimestampClockTest {
     }
 
     @Test
+    fun fallbackHeadIsTimedBeforeTheLatencyQuery() {
+        val track = ScriptedIecAudioTrack()
+        var now = 1_000_000_000L
+        val sink = IecPassthroughAudioSink(
+            sink = SilentSink(),
+            trackFactory = ReadyFactory(track),
+            nanoTime = { now },
+            keepAliveEnabled = false
+        )
+        try {
+            sink.configure(trueHdFormat(), 0, null)
+            sink.play()
+            feedTrueHd(sink, accessUnits = 480)
+            // The head moves exactly 10 ms per poll. A slow platform call after
+            // reading the head must not be mistaken for a 4 ms playback jump.
+            for ((i, delayMs) in listOf(0L, 4L, 0L).withIndex()) {
+                now = 1_000_000_000L + i * 10_000_000L
+                track.head = (i + 1L) * 1920L
+                track.onLatencyQuery = { now += delayMs * 1_000_000L }
+                assertEquals(us(track.head), sink.getCurrentPositionUs(false))
+            }
+        } finally {
+            sink.release()
+        }
+    }
+
+    @Test
     fun sink_advancingTimestampSurvivesAHeadStall() {
         val track = ScriptedIecAudioTrack()
         val now = longArrayOf(1_000_000_000L)
@@ -686,6 +728,7 @@ class IecAudioTimestampClockTest {
         var head: Long = 0L
         var timestamp: IecAudioTimestampSample? = null
         var latency: Long = 0L
+        var onLatencyQuery: (() -> Unit)? = null
         var held: Boolean = false
 
         override fun write(data: ByteArray, offset: Int, size: Int): Int {
@@ -701,7 +744,10 @@ class IecAudioTimestampClockTest {
         override fun setVolume(volume: Float) = Unit
         override fun underrunCount(): Int = 0
         override fun isPlayHeld(): Boolean = held
-        override fun outputLatencyUs(): Long = latency
+        override fun outputLatencyUs(): Long {
+            onLatencyQuery?.invoke()
+            return latency
+        }
         override fun timestamp(): IecAudioTimestampSample? = timestamp
     }
 

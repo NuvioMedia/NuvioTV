@@ -207,21 +207,26 @@ class TrueHdSilenceTest {
     }
 
     @Test
-    fun sanitizeUntilMajorSync_zeroesLeadingSplitTailAndMinorAusForMatAndIecBurst() {
+    fun copyFromFirstMajor_zeroesLeadingSplitTailAndMinorAusForMatAndIecBurst() {
         val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
         val middlePos = 30708 + TrueHdMatPacker.BURST_HEADER_SIZE
         val endPos = TrueHdMatPacker.MAT_BUFFER_SIZE - TrueHdMatPacker.MAT_END_CODE.size
         val majorOffset = dataStart + 2560
 
-        val raw = TrueHdMatPacker.paddingOnlyFrame()
-        for (i in dataStart until dataStart + 200) raw[i] = 0x5A
-        for (i in dataStart + 500 until dataStart + 540) raw[i] = 0x3C
         val majorAu = TrueHdSilence.profileFor(48_000, 8).majorTemplate
-        System.arraycopy(majorAu, 0, raw, majorOffset, majorAu.size)
+        val packer = TrueHdMatPacker()
+        packer.reset(leadingPaddingBytes = majorOffset)
+        packer.packAccessUnit(majorAu)
+        packer.finish()
+        val packet = packer.pollPacket()!!
+        val raw = packet.bytes
+        // A sync-like sequence inside a split tail must not override the actual AU boundary.
+        majorAu.copyInto(raw, dataStart)
+        for (i in dataStart + 500 until dataStart + 540) raw[i] = 0x3C
         raw[majorOffset + 2560] = 0x77
 
         val sanitizedMat = ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE)
-        assertTrue(TrueHdMatPacker.sanitizeUntilMajorSync(raw, sanitizedMat, iecSwapped = false))
+        assertTrue(packet.copyFromFirstMajor(sanitizedMat))
         assertArrayEquals(
             TrueHdMatPacker.MAT_START_CODE,
             sanitizedMat.copyOfRange(TrueHdMatPacker.BURST_HEADER_SIZE, dataStart)
@@ -230,9 +235,9 @@ class TrueHdSilenceTest {
         assertArrayEquals(majorAu, sanitizedMat.copyOfRange(majorOffset, majorOffset + majorAu.size))
         assertEquals(0x77.toByte(), sanitizedMat[majorOffset + 2560])
 
-        val iec = Iec61937Packer.packTrueHd(raw)
+        val iec = Iec61937Packer.packTrueHdInPlace(raw)
         val sanitizedIec = ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE)
-        assertTrue(TrueHdMatPacker.sanitizeUntilMajorSync(iec, sanitizedIec, iecSwapped = true))
+        assertTrue(packet.copyFromFirstMajor(sanitizedIec))
         assertArrayEquals(iec.copyOfRange(0, dataStart), sanitizedIec.copyOfRange(0, dataStart))
         assertArrayEquals(
             iec.copyOfRange(middlePos, middlePos + TrueHdMatPacker.MAT_MIDDLE_CODE.size),
@@ -250,20 +255,22 @@ class TrueHdSilenceTest {
     }
 
     @Test
-    fun sanitizeUntilMajorSync_handlesMajorSyncStraddlingMiddleCodeAndNoMajorSyncFrame() {
+    fun copyFromFirstMajor_handlesMajorSyncStraddlingMiddleCodeAndNoMajorSyncFrame() {
         val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
         val middlePos = 30708 + TrueHdMatPacker.BURST_HEADER_SIZE
         val secondStart = middlePos + TrueHdMatPacker.MAT_MIDDLE_CODE.size
         val endPos = TrueHdMatPacker.MAT_BUFFER_SIZE - TrueHdMatPacker.MAT_END_CODE.size
 
-        val straddle = TrueHdMatPacker.paddingOnlyFrame()
-        straddle[dataStart] = 0x55
+        val packer = TrueHdMatPacker()
+        packer.reset(leadingPaddingBytes = middlePos - 4)
         val majorAu = TrueHdSilence.profileFor(48_000, 8).majorTemplate
-        System.arraycopy(majorAu, 0, straddle, middlePos - 4, 4)
-        System.arraycopy(majorAu, 4, straddle, secondStart, majorAu.size - 4)
+        packer.packAccessUnit(majorAu)
+        packer.finish()
+        val straddle = packer.pollPacket()!!
+        straddle.bytes[dataStart] = 0x55
 
         val outStraddle = ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE)
-        assertTrue(TrueHdMatPacker.sanitizeUntilMajorSync(straddle, outStraddle, iecSwapped = false))
+        assertTrue(straddle.copyFromFirstMajor(outStraddle))
         assertTrue(outStraddle.copyOfRange(dataStart, middlePos - 4).all { it == 0.toByte() })
         assertArrayEquals(majorAu.copyOfRange(0, 4), outStraddle.copyOfRange(middlePos - 4, middlePos))
         assertArrayEquals(
@@ -275,11 +282,13 @@ class TrueHdSilenceTest {
             outStraddle.copyOfRange(secondStart, secondStart + majorAu.size - 4)
         )
 
-        val noMajor = TrueHdMatPacker.paddingOnlyFrame()
-        noMajor[dataStart] = 0x42
-        noMajor[secondStart + 100] = 0x24
+        packer.reset()
+        repeat(48) { packer.packAccessUnit(TrueHdMatPackerTest.trueHdAu(it * 40, major = it == 0)) }
+        packer.finish()
+        packer.pollPacket()
+        val noMajor = packer.pollPacket()!!
         val outNoMajor = ByteArray(TrueHdMatPacker.MAT_BUFFER_SIZE)
-        assertFalse(TrueHdMatPacker.sanitizeUntilMajorSync(noMajor, outNoMajor, iecSwapped = false))
+        assertFalse(noMajor.copyFromFirstMajor(outNoMajor))
         assertArrayEquals(TrueHdMatPacker.paddingOnlyFrame(), outNoMajor)
         assertArrayEquals(
             TrueHdMatPacker.MAT_END_CODE,

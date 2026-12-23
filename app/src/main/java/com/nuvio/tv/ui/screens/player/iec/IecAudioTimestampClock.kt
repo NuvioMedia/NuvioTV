@@ -49,7 +49,8 @@ internal class IecAudioTimestampClock(
         playHeld: Boolean,
         timestamp: IecAudioTimestampSample?,
         playbackSpeed: Float = 1f,
-        playing: Boolean = true
+        playing: Boolean = true,
+        headSampleNanos: Long = C.TIME_UNSET
     ): Long {
         if (playHeld || writtenFrames <= 0L || startPtsUs == C.TIME_UNSET) {
             return AudioSink.CURRENT_POSITION_NOT_SET
@@ -77,7 +78,14 @@ internal class IecAudioTimestampClock(
         } else {
             (positionUs - latencyUs.coerceAtLeast(0L)).coerceAtLeast(0L)
         }
-        return startPtsUs + smooth(systemTimeUs, presentedUs, speed, playing)
+        // An advancing timestamp was extrapolated to now. A raw playback head
+        // still describes the instant it was read, before latency/timestamp I/O.
+        val positionTimeUs = if (fromTimestamp || headSampleNanos == C.TIME_UNSET) {
+            systemTimeUs
+        } else {
+            headSampleNanos / 1000L
+        }
+        return startPtsUs + smooth(positionTimeUs, presentedUs, speed, playing)
     }
 
     private fun resetPoller() {
@@ -244,7 +252,10 @@ internal class IecAudioTimestampClock(
         val expectedUs = lastPositionUs + expectedDiffUs
         val driftUs = abs(expectedUs - positionUs)
         var smoothed = positionUs
-        if (positionDiffUs != 0L && driftUs < MAX_POSITION_DRIFT_FOR_SMOOTHING_US) {
+        // At startup and after seek the head may have spent part of the poll
+        // waiting at the anchor. Do not count that wait as played content.
+        val leavingAnchor = lastPositionUs == 0L && positionUs < expectedUs
+        if (!leavingAnchor && positionDiffUs != 0L && driftUs < MAX_POSITION_DRIFT_FOR_SMOOTHING_US) {
             val maxAllowedUs = expectedDiffUs * MAX_POSITION_SMOOTHING_SPEED_CHANGE_PERCENT / 100L
             smoothed = positionUs.coerceIn(expectedUs - maxAllowedUs, expectedUs + maxAllowedUs)
         }

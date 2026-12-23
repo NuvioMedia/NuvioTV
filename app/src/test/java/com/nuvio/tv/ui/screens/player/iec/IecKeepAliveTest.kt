@@ -897,6 +897,85 @@ class IecKeepAliveTest {
     }
 
     @Test
+    fun endOfStreamSendsTheLastCompleteUnitOnlyOnceAndDropsTheTruncatedNextUnit() {
+        val track = HeadTrack()
+        val sink = sink(track)
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        val unit = TrueHdMatPackerTest.trueHdAu(0, major = true)
+        val input = unit + unit.copyOf(5)
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(input), 0L, 1))
+        assertEquals(0, track.written)
+        sink.playToEndOfStream()
+        sink.playToEndOfStream()
+        val expected = TrueHdMatPacker.paddingOnlyFrame()
+        unit.copyInto(expected, 28)
+        assertTrue(Iec61937Packer.packTrueHdInPlace(expected).contentEquals(track.contents.single()))
+        track.playOut()
+        assertTrue(sink.isEnded())
+        sink.release()
+    }
+
+    @Test
+    fun pauseCompletesSplitTrueHdUnitBeforeSilenceOnBothCarriers() {
+        for (payload in listOf(HbrPayload.IEC_BURST, HbrPayload.MAT)) {
+            val track = HeadTrack(payload = payload)
+            val sink = IecPassthroughAudioSink(
+                sink = RecordingSink(),
+                trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+                keepAliveThreadEnabled = false
+            )
+            sink.configure(trueHdFormat(), 0, null)
+            sink.play()
+            feed(sink, 0 until 23, ptsStartUs = 0)
+            // At 58,888 only 2,528 payload bytes fit before the MAT end code.
+            val au = TrueHdMatPackerTest.trueHdAu(23 * 40, major = false, size = 3000)
+            for (i in 8 until au.size) au[i] = (i + 1).toByte()
+            assertTrue(sink.handleBuffer(ByteBuffer.wrap(au), 23 * AU_US, 1))
+            assertEquals(1, track.contents.size)
+            track.playOut()
+            val held = sink.getCurrentPositionUs(false)
+            sink.pause()
+            sink.keepAliveTick()
+            val completion = TrueHdMatPacker.paddingOnlyFrame()
+            au.copyInto(completion, 28, 2528)
+            if (payload == HbrPayload.IEC_BURST) Iec61937Packer.packTrueHdInPlace(completion)
+            assertTrue("$payload lost split AU", completion.contentEquals(track.contents[1]))
+            assertTrue(track.contents.count { it.contentEquals(completion) } == 1)
+            track.playOut()
+            assertEquals(held, sink.getCurrentPositionUs(false))
+            sink.release()
+        }
+    }
+
+    @Test
+    fun seekCompletesSplitUnitBeforeTheFirstNewPacketWithoutAHeartbeat() {
+        val track = HeadTrack(payload = HbrPayload.MAT)
+        val sink = IecPassthroughAudioSink(
+            sink = RecordingSink(),
+            trackFactory = IecAudioTrackFactory { _, _, _, _ -> track },
+            keepAliveThreadEnabled = false
+        )
+        sink.configure(trueHdFormat(), 0, null)
+        sink.play()
+        feed(sink, 0 until 23, ptsStartUs = 0)
+        val split = TrueHdMatPackerTest.trueHdAu(23 * 40, major = false, size = 3000)
+        split.fill(0x5A, 8)
+        assertTrue(sink.handleBuffer(ByteBuffer.wrap(split), 23 * AU_US, 1))
+        assertEquals(1, track.contents.size)
+        track.playOut()
+
+        sink.flush()
+        feed(sink, 120 until 145, ptsStartUs = 100_000L)
+        assertEquals(3, track.contents.size)
+        val completion = TrueHdMatPacker.paddingOnlyFrame()
+        split.copyInto(completion, 28, 2528)
+        assertTrue(completion.contentEquals(track.contents[1]))
+        assertTrue(TrueHdMatPacker.isMajorSync(track.contents[2], 28))
+        sink.release()
+    }
+
+    @Test
     fun trueHdSilence_resumeSanitizesReplayedFrameUpToMajorSync() {
         val writtenFrames = mutableListOf<ByteArray>()
         val track = object : IecAudioTrack {
@@ -930,7 +1009,7 @@ class IecKeepAliveTest {
 
         // Major sync every 16 AUs (0, 16, 32, 48, ...):
         // Frame 0 = AUs 0..23, Frame 1 = AUs 24..47 -> Frame 1 starts with minor AUs 24..31,
-        // and its first Major Sync is AU 32 (offset = 28 + 8*2560 = 20508)!
+        // and its first Major Sync is AU 32 at offset 8 + 8*2560 = 20488.
         for (i in 0 until 72) {
             val au = TrueHdMatPackerTest.trueHdAu(frameTime = (i * 40) and 0xFFFF, major = i % 16 == 0)
             assertTrue(sink.handleBuffer(ByteBuffer.wrap(au), i * AU_US, 1))
@@ -950,7 +1029,7 @@ class IecKeepAliveTest {
         assertTrue("replayed frame written on resume", writtenFrames.size > beforeResume)
         val resumedFrame = writtenFrames[beforeResume]
         val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
-        val majorAt = dataStart + 8 * 2560
+        val majorAt = TrueHdMatPacker.BURST_HEADER_SIZE + 8 * 2560
         assertTrue(
             "leading pre-Major-Sync minor AUs on resume must be zeroed",
             resumedFrame.copyOfRange(dataStart, majorAt).all { it == 0.toByte() }
@@ -1143,7 +1222,7 @@ class IecKeepAliveTest {
         assertTrue(iecFrames.size > beforeResume)
         val resumedIec = iecFrames[beforeResume]
         val dataStart = TrueHdMatPacker.BURST_HEADER_SIZE + TrueHdMatPacker.MAT_START_CODE.size
-        val majorAt = dataStart + 8 * 2560
+        val majorAt = TrueHdMatPacker.BURST_HEADER_SIZE + 8 * 2560
         assertTrue(
             "leading minor AUs after Atmos pause burst must be zeroed",
             resumedIec.copyOfRange(dataStart, majorAt).all { it == 0.toByte() }
@@ -1730,11 +1809,11 @@ class IecKeepAliveTest {
 
     /** A track whose playback head only moves when the test says so. */
     private class HeadTrack(
-        private val fillerSignature: ByteArray = Iec61937Packer.packTrueHdInPlace(TrueHdMatPacker.paddingOnlyFrame())
+        private val fillerSignature: ByteArray = Iec61937Packer.packTrueHdInPlace(TrueHdMatPacker.paddingOnlyFrame()),
+        override val payload: HbrPayload = HbrPayload.IEC_BURST
     ) : IecAudioTrack {
         override val sampleRate: Int = 192_000
         override val frameSizeBytes: Int = 16
-        override val payload: HbrPayload = HbrPayload.IEC_BURST
         override val bufferSizeBytes: Int = 4 * 1024 * 1024
         var written: Int = 0
         var playHead: Int = 0
