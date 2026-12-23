@@ -82,6 +82,22 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `nuvio library paused and dropped series are left out`() {
+        val targets = calendarTargets(
+            library = listOf(
+                libraryEntry("tt-hold", listedAt = 40, status = "local:status:hold"),
+                libraryEntry("tt-dropped", listedAt = 30, status = "local:status:dropped"),
+                libraryEntry("tt-watching", listedAt = 20, status = "local:status:watching"),
+                libraryEntry("tt-plan", listedAt = 10, status = "local:status:plantowatch")
+            ),
+            progress = listOf(progress("tt-dropped", lastWatched = now - day)),
+            nowMs = now
+        )
+
+        assertEquals(listOf("tt-watching", "tt-plan"), targets.map { it.contentId })
+    }
+
+    @Test
     fun `completed simkl series come after the watch history`() {
         val targets = calendarTargets(
             library = listOf(
@@ -165,6 +181,44 @@ class CalendarTargetsTest {
         )
 
         assertEquals(listOf("kitsu:7"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `seasons sharing an ambiguous id stay separate targets`() {
+        val targets = calendarTargets(
+            library = listOf(libraryEntry("tmdb:1", listedAt = 20), libraryEntry("tmdb:2", listedAt = 10)),
+            progress = emptyList(),
+            nowMs = now,
+            siblings = mapOf(
+                "tt-anthology" to setOf("__ambiguous__"),
+                "tmdb:1" to setOf("tt-anthology", "trakt:1"),
+                "tmdb:2" to setOf("tt-anthology", "trakt:2")
+            )
+        )
+
+        assertEquals(listOf("tmdb:1", "tmdb:2"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun `valid sibling ids skip the ambiguous marker and ambiguous siblings`() {
+        val siblings = mapOf(
+            "tt-anthology" to setOf("__ambiguous__"),
+            "tmdb:1" to setOf("tt-anthology", "trakt:1")
+        )
+
+        assertEquals(setOf("tt-anthology"), siblings.validSiblingIds("tt-anthology"))
+        assertEquals(setOf("tmdb:1", "trakt:1"), siblings.validSiblingIds("tmdb:1"))
+        assertEquals(setOf("tt-other"), siblings.validSiblingIds("tt-other"))
+    }
+
+    @Test
+    fun `the series id is read from known video id namespaces`() {
+        assertEquals("tt7441658", videoSeriesId("tt7441658:1:2"))
+        assertEquals("kitsu:13209", videoSeriesId("kitsu:13209:42"))
+        assertEquals("mal:63292", videoSeriesId("mal:63292:1"))
+        assertEquals(null, videoSeriesId("tt7441658"))
+        assertEquals(null, videoSeriesId("custom:abc:1"))
+        assertEquals(null, videoSeriesId("kitsu::1"))
     }
 
     @Test

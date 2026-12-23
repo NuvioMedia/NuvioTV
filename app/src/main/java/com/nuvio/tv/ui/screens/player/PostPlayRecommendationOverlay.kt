@@ -321,7 +321,7 @@ fun PostPlayRecommendationOverlay(
                     val showTrailerButton = shouldShowPostPlayTrailerAction(
                         recommendation = recommendation,
                         isTrailerPlaying = state.isTrailerPlaying,
-                        inAppTrailerPlaybackEnabled = AppFeaturePolicy.inAppTrailerPlaybackEnabled
+                        inAppTrailerPlaybackEnabled = AppFeaturePolicy.youTubeTrailerPlaybackEnabled
                     )
                     val showNavigationButtons = state.recommendationCount > 1
                     val actionButtonCount = if (showTrailerButton) 2 else 1
@@ -532,11 +532,14 @@ private fun PostPlayRecommendationSummary(
             var logoLoadFailed by remember(displayedRecommendation.logo) { mutableStateOf(false) }
             val showLogo = !displayedRecommendation.logo.isNullOrBlank() && !logoLoadFailed
             if (showLogo) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val logoRequest = remember(context, displayedRecommendation.logo) {
+                    ImageRequest.Builder(context)
                         .data(displayedRecommendation.logo)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = logoRequest,
                     contentDescription = displayedRecommendation.title,
                     onError = { logoLoadFailed = true },
                     contentScale = ContentScale.Fit,

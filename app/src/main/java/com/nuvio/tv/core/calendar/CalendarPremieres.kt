@@ -8,7 +8,7 @@ import com.nuvio.tv.domain.model.LibraryEntry
 
 private const val PREMIERE_DAY_MS = 24 * 3_600_000L
 internal const val PREMIERE_LEAD_MS = 7 * PREMIERE_DAY_MS
-internal const val PREMIERE_WINDOW_MS = 60 * PREMIERE_DAY_MS
+internal const val PREMIERE_WINDOW_MS = 7 * PREMIERE_DAY_MS
 internal const val CALENDAR_MAX_PREMIERE_CANDIDATES = 50
 
 private val YEAR_PATTERN = Regex("\\d{4}")
@@ -16,6 +16,7 @@ private val YEAR_PATTERN = Regex("\\d{4}")
 internal fun calendarPremiereCandidates(
     library: List<LibraryEntry>,
     progressContentIds: Set<String>,
+    progressSeriesIds: Set<String>,
     watchedEpisodes: Map<String, Set<Pair<Int, Int>>>,
     siblings: Map<String, Set<String>>,
     isDropped: (String) -> Boolean,
@@ -30,8 +31,9 @@ internal fun calendarPremiereCandidates(
     }
     .filter { entry -> releaseStartYear(entry.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
     .filterNot { entry ->
-        val ids = siblings[entry.id].orEmpty() + entry.id
-        ids.any { id -> id in progressContentIds || watchedEpisodes[id].orEmpty().isNotEmpty() }
+        entry.id in progressSeriesIds || siblings.validSiblingIds(entry.id).any { id ->
+            id in progressContentIds || watchedEpisodes[id].orEmpty().isNotEmpty()
+        }
     }
     .filterNot { entry -> isDropped(entry.id) || entry.isPausedOrDropped() }
     .distinctBy { it.id }

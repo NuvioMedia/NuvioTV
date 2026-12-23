@@ -403,7 +403,13 @@ internal fun PlayerRuntimeController.evaluatePostPlayOverlayVisibility(positionM
         )
         val shouldPreloadByEnd = effectiveDuration > 0L &&
             (effectiveDuration - positionMs) <= preloadLeadMs
-        if (shouldPreloadByCard || shouldPreloadByEnd) {
+        val postCreditsSkipStartMs = PlayerNextEpisodeRules.postCreditsSkipStartMs(
+            skipIntervals = skipIntervals,
+            durationMs = effectiveDuration
+        )
+        val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
+            positionMs + preloadLeadMs >= postCreditsSkipStartMs
+        if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }
     }

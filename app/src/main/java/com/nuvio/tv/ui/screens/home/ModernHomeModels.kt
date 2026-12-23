@@ -170,8 +170,57 @@ internal data class ModernHeroSceneState(
     val trailerAudioUrl: String?,
     val trailerPlaybackKey: String?,
     val trailerMuted: Boolean,
-    val fullScreenBackdrop: Boolean
+    val fullScreenBackdrop: Boolean,
+    val previewFinal: Boolean = false
 )
+
+private fun ModernHeroSceneState.hasPreview(): Boolean =
+    previewFinal || preview?.title?.isNotBlank() == true
+
+internal fun nextStableHeroSceneState(
+    currentLive: ModernHeroSceneState,
+    stable: ModernHeroSceneState?,
+    isScrolling: Boolean,
+    isRapidNav: Boolean
+): ModernHeroSceneState? {
+    val stableHasPreview = stable?.hasPreview() == true
+    val liveHasPreview = currentLive.hasPreview()
+    if (isRapidNav || currentLive.enrichmentActive) return stable
+    if (isScrolling && (stableHasPreview || !liveHasPreview)) return stable
+    val incomingPreview = currentLive.preview
+    if (incomingPreview != null && !liveHasPreview) return stable
+    val hasNewPreview = liveHasPreview && stable?.preview != incomingPreview
+    val hasNewBackdrop = currentLive.heroBackdrop != null &&
+        stable?.heroBackdrop != currentLive.heroBackdrop
+    return if (hasNewPreview || hasNewBackdrop) currentLive else stable
+}
+
+internal fun resolveHeroSceneState(
+    currentLive: ModernHeroSceneState,
+    stable: ModernHeroSceneState?,
+    isScrolling: Boolean,
+    isRapidNav: Boolean
+): ModernHeroSceneState {
+    val stableHasPreview = stable?.hasPreview() == true
+    val frozenStable = when {
+        // During vertical scroll: freeze stable to avoid flashing
+        // transient addon data before enrichment completes
+        isScrolling && stableHasPreview -> stable
+        // During rapid horizontal nav: freeze to avoid backdrop flashing
+        isRapidNav && stable != null -> stable
+        // Normal: show live state
+        else -> null
+    }
+    return frozenStable?.copy(
+        shouldPlayTrailer = currentLive.shouldPlayTrailer,
+        trailerFirstFrameRendered = currentLive.trailerFirstFrameRendered,
+        trailerUrl = currentLive.trailerUrl,
+        trailerAudioUrl = currentLive.trailerAudioUrl,
+        trailerPlaybackKey = currentLive.trailerPlaybackKey,
+        trailerMuted = currentLive.trailerMuted,
+        fullScreenBackdrop = currentLive.fullScreenBackdrop
+    ) ?: currentLive
+}
 
 internal data class ModernCatalogRowBuildCacheEntry(
     val source: CatalogRow,
@@ -665,22 +714,44 @@ internal fun extractYearOrRange(releaseInfo: String?): String? {
 private var cachedDateFormatLocale: java.util.Locale? = null
 @Volatile
 private var cachedDateFormatPattern: String? = null
+private const val FORMATTED_RELEASE_DATE_CACHE_SIZE = 256
+private val formattedReleaseDateCache = object : LinkedHashMap<String, String>(
+    FORMATTED_RELEASE_DATE_CACHE_SIZE,
+    0.75f,
+    true
+) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+        return size > FORMATTED_RELEASE_DATE_CACHE_SIZE
+    }
+}
 
 internal fun extractYearText(type: ContentType, releaseInfo: String?, released: String?, showFullDate: Boolean = true): String? {
     if (showFullDate && type == ContentType.MOVIE) {
-        val full = released
-            ?.let {
-                // Try OffsetDateTime first (addon format: "2024-03-15T00:00:00.000Z"),
-                // then LocalDate (TMDB collection format: "2024-03-15"). (#2516)
-                runCatching { java.time.OffsetDateTime.parse(it).toLocalDate() }.getOrNull()
-                    ?: runCatching { java.time.LocalDate.parse(it) }.getOrNull()
+        val rawReleased = released?.takeIf { it.isNotBlank() }
+        if (rawReleased != null) {
+            val locale = java.util.Locale.getDefault()
+            val zoneId = java.time.ZoneId.systemDefault()
+            val cacheKey = "$rawReleased|${locale.toLanguageTag()}|${zoneId.id}"
+            synchronized(formattedReleaseDateCache) {
+                formattedReleaseDateCache[cacheKey]
+            }?.let { return it }
+
+            // Try OffsetDateTime first when an ISO time component is present
+            // (addon format: "2024-03-15T00:00:00.000Z"), otherwise parse as
+            // LocalDate (TMDB collection format: "2024-03-15"). (#2516)
+            val parsedDate = if (rawReleased.contains('T')) {
+                runCatching { java.time.OffsetDateTime.parse(rawReleased).toLocalDate() }.getOrNull()
+                    ?: runCatching { java.time.LocalDate.parse(rawReleased) }.getOrNull()
+            } else {
+                runCatching { java.time.LocalDate.parse(rawReleased) }.getOrNull()
             }
-            ?.let {
-                val locale = java.util.Locale.getDefault()
+            val full = parsedDate?.let { date ->
                 val pattern = if (locale == cachedDateFormatLocale && cachedDateFormatPattern != null) {
                     cachedDateFormatPattern!!
                 } else {
-                    android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMMy").also { p ->
+                    (android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMMy")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "d MMMM yyyy").also { p ->
                         cachedDateFormatPattern = p
                         cachedDateFormatLocale = locale
                     }
@@ -691,9 +762,15 @@ internal fun extractYearText(type: ContentType, releaseInfo: String?, released: 
                 // instead of the genitive "czerwca" used in full dates), while
                 // SimpleDateFormat uses the inflected form expected in date context.
                 java.text.SimpleDateFormat(pattern, locale)
-                    .format(java.util.Date(it.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()))
+                    .format(java.util.Date(date.atStartOfDay(zoneId).toInstant().toEpochMilli()))
+                    .also { formatted ->
+                        synchronized(formattedReleaseDateCache) {
+                            formattedReleaseDateCache[cacheKey] = formatted
+                        }
+                    }
             }
-        if (full != null) return full
+            if (full != null) return full
+        }
     }
     return extractYearOrRange(releaseInfo)
 }

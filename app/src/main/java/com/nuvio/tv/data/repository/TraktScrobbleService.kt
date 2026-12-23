@@ -9,6 +9,14 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktMovieDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktScrobbleRequestDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktShowDto
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
+import com.nuvio.tv.data.trakt.TraktMutationReceipt
+import com.nuvio.tv.data.trakt.TraktReceiptShow
+import com.nuvio.tv.data.trakt.TraktSyncMedia
+import com.nuvio.tv.data.trakt.TraktSyncPlayback
+import com.nuvio.tv.data.trakt.TraktSyncPlaybackEpisode
+import com.nuvio.tv.data.trakt.TraktSyncRepository
+import com.nuvio.tv.data.trakt.toSyncIds
 import kotlinx.coroutines.delay
 import java.io.IOException
 import javax.inject.Inject
@@ -44,7 +52,7 @@ sealed interface TraktScrobbleItem {
 class TraktScrobbleService @Inject constructor(
     private val traktApi: TraktApi,
     private val traktAuthService: TraktAuthService,
-    private val traktProgressService: TraktProgressService,
+    private val traktSyncRepository: TraktSyncRepository,
     private val profileManager: ProfileManager
 ) {
     companion object {
@@ -129,7 +137,7 @@ class TraktScrobbleService @Inject constructor(
                     timestampMs = System.currentTimeMillis()
                 )
                 if (action == "stop") {
-                    traktProgressService.refreshNow()
+                    commitStop(item, response.body()?.action, clampedProgress)
                 }
                 return true
             }
@@ -151,6 +159,48 @@ class TraktScrobbleService @Inject constructor(
             return false
         }
         return false
+    }
+
+    private suspend fun commitStop(item: TraktScrobbleItem, resultAction: String?, progress: Float) {
+        val now = System.currentTimeMillis()
+        val receipt = when (resultAction) {
+            "scrobble" -> item.watchedReceipt(now)
+            "pause" -> item.pausedReceipt(progress, now)
+            else -> null
+        }
+        receipt?.let { traktSyncRepository.commit(it) }
+        traktSyncRepository.refreshAsync(TrackingRefreshIntent.INVALIDATED)
+    }
+
+    private fun TraktScrobbleItem.watchedReceipt(nowMs: Long): TraktMutationReceipt? = when (this) {
+        is TraktScrobbleItem.Movie -> ids.toSyncIds()?.let { syncIds ->
+            TraktMutationReceipt.HistoryAdded(movies = listOf(TraktSyncMedia(syncIds, title, year)), watchedAtMs = nowMs)
+        }
+        is TraktScrobbleItem.Episode -> showIds.toSyncIds()?.let { syncIds ->
+            TraktMutationReceipt.HistoryAdded(
+                shows = listOf(TraktReceiptShow(TraktSyncMedia(syncIds, showTitle, showYear), listOf(season to number))),
+                watchedAtMs = nowMs
+            )
+        }
+    }
+
+    private fun TraktScrobbleItem.pausedReceipt(progress: Float, nowMs: Long): TraktMutationReceipt? = when (this) {
+        is TraktScrobbleItem.Movie -> ids.toSyncIds()?.let { syncIds ->
+            TraktMutationReceipt.PlaybackPaused(
+                TraktSyncPlayback(id = -nowMs, progress = progress, pausedAtMs = nowMs, movie = TraktSyncMedia(syncIds, title, year))
+            )
+        }
+        is TraktScrobbleItem.Episode -> showIds.toSyncIds()?.let { syncIds ->
+            TraktMutationReceipt.PlaybackPaused(
+                TraktSyncPlayback(
+                    id = -nowMs,
+                    progress = progress,
+                    pausedAtMs = nowMs,
+                    show = TraktSyncMedia(syncIds, showTitle, showYear),
+                    episode = TraktSyncPlaybackEpisode(season = season, number = number, title = episodeTitle)
+                )
+            )
+        }
     }
 
     internal fun buildRequestBody(

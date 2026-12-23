@@ -23,14 +23,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.sync.AddonSyncService
@@ -57,7 +58,9 @@ class AddonRepositoryImpl(
      */
     private val dispatcher: CoroutineDispatcher,
     /** Source of the refresh clock, injectable so the TTL policy can be tested without waiting. */
-    private val clock: () -> Long
+    private val clock: () -> Long,
+    /** Optional disk-cache loader override for deterministic unit tests. */
+    private val loadDiskManifests: (suspend () -> Map<String, Addon>?)? = null
 ) : AddonRepository {
 
     @Inject
@@ -128,14 +131,31 @@ class AddonRepositoryImpl(
     private val gson = Gson()
     private val manifestCache = mutableMapOf<String, Addon>()
     private val manifestCacheLock = Any()
-    private val manifestCacheRevision = MutableStateFlow(0L)
+    private val manifestCacheRevision = MutableStateFlow(-1L)
+    private val _installedAddons = MutableStateFlow<List<Addon>>(emptyList())
+    private val installedAddonsFlow: StateFlow<List<Addon>> = _installedAddons.asStateFlow()
+    private val _installedAddonsLoaded = MutableStateFlow(false)
+    override val installedAddonsLoaded: StateFlow<Boolean> = _installedAddonsLoaded.asStateFlow()
     @Volatile
     private var lastManifestRefreshAttemptTime = 0L
     private var manifestRefreshJob: Job? = null
     private val manifestRefreshLock = Any()
 
+    private data class InstalledAddonsEmission(
+        val addons: List<Addon>,
+        val markLoaded: Boolean
+    )
+
     init {
         syncScope.launch { loadManifestCacheFromDisk() }
+        syncScope.launch {
+            observeInstalledAddonsSource().collect { emission ->
+                _installedAddons.value = emission.addons
+                if (emission.markLoaded) {
+                    _installedAddonsLoaded.value = true
+                }
+            }
+        }
     }
 
     private fun isCacheStale(): Boolean =
@@ -192,22 +212,27 @@ class AddonRepositoryImpl(
         }
     }
 
+    private fun readManifestCacheFromDisk(): Map<String, Addon>? {
+        val prefs = context.getSharedPreferences(MANIFEST_CACHE_PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(LEGACY_MANIFEST_CACHE_KEY)) {
+            prefs.edit().remove(LEGACY_MANIFEST_CACHE_KEY).apply()
+        }
+        val json = prefs.getString(MANIFEST_CACHE_KEY, null) ?: return null
+        val type = object : TypeToken<Map<String, Addon>>() {}.type
+        return gson.fromJson(json, type)
+    }
+
     private suspend fun loadManifestCacheFromDisk() = kotlinx.coroutines.withContext(dispatcher) {
         try {
-            val prefs = context.getSharedPreferences(MANIFEST_CACHE_PREFS, Context.MODE_PRIVATE)
-            if (prefs.contains(LEGACY_MANIFEST_CACHE_KEY)) {
-                prefs.edit().remove(LEGACY_MANIFEST_CACHE_KEY).apply()
-            }
-            val json = prefs.getString(MANIFEST_CACHE_KEY, null) ?: return@withContext
-            val type = object : TypeToken<Map<String, Addon>>() {}.type
-            val cached: Map<String, Addon> = gson.fromJson(json, type) ?: return@withContext
+            val cached = loadDiskManifests?.invoke() ?: readManifestCacheFromDisk() ?: return@withContext
             synchronized(manifestCacheLock) {
                 manifestCache.putAll(cached)
             }
-            bumpManifestCacheRevision()
             Log.d(TAG, "Loaded ${cached.size} cached manifests from disk")
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load manifest cache from disk", e)
+        } finally {
+            manifestCacheRevision.update { if (it < 0L) 0L else it + 1L }
         }
     }
 
@@ -224,17 +249,17 @@ class AddonRepositoryImpl(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val installedAddonsFlow: kotlinx.coroutines.flow.StateFlow<List<Addon>> =
+    private fun observeInstalledAddonsSource(): Flow<InstalledAddonsEmission> =
         combine(
             preferences.installedAddonUrls,
             preferences.userSetNames,
             preferences.addonEnabledStates,
-            manifestCacheRevision
+            manifestCacheRevision.filter { it >= 0L }
         ) { urls, names, enabledStates, _ -> Triple(urls, names, enabledStates) }
         .flatMapLatest { (urls, userNames, enabledStates) ->
             flow {
                 if (urls.isEmpty()) {
-                    emit(emptyList())
+                    emit(InstalledAddonsEmission(emptyList(), markLoaded = true))
                     return@flow
                 }
 
@@ -246,14 +271,22 @@ class AddonRepositoryImpl(
                         ?.copy(enabled = enabled)
                         ?: if (!enabled) placeholderAddon(canonical, userNames, enabled) else null
                 }
-                if (cached.isNotEmpty()) {
-                    emit(applyDisplayNames(cached, userNames, enabledByUrl))
-                }
-
                 val hasCacheMiss = urls.any { url ->
                     val canonical = canonicalizeUrl(url)
                     (enabledByUrl[canonical] ?: true) && getCachedManifest(canonical) == null
                 }
+                // Only mark installedAddonsLoaded from the cached branch when there is no
+                // enabled cache miss or at least one enabled cached addon is already usable.
+                val cachedReady = !hasCacheMiss || cached.any { it.enabled }
+                if (cached.isNotEmpty()) {
+                    emit(
+                        InstalledAddonsEmission(
+                            addons = applyDisplayNames(cached, userNames, enabledByUrl),
+                            markLoaded = cachedReady
+                        )
+                    )
+                }
+
                 if (hasCacheMiss) {
                     val fresh = coroutineScope {
                         urls.map { url ->
@@ -281,17 +314,23 @@ class AddonRepositoryImpl(
                         }.awaitAll()
                     }
 
-                    if (fresh != cached) {
-                        emit(applyDisplayNames(fresh, userNames, enabledByUrl))
+                    if (fresh != cached || !cachedReady) {
+                        emit(
+                            InstalledAddonsEmission(
+                                addons = applyDisplayNames(fresh, userNames, enabledByUrl),
+                                markLoaded = true
+                            )
+                        )
                     }
-                } else if (isCacheStale() && urls.isNotEmpty()) {
-                    scheduleManifestRefresh(
-                        urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true }
-                    )
+                } else {
+                    if (isCacheStale() && urls.isNotEmpty()) {
+                        scheduleManifestRefresh(
+                            urls.filter { url -> enabledByUrl[canonicalizeUrl(url)] ?: true }
+                        )
+                    }
                 }
             }.flowOn(dispatcher)
         }
-        .stateIn(syncScope, SharingStarted.Eagerly, emptyList<Addon>())
 
     override fun getInstalledAddons(): Flow<List<Addon>> = installedAddonsFlow
 
@@ -500,7 +539,7 @@ class AddonRepositoryImpl(
         // scheduleManifestRefresh fetches every addon in parallel and each success can call
         // this through putCachedManifestIfChanged, so a plain read-modify-write can lose an
         // increment and with it one re-emission of installedAddonsFlow.
-        manifestCacheRevision.update { it + 1 }
+        manifestCacheRevision.update { if (it < 0L) it else it + 1L }
     }
 
     private fun hasManifestChanged(existing: Addon, incoming: Addon): Boolean =

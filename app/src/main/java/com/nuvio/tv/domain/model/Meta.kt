@@ -2,6 +2,8 @@ package com.nuvio.tv.domain.model
 
 import androidx.compose.runtime.Immutable
 import com.nuvio.tv.core.util.isEpisodeReleaseAired
+import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
+import java.time.Instant
 
 @Immutable
 data class Meta(
@@ -32,6 +34,7 @@ data class Meta(
     val language: String?,
     val links: List<MetaLink>,
     val trailerYtIds: List<String> = emptyList(),
+    val trailerUrls: List<String> = emptyList(),
     val imdbId: String? = null,
     val slug: String? = null,
     val released: String? = null,
@@ -54,13 +57,29 @@ data class Meta(
     val backdropUrl: String?
         get() = background ?: landscapePoster ?: poster
 
+    @Volatile
+    private var watchableEpisodesMemo: WatchableEpisodesMemo? = null
+
     /**
      * Returns the list of watchable episodes — non-special (season > 0),
      * excluding entire seasons where the first episode is not yet available
      * (either via the `available` flag or because its release date is in the future).
      */
-    fun watchableEpisodes(): List<Video> = videos.watchableEpisodes()
+    fun watchableEpisodes(): List<Video> {
+        val now = Instant.now()
+        watchableEpisodesMemo?.takeIf { now.isBefore(it.validUntil) }?.let { return it.episodes }
+        val episodes = videos.watchableEpisodes()
+        val validUntil = videos
+            .mapNotNull { parseEpisodeReleaseInstant(it.released) }
+            .filter { it.isAfter(now) }
+            .minOrNull()
+            ?: Instant.MAX
+        watchableEpisodesMemo = WatchableEpisodesMemo(episodes, validUntil)
+        return episodes
+    }
 }
+
+private class WatchableEpisodesMemo(val episodes: List<Video>, val validUntil: Instant)
 
 /**
  * Whether this title is marked watched as a whole, like a movie, instead of per episode: movies
@@ -71,7 +90,7 @@ fun Meta.isWatchedAsOneItem(): Boolean =
     apiType.equals("movie", ignoreCase = true) || (!isSeriesLikeType(apiType) && videos.isEmpty())
 
 fun Meta.isSeriesWithWatchableEpisodes(): Boolean =
-    (apiType.equals("series", ignoreCase = true) || apiType.equals("tv", ignoreCase = true)) &&
+    isSeriesLikeType(apiType) &&
         watchableEpisodes().isNotEmpty()
 
 fun List<Video>.watchableEpisodes(): List<Video> {
@@ -241,8 +260,14 @@ data class MetaTrailer(
     val type: String? = null,
     val name: String? = null,
     val ytId: String? = null,
-    val lang: String? = null
-)
+    val lang: String? = null,
+    val url: String? = null,
+    val thumbnail: String? = null,
+    val description: String? = null
+) {
+    val playbackKey: String?
+        get() = ytId?.trim()?.takeIf(String::isNotBlank) ?: url?.trim()?.takeIf(String::isNotBlank)
+}
 
 @Immutable
 data class MetaReleaseDateCountry(

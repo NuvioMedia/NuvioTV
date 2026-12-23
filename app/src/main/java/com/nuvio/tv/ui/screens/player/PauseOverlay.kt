@@ -175,12 +175,16 @@ private fun PauseMetadataView(
             if (!logo.isNullOrBlank()) {
                 var logoFailed by remember(logo) { mutableStateOf(false) }
                 if (!logoFailed) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
+                    val context = LocalContext.current
+                    val logoRequest = remember(context, logo) {
+                        ImageRequest.Builder(context)
                             .data(logo)
                             .memoryCacheKey(logo)
                             .crossfade(true)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = logoRequest,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.BottomStart,
@@ -225,13 +229,16 @@ private fun PauseMetadataView(
 
             if (!episodeTitle.isNullOrBlank()) {
                 val context = LocalContext.current
+                val episodeName = episodeTitle.localizeEpisodeTitle(context)
                 Text(
-                    text = episodeTitle.localizeEpisodeTitle(context),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = episodeName,
+                    style = MaterialTheme.typography.titleLarge.copy(textDirection = episodeName.contentTextDirection()),
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = NuvioTheme.spacing.md)
+                    modifier = Modifier
+                        .align(episodeName.contentTextDirection().toAbsoluteAlignment())
+                        .padding(top = NuvioTheme.spacing.md)
                 )
             }
 
@@ -262,7 +269,7 @@ private fun PauseMetadataView(
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     content = {
-                        items(cast.take(8)) { member ->
+                        items(mergePauseCast(cast).take(8)) { member ->
                             CastChip(member = member, onClick = { onCastSelected(member) })
                         }
                     }
@@ -331,11 +338,15 @@ private fun CastDetailView(
             verticalAlignment = Alignment.Top
         ) {
             if (!member.photo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val photoRequest = remember(context, member.photo) {
+                    ImageRequest.Builder(context)
                         .data(member.photo)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = photoRequest,
                     contentDescription = member.name,
                     modifier = Modifier
                         .size(width = 160.dp, height = 240.dp)
@@ -369,4 +380,31 @@ private fun CastDetailView(
             }
         }
     }
+}
+
+/**
+ * Directors, writers and actors arrive as one list, so a person credited more than once (for example
+ * a director who also acts) would get one chip per credit. Keep one entry per person, in first-seen
+ * order, with their roles joined.
+ */
+internal fun mergePauseCast(cast: List<MetaCastMember>): List<MetaCastMember> {
+    val merged = LinkedHashMap<String, MetaCastMember>()
+    for (member in cast) {
+        val key = member.tmdbId?.let { "tmdb:$it" } ?: "name:${member.name.trim().lowercase()}"
+        val existing = merged[key]
+        if (existing == null) {
+            merged[key] = member
+            continue
+        }
+        val roles = listOfNotNull(existing.character, member.character)
+            .flatMap { it.split(" / ") }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        merged[key] = existing.copy(
+            character = roles.joinToString(" / ").ifEmpty { null },
+            photo = existing.photo ?: member.photo
+        )
+    }
+    return merged.values.toList()
 }

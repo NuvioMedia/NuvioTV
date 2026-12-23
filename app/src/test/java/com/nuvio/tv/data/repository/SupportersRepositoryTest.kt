@@ -2,6 +2,8 @@ package com.nuvio.tv.data.repository
 
 import android.content.Context
 import com.nuvio.tv.data.remote.api.SupportersApi
+import com.nuvio.tv.data.remote.api.TvCheckoutResponse
+import com.nuvio.tv.data.remote.dto.ContributorsResponseDto
 import com.nuvio.tv.data.remote.dto.SupportersWallGroupDto
 import com.nuvio.tv.data.remote.dto.SupportersWallMemberDto
 import com.nuvio.tv.data.remote.dto.SupportersWallResponseDto
@@ -92,6 +94,8 @@ class SupportersRepositoryTest {
     private class FakeSupportersApi(
         private val response: Response<SupportersWallResponseDto>
     ) : SupportersApi {
+        override suspend fun getContributors(): Response<ContributorsResponseDto> = error("Unexpected contributors request")
         override suspend fun getSupportersWall(): Response<SupportersWallResponseDto> = response
+        override suspend fun createCheckout(authorization: String): Response<TvCheckoutResponse> = error("Unexpected checkout")
     }
 }

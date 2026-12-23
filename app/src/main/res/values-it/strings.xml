@@ -163,6 +163,14 @@
         <item quantity="one">Tra %d giorno</item>
         <item quantity="other">Tra %d giorni</item>
     </plurals>
+<string name="cw_premiere">Prima TV</string>
+<string name="cw_premiere_date">Prima TV il %1$s</string>
+<string name="cw_premiere_today">Prima TV oggi</string>
+<string name="cw_premiere_tomorrow">Prima TV domani</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Prima TV tra %d giorno</item>
+        <item quantity="other">Prima TV tra %d giorni</item>
+    </plurals>
 <string name="cw_action_go_to_details">Vai ai dettagli</string>
 <string name="cw_action_start_from_beginning">Comincia dall\'inizio</string>
 <string name="cw_action_remove">Rimuovi</string>
@@ -205,7 +213,9 @@
 <string name="episodes_season_actions">Azioni stagione</string>
 
 <string name="detail_added_to_library">Aggiunto alla libreria</string>
+<string name="cd_in_library">Nella libreria</string>
 <string name="detail_removed_from_library">Rimosso dalla libreria</string>
+<string name="library_added_to_status">Aggiunto a %1$s</string>
 <string name="detail_episode_marked_watched">Episodio segnato come visto</string>
 <string name="detail_episode_marked_unwatched">Episodio segnato come non visto</string>
 <string name="detail_lists_updated">Liste aggiornate</string>
@@ -424,7 +434,9 @@
 <string name="settings_layout">Aspetto</string>
 <string name="settings_content_discovery">Contenuti e scoperta</string>
 <string name="settings_content_discovery_subtitle">Add-on, plugin, cataloghi e sorgenti di scoperta</string>
-<string name="settings_content_discovery_addons_subtitle">Gestisci add-on, ordine dei cataloghi e collezioni</string>
+<string name="settings_content_discovery_addons_list_subtitle">Installa, rimuovi e ordina i tuoi addon</string>
+<string name="settings_content_discovery_section_sources">Sorgenti</string>
+<string name="settings_content_discovery_section_home">Home</string>
 <string name="settings_content_discovery_plugins_subtitle">Gestisci repository e provider di stream</string>
 <string name="settings_plugins">Plugin</string>
 <string name="settings_plugins_subtitle">Repository e provider</string>
@@ -734,6 +746,7 @@
 <string name="audio_trailer_section">Trailer</string>
 <string name="audio_autoplay_trailers">Riproduzione automatica trailer</string>
 <string name="audio_autoplay_trailers_sub">Riproduci automaticamente i trailer nella schermata dei dettagli dopo un periodo di inattività</string>
+<string name="audio_autoplay_trailers_sub_direct_only">Riproduci automaticamente i trailer nelle schermate dei dettagli e di fine riproduzione. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="audio_trailer_delay">Ritardo trailer</string>
 <string name="audio_section">Audio</string>
 <string name="audio_lang_default">Predefinito (file multimediale)</string>
@@ -919,6 +932,8 @@
 <string name="layout_section_content_desc">Controlla cosa appare nella home e nella ricerca.</string>
 <string name="layout_collapse_sidebar">Riduci barra laterale</string>
 <string name="layout_collapse_sidebar_sub">Nascondi la barra laterale per impostazione predefinita; mostrala quando è a fuoco.</string>
+<string name="layout_hide_calendar">Nascondi Calendario</string>
+<string name="layout_hide_calendar_sub">Rimuovi il Calendario dalla barra laterale.</string>
 <string name="layout_modern_sidebar">Barra laterale Moderna</string>
 <string name="layout_modern_sidebar_sub">Abilita la navigazione con barra laterale fluttuante.</string>
 <string name="layout_modern_sidebar_blur">Sfocatura barra laterale Moderna</string>
@@ -963,6 +978,8 @@
 <string name="layout_cw_enabled_sub">Mostra la riga Continua a guardare nella schermata home.</string>
 <string name="layout_use_episode_thumbnails_cw">Usa miniature episodi in \"Continua a guardare\"</string>
 <string name="layout_use_episode_thumbnails_cw_sub">Usa le miniature degli episodi come immagine predefinita. Se disattivato, usa lo sfondo.</string>
+<string name="layout_use_episode_thumbnails_calendar">Usa le miniature degli episodi nel Calendario</string>
+<string name="layout_use_episode_thumbnails_calendar_sub">Le schede poster non mostrano le miniature degli episodi, quindi vale solo per il calendario degli episodi. Se disattivato, usa lo sfondo.</string>
 <string name="layout_blur_unwatched">Sfoca episodi non visti</string>
 <string name="layout_blur_unwatched_sub">Sfoca le miniature degli episodi finché non vengono visti per evitare spoiler.</string>
 <string name="layout_episode_options_overlay">Overlay opzioni episodio</string>
@@ -975,10 +992,14 @@
 <string name="layout_episode_options_overlay_blur_desc">Usa il layout a schermo intero con l\'immagine dell\'episodio sfocata.</string>
 <string name="layout_blur_cw_next_up">Sfoca non visti in Continua a guardare</string>
 <string name="layout_blur_cw_next_up_sub">Sfoca le miniature del prossimo episodio in Continua a guardare per evitare spoiler.</string>
+<string name="layout_blur_calendar">Sfoca i non visti nel Calendario</string>
+<string name="layout_blur_calendar_sub">Le schede poster non mostrano le miniature degli episodi, quindi vale solo per il calendario degli episodi.</string>
 <string name="layout_next_up_furthest_episode">Prossimo episodio dall\'ultimo raggiunto</string>
 <string name="layout_next_up_furthest_episode_sub">Mostra l\'episodio successivo basandosi su quello più avanti nella visione. Disattiva per i rewatch per usare invece l\'episodio guardato più di recente.</string>
 <string name="layout_show_unaired_next_up">Mostra episodi non ancora trasmessi</string>
 <string name="layout_show_unaired_next_up_sub">Includi i prossimi episodi in \"Continua a guardare\" prima della loro messa in onda.</string>
+<string name="layout_show_premieres_in_cw">Mostra le prime visioni in Continua a guardare</string>
+<string name="layout_show_premieres_in_cw_sub">Mostra il primo episodio delle nuove serie della tua libreria in \"Continua a guardare\".</string>
 <string name="layout_cw_card_style_card">Scheda</string>
 <string name="layout_cw_card_style_wide">Larga</string>
 <string name="layout_cw_card_style_poster">Locandina</string>
@@ -1006,7 +1027,9 @@
 <string name="layout_autoplay_trailer">Riproduzione automatica trailer</string>
 <string name="layout_autoplay_trailer_expanded">Riproduci trailer in scheda espansa</string>
 <string name="layout_autoplay_trailer_sub">Riproduci l\'anteprima del trailer per il contenuto a fuoco quando disponibile.</string>
+<string name="layout_autoplay_trailer_sub_direct_only">Riproduci l\'anteprima del trailer per il contenuto a fuoco quando disponibile. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="layout_autoplay_trailer_expanded_sub">Riproduci il trailer all\'interno dello sfondo espanso quando disponibile.</string>
+<string name="layout_autoplay_trailer_expanded_sub_direct_only">Riproduci il trailer all\'interno dello sfondo espanso quando disponibile. Richiede un addon di metadati che restituisca stream diretti dei trailer: i trailer di YouTube non sono supportati in questa versione.</string>
 <string name="layout_trailer_muted">Riproduci trailer senza audio</string>
 <string name="layout_trailer_muted_sub_preview">Disattiva l\'audio del trailer durante l\'anteprima automatica.</string>
 <string name="layout_trailer_muted_sub_expanded">Disattiva l\'audio del trailer nelle schede espanse.</string>
@@ -1219,6 +1242,8 @@
 <string name="debrid_formatter_configure">Apri editor web</string>
 <string name="debrid_formatter_reset_title">Ripristina formattazione</string>
 <string name="debrid_formatter_reset_subtitle">Ripristina la formattazione predefinita della sorgente.</string>
+<string name="debrid_format_server_results">Usa per i media server</string>
+<string name="debrid_format_server_results_description">Mostra i risultati dei media server con questi template invece dei soliti dettagli.</string>
 <string name="debrid_formatter_qr_instruction">Scansiona questo codice QR con il telefono per configurare le impostazioni della sorgente Debrid.</string>
 <string name="settings_stream_badges_section">Stile Fusion</string>
 <string name="settings_stream_size_badges_title">Badge dimensioni</string>
@@ -1682,6 +1707,7 @@
 <string name="stream_info_filename">Nome file</string>
 <string name="stream_info_size">Dimensione</string>
 <string name="stream_info_codec">Codec</string>
+<string name="stream_info_dolby_vision">Dolby Vision</string>
 <string name="stream_info_resolution">Risoluzione</string>
 <string name="stream_info_frame_rate">Frequenza fotogrammi</string>
 <string name="stream_info_bitrate">Bitrate</string>
@@ -2203,6 +2229,26 @@
 <string name="audio_dv_sub">Mappa Dolby Vision Profile 7 in HEVC standard per i dispositivi senza supporto DV hardware</string>
 
     <!-- SidebarNavigation / MainActivity -->
+<string name="calendar_title">Calendario</string>
+<string name="calendar_today">Oggi</string>
+<string name="calendar_tomorrow">Domani</string>
+<string name="calendar_yesterday">Ieri</string>
+<string name="calendar_updating">Aggiornamento…</string>
+<string name="calendar_empty_title">Nessun episodio in arrivo</string>
+<string name="calendar_empty_subtitle">Qui compaiono i nuovi episodi delle serie nella tua libreria e delle serie che stai guardando</string>
+<string name="calendar_view_month">Mese</string>
+<string name="calendar_view_agenda">Agenda</string>
+<string name="calendar_previous_month">Mese precedente</string>
+<string name="calendar_next_month">Mese successivo</string>
+<string name="calendar_day_empty">Niente in programmazione</string>
+<string name="calendar_aired">Trasmesso</string>
+<string name="calendar_upcoming">In arrivo</string>
+<string name="calendar_premiere">Prima TV</string>
+<string name="calendar_next_airing">Prossimo: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d episodio</item>
+        <item quantity="other">%d episodi</item>
+    </plurals>
 <string name="nav_home">Home</string>
 <string name="nav_discover">Scopri</string>
 <string name="nav_search">Cerca</string>
@@ -2211,6 +2257,7 @@
 <string name="nav_movies">Film</string>
 <string name="nav_series">Serie TV</string>
 <string name="nav_settings">Impostazioni</string>
+<string name="nav_calendar">Calendario</string>
 <string name="action_select">Seleziona</string>
 <string name="settings_rounded_ui">Interfaccia arrotondata</string>
 <string name="cd_expand_sidebar">Espandi barra laterale</string>
@@ -2833,7 +2880,6 @@
 
     <!-- Contributor role badges -->
 <string name="contributor_role_translator">Traduttore</string>
-<string name="contributor_role_maintainer">Manutentore</string>
 
     <!-- Network / safe API errors -->
 <string name="network_error_empty_response_body">Corpo della risposta vuoto</string>
@@ -2971,6 +3017,7 @@
 <string name="web_debrid_min_size_gb">Dimensione minima GB</string>
 <string name="web_debrid_max_size_gb">Dimensione massima GB</string>
 <string name="web_debrid_restore_default">Ripristina predefinito</string>
+<string name="web_debrid_preset_detailed">Preset dettagliato</string>
 <string name="web_debrid_save_settings">Salva impostazioni</string>
 <string name="web_debrid_status_load_error">Impossibile caricare le impostazioni Debrid</string>
 
@@ -3230,6 +3277,8 @@
     <string name="layout_custom_poster_screen_tv_recommendations">Consigliati TV</string>
     <string name="layout_always_show_landscape_clearlogo">Mostra sempre lo sfondo con il logo per le locandine orizzontali</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Ignora la locandina orizzontale dell\'addon e usa invece lo sfondo con il logo trasparente sovrapposto.</string>
+    <string name="layout_show_library_badge">Mostra il badge \"Nella libreria\"</string>
+    <string name="layout_show_library_badge_sub">Contrassegna con un badge segnalibro le locandine dei titoli presenti nella tua libreria.</string>
     <string name="web_custom_poster_title">Sorgente locandine personalizzata</string>
     <string name="web_custom_poster_subtitle">Incolla qui sotto uno schema URL per le locandine e premi Salva.</string>
     <string name="web_custom_poster_label">Schema URL</string>
@@ -3302,6 +3351,8 @@
     <string name="settings_p2p_clear_cache_done">Rimossi %1$s di dati torrent inattivi</string>
     <string name="settings_p2p_clear_cache_failed">Impossibile svuotare la cache torrent.</string>
     <string name="player_switch_to_mpv">Passa al lettore MPV</string>
+    <string name="player_play_without_audio">Riproduci comunque senza audio</string>
+    <string name="player_audio_unavailable_hint">La traccia audio di questo stream non può essere decifrata perché manca la chiave DRM. Puoi comunque guardare il video senza audio.</string>
     <string name="cd_remove_recent_search">Rimuovi %1$s dalle ricerche recenti</string>
     <string name="library_sort_released_desc">Data di uscita ↓</string>
     <string name="library_sort_released_asc">Data di uscita ↑</string>
@@ -3564,14 +3615,40 @@
     <string name="usenet_fallback_description">Se uno stream Usenet non funziona, prova le sorgenti Usenet successive fino al limite di tentativi configurato. Gli stream torrent e gli altri non cambiano mai automaticamente.</string>
     <string name="autosync_status_title">Stato sincronizzazione automatica</string>
     <string name="autosync_status_synced">Sincronizzati</string>
+    <string name="autosync_status_partial">Sincronizzati in parte</string>
     <string name="autosync_status_not_needed">Non necessaria</string>
     <string name="autosync_status_in_progress">In corso</string>
     <string name="autosync_status_no_fit">Potrebbero non corrispondere</string>
     <string name="autosync_status_no_reference">Nessun sottotitolo integrato</string>
     <string name="autosync_status_failed">Non riuscita</string>
+    <string name="autosync_status_disabled">Disattivata</string>
+    <string name="subtitle_sync_panel_title">Sincronizzazione sottotitoli</string>
+    <string name="subtitle_sync_force_audio">Sincronizza con l\'audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignora i sottotitoli incorporati e allinea questo sottotitolo ai dialoghi</string>
+    <string name="subtitle_sync_use_embedded">Sincronizza con i sottotitoli incorporati</string>
+    <string name="subtitle_sync_use_embedded_desc">Torna alla temporizzazione abbinata ai sottotitoli del video</string>
+    <string name="subtitle_sync_disable">Disattiva la sincronizzazione automatica</string>
+    <string name="subtitle_sync_disable_desc">Mostra questo sottotitolo con la sua temporizzazione originale</string>
+    <string name="subtitle_sync_enable">Attiva la sincronizzazione automatica</string>
+    <string name="subtitle_sync_enable_desc">Sincronizza di nuovo questo sottotitolo</string>
+    <string name="subtitle_sync_stat_source">Sincronizzato con</string>
+    <string name="subtitle_sync_source_embedded">Sottotitoli incorporati</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Spostamento attuale</string>
+    <string name="subtitle_sync_stat_offset_kept">Spostamento misurato (non applicato)</string>
+    <string name="subtitle_sync_stat_speed">Correzione della velocità</string>
+    <string name="subtitle_sync_stat_segments">Parti con spostamenti diversi</string>
+    <string name="subtitle_sync_stat_coverage">Righe allineate</string>
+    <string name="subtitle_sync_stat_user_delay">Il tuo ritardo</string>
+    <string name="player_subtitles_turned_on">Sottotitoli attivati</string>
+    <string name="player_subtitles_turned_off">Sottotitoli disattivati</string>
     <string name="player_disc_titles">Titoli del disco</string>
     <string name="player_disc_title_feature">Film principale · %1$d min</string>
     <string name="player_disc_title_extra">Contenuto extra · %1$d min</string>
     <string name="player_disc_title_subtitles">Sottotitoli %1$s</string>
     <string name="player_disc_title_failed">Impossibile riprodurre questo titolo</string>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d clip</item>
+        <item quantity="other">%d clip</item>
+    </plurals>
 </resources>

@@ -12,6 +12,27 @@ enabled indexer. **Turn on** accepts it and enables the source; **Cancel**
 leaves it off. It is not shown again in that profile, and switching off never
 asks.
 
+**Usenet addon name** sets the title in the addon list and one shared source tab
+for all Usenet results. Enter plain text such as `Nuvio Usenet`. Leave it blank
+to group results by their formatted labels.
+
+**Result label format** sets the label on each release. Use **Insert variable**
+to build a format, or enter plain text to give every release the same label.
+
+| Variable | Direct indexer | Through NZBHydra2 |
+| --- | --- | --- |
+| `{indexer.customName}` | Name entered in Nuvio | Name entered for Hydra in Nuvio |
+| `{indexer.name}` | Advertised indexer name | Original indexer name reported by Hydra |
+| `{indexer.aggregator}` | Empty | `NZBHydra2` |
+| `{indexer.host}` | Advertised website host or API host | Hydra API host |
+| `{indexer.url}` | Advertised website URL | Website URL reported by Hydra |
+| `{indexer.tagline}` | Advertised tagline | Tagline reported by Hydra, if available |
+
+The default is `{indexer.name}`, with the configured name as its fallback.
+For example, `usenet {indexer.name}` can yield `usenet altHUB`.
+An older `{indexer}` template still uses the name entered in Nuvio.
+If a format resolves to an empty label, Nuvio uses the indexer name.
+
 Providers accept a host, port, TLS setting, username, password and connection
 allowance. Add multiple providers for missing-article failover. The existing
 global maximum-connections setting can further limit their combined allowance.
@@ -26,7 +47,8 @@ performance settings.
 **Set up from phone** shows a QR code. Scanning it with a phone on the same
 network opens a page served by the TV, where providers and indexers can be added
 or edited, and tested, with the phone's keyboard. Each save is applied on the TV
-immediately; the QR screen names the last source saved.
+immediately. The **Formatter** tab edits the Usenet addon name and the result
+label format, with a variable picker and an example preview for result labels.
 
 - The link carries a random token created for that QR code. Requests without
   it are refused, and the server stops when the QR screen is closed or Usenet
@@ -60,8 +82,8 @@ priority.
 - **Indexers are all searched by default**, and their results merged. Their
   priority only matters through two options, both off by default:
   - **Hide repeated releases** shows a release found by several indexers once:
-    the copy from the highest priority (then list order) that passes the
-    filters. Names are compared ignoring case and punctuation.
+    among copies that pass the filters, preferred languages come first, then
+    indexer priority and list order. Names are compared ignoring case and punctuation.
   - **Search lower priorities only as fallback** searches equal priorities
     together and queries lower ones only when the higher ones produced no
     result that passes the filters (including when they failed). This saves
@@ -160,14 +182,22 @@ because each step reaches the 250 MB mark and the ladder climbs further. This
 counts against a block account; the result shows how much. A provider that lacks the
 test articles cannot be measured, and the run says so.
 
-Searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
+Each indexer has a **Search mode** in the TV editor and phone setup.
+**Automatic** (the default) uses an ID when possible and tries the title if
+the ID returns no matches. **Forced Query** always searches by title.
+**Both** combines an indexer's ID and title matches,
+even when the ID search succeeds. If the indexer has no supported ID, Both
+uses the same title search as Forced Query. Repeated releases from that indexer
+are shown once, before the result limit. **Hide repeated releases** also merges
+copies across indexers.
+
+ID searches use advertised movie/TV capabilities, preferring IMDb, then TVDB (TV
 only, looked up through TMDB) and TMDB IDs.
-Title searches are used when the indexer does not support an available ID, and
-when an ID search finds nothing (some indexers have thin ID coverage); this
-costs one more API hit only in that case. They require TMDB metadata. Titles
-are queried and compared the way release names spell them: without accents
-(umlauts match both `Koenig` and `Konig`), without apostrophes, and with `&`
-equal to `and`. A movie's release year may differ from TMDB's by one year,
+Title searches use TMDB's title when available and fall back to the catalog title.
+On indexers with general search, an episode query uses the show name and episode
+number together (for example, `The Show S02E03`). Title searches drop accents
+and apostrophes. Matching accepts both `Koenig` and `Konig` for umlauts and
+treats `&` as `and`. A movie's release year may differ from the catalog year by one year,
 which is common between festival and release dates.
 
 A release must be named after the title, not after another title containing
@@ -178,13 +208,29 @@ may follow a series title before its episode or tags (country tags such as
 (`Marvels.Daredevil`), except an article before a one-word title. A movie may
 carry a subtitle before its year, which the year check then judges.
 
+Each indexer has two title search filters under **Advanced** in the TV and phone editors.
+**Reject conflicting IDs** is on by default. A title search drops a release when any
+reported IMDb, TMDB or TVDB ID disagrees with the known ID from the same catalog,
+even if the release name matches exactly. Results with no comparable IDs still go
+through the usual title, year and episode checks. This applies to Forced Query,
+Automatic’s title fallback and the title search in Both.
+
+**Hide ambiguous title matches** is off by default. Enable it to check extra title words on any title
+search, including Automatic's fallback and the title search in Both. For
+example, a search for *House* can otherwise return *Full House*, and a search
+for *Scream* (2022) can return *Scream VI* (2023). A known title or a matching
+IMDb, TMDB or TVDB ID in the indexer's result can confirm the extra words.
+Indexers sometimes omit these IDs, so enabling this can hide valid releases.
+Episode and year checks still apply. The Usenet posting date measures upload age.
+
 TMDB's original title is accepted as well, since foreign releases are often
 posted under it. When the title search finds nothing either, the original title
 is searched too (one more API hit, only in that case), unless it is written in
 a non-Latin script.
 
 Series searches require a season and episode, including season zero for
-specials. Contradictory episode filenames are removed; season packs remain
+specials. Explicit numbering such as `Season.1.Episode.4` or `S01.Ep04` also
+identifies a single episode. Contradictory episode filenames are removed; season packs remain
 playable through the engine's episode selection. Unsupported media identifiers
 without a TMDB mapping cannot be searched.
 
@@ -212,6 +258,33 @@ after 5 seconds and fills in from there. **Show results as each indexer answers*
 (off by default, under Search results) updates the list as each indexer finishes
 instead. Each result is named after its resolution and indexer, such as
 `Usenet • 4K • geek`. Sort by resolution, size, age or indexer priority. Native Balanced, Best Quality, Smaller Files and 1080p / SDR profiles add quality tiers, release-group scores and conditional rules. Choose a preset and an optional preferred language on the TV, or edit and preview a custom profile from the phone setup page. Sorting applies only to this built-in Usenet group; addon-supplied NZBs and other sources keep their existing order. See [Native sorting profiles](docs/USENET_SORTING.md).
+
+Open **Search results → Filters** to set rules for resolution, quality, encode, visual tags,
+audio tags, audio channels, audio language, subtitle language or indexer. Each category has four lists.
+
+- **Required** keeps releases matching any selected value.
+- **Excluded** hides a release with any selected tag. For audio and subtitle languages, every
+  reported language for that track type must be excluded. An English and Dutch release stays
+  eligible when you exclude only English.
+- **Included** keeps a match through the other category rules and the size, age and quality
+  limits. Password checks, custom profile rules, duplicate handling and the result limit still apply.
+- **Preferred** sets the order of values within one category. For example, put Dutch above English.
+
+Open **Sort priority** to choose which category wins first. If audio language is first and
+resolution second, a Dutch 720p release can beat an English 2160p release. Put resolution
+first to reverse that choice. Size, age and indexer priority can also break ties. Within each
+playback availability group, your chosen sort or profile resolves the remaining ties.
+
+The TV remote can move an item directly to a position. **Edit sorting from phone** offers the
+same lists, reorder buttons and a preview for sample release titles. Phone changes take effect
+when you save. Existing language choices and the previous sort carry over.
+
+Audio and subtitle languages are read separately from Newznab metadata. Release
+names can also supply audio language hints and tags such as **Dual Audio**, **Multi**
+and **Dubbed**. A multi-subtitle label applies to subtitles. **Original** matches a
+language that agrees with the title’s original language from TMDB. **Unknown** matches
+when Nuvio has no language or tag for that track type.
+
 Filters cover minimum resolution, maximum size, maximum age, CAM/screener
 releases, full Blu-ray/DVD discs (off by default: a Blu-ray disc plays from its feature clip; remuxes always show) and result count. Passworded NZBs are always excluded. Unknown sizes
 or dates are excluded when their corresponding maximum filter is enabled.

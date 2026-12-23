@@ -8,7 +8,41 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 
-const val LOCAL_LIBRARY_LIST_KEY = "local"
+const val LOCAL_LIBRARY_ALL_KEY = "local:all"
+const val LOCAL_LIBRARY_STATUS_GROUP = "local:status"
+
+fun localLibraryStatusKey(status: TrackingListStatus): String =
+    "$LOCAL_LIBRARY_STATUS_GROUP:${status.wireValue}"
+
+val localLibraryStatusTabs: List<LibraryListTab> = TrackingListStatus.entries.map { status ->
+    LibraryListTab(
+        key = localLibraryStatusKey(status),
+        title = status.wireValue,
+        type = if (status == TrackingListStatus.PLAN_TO_WATCH) {
+            LibraryListTab.Type.WATCHLIST
+        } else {
+            LibraryListTab.Type.STATUS
+        },
+        selectionGroup = LOCAL_LIBRARY_STATUS_GROUP,
+        supportedContentTypes = status.supportedContentTypes,
+        status = status
+    )
+}
+
+val localLibraryListTabs: List<LibraryListTab> = listOf(
+    LibraryListTab(
+        key = LOCAL_LIBRARY_ALL_KEY,
+        title = "all",
+        type = LibraryListTab.Type.STATUS,
+        isMembershipDestination = false
+    )
+) + localLibraryStatusTabs
+
+fun localLibraryMembership(status: TrackingListStatus?): Map<String, Boolean> =
+    localLibraryStatusTabs.associate { tab -> tab.key to (tab.status == status) }
+
+fun selectedLocalLibraryStatus(membership: Map<String, Boolean>): TrackingListStatus? =
+    localLibraryStatusTabs.firstOrNull { tab -> membership[tab.key] == true }?.status
 
 enum class TrackingMembershipRemovalImpact {
     WATCHED_HISTORY,
@@ -21,7 +55,8 @@ data class TrackingMembershipRemovalConfirmation(
 )
 
 data class TrackingMembershipApplyResult(
-    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList()
+    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList(),
+    val addedStatus: TrackingListStatus? = null
 ) {
     val requiresRemovalConfirmation: Boolean
         get() = requiredRemovalConfirmations.isNotEmpty()
@@ -79,9 +114,6 @@ fun toggleTrackingMembershipSelection(
     listKey: String,
     contentType: String?
 ): Map<String, Boolean>? {
-    if (listKey == LOCAL_LIBRARY_LIST_KEY) {
-        return membership + (listKey to (membership[listKey] != true))
-    }
     val tab = tabs.firstOrNull { it.key == listKey } ?: return null
     if (contentType != null && !tab.supportsMembershipFor(contentType)) return null
     val selecting = membership[listKey] != true
@@ -101,7 +133,6 @@ fun mergeTrackingMembershipWithTabs(
     membership: Map<String, Boolean>
 ): Map<String, Boolean> {
     return buildMap {
-        put(LOCAL_LIBRARY_LIST_KEY, membership[LOCAL_LIBRARY_LIST_KEY] == true)
         tabs.forEach { tab -> put(tab.key, membership[tab.key] == true) }
     }
 }

@@ -106,22 +106,26 @@ class CalendarRepository @Inject constructor(
         }
     }.filterNotNull().distinctUntilChanged()
 
-    private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current ->
-        flow {
-            ensureLoaded(current.key)
-            emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
-        }
+    private val snapshots: Flow<CalendarSnapshot> = syncScope.flatMapLatest { current -> snapshotsFor(current) }
+
+    private fun snapshotsFor(current: SyncScope): Flow<CalendarSnapshot> = flow {
+        ensureLoaded(current.key)
+        emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
     }
 
     val premiereTargets: Flow<List<CalendarTarget>> = combine(
         libraryRepository.libraryItems,
         watchProgressRepository.allProgress
-            .map { progress -> progress.mapTo(HashSet()) { it.contentId } }
+            .map { progress ->
+                progress.mapTo(HashSet()) { it.contentId } to
+                    progress.mapNotNullTo(HashSet()) { videoSeriesId(it.videoId) }
+            }
             .distinctUntilChanged()
-    ) { library, progressContentIds ->
+    ) { library, (progressContentIds, progressSeriesIds) ->
         calendarPremiereCandidates(
             library = library,
             progressContentIds = progressContentIds,
+            progressSeriesIds = progressSeriesIds,
             watchedEpisodes = watchProgressRepository.getWatchedShowEpisodes(),
             siblings = watchProgressRepository.getShowIdSiblings(),
             isDropped = watchProgressRepository::isDroppedShow,
@@ -130,24 +134,27 @@ class CalendarRepository @Inject constructor(
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
 
-    private val upcomingIds: Flow<Set<String>> = combine(
-        snapshots.map { snapshot ->
-            val nowMs = System.currentTimeMillis()
-            snapshot.series.asSequence()
-                .filter { series ->
-                    series.episodes.any { episode ->
-                        (parseEpisodeReleaseInstant(episode.released)?.toEpochMilli() ?: 0L) > nowMs
+    // The stored rows and the Continue Watching Next Up rows of one profile: both read the profile of
+    // the same sync scope, so a switch cannot pair one profile's calendar with another's Next Up.
+    private val upcomingIds: Flow<Set<String>> = syncScope.flatMapLatest { current ->
+        combine(
+            snapshotsFor(current).map { snapshot ->
+                val nowMs = System.currentTimeMillis()
+                snapshot.series.asSequence()
+                    .filter { series ->
+                        series.episodes.any { episode ->
+                            (parseEpisodeReleaseInstant(episode.released)?.toEpochMilli() ?: 0L) > nowMs
+                        }
                     }
-                }
-                .mapTo(HashSet()) { it.contentId }
-        },
-        cwEnrichmentCache.snapshotVersion.map {
-            cwEnrichmentCache.getNextUpSnapshot().asSequence()
-                .filterNot { it.hasAired }
-                .mapTo(HashSet()) { it.contentId }
-        }
-    ) { stored, continueWatching -> stored + continueWatching }
-        .distinctUntilChanged()
+                    .mapTo(HashSet()) { it.contentId }
+            },
+            cwEnrichmentCache.snapshotVersion.map {
+                cwEnrichmentCache.getNextUpSnapshot(current.profileId).asSequence()
+                    .filterNot { it.hasAired }
+                    .mapTo(HashSet()) { it.contentId }
+            }
+        ) { stored, continueWatching -> stored + continueWatching }
+    }.distinctUntilChanged()
 
     val targets: Flow<List<CalendarTarget>> = combine(
         combine(
@@ -170,9 +177,9 @@ class CalendarRepository @Inject constructor(
             siblings,
             upcoming
         )
-        val followedIds = followed.flatMapTo(HashSet()) { siblings[it.contentId].orEmpty() + it.contentId }
+        val followedIds = followed.flatMapTo(HashSet()) { siblings.validSiblingIds(it.contentId) }
         followed + premieres.filter { premiere ->
-            (siblings[premiere.contentId].orEmpty() + premiere.contentId).none { it in followedIds }
+            siblings.validSiblingIds(premiere.contentId).none { it in followedIds }
         }
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)

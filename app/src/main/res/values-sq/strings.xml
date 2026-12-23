@@ -388,7 +388,6 @@
     <string name="settings_layout">Paraqitja</string>
     <string name="settings_content_discovery">Përmbajtja dhe zbulimi</string>
     <string name="settings_content_discovery_subtitle">Shtesa, shtojca, katalogë dhe burime zbulimi</string>
-    <string name="settings_content_discovery_addons_subtitle">Menaxho shtesat, renditjen e katalogëve dhe koleksionet</string>
     <string name="settings_content_discovery_plugins_subtitle">Menaxho depot dhe ofruesit e transmetimeve</string>
     <string name="settings_plugins">Shtojcat</string>
     <string name="settings_plugins_subtitle">Depot dhe ofruesit</string>
@@ -2616,7 +2615,6 @@
     <string name="sponsors_error_api_http">Gabim i API-së së sponsorëve: %1$d</string>
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Përkthyes</string>
-    <string name="contributor_role_maintainer">Mirëmbajtës</string>
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Trup përgjigjeje bosh</string>
     <string name="network_error_unknown">Ndodhi një gabim i panjohur</string>

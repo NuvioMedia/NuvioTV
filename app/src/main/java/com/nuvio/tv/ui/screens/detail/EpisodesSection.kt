@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,11 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -129,6 +125,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.SmoothDownscaleTransformation
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 private const val EPISODE_CARD_CONTENT_TYPE = "episode_card"
 private const val EPISODE_SCROLL_REPEAT_THROTTLE_MS = 80L
@@ -183,34 +180,29 @@ fun SeasonTabs(
     }
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialSeasonIndex)
 
-    var lastAppliedSeason by remember { mutableStateOf(selectedSeason) }
-    var lastFocusedSeason by remember { mutableStateOf(selectedSeason) }
-    val seasonFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
-    if (lastAppliedSeason != selectedSeason) {
-        lastAppliedSeason = selectedSeason
-        lastFocusedSeason = selectedSeason
-    }
-
     var pendingSeason by remember { mutableStateOf<Int?>(null) }
     var seasonRowHasFocus by remember { mutableStateOf(false) }
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val currentOnSeasonSelected by rememberUpdatedState(onSeasonSelected)
+    val currentFocusEnabled by rememberUpdatedState(isFocusEnabled)
     val currentOnSeasonLongPress by rememberUpdatedState(onSeasonLongPress)
     val onTabClick: (Int) -> Unit = remember { { season -> currentOnSeasonSelected(season) } }
     val onTabLongPress: (Int) -> Unit = remember { { season -> currentOnSeasonLongPress(season) } }
     val onTabFocused: (Int, Boolean) -> Unit = remember {
         { season, isSelected ->
-            lastFocusedSeason = season
-            if (!isSelected) {
-                pendingSeason = season
+            if (currentFocusEnabled) {
+                pendingSeason = if (isSelected) null else season
             }
         }
+    }
+    LaunchedEffect(isFocusEnabled) {
+        if (!isFocusEnabled) pendingSeason = null
     }
     LaunchedEffect(pendingSeason) {
         val target = pendingSeason ?: return@LaunchedEffect
         delay(150)
         if (pendingSeason != target) return@LaunchedEffect
-        onSeasonSelected(target)
+        currentOnSeasonSelected(target)
         if (pendingSeason == target) pendingSeason = null
     }
 
@@ -218,13 +210,6 @@ fun SeasonTabs(
         val selectedIndex = sortedSeasons.indexOf(selectedSeason)
         if (seasonRowHasFocus || selectedIndex < 0) return@LaunchedEffect
         lazyListState.requestScrollToItem(selectedIndex)
-    }
-
-    val restorerRequester = remember(lastFocusedSeason, selectedSeason, selectedTabFocusRequester) {
-        when {
-            lastFocusedSeason == selectedSeason -> selectedTabFocusRequester
-            else -> seasonFocusRequesters.getOrPut(lastFocusedSeason) { FocusRequester() }
-        }
     }
 
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -265,11 +250,13 @@ fun SeasonTabs(
                     }
                     false
                 }
-                .focusRestorer {
-                    if (pendingSeason != null) {
-                        FocusRequester.Cancel
-                    } else {
-                        restorerRequester
+                .focusProperties {
+                    onEnter = {
+                        if (pendingSeason != null) {
+                            cancelFocusChange()
+                        } else {
+                            selectedTabFocusRequester.requestFocus()
+                        }
                     }
                 }
                 .focusGroup(),
@@ -282,7 +269,7 @@ fun SeasonTabs(
                 val seasonFocusRequester = if (isSelected) {
                     selectedTabFocusRequester
                 } else {
-                    remember(season) { seasonFocusRequesters.getOrPut(season) { FocusRequester() } }
+                    remember(season) { FocusRequester() }
                 }
                 SeasonTab(
                     season = season,
@@ -571,8 +558,16 @@ fun EpisodesRow(
             targetIndex.coerceAtLeast(0)
         }
     }
+    val initialEpisodeScrollOffset = remember(initialEpisodeIndex, restoreEpisodeId, cardMetrics, density) {
+        if (restoreEpisodeId != null && dedupedEpisodes.indexOfFirst { it.id == restoreEpisodeId } > 0) {
+            with(density) { (cardMetrics.cardWidth / 3f + cardMetrics.itemSpacing * 2f).roundToPx() }
+        } else {
+            0
+        }
+    }
     val lazyListState = rememberLazyListState(
         initialFirstVisibleItemIndex = initialEpisodeIndex,
+        initialFirstVisibleItemScrollOffset = initialEpisodeScrollOffset,
         prefetchStrategy = rowPrefetchStrategy
     )
     val episodeWindowIds = remember(dedupedEpisodes) { dedupedEpisodes.map { it.id } }
@@ -583,8 +578,10 @@ fun EpisodesRow(
     )
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val episodeIds = remember(dedupedEpisodes) { dedupedEpisodes.mapTo(mutableSetOf()) { it.id } }
-    LaunchedEffect(episodeIds, episodeFocusRequesters) {
-        episodeFocusRequesters.keys.retainAll(episodeIds)
+    LaunchedEffect(episodeIds, episodeFocusRequesters, isInteractive) {
+        if (isInteractive) {
+            episodeFocusRequesters.keys.retainAll(episodeIds)
+        }
     }
 
     LaunchedEffect(restoreFocusToken, restoreEpisodeId, dedupedEpisodes) {
@@ -611,6 +608,7 @@ fun EpisodesRow(
             }
             withFrameNanos { }
         }
+        onRestoreFocusHandled()
     }
 
     LaunchedEffect(scrollToEpisodeId, dedupedEpisodes) {
@@ -1088,16 +1086,10 @@ private fun EpisodeCard(
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy =
-                            CompositingStrategy.Offscreen
-                    }
                     .clipToBounds()
 
                     //Gradient for text legibility
-                    .drawWithContent {
-                        drawContent()
-
+                    .drawWithCache {
                         // Floor-fade text-protection scrim across the whole card: fully transparent
                         // over the artwork up top, easing in gradually (no abrupt onset, which banded
                         // into a visible "line" over smooth/blurred thumbnails) and ramping to ~95%
@@ -1116,10 +1108,13 @@ private fun EpisodeCard(
                             startY = 0f,
                             endY = size.height
                         )
-                        drawRect(
-                            brush = localBrush,
-                            alpha = if (isFocusedState.value) 1f else 0.94f
-                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = localBrush,
+                                alpha = if (isFocusedState.value) 1f else 0.94f
+                            )
+                        }
                     },
                 contentScale = ContentScale.Crop,
                 placeholder = bgPainter,
@@ -1157,16 +1152,19 @@ private fun EpisodeCard(
                     )
                 }
 
+                val episodeName = episode.title.localizeEpisodeTitle(context)
                 FocusMarqueeText(
-                    text = episode.title.localizeEpisodeTitle(context),
+                    text = episodeName,
                     focused = isFocused && !suppressMarquee,
-                    style = titleStyle,
+                    modifier = Modifier.align(episodeName.contentTextDirection().toAbsoluteAlignment()),
+                    style = titleStyle.copy(textDirection = episodeName.contentTextDirection()),
                     color = textPrimary,
                 )
 
                 if (description.isNotBlank()) {
                     Text(
                         text = description,
+                        modifier = Modifier.align(description.contentTextDirection().toAbsoluteAlignment()),
                         style = descriptionStyle.copy(textDirection = description.contentTextDirection()),
                         maxLines = cardMetrics.descriptionMaxLines,
                         overflow = TextOverflow.Ellipsis

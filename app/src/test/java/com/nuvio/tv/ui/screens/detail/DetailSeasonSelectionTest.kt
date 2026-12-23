@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.domain.model.Video
+import com.nuvio.tv.ui.navigation.DetailEntryEpisodeFocus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -495,6 +496,123 @@ class DetailSeasonSelectionTest {
                 alreadyRestoredId = null,
                 hasWaitedForSeasonAdvance = false
             )
+        )
+    }
+
+    @Test
+    fun `step restores and consumes season 5 finale immediately when season advance wait is disabled`() {
+        val sixSeasonsAndSpecials = listOf(0, 1, 2, 3, 4, 5, 6)
+        val catalog = listOf(
+            episode("s0e1", 0, 1),
+            episode("s5e9", 5, 9),
+            episode("s5e10", 5, 10),
+            episode("s6e1", 6, 1)
+        )
+        assertEquals(
+            ReturnFocusStep.RestoreEpisode(episodeId = "s5e10", consumeRequest = true),
+            resolveReturnFocusStep(
+                playedSeason = 5,
+                playedEpisode = 10,
+                selectedSeason = 5,
+                nextSeason = 5,
+                availableSeasons = sixSeasonsAndSpecials,
+                allVideos = catalog,
+                requestedEpisodeId = "s5e10",
+                episodesForSeason = listOf(
+                    episode("s5e9", 5, 9),
+                    episode("s5e10", 5, 10)
+                ),
+                nextVideoId = "s5e10",
+                alreadyRestoredId = null,
+                hasWaitedForSeasonAdvance = false,
+                allowWaitForSeasonAdvance = false
+            )
+        )
+    }
+
+    @Test
+    fun `step still advances to season 6 immediately if next to watch already moved even with wait disabled`() {
+        val sixSeasonsAndSpecials = listOf(0, 1, 2, 3, 4, 5, 6)
+        val catalog = listOf(
+            episode("s0e1", 0, 1),
+            episode("s5e9", 5, 9),
+            episode("s5e10", 5, 10),
+            episode("s6e1", 6, 1)
+        )
+        assertEquals(
+            ReturnFocusStep.SelectSeason(6),
+            resolveReturnFocusStep(
+                playedSeason = 5,
+                playedEpisode = 10,
+                selectedSeason = 5,
+                nextSeason = 6,
+                availableSeasons = sixSeasonsAndSpecials,
+                allVideos = catalog,
+                requestedEpisodeId = "s5e10",
+                episodesForSeason = listOf(
+                    episode("s5e9", 5, 9),
+                    episode("s5e10", 5, 10)
+                ),
+                nextVideoId = "s6e1",
+                alreadyRestoredId = null,
+                hasWaitedForSeasonAdvance = false,
+                allowWaitForSeasonAdvance = false
+            )
+        )
+    }
+
+    @Test
+    fun `Next Up prefers the episode ID when providers number it differently`() {
+        val firstSeason = episode("fixture:1:5", 1, 5)
+        val target = episode("fixture:2:5", 2, 5)
+
+        assertEquals(
+            target,
+            DetailEntryEpisodeFocus(target.id, 1, 5).resolveEpisode(listOf(firstSeason, target))
+        )
+    }
+
+    @Test
+    fun `Next Up falls back to matching both season and episode`() {
+        val firstSeason = episode("fixture:1:5", 1, 5)
+        val target = episode("fixture:2:5", 2, 5)
+
+        assertEquals(
+            target,
+            DetailEntryEpisodeFocus("other-provider:2:5", 2, 5).resolveEpisode(listOf(firstSeason, target))
+        )
+    }
+
+    @Test
+    fun `missing Next Up episode leaves Details without an entry focus target`() {
+        val videos = listOf(episode("fixture:1:5", 1, 5), episode("fixture:2:4", 2, 4))
+
+        assertNull(DetailEntryEpisodeFocus("other-provider:2:5", 2, 5).resolveEpisode(videos))
+    }
+
+    @Test
+    fun `Next Up skips an unnumbered ID match and uses the numbered episode`() {
+        val unnumbered = episode("card-id", 1, 5).copy(season = null)
+        val target = episode("details-id", 2, 5)
+        val request = DetailEntryEpisodeFocus(unnumbered.id, 2, 5)
+
+        assertEquals(target, request.resolveEpisode(listOf(unnumbered, target)))
+        assertNull(request.resolveEpisode(listOf(unnumbered)))
+    }
+
+    @Test
+    fun `watching an episode releases the Next Up season but respects a manual season selection`() {
+        assertEquals(
+            SeasonSelectionMode.FOLLOW_PROGRESS,
+            SeasonSelectionMode.ENTRY_EPISODE.afterEpisodeWatchedChange()
+        )
+        assertEquals(
+            SeasonSelectionMode.MANUAL,
+            SeasonSelectionMode.MANUAL.afterEpisodeWatchedChange()
+        )
+        assertEquals(
+            SeasonSelectionMode.FOLLOW_PROGRESS,
+            SeasonSelectionMode.FOLLOW_PROGRESS.afterEpisodeWatchedChange()
         )
     }
 

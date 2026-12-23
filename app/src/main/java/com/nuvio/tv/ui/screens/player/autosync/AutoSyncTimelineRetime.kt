@@ -47,7 +47,7 @@ internal object AutoSyncTimelineRetimer {
 
     // A target spanning well under the reference (e.g. a CD2 subtitle) can sit anywhere inside
     // it, so its offset search covers the whole reference instead of only ACTIVITY_MAX_OFFSET_MS.
-    private const val PARTIAL_TARGET_SPAN_RATIO = 0.75
+    internal const val PARTIAL_TARGET_SPAN_RATIO = 0.75
 
     // Each matched group is anchored to its reference start unless its shift differs from the
     // median of its neighbours by more than LOCAL_SHIFT_MAX_DEVIATION_MS. Genuine per-line
@@ -71,6 +71,8 @@ internal object AutoSyncTimelineRetimer {
     private const val ACTIVITY_TIE_SCORE_EPSILON = 0.002
     private const val ACTIVITY_TIE_MAX_SPREAD_MS = 3_000L
     private const val START_AGREEMENT_TOLERANCE_MS = 200L
+    private const val ESTIMATED_END_UNIT_SCALE_MIN_START_AGREEMENT = 0.28
+    private const val ESTIMATED_END_UNIT_SCALE_START_AGREEMENT_MARGIN = 0.10
     private const val ACTIVITY_MAX_CUE_DURATION_MS = 20_000L
     private const val ACTIVITY_MAX_TIMELINE_MS = 8L * 60L * 60L * 1_000L
     private const val ACTIVITY_MIN_SCORE = 0.55
@@ -244,6 +246,7 @@ internal object AutoSyncTimelineRetimer {
         precomputedDelayOnly: AutoSyncDelayOnlyAlignment? = null,
         precomputedDelayOnlyEvidence: DelayOnlySearchEvidence? = null,
         allowPrecomputedDelayFastPath: Boolean = true,
+        allowDelayOnly: Boolean = true,
         cancellationCheck: (() -> Unit)? = null,
         timingObserver: ((AutoSyncRetimePhaseTimings) -> Unit)? = null,
     ): AutoSyncTimelineRetimeResult? {
@@ -322,7 +325,8 @@ internal object AutoSyncTimelineRetimer {
         // Structural DP and all final confidence checks still run unchanged. Any failure falls
         // through to the normal affine/FPS discovery path.
         val fastDelayOnly = precomputedDelayOnly?.takeIf { alignment ->
-            allowPrecomputedDelayFastPath &&
+            allowDelayOnly &&
+                allowPrecomputedDelayFastPath &&
                 !allowAmbiguousDelayOnlyMargin &&
                 alignment.score >= DELAY_ONLY_FAST_PATH_MIN_SCORE &&
                 alignment.margin >= DELAY_ONLY_FAST_PATH_MIN_MARGIN &&
@@ -380,6 +384,7 @@ internal object AutoSyncTimelineRetimer {
             candidateAlignment: ActivityAlignment,
             reusablePrecomputed: AutoSyncDelayOnlyAlignment?,
         ): AutoSyncDelayOnlyAlignment? {
+            if (!allowDelayOnly) return null
             if (abs(candidateAlignment.scale - 1.0) > DELAY_ONLY_SCALE_TOLERANCE) return null
             val totalScaleDriftMs = abs(candidateAlignment.scale - 1.0) * targetSpanMs.toDouble()
             if (candidateAlignment.scale != 1.0 && totalScaleDriftMs > DELAY_ONLY_CLOSE_SCORE_MAX_DRIFT_MS) {
@@ -445,6 +450,61 @@ internal object AutoSyncTimelineRetimer {
         var activityMarginAccepted =
             candidateActivityMargin >= requiredActivityMargin ||
                 (delayOnly != null && effectiveAllowAmbiguousMargin)
+
+        // When MKV cue ends are estimated (no CueDuration), a dense reference activity curve can
+        // saturate and let a near-1.0 stretch (e.g. 0.999 / 1.001) edge out scale 1.0 on overlap
+        // without achieving a confident margin. If that stretched alignment is already rejected on
+        // margin while scale 1.0 ties on fine overlap and clearly wins on cue start agreement,
+        // evaluate the delay-only candidate so structural DP can decide.
+        if (
+            !activityMarginAccepted &&
+            delayOnly == null &&
+            allowDelayOnly &&
+            referenceEstimatedEndStartsMs.isNotEmpty() &&
+            alignment.scale != 1.0 &&
+            abs(alignment.scale - 1.0) <= DELAY_ONLY_SCALE_TOLERANCE &&
+            alignment.delayOnlySeed != null &&
+            referenceActivity.starts.isNotEmpty() &&
+            targetActivity.starts.isNotEmpty()
+        ) {
+            val unitDelayOnly = precomputedDelayOnly ?: findDelayOnlyAlignmentPrepared(
+                referenceActivity = referenceActivity,
+                targetActivity = targetActivity,
+                targetSize = target.size,
+                allowAmbiguousMargin = allowAmbiguousDelayOnlyMargin,
+                seed = alignment.delayOnlySeed,
+                allowStableSegmentMarginOverride = !allowAmbiguousDelayOnlyMargin,
+                cancellationCheck = cancellationCheck,
+            )
+            if (unitDelayOnly != null && alignment.score - unitDelayOnly.score <= ACTIVITY_TIE_SCORE_EPSILON) {
+                val unitStartAgree = startAgreement(
+                    referenceActivity.starts,
+                    targetActivity.starts,
+                    1.0,
+                    unitDelayOnly.offsetMs.roundToLong(),
+                )
+                val stretchedStartAgree = startAgreement(
+                    referenceActivity.starts,
+                    targetActivity.starts,
+                    alignment.scale,
+                    alignment.interceptMs.roundToLong(),
+                )
+                if (
+                    unitStartAgree >= ESTIMATED_END_UNIT_SCALE_MIN_START_AGREEMENT &&
+                    unitStartAgree >= stretchedStartAgree + ESTIMATED_END_UNIT_SCALE_START_AGREEMENT_MARGIN
+                ) {
+                    delayOnly = unitDelayOnly
+                    candidateScale = 1.0
+                    candidateInterceptMs = unitDelayOnly.offsetMs
+                    candidateActivityScore = unitDelayOnly.score
+                    candidateActivityMargin = unitDelayOnly.margin
+                    effectiveAllowAmbiguousMargin =
+                        allowAmbiguousDelayOnlyMargin || unitDelayOnly.stableSegmentMarginOverride
+                    activityMarginAccepted =
+                        candidateActivityMargin >= requiredActivityMargin || effectiveAllowAmbiguousMargin
+                }
+            }
+        }
 
         // Two-tier wide-offset fallback (±180s -> ±600s) for long recaps or extended intros,
         // paid only when the normal ±180s corridor fails AND a cheap stride-2 outer-wing probe
@@ -3339,6 +3399,9 @@ internal data class AutoSyncDelayOnlyAlignment(
     val stableSegmentMarginOverride: Boolean = false,
 )
 
+/** Cumulative correction relative to the global transform, from this original time onward. */
+internal data class AutoSyncTimingEdit(val startMs: Long, val shiftMs: Double)
+
 internal data class AutoSyncTimelineRetimeResult(
     val cues: List<AutoSyncRetimedCue>,
     val groups: List<AutoSyncCueGroup>,
@@ -3358,6 +3421,7 @@ internal data class AutoSyncTimelineRetimeResult(
     val alignmentSource: String = "provided",
     val alignmentScale: Double = 1.0,
     val alignmentInterceptMs: Double = 0.0,
+    val edits: List<AutoSyncTimingEdit> = emptyList(),
     val activityScore: Double = 0.0,
     val activityMargin: Double = 0.0,
     val coverageSegmentsPassed: Int = 0,
@@ -3370,14 +3434,27 @@ internal data class AutoSyncTimelineRetimeResult(
 )
 
 /**
- * Largest correction the alignment transform applies anywhere in the subtitle's span. The
- * transform is linear, so the extremes are at the first and last cue.
+ * Largest correction the alignment transform applies anywhere in the subtitle's span.
+ * The extremes of each linear section occur at its endpoints.
  */
 internal fun AutoSyncTimelineRetimeResult.maxAlignmentShiftMs(): Double {
+    if (alignmentSource == "verified-drift") {
+        return cues.maxOfOrNull { abs(it.startTimeMs - it.originalStartTimeMs) }?.toDouble()
+            ?: abs(alignmentInterceptMs)
+    }
     fun shiftAt(timeMs: Long): Double =
         abs((alignmentScale - 1.0) * timeMs + alignmentInterceptMs)
     val first = cues.firstOrNull()?.originalStartTimeMs ?: return abs(alignmentInterceptMs)
-    return max(shiftAt(first), shiftAt(cues.last().originalStartTimeMs))
+    val last = cues.last().originalStartTimeMs
+    var largest = shiftAt(first)
+    var shift = 0.0
+    fun corrected(time: Long) = abs((alignmentScale - 1.0) * time + alignmentInterceptMs + shift)
+    for (edit in edits) {
+        largest = max(largest, corrected(edit.startMs))
+        shift = edit.shiftMs
+        largest = max(largest, corrected(edit.startMs))
+    }
+    return max(largest, corrected(last))
 }
 
 private const val TRANSFORM_DISAGREEMENT_MS = 300.0
@@ -3400,7 +3477,15 @@ internal fun preferTighterFitOnDisagreement(
         (candidate.alignmentScale - current.alignmentScale) * timeMs +
             candidate.alignmentInterceptMs - current.alignmentInterceptMs,
     )
-    if (max(gapAt(firstStartMs), gapAt(lastStartMs)) <= TRANSFORM_DISAGREEMENT_MS) return null
+    if (candidate.edits.isNotEmpty() || current.edits.isNotEmpty() ||
+        candidate.alignmentSource == "verified-drift" || current.alignmentSource == "verified-drift"
+    ) {
+        if (candidate.cues.size != current.cues.size) return null
+        val disagree = candidate.cues.indices.count { i ->
+            abs(candidate.cues[i].startTimeMs - current.cues[i].startTimeMs) > TRANSFORM_DISAGREEMENT_MS
+        }
+        if (disagree < candidate.cues.size * 0.1) return null
+    } else if (max(gapAt(firstStartMs), gapAt(lastStartMs)) <= TRANSFORM_DISAGREEMENT_MS) return null
     if (candidate.medianGroupResidualMs == current.medianGroupResidualMs) return null
     return candidate.medianGroupResidualMs < current.medianGroupResidualMs
 }

@@ -70,6 +70,7 @@ internal fun UsenetSettingsContent(
     val expanded = UsenetSettingsSection.entries.filterTo(mutableSetOf()) { it.name in expandedNames }
     // The entry focus is requested once; before the sources load it lands on the playback header.
     val startedUnloaded = remember { !sources.loaded }
+    var entryFocusPending by remember { mutableStateOf(startedUnloaded) }
     var playbackHasFocus by remember { mutableStateOf(false) }
     val toggle = { section: UsenetSettingsSection ->
         expandedNames = if (section.name in expandedNames) expandedNames - section.name else expandedNames + section.name
@@ -97,10 +98,12 @@ internal fun UsenetSettingsContent(
                         setUpFromPhone = sourcesViewModel::startPhoneSetup,
                         phoneSetupOpen = phoneSetup != null,
                         indexerStatuses = indexerStatuses,
+                        globalSearchAgent = uiState.usenet.searchAgent,
+                        globalDownloadAgent = uiState.usenet.downloadAgent,
                         initialFocusRequester = initialFocusRequester,
                         expanded = expanded,
                         onToggleSection = toggle,
-                        takeEntryFocus = { startedUnloaded && playbackHasFocus })
+                        takeEntryFocus = { entryFocusPending.also { entryFocusPending = false } && playbackHasFocus })
                     if (sources.error) Text(stringResource(R.string.usenet_sources_save_error))
                     providerTune?.let { tune ->
                         ProviderTuneDialog(tune, sources.configuration.providers.find { it.id == tune.providerId },

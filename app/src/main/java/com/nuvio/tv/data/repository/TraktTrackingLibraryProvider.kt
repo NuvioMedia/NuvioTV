@@ -56,6 +56,8 @@ class TraktTrackingLibraryProvider @Inject constructor(
     override fun observeMembership(itemId: String, itemType: String) =
         service.observeMembership(itemId, itemType)
 
+    override fun observeMembershipLookup() = service.observeMembershipLookup()
+
     override fun toggledDefaultMembership(
         currentMembership: Map<String, Boolean>
     ): Map<String, Boolean> {
@@ -72,5 +74,9 @@ class TraktTrackingLibraryProvider @Inject constructor(
         destructiveRemovalConfirmed: Boolean
     ) = service.applyMembershipChanges(item, changes)
 
-    override suspend fun refresh(intent: TrackingRefreshIntent) = service.refreshNow()
+    override suspend fun refresh(intent: TrackingRefreshIntent) = when (intent) {
+        TrackingRefreshIntent.AUTOMATIC -> service.ensureFresh()
+        TrackingRefreshIntent.USER_INITIATED,
+        TrackingRefreshIntent.INVALIDATED -> service.refreshNow()
+    }
 }

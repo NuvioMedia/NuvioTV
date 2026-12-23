@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.domain.model.MetaPreview
@@ -53,13 +54,14 @@ private data class TrailerListItem(
 fun TrailerSection(
     trailers: List<MetaTrailer>,
     listState: LazyListState,
+    fallbackThumbnail: String? = null,
     posterCardCornerRadius: Dp = NuvioTheme.spacing.md,
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     sectionFocusRequester: FocusRequester? = null,
     restoreTrailerId: String? = null,
     restoreFocusToken: Int = 0,
-    lastFocusedTrailerId: String? = null,
+    lastFocusedTrailerId: () -> String? = { null },
     onLastFocusedTrailerIdChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onTrailerFocused: (MetaTrailer) -> Unit = {},
@@ -69,14 +71,25 @@ fun TrailerSection(
     if (trailers.isEmpty()) return
 
     val trailerFallbackTitle = stringResource(R.string.detail_tab_trailer)
-    val trailerItems = remember(trailers, trailerFallbackTitle) {
-        trailers.mapNotNull { trailer ->
-            val ytId = trailer.ytId?.trim().orEmpty()
-            if (ytId.isBlank()) return@mapNotNull null
+    val trailerItems = remember(trailers, trailerFallbackTitle, fallbackThumbnail) {
+        val orderedTrailers = if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
+            trailers
+        } else {
+            trailers.sortedByDescending { it.ytId.isNullOrBlank() && !it.url.isNullOrBlank() }
+        }
+        orderedTrailers.mapNotNull { trailer ->
+            val key = trailer.playbackKey ?: return@mapNotNull null
+            val ytId = trailer.ytId?.trim()?.takeIf { it.isNotBlank() }
             val title = trailer.name?.takeIf { it.isNotBlank() }
                 ?: trailer.type?.takeIf { it.isNotBlank() }
                 ?: trailerFallbackTitle
-            val subtitle = buildList {
+            val description = trailer.description
+                ?.lines()
+                ?.map(String::trim)
+                ?.filter(String::isNotBlank)
+                ?.joinToString(" • ")
+                ?.takeIf(String::isNotBlank)
+            val subtitle = description ?: buildList {
                 trailer.type?.takeIf { it.isNotBlank() }?.let(::add)
                 trailer.lang?.takeIf { it.isNotBlank() }?.uppercase()?.let(::add)
             }.joinToString(" • ")
@@ -84,10 +97,12 @@ fun TrailerSection(
             TrailerListItem(
                 trailer = trailer,
                 preview = MetaPreview(
-                    id = ytId,
+                    id = key,
                     type = ContentType.MOVIE,
                     name = title,
-                    poster = "https://img.youtube.com/vi/$ytId/hqdefault.jpg",
+                    poster = ytId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
+                        ?: trailer.thumbnail
+                        ?: fallbackThumbnail,
                     posterShape = PosterShape.LANDSCAPE,
                     background = null,
                     logo = null,
@@ -95,7 +110,8 @@ fun TrailerSection(
                     releaseInfo = subtitle.ifBlank { null },
                     imdbRating = null,
                     genres = emptyList(),
-                    trailerYtIds = listOf(ytId),
+                    trailerYtIds = listOfNotNull(ytId),
+                    trailerUrls = listOfNotNull(trailer.url?.takeIf { ytId == null }),
                     trailers = listOf(trailer)
                 )
             )
@@ -116,12 +132,13 @@ fun TrailerSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val lastFocusedRequester = remember(lastFocusedTrailerId, trailerItems, restoreTrailerId) {
-        when {
-            lastFocusedTrailerId == null -> firstItemFocusRequester
-            lastFocusedTrailerId == restoreTrailerId -> restoreFocusRequester
-            lastFocusedTrailerId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
-            else -> itemFocusRequesters.getOrPut(lastFocusedTrailerId) { FocusRequester() }
+    fun lastFocusedRequester(): FocusRequester {
+        val lastFocusedId = lastFocusedTrailerId()
+        return when {
+            lastFocusedId == null -> firstItemFocusRequester
+            lastFocusedId == restoreTrailerId -> restoreFocusRequester
+            lastFocusedId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
+            else -> itemFocusRequesters.getOrPut(lastFocusedId) { FocusRequester() }
         }
     }
 
@@ -175,7 +192,7 @@ fun TrailerSection(
                 .focusRestorer {
                     when {
                         restorePending -> restoreFocusRequester
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),

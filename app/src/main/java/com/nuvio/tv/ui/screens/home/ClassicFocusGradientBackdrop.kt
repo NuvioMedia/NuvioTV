@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.LayoutDirection
 import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -72,7 +74,7 @@ internal fun ClassicFocusGradientBackdrop(
     var activeSlot by remember { mutableIntStateOf(0) }
     // crossfadeProgress: 0 = slot 0 fully visible, 1 = slot 1 fully visible
     var crossfadeTarget by remember { mutableFloatStateOf(0f) }
-    val crossfadeProgress by animateFloatAsState(
+    val crossfadeProgress = animateFloatAsState(
         targetValue = crossfadeTarget,
         animationSpec = tween(durationMillis = overlayDuration),
         label = "classicFocusGradientCrossfade"
@@ -83,7 +85,9 @@ internal fun ClassicFocusGradientBackdrop(
             Triple(artworkProvider(), visibleProvider(), updatesPausedProvider())
         }.collectLatest { (artwork, visible, updatesPaused) ->
             if (!visible || updatesPaused) return@collectLatest
+            val currentActiveColor = if (activeSlot == 0) slotColors.first else slotColors.second
             if (artwork == null) {
+                if (currentActiveColor == Color.Transparent) return@collectLatest
                 // Fade to transparent: put transparent on the incoming slot
                 val nextSlot = 1 - activeSlot
                 slotColors = if (nextSlot == 0) {
@@ -108,6 +112,8 @@ internal fun ClassicFocusGradientBackdrop(
                 resolved.color
             }
 
+            if (color == currentActiveColor) return@collectLatest
+
             // Place new color on the inactive slot, then animate towards it.
             val nextSlot = 1 - activeSlot
             slotColors = if (nextSlot == 0) {
@@ -122,33 +128,35 @@ internal fun ClassicFocusGradientBackdrop(
 
     val color0 = slotColors.first
     val color1 = slotColors.second
-    val alpha0 = 1f - crossfadeProgress
-    val alpha1 = crossfadeProgress
+    val showSlot0 by remember(color0) {
+        derivedStateOf { color0 != Color.Transparent && (1f - crossfadeProgress.value) >= 0.005f }
+    }
+    val showSlot1 by remember(color1) {
+        derivedStateOf { color1 != Color.Transparent && crossfadeProgress.value >= 0.005f }
+    }
 
     // Skip compositing entirely when both layers are invisible.
-    if ((color0 == Color.Transparent || alpha0 < 0.005f) &&
-        (color1 == Color.Transparent || alpha1 < 0.005f)
-    ) return
+    if (!showSlot0 && !showSlot1) return
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (color0 != Color.Transparent && alpha0 >= 0.005f) {
+        if (showSlot0) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = alpha0
+                        alpha = 1f - crossfadeProgress.value
                         compositingStrategy = CompositingStrategy.Offscreen
                     }
             ) {
                 drawFocusGradient(color0)
             }
         }
-        if (color1 != Color.Transparent && alpha1 >= 0.005f) {
+        if (showSlot1) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = alpha1
+                        alpha = crossfadeProgress.value
                         compositingStrategy = CompositingStrategy.Offscreen
                     }
             ) {
@@ -160,6 +168,7 @@ internal fun ClassicFocusGradientBackdrop(
 
 private fun DrawScope.drawFocusGradient(color: Color) {
     if (color == Color.Transparent) return
+    val isRtl = layoutDirection == LayoutDirection.Rtl
     val firstVisibleX = size.width * 0.29f
     val brush = Brush.linearGradient(
         colorStops = arrayOf(
@@ -169,12 +178,12 @@ private fun DrawScope.drawFocusGradient(color: Color) {
             0.84f to color.copy(alpha = 0.30f),
             1f to color.copy(alpha = 0.44f)
         ),
-        start = Offset(size.width * 0.12f, 0f),
-        end = Offset(size.width, size.height * 0.82f)
+        start = Offset(if (isRtl) size.width * 0.88f else size.width * 0.12f, 0f),
+        end = Offset(if (isRtl) 0f else size.width, size.height * 0.82f)
     )
     drawRect(
         brush = brush,
-        topLeft = Offset(firstVisibleX, 0f),
+        topLeft = Offset(if (isRtl) 0f else firstVisibleX, 0f),
         size = DrawSize(size.width - firstVisibleX, size.height)
     )
 }

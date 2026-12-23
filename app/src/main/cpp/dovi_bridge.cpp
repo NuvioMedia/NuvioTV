@@ -139,6 +139,53 @@ static inline DoviRpuOpaque* dovi_parse_any_rpu(const std::vector<uint8_t>& payl
     return dovi_parse_nal_bytes(payload.data(), payload.size(), out_error);
 }
 
+static inline jint dovi_inspect_rpu_bytes(const uint8_t* data, size_t len) {
+    DoviRpuOpaque* rpu = dovi_parse_nal_bytes(data, len, nullptr);
+    if (rpu == nullptr) {
+        return -1;
+    }
+
+    int guessedProfile = 0;
+    int elTypeCode = 0; // 0 = none, 1 = MEL, 2 = FEL
+    const DoviRpuDataHeader* header = dovi_rpu_get_header(rpu);
+    if (header != nullptr) {
+        guessedProfile = static_cast<int>(header->guessed_profile);
+        if (header->el_type != nullptr) {
+            if (std::strcmp(header->el_type, "MEL") == 0) {
+                elTypeCode = 1;
+            } else if (std::strcmp(header->el_type, "FEL") == 0) {
+                elTypeCode = 2;
+            }
+        }
+        dovi_rpu_free_header(header);
+    }
+
+    int cmVersionCode = 0; // 0 = unknown, 1 = CMv2.9, 2 = CMv4.0
+    const DoviVdrDmData* dm = dovi_rpu_get_vdr_dm_data(rpu);
+    if (dm != nullptr) {
+        const bool isCmv40 = (dm->dm_data.level254 != nullptr) ||
+            (dm->dm_data.level3 != nullptr) ||
+            (dm->dm_data.level8.len > 0U) ||
+            (dm->dm_data.level9 != nullptr) ||
+            (dm->dm_data.level10.len > 0U) ||
+            (dm->dm_data.level11 != nullptr);
+        cmVersionCode = isCmv40 ? 2 : 1;
+        dovi_rpu_free_vdr_dm_data(dm);
+    }
+
+    dovi_rpu_free(rpu);
+
+    if (guessedProfile <= 0) {
+        return -1;
+    }
+
+    return static_cast<jint>(
+        (guessedProfile & 0xFF) |
+        ((elTypeCode & 0x0F) << 8) |
+        ((cmVersionCode & 0x0F) << 12)
+    );
+}
+
 static inline uint8_t map_conversion_mode(jint mode) {
     switch (mode) {
         case 0:
@@ -882,5 +929,105 @@ Java_com_nuvio_tv_core_player_DoviBridge_nativeProcessVideoSample(
 
     env->SetByteArrayRegion(outBuffer, 0, outLen, reinterpret_cast<const jbyte*>(outputBuffer.data()));
     return packProcessResult(outLen, rpuCalls, rpuSuccesses);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nuvio_tv_core_player_DoviBridge_nativeInspectRpu(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jbyteArray sample,
+    jint offset,
+    jint len
+) {
+#if DOVI_REAL_LINKED
+    if (sample == nullptr || offset < 0 || len <= 0) return -1;
+    const jsize sampleLen = env->GetArrayLength(sample);
+    if (offset > sampleLen || len > sampleLen - offset) return -1;
+
+    std::vector<uint8_t> input(static_cast<size_t>(len));
+    env->GetByteArrayRegion(sample, offset, len, reinterpret_cast<jbyte*>(input.data()));
+    return dovi_inspect_rpu_bytes(input.data(), input.size());
+#else
+    return -1;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_nuvio_tv_core_player_DoviBridge_nativeInspectRpuInVideoSample(
+    JNIEnv* env,
+    jclass /* clazz */,
+    jbyteArray sample,
+    jint sampleLen,
+    jint nalFormat, // 0 for Annex-B, 1 for Length-Delimited
+    jint nalLengthFieldLength
+) {
+#if DOVI_REAL_LINKED
+    if (sample == nullptr || sampleLen <= 0) return -1;
+    const jsize arrayLen = env->GetArrayLength(sample);
+    if (sampleLen > arrayLen) return -1;
+
+    std::vector<uint8_t> sampleBuffer(static_cast<size_t>(sampleLen));
+    env->GetByteArrayRegion(sample, 0, sampleLen, reinterpret_cast<jbyte*>(sampleBuffer.data()));
+
+    bool scanAnnexB = (nalFormat != 1);
+    if (!scanAnnexB) {
+        if (nalLengthFieldLength < 1 || nalLengthFieldLength > 4) {
+            return -1;
+        }
+        int pos = 0;
+        bool framingValid = true;
+        while (pos + nalLengthFieldLength <= sampleLen) {
+            int nalSize = 0;
+            for (int i = 0; i < nalLengthFieldLength; ++i) {
+                nalSize = (nalSize << 8) | (sampleBuffer[pos + i] & 0xFF);
+            }
+            int nalStart = pos + nalLengthFieldLength;
+            if (nalSize <= 0 || nalSize > sampleLen - nalStart) {
+                framingValid = false;
+                break;
+            }
+            int nalType = (sampleBuffer[nalStart] >> 1) & 0x3F;
+            if (nalType == 62) {
+                jint inspected = dovi_inspect_rpu_bytes(sampleBuffer.data() + nalStart, static_cast<size_t>(nalSize));
+                if (inspected >= 0) {
+                    return inspected;
+                }
+            }
+            pos = nalStart + nalSize;
+        }
+        if (framingValid && pos == sampleLen) {
+            return -1;
+        }
+        // Only fall back to Annex-B if length-delimited framing did not cleanly parse
+        // the sample (e.g. a caller passed Annex-B bytes with nalFormat == 1).
+        scanAnnexB = true;
+    }
+
+    if (scanAnnexB) {
+        int scan = 0;
+        while (scan < sampleLen) {
+            int startCode = findStartCode(sampleBuffer.data(), scan, sampleLen);
+            if (startCode < 0) break;
+            int scLen = startCodeLength(sampleBuffer.data(), startCode, sampleLen);
+            int nalBegin = startCode + scLen;
+            int nextStartCode = findStartCode(sampleBuffer.data(), nalBegin + 2, sampleLen);
+            int nalEnd = (nextStartCode < 0) ? sampleLen : nextStartCode;
+            if (nalBegin < nalEnd) {
+                int nalSize = nalEnd - nalBegin;
+                int nalType = (sampleBuffer[nalBegin] >> 1) & 0x3F;
+                if (nalType == 62) {
+                    jint inspected = dovi_inspect_rpu_bytes(sampleBuffer.data() + nalBegin, static_cast<size_t>(nalSize));
+                    if (inspected >= 0) {
+                        return inspected;
+                    }
+                }
+            }
+            scan = nalEnd;
+        }
+    }
+    return -1;
+#else
+    return -1;
+#endif
 }
 

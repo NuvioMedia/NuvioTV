@@ -31,7 +31,29 @@ class TraktEpisodeMappingServiceTest {
         val service = service(traktApi, addonSeasons = listOf(65, 160))
 
         assertNull(service.resolveAddonEpisodeMapping("tt0115147", "series", season = 2, episode = 1))
-        coVerify(exactly = 0) { traktApi.getShowSeasons(any(), any(), any()) }
+    }
+
+    @Test
+    fun `anime split into more addon seasons maps by index in both directions`() = runTest {
+        val service = service(traktApi(traktSeasons = listOf(366, 50)), addonSeasons = listOf(20, 346, 50))
+
+        val read = service.resolveAddonEpisode("tt0434665", "series", season = 2, episode = 1)
+        assertEquals(AddonEpisodeResolution.Mapped(EpisodeMappingEntry(season = 3, episode = 1)), read)
+        val written = service.resolveEpisodeMapping("tt0434665", "series", videoId = null, season = 2, episode = 1)
+        assertEquals(1, written?.season)
+        assertEquals(21, written?.episode)
+        val early = service.resolveAddonEpisode("tt0434665", "series", season = 1, episode = 5)
+        assertEquals(AddonEpisodeResolution.Mapped(EpisodeMappingEntry(season = 1, episode = 5)), early)
+    }
+
+    @Test
+    fun `unavailable Trakt episodes are reported instead of unchanged`() = runTest {
+        val traktApi = mockk<TraktApi> {
+            coEvery { getShowSeasons(any(), any(), any()) } returns Response.error(503, "".toResponseBody())
+        }
+        val service = service(traktApi, addonSeasons = listOf(24, 24))
+
+        assertEquals(AddonEpisodeResolution.Unavailable, service.resolveAddonEpisode("tt1", "series", season = 2, episode = 1))
     }
 
     @Test
