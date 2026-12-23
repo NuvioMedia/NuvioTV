@@ -116,6 +116,7 @@ fun GridContentCard(
             .recompositionHighlighter()
     ) {
         LightweightCard(
+            onPointerLongClick = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false

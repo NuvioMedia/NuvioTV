@@ -20,7 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,9 +57,9 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
 import com.nuvio.tv.R
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -657,8 +660,10 @@ private fun StreamAutoPlayProviderSelectionDialog(
                     color = NuvioTheme.colors.TextSecondary
                 )
             } else {
+                val multiChoiceListState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 300.dp),
+                    state = multiChoiceListState,
+                    modifier = Modifier.heightIn(max = 300.dp).pointerVerticalDragScroll(multiChoiceListState),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = NuvioTheme.spacing.xs)
                 ) {
@@ -793,8 +798,12 @@ private fun StreamRegexDialog(
                 )
 
                 val firstPresetFocusRequester = remember { FocusRequester() }
+                val presetRowState = rememberLazyListState()
                 LazyRow(
-                    modifier = Modifier.settingsOptionRow(firstPresetFocusRequester),
+                    state = presetRowState,
+                    modifier = Modifier
+                        .settingsOptionRow(firstPresetFocusRequester)
+                        .pointerHorizontalDragScroll(presetRowState),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
                 ) {
                     itemsIndexed(

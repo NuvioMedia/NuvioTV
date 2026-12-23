@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -411,7 +412,9 @@ fun AdvancedSettingsContent(
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = networkListState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerVerticalDragScroll(networkListState),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {

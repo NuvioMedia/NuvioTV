@@ -38,6 +38,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.trakt.TraktPublicListSearchResult
 import com.nuvio.tv.domain.model.TmdbCollectionMediaType
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.screens.settings.SettingsVerticalScrollIndicators
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -66,7 +67,7 @@ fun TraktSourcePickerContent(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = traktListState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(traktListState),
             contentPadding = PaddingValues(
                 top = NuvioTheme.spacing.xxxl,
                 start = NuvioTheme.spacing.xxxl,

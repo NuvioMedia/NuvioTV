@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -588,6 +589,7 @@ internal fun TrackingSettingsOverview(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerVerticalDragScroll(listState)
                     .testTag(TrackingSettingsTestTags.OVERVIEW_LIST),
                 contentPadding = PaddingValues(bottom = NuvioTheme.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(14.dp)

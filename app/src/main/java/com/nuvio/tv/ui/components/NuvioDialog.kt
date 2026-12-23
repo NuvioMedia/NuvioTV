@@ -5,6 +5,7 @@ import com.nuvio.tv.ui.util.contentTextDirection
 
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +85,20 @@ fun NuvioDialog(
                     containerBorderColor ?: NuvioTheme.colors.Border,
                     containerShape
                 )
+                .pointerInteropFilter { motionEvent ->
+                    val tertiary = (motionEvent.buttonState and MotionEvent.BUTTON_TERTIARY != 0) ||
+                        motionEvent.actionButton == MotionEvent.BUTTON_TERTIARY
+                    if (tertiary) {
+                        if (motionEvent.actionMasked == MotionEvent.ACTION_DOWN ||
+                            motionEvent.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+                        ) {
+                            onDismiss()
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     if (isSelectKey(native.keyCode) || native.keyCode == AndroidKeyEvent.KEYCODE_MENU) {

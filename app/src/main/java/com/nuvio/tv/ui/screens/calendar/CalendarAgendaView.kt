@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +93,7 @@ internal fun CalendarAgendaView(
         state = listState,
         modifier = modifier
             .fillMaxSize()
+            .pointerVerticalDragScroll(listState)
             .dpadRepeatThrottle()
             .restoreFocus(focusMemory) { focusRequester }
             .onFocusChanged { if (it.hasFocus) contentHasFocus = true },

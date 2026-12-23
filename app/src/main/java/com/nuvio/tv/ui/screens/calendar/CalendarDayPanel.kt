@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -139,11 +141,14 @@ internal fun CalendarDayPanel(
         )
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
         when {
-            items.isNotEmpty() -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
-                contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xxs),
-                modifier = Modifier.fillMaxSize()
-            ) {
+            items.isNotEmpty() -> {
+                val dayPanelListState = rememberLazyListState()
+                LazyColumn(
+                    state = dayPanelListState,
+                    verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+                    contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xxs),
+                    modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(dayPanelListState)
+                ) {
                 itemsIndexed(items, key = { _, item -> item.calendarKey }) { index, item ->
                     val requester = when (index) {
                         restoreIndex -> restoreRequester
@@ -160,6 +165,7 @@ internal fun CalendarDayPanel(
                         onFocusTarget = onFocusTarget
                     )
                 }
+            }
             }
             isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 LoadingIndicator()

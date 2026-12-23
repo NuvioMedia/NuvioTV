@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,7 +37,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -115,8 +117,12 @@ internal fun LayoutHomeLayoutSection(
                 color = NuvioTheme.colors.TextTertiary
             )
             val firstHeroCatalogFocusRequester = remember { FocusRequester() }
+            val catalogRowState = rememberLazyListState()
             LazyRow(
-                modifier = Modifier.settingsOptionRow(firstHeroCatalogFocusRequester),
+                state = catalogRowState,
+                modifier = Modifier
+                    .settingsOptionRow(firstHeroCatalogFocusRequester)
+                    .pointerHorizontalDragScroll(catalogRowState),
                 contentPadding = PaddingValues(end = NuvioTheme.spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
             ) {

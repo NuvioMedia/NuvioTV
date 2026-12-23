@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,13 +149,15 @@ private fun StartContent(
 ) {
     val startFocusRequester = remember { FocusRequester() }
     val canPress = isSupported && canStart
+    val scrollState = rememberScrollState()
     LaunchedEffect(canPress) {
         if (canPress) startFocusRequester.requestFocusAfterFrames()
     }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
+            .pointerVerticalDragScroll(scrollState)
             .padding(bottom = NuvioTheme.spacing.xl),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
     ) {
@@ -250,10 +253,12 @@ private fun PartyDetailsList(
     modifier: Modifier = Modifier,
 ) {
     var confirmSwitch by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
+            .pointerVerticalDragScroll(scrollState)
             .padding(bottom = NuvioTheme.spacing.xl),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sidePanel.inner),
     ) {

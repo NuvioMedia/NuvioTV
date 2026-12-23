@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -104,6 +106,7 @@ private fun ProfileEditorTabItem(
                 shape = shape
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .pointerHoverHighlight(shape = shape, surfaceColor = backgroundColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

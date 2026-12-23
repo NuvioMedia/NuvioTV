@@ -38,6 +38,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -68,6 +70,8 @@ import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.ui.components.HeroCarousel
 import com.nuvio.tv.ui.components.HeroCarouselBackdrop
+import com.nuvio.tv.ui.pointer.HeroEdgeGate
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.PosterCardStyle
@@ -319,6 +323,21 @@ fun ClassicHomeContent(
 
     val heroVisible = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
 
+    // Classic's hero puts its own Prev/Next tap zones at the screen edges. Publish the
+    // hero band so the generic sidebar dwell strip stands down there.
+    val edgeGateAtTop by remember {
+        derivedStateOf {
+            columnListState.firstVisibleItemIndex == 0 &&
+                columnListState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    LaunchedEffect(edgeGateAtTop, heroVisible) {
+        HeroEdgeGate.atTop = edgeGateAtTop && heroVisible
+    }
+    DisposableEffect(Unit) {
+        onDispose { HeroEdgeGate.clearHero() }
+    }
+
     val heroExpected = uiState.heroSectionEnabled
     val heroResolved = !heroExpected || heroVisible
     var heroDeferTimedOut by remember { mutableStateOf(false) }
@@ -531,6 +550,7 @@ fun ClassicHomeContent(
             .onFocusChanged { contentHasFocus.value = it.hasFocus }
             .focusRequester(contentFocusRequester)
             .focusRestorer()
+            .pointerVerticalDragScroll(columnListState)
             .dpadVerticalFastScroll(
                 scrollableState = columnListState,
                 onFastScrollingChanged = { isFastScrolling = it },
@@ -615,6 +635,9 @@ fun ClassicHomeContent(
                             item.apiType,
                             ""
                         )
+                    },
+                    modifier = Modifier.onGloballyPositioned {
+                        HeroEdgeGate.heroBottomPx = it.boundsInRoot().bottom
                     }
                 )
             }

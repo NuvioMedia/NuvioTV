@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerTapFallback
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -12,12 +14,19 @@ import android.graphics.ColorSpace
 import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +82,7 @@ import coil3.request.ImageRequest
 import coil3.request.colorSpace
 import coil3.request.crossfade
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.pointer.HeroEdgeGate
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.ui.util.LocalRecompositionHighlighterEnabled
@@ -119,7 +129,11 @@ fun HeroCarousel(
     val currentOnItemClick by rememberUpdatedState(onItemClick)
     val currentOnItemFocus by rememberUpdatedState(onItemFocus)
     val currentOnActiveItemChanged by rememberUpdatedState(onActiveItemChanged)
+    // The pointer handler below runs in pointerInput(Unit) and would otherwise keep the
+    // first composition's items/index, opening the wrong slide after the hero rotates.
+    val currentItems by rememberUpdatedState(items)
     var activeIndex by remember { mutableIntStateOf(resolveHeroActiveIndex(initialActiveIndex, items.size)) }
+    val currentActiveIndex by rememberUpdatedState(activeIndex)
     val safeActiveIndex = resolveHeroActiveIndex(activeIndex, items.size)
     var isFocused by remember { mutableStateOf(false) }
     // Slide whose description is still on its first scroll pass, or -1.
@@ -140,6 +154,12 @@ fun HeroCarousel(
 
     LaunchedEffect(safeActiveIndex, items) {
         items.getOrNull(safeActiveIndex)?.let { currentOnActiveItemChanged(it) }
+    }
+
+    // Slide 0 is the only slide where the hero's start edge has no Prev target, so the
+    // sidebar edge dwell is allowed there and deactivated from slide 1 onward.
+    LaunchedEffect(safeActiveIndex) {
+        HeroEdgeGate.heroActiveIndex = safeActiveIndex
     }
 
     // Auto-advance, focused or not; each slide change restarts the interval.
@@ -199,31 +219,66 @@ fun HeroCarousel(
                 }
             }
     ) {
-        // Crossfade between slides
-        Crossfade(
-            targetState = safeActiveIndex,
-            animationSpec = tween(300),
-            label = "heroSlide"
-        ) { index ->
-            val item = items.getOrNull(index) ?: return@Crossfade
-            HeroCarouselSlide(
-                item = item,
-                showImdbRatings = showImdbRatings,
-                showBackdrop = showBackdrop,
-                mdbListShowOnHero = mdbListShowOnHero,
-                mdbListRatingOrder = mdbListRatingOrder,
-                descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
-                onDescriptionScrollHoldChanged = { hold ->
-                    // A slide can only clear its own hold, so the outgoing slide in the
-                    // crossfade can't release the new one, and a slide without a
-                    // description never blocks the advance.
-                    when {
-                        hold -> descriptionScrollHoldIndex = index
-                        descriptionScrollHoldIndex == index -> descriptionScrollHoldIndex = -1
-                    }
+        // Tap on the slide area only. Dots and edge zones are siblings below, so their
+        // clicks never reach this handler and cannot also open the show.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerTapFallback {
+                    currentItems.getOrNull(resolveHeroActiveIndex(currentActiveIndex, currentItems.size))
+                        ?.let { currentOnItemClick(it) }
                 }
-            )
+        ) {
+            // Crossfade between slides
+            Crossfade(
+                targetState = safeActiveIndex,
+                animationSpec = tween(300),
+                label = "heroSlide"
+            ) { index ->
+                val item = items.getOrNull(index) ?: return@Crossfade
+                HeroCarouselSlide(
+                    item = item,
+                    showImdbRatings = showImdbRatings,
+                    showBackdrop = showBackdrop,
+                    mdbListShowOnHero = mdbListShowOnHero,
+                    mdbListRatingOrder = mdbListRatingOrder,
+                    descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
+                    onDescriptionScrollHoldChanged = { hold ->
+                        // A slide can only clear its own hold, so the outgoing slide in the
+                        // crossfade can't release the new one, and a slide without a
+                        // description never blocks the advance.
+                        when {
+                            hold -> descriptionScrollHoldIndex = index
+                            descriptionScrollHoldIndex == index -> descriptionScrollHoldIndex = -1
+                        }
+                    }
+                )
+            }
         }
+
+        // Pointer edge zones: clicking the start/end edge steps to the previous/next
+        // slide. CenterStart/CenterEnd mirror automatically in RTL, so the deltas stay
+        // fixed - the same geometric sides the D-pad's Left/Right keys resolve to.
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .fillMaxWidth(0.18f)
+                .pointerTapFallback {
+                    resolveHeroNextIndex(currentActiveIndex, currentItems.size, delta = -1)
+                        ?.let { activeIndex = it }
+                }
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(0.18f)
+                .pointerTapFallback {
+                    resolveHeroNextIndex(currentActiveIndex, currentItems.size, delta = 1)
+                        ?.let { activeIndex = it }
+                }
+        )
 
         // Indicator dots — optimized to minimize recompositions and layout passes
         val focusRingBrush = NuvioTheme.focusRing.brush()
@@ -252,6 +307,7 @@ fun HeroCarousel(
                     modifier = Modifier
                         .size(width = dotWidth, height = dotHeight)
                         .clip(dotShape)
+                        .pointerTapFallback { activeIndex = index }
                         .then(
                             if (useGradient) Modifier.background(focusRingBrush)
                             else Modifier.background(dotColor!!)

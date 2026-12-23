@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,9 +80,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerTapFallback
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -320,12 +324,15 @@ fun CommentsSection(
 
         when {
             isLoading -> {
+                val loadingListState = rememberLazyListState()
                 LazyRow(
+                    state = loadingListState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
                             commentsTargetFocusRequester?.let { Modifier.focusRestorer(it) } ?: Modifier
-                        ),
+                        )
+                        .pointerHorizontalDragScroll(loadingListState),
                     contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
                 ) {
@@ -402,6 +409,7 @@ fun CommentsSection(
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerHorizontalDragScroll(listState)
                         .onPreviewKeyEvent { event ->
                             if (
                                 event.type == KeyEventType.KeyDown &&
@@ -683,7 +691,7 @@ private fun EpisodeCommentPickerDialog(
         ) {
             if (seasons.isNotEmpty()) {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().pointerHorizontalDragScroll(seasonListState),
                     state = seasonListState,
                     contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
@@ -725,10 +733,11 @@ private fun EpisodeCommentPickerDialog(
                 }
             }
             LazyColumn(
+                state = episodeListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp),
-                state = episodeListState,
+                    .height(320.dp)
+                    .pointerVerticalDragScroll(episodeListState),
                 contentPadding = PaddingValues(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -924,6 +933,8 @@ private fun CommentOverlayContent(
         formattedCommentDate?.let { add(it) }
     }
 
+    val revealSpoiler by rememberUpdatedState { isSpoilerRevealed = true }
+
     LaunchedEffect(review.id) {
         mainContentFocusRequester.requestFocus()
         withFrameNanos { }
@@ -974,7 +985,9 @@ private fun CommentOverlayContent(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(commentScrollState)
+                    .pointerVerticalDragScroll(commentScrollState)
                     .focusRequester(mainContentFocusRequester)
+                    .pointerTapFallback { revealSpoiler() }
                     .focusable()
                     // The scrollable body captures D-pad scrolling, so it needs the comment text
                     // as its name rather than being an unnamed focus stop.

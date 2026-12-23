@@ -67,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
@@ -78,9 +79,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.pointerTapFallback
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -543,6 +547,7 @@ private fun HeroSection(
                             .fillMaxWidth()
                             .weight(1f)
                             .verticalScroll(biographyScrollState)
+                            .pointerVerticalDragScroll(biographyScrollState)
                     ) {
                         Text(
                             text = bio,
@@ -637,8 +642,17 @@ private fun FilmographyFilterTabs(
             Tab(
                 selected = filter == selected,
                 onFocus = { onSelect(filter) },
-                onClick = { onSelect(filter) },
-                modifier = Modifier.focusRequester(tabFocusRequesters.getValue(filter))
+                onClick = {
+                    onSelect(filter)
+                    runCatching { tabFocusRequesters.getValue(filter).requestFocus() }
+                },
+                modifier = Modifier
+                    .pointerTapFallback(onTap = {
+                        onSelect(filter)
+                        runCatching { tabFocusRequesters.getValue(filter).requestFocus() }
+                    })
+                    .pointerHoverHighlight(shape = RoundedCornerShape(NuvioTheme.radii.md))
+                    .focusRequester(tabFocusRequesters.getValue(filter))
             ) {
                 Text(
                     text = when (filter) {

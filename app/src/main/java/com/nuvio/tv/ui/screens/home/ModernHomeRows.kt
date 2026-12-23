@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.view.KeyEvent as AndroidKeyEvent
@@ -940,6 +941,7 @@ internal fun ModernRowSection(
                 modifier = Modifier
                     .recompositionHighlighter()
                     .focusRequester(rowFocusRequester)
+                    .pointerHorizontalDragScroll(rowListState)
                     .focusProperties {
                         onEnter = {
                             itemFocusRequesters[focusedItemByRow[rowKey] ?: 0]?.requestFocus()
@@ -1390,6 +1392,7 @@ private fun ModernCarouselCard(
 
     val renderCard: @Composable () -> Unit = {
         LightweightBoxCard(
+            onPointerLongClick = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false

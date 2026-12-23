@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +32,8 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -119,6 +121,8 @@ fun EpisodeRatingsSection(
     val selectedSeasonRequester = firstItemFocusRequester
         ?: seasonFocusRequesters[selectedSeason]
         ?: FocusRequester.Default
+    val seasonRowState = rememberLazyListState()
+    val ratingsRowState = rememberLazyListState()
 
     Column(
         modifier = modifier
@@ -161,9 +165,11 @@ fun EpisodeRatingsSection(
             }
             else -> {
                 LazyRow(
+                    state = seasonRowState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRestorer { selectedSeasonRequester }
+                        .pointerHorizontalDragScroll(seasonRowState)
                         .focusGroup(),
                     contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -229,10 +235,12 @@ fun EpisodeRatingsSection(
                 )
 
                 LazyRow(
+                    state = ratingsRowState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(effectiveRatingsGridFocusRequester)
                         .focusRestorer(firstEpisodeRatingFocusRequester)
+                        .pointerHorizontalDragScroll(ratingsRowState)
                         .focusGroup(),
                     contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)

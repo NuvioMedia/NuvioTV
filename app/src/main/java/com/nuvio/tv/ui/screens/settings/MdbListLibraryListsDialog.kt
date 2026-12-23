@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.data.mdblist.MdbListLibraryListOption
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -34,6 +36,7 @@ internal fun MdbListLibraryListsDialog(
     onDismiss: () -> Unit
 ) {
     val firstListFocusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
     val hasLists = state.lists.isNotEmpty()
     LaunchedEffect(hasLists) {
         if (hasLists) firstListFocusRequester.requestFocusAfterFrames()
@@ -48,9 +51,11 @@ internal fun MdbListLibraryListsDialog(
     ) {
         when {
             hasLists -> LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 380.dp),
+                    .heightIn(max = 380.dp)
+                    .pointerVerticalDragScroll(listState),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                 contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
             ) {

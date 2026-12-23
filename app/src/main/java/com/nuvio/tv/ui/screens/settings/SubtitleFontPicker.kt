@@ -41,7 +41,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -95,6 +96,7 @@ internal fun SubtitleFontPickerDialog(
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .pointerVerticalDragScroll(listState)
                 .fillMaxWidth()
                 .heightIn(max = 340.dp),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
