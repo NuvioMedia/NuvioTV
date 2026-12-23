@@ -20,13 +20,14 @@ internal fun PlayerRuntimeController.releasePlayer(
     // Preserve current subtitle selection across any rebuild. When the user explicitly
     // selected a track, persistedTrackPreference was nulled and the choice lives only
     // in the UI state. Capture it so applyPersistedTrackPreference restores it.
-    if (persistedTrackPreference == null) {
+    if (persistedTrackPreference?.subtitle == null) {
+        val basePreference = persistedTrackPreference ?: PlayerRuntimeController.TrackPreference()
         val currentSubIdx = _uiState.value.selectedSubtitleTrackIndex
         val currentAddon = _uiState.value.selectedAddonSubtitle
         val currentTracks = _uiState.value.subtitleTracks
         val currentSubTrack = currentTracks.getOrNull(currentSubIdx)
         if (currentSubTrack != null) {
-            persistedTrackPreference = PlayerRuntimeController.TrackPreference(
+            persistedTrackPreference = basePreference.copy(
                 subtitle = PlayerRuntimeController.RememberedSubtitleSelection.Internal(
                     track = PlayerRuntimeController.RememberedTrackSelection(
                         language = currentSubTrack.language,
@@ -37,7 +38,7 @@ internal fun PlayerRuntimeController.releasePlayer(
                 )
             )
         } else if (currentAddon != null) {
-            persistedTrackPreference = PlayerRuntimeController.TrackPreference(
+            persistedTrackPreference = basePreference.copy(
                 subtitle = PlayerRuntimeController.RememberedSubtitleSelection.Addon(
                     id = currentAddon.id,
                     url = currentAddon.url,
