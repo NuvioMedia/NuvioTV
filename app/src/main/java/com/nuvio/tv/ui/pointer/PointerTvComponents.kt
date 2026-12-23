@@ -656,6 +656,32 @@ fun Modifier.pointerVerticalDragScroll(
 private const val SCROLL_STEP_INTERVAL_MS = 200L
 
 /**
+ * Reports horizontal scroll (controller thumbstick or mouse wheel) as -1 (back) or 1 (forward),
+ * at most once every [intervalMs]. Scroll already consumed by a child, such as a row, is ignored.
+ */
+fun Modifier.horizontalScrollSteps(
+    intervalMs: Long = SCROLL_STEP_INTERVAL_MS,
+    onStep: (Int) -> Unit
+): Modifier =
+    pointerInput(intervalMs) {
+        var lastStepMs = 0L
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (event.type != PointerEventType.Scroll) continue
+                val change = event.changes.firstOrNull() ?: continue
+                if (change.isConsumed) continue
+                val delta = change.scrollDelta
+                val now = android.os.SystemClock.uptimeMillis()
+                if (abs(delta.x) > abs(delta.y) && now - lastStepMs >= intervalMs) {
+                    lastStepMs = now
+                    onStep(if (delta.x > 0f) 1 else -1)
+                }
+            }
+        }
+    }
+
+/**
  * Pointer controls for a full-screen video: tap, pointer movement, and horizontal scroll
  * (controller thumbstick or mouse wheel) reported as -1 (back) or 1 (forward).
  */
@@ -665,21 +691,13 @@ fun Modifier.videoPointerControls(
     onScrollStep: (Int) -> Unit
 ): Modifier =
     pointerTapFallback(onTap = onTap)
+        .horizontalScrollSteps(onStep = onScrollStep)
         .pointerInput(Unit) {
-            var lastStepMs = 0L
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Final)
                     when (event.type) {
                         PointerEventType.Move, PointerEventType.Enter -> onPointerMove()
-                        PointerEventType.Scroll -> {
-                            val delta = event.changes.firstOrNull()?.scrollDelta ?: continue
-                            val now = android.os.SystemClock.uptimeMillis()
-                            if (abs(delta.x) > abs(delta.y) && now - lastStepMs >= SCROLL_STEP_INTERVAL_MS) {
-                                lastStepMs = now
-                                onScrollStep(if (delta.x > 0f) 1 else -1)
-                            }
-                        }
                         else -> Unit
                     }
                 }

@@ -154,6 +154,7 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import com.nuvio.tv.ui.pointer.IconButton
+import com.nuvio.tv.ui.pointer.horizontalScrollSteps
 import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
@@ -714,6 +715,12 @@ fun PlayerScreen(
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
             .focusable(enabled = uiState.error == null)
+            // Controller thumbstick / horizontal wheel: seek 10s per step, like the left/right clicks.
+            .horizontalScrollSteps(intervalMs = 400L) { direction ->
+                if (pointerPanelsClosed) {
+                    viewModel.onEvent(PlayerEvent.OnSeekBy(direction * 10_000L))
+                }
+            }
             .pointerInput(Unit) {
                 // Pointer hover keeps the 3s hide timer alive while the pointer is over
                 // the player. One re-arm per 2.5s is enough; re-arming every 400ms only
