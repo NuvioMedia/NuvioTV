@@ -69,4 +69,60 @@ class PlayerBackPressTest {
             )
         )
     }
+
+    @Test
+    fun `next episode played in place counts as an episode change`() {
+        assertTrue(
+            playerEpisodeChangedInPlace(initialSeason = 5, initialEpisode = 1, currentSeason = 5, currentEpisode = 3)
+        )
+        assertTrue(
+            playerEpisodeChangedInPlace(initialSeason = 4, initialEpisode = 12, currentSeason = 5, currentEpisode = 1)
+        )
+    }
+
+    @Test
+    fun `episode the player opened with is not an episode change`() {
+        assertFalse(
+            playerEpisodeChangedInPlace(initialSeason = 5, initialEpisode = 1, currentSeason = 5, currentEpisode = 1)
+        )
+        assertFalse(
+            playerEpisodeChangedInPlace(initialSeason = null, initialEpisode = null, currentSeason = null, currentEpisode = null)
+        )
+    }
+
+    @Test
+    fun `error after the episode changed in place opens the streams of that episode`() {
+        assertTrue(
+            playerErrorBackOpensCurrentEpisodeStreams(
+                currentVideoId = "tt0472954:5:3",
+                episodeChangedInPlace = playerEpisodeChangedInPlace(
+                    initialSeason = 5,
+                    initialEpisode = 1,
+                    currentSeason = 5,
+                    currentEpisode = 3
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `error on the episode the player opened with returns to its stream screen`() {
+        assertFalse(
+            playerErrorBackOpensCurrentEpisodeStreams(
+                currentVideoId = "tt0472954:5:1",
+                episodeChangedInPlace = playerEpisodeChangedInPlace(
+                    initialSeason = 5,
+                    initialEpisode = 1,
+                    currentSeason = 5,
+                    currentEpisode = 1
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `error without the id of the playing episode keeps the earlier behavior`() {
+        assertFalse(playerErrorBackOpensCurrentEpisodeStreams(currentVideoId = null, episodeChangedInPlace = true))
+        assertFalse(playerErrorBackOpensCurrentEpisodeStreams(currentVideoId = "", episodeChangedInPlace = true))
+    }
 }
