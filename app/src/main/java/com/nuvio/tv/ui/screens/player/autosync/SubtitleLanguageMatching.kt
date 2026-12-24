@@ -23,6 +23,7 @@ internal object SubtitleLanguageMatching {
         "pt-pt" to "pt",
         "pt_pt" to "pt",
         "por" to "pt",
+        "pom" to "pt-mz",
         "pt-br" to "pt-br",
         "pt_br" to "pt-br",
         "br" to "pt-br",
@@ -249,6 +250,7 @@ internal object SubtitleLanguageMatching {
 
         if (containsAny("portuguese", "portugues")) {
             return when {
+                containsAny("mozambique", "moçambique", "(mz)") -> "pt-mz"
                 containsAny("brazil", "brasil", "brazilian", "brasileiro", "pt br", "ptbr", "pob", "(br)") ->
                     "pt-br"
                 containsAny("portugal", "european", "europeu", "iberian", "pt pt", "ptpt") ->
@@ -315,7 +317,7 @@ internal object SubtitleLanguageMatching {
         normalizedLanguage: String,
         normalizedTarget: String,
     ): Boolean {
-        if (normalizedTarget == "pt") return normalizedLanguage == "pt"
+        if (normalizedTarget == "pt") return normalizedLanguage == "pt" || normalizedLanguage == "pt-mz"
         if (normalizedTarget == "es") return normalizedLanguage == "es"
         return normalizedLanguage == normalizedTarget ||
             normalizedLanguage.startsWith("$normalizedTarget-") ||

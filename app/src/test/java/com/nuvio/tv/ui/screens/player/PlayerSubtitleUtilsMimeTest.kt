@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.common.MimeTypes
+import com.nuvio.tv.ui.screens.player.autosync.SubtitleLanguageMatching
 import com.nuvio.tv.ui.util.languageCodeToName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,6 +118,25 @@ class PlayerSubtitleUtilsMimeTest {
         assertEquals("es-419", PlayerSubtitleUtils.normalizeLanguageCode("spl"))
         assertTrue(PlayerSubtitleUtils.matchesLanguageCode("spn", "es"))
         assertTrue(PlayerSubtitleUtils.matchesLanguageCode("SPN", "es"))
+    }
+
+    @Test
+    fun mozambicanPortugueseHasRegionalLabelInPortugueseGroup() {
+        val expected = Locale.forLanguageTag("pt-MZ").getDisplayName(Locale.getDefault())
+            .replaceFirstChar { it.uppercase() }
+        for (code in listOf("pom", "POM", "pt-MZ", "pt_MZ", "Portuguese (MZ)", "Portuguese (Mozambique)")) {
+            val normalized = PlayerSubtitleUtils.normalizeLanguageCode(code)
+            assertEquals("pt-mz", normalized)
+            assertEquals(expected, languageCodeToName(normalized))
+            assertTrue(PlayerSubtitleUtils.matchesLanguageCode(code, "pt"))
+            assertFalse(PlayerSubtitleUtils.matchesLanguageCode(code, "pt-br"))
+            assertTrue(SubtitleLanguageMatching.matchesLanguageCode(code, "por"))
+            assertFalse(SubtitleLanguageMatching.matchesLanguageCode(code, "pob"))
+        }
+        assertEquals(expected, languageCodeToName("pom"))
+        assertEquals("pt-br", PlayerSubtitleUtils.normalizeLanguageCode("pob"))
+        assertFalse(PlayerSubtitleUtils.matchesLanguageCode("pob", "pt"))
+        assertFalse(PlayerSubtitleUtils.matchesLanguageCode("pob", "pom"))
     }
 
     @Test
