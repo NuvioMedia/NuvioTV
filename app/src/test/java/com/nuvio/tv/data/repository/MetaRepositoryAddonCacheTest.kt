@@ -5,11 +5,15 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.data.remote.dto.MetaDto
 import com.nuvio.tv.data.remote.dto.MetaResponseDto
+import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonResource
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.repository.AddonRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -72,6 +76,37 @@ class MetaRepositoryAddonCacheTest {
         coVerify(exactly = 1) { api.getMeta(any()) }
     }
 
+    @Test
+    fun `a catalog addon's meta is not served as the meta addons' answer`() = runTest {
+        // Opening a title from a catalog row asks that catalog's addon by name. A later open
+        // from Continue Watching or search asks for the best meta addon's answer, which must
+        // still be the first meta addon's (here AIOMetadata's), not the catalog addon's.
+        val api = mockk<AddonApi>()
+        coEvery { api.getMeta("https://catalog.example/meta/series/$contentId.json") } returns metaResponse("Catalog Meta")
+        coEvery { api.getMeta("https://aiometadata.example/meta/series/$contentId.json") } returns metaResponse("AioMetadata Meta")
+        val repository = newRepository(api, addon("https://aiometadata.example"), addon("https://catalog.example"))
+
+        val fromCatalog = repository.getMeta("https://catalog.example", "series", contentId).last()
+        val fromAllAddons = repository.getMetaFromAllAddons("series", contentId).last()
+
+        assertEquals("Catalog Meta", (fromCatalog as NetworkResult.Success).data.name)
+        assertEquals("AioMetadata Meta", (fromAllAddons as NetworkResult.Success).data.name)
+    }
+
+    private fun addon(baseUrl: String) = Addon(
+        id = baseUrl,
+        name = baseUrl,
+        version = "1.0.0",
+        description = null,
+        logo = null,
+        baseUrl = baseUrl,
+        catalogs = emptyList(),
+        types = listOf(ContentType.MOVIE, ContentType.SERIES),
+        rawTypes = listOf("movie", "series"),
+        resources = listOf(AddonResource(name = "meta", types = listOf("movie", "series"), idPrefixes = null)),
+        idPrefixes = listOf("tt")
+    )
+
     private fun newRepository(vararg responsesByUrl: Pair<String, String>): MetaRepositoryImpl {
         val api = mockk<AddonApi>()
         responsesByUrl.forEach { (url, name) ->
@@ -80,11 +115,13 @@ class MetaRepositoryAddonCacheTest {
         return newRepository(api)
     }
 
-    private fun newRepository(api: AddonApi): MetaRepositoryImpl {
+    private fun newRepository(api: AddonApi, vararg addons: Addon): MetaRepositoryImpl {
         val context = mockk<Context> {
             every { getString(any()) } returns "Episode"
         }
-        val addonRepository = mockk<AddonRepository>(relaxed = true)
+        val addonRepository = mockk<AddonRepository>(relaxed = true) {
+            every { getInstalledAddons() } returns flowOf(addons.toList())
+        }
         return MetaRepositoryImpl(
             context = context,
             api = api,
