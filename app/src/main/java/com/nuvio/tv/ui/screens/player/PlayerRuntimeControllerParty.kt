@@ -201,6 +201,7 @@ internal fun PlayerRuntimeController.bindParty() {
             .collectLatest { partyId ->
                 if (partyId == null) {
                     clearPartyNudge()
+                    playbackSpeedAwareAudioSink?.setKeepPcmAtUnitSpeed(false)
                     setPartyBehind(false)
                 } else {
                     runPartySync()
@@ -302,6 +303,7 @@ private suspend fun PlayerRuntimeController.runPartySync() {
             wasInBackground = isInBackground
             if (resumedFromBackground) lastSeq = null
             val rendered = hasRenderedFirstFrame
+            if (!rendered) partyRateNudge = null
             if (rendered && !wasRendered) lastSeq = null
             wasRendered = rendered
             val loading = state.isBuffering || state.showLoadingOverlay
@@ -335,9 +337,12 @@ private suspend fun PlayerRuntimeController.runPartySync() {
                 party.setLocalStatus(status, key, reportedStatus.third)
             }
 
+            val syncedMedia = current.media.key == key
+            if (syncedMedia) playbackSpeedAwareAudioSink?.setKeepPcmAtUnitSpeed(true)
             val positionMs = currentPlaybackPositionMs()
-            if (current.media.key != key || positionMs == null || state.error != null || isInBackground) {
+            if (!syncedMedia || positionMs == null || state.error != null || isInBackground) {
                 clearPartyNudge()
+                if (!syncedMedia) playbackSpeedAwareAudioSink?.setKeepPcmAtUnitSpeed(false)
                 continue
             }
             val durationMs = currentPlaybackDurationMs().coerceAtLeast(0L)
