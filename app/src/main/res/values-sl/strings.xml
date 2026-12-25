@@ -902,7 +902,6 @@
     <string name="audio_night_mode_strong_desc">Do +15 dB, za pozno nočno gledanje pri nizki glasnosti</string>
     <string name="audio_remember_delay_per_device">Zapomni si zamik zvoka za vsako napravo</string>
     <string name="audio_remember_delay_per_device_sub">Shrani in obnovi zamik zvoka v predvajalniku za trenutni zvočni izhod</string>
-    <string name="audio_advanced_section">Napredni zvok</string>
     <string name="audio_advanced_warning">Te nastavitve lahko povzročijo težave na nekaterih napravah. Spremenite samo, če veste, kaj počnete.</string>
     <string name="audio_number_of_channels">Število kanalov</string>
     <string name="audio_number_of_channels_desc">Nastavi razporeditev zvočnikov za mešanje navzdol (downmix) v FFmpeg.</string>
@@ -2604,7 +2603,6 @@
     <string name="profile_edit_title_id">Uredi profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Prehod zvoka (TrueHD, DTS, AC-3 itd.) je samodejen. Ob povezavi z združljivim AV sprejemnikom ali zvočno vrstico prek HDMI se zvok brez izgub pošlje nespremenjen, brez dekodiranja.</string>
     <string name="audio_dv_title">DV7 - HEVC Rezerva</string>
     <string name="audio_dv_sub">Preslikaj Dolby Vision profil 7 v standardni HEVC za naprave brez strojne podpore DV</string>
 

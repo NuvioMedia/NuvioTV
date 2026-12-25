@@ -58,6 +58,7 @@ import java.util.Locale
 internal enum class DebugStatSeverity {
     NORMAL,
     WARNING,
+    ALERT,
     DANGER
 }
 
@@ -65,7 +66,7 @@ internal data class DebugStat(
     val label: String,
     val value: String,
     val severity: DebugStatSeverity = DebugStatSeverity.NORMAL,
-    val inSection: Boolean = false,
+    val section: String? = null,
     val highlights: List<IntRange> = emptyList()
 ) {
     val warn: Boolean get() = severity != DebugStatSeverity.NORMAL
@@ -84,11 +85,16 @@ internal data class PlayerSnapshot(
     val durationMs: Long,
     val droppedFrames: Int,
     val fileSizeBytes: Long?,
+    val audioUnderruns: Int = 0,
     val nativeMemoryBytes: Long? = null,
+    val audioRouting: AudioRoutingSnapshot? = null,
+    val inputAudioDescription: String? = null,
+    val outputAudioDescription: DebugAudioOutput? = null,
     val playWhenReady: Boolean = false,
     val buffering: Boolean = false,
     val ready: Boolean = false,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val tunnel: DebugTunnelState? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -136,11 +142,16 @@ internal fun PlayerDebugStatsOverlay(
                     durationMs = runCatching { it.duration }.getOrNull() ?: -1L,
                     droppedFrames = runCatching { it.videoDecoderCounters?.droppedBufferCount }.getOrNull() ?: 0,
                     fileSizeBytes = viewModel.getCurrentFileSizeBytes() ?: probedFileSize,
+                    audioUnderruns = PlayerAudioUnderrunCounter.current(),
                     nativeMemoryBytes = viewModel.getPlayerNativeMemoryBytes(),
+                    audioRouting = viewModel.getAudioRoutingSnapshot(),
+                    inputAudioDescription = DebugAudioFormat.describeInput(it.audioFormat),
+                    outputAudioDescription = viewModel.getDebugAudioOutput(),
                     playWhenReady = it.playWhenReady,
                     buffering = it.playbackState == Player.STATE_BUFFERING,
                     ready = it.playbackState == Player.STATE_READY,
-                    positionMs = it.currentPosition
+                    positionMs = it.currentPosition,
+                    tunnel = viewModel.getDebugTunnelState()
                 )
             }
             val streamUrl = viewModel.getCurrentStreamUrl()
@@ -159,28 +170,38 @@ internal fun PlayerDebugStatsOverlay(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        var index = 0
-        while (index < stats.size) {
-            if (stats[index].inSection) {
-                val section = stats.drop(index).takeWhile { it.inSection }
-                val labelWidth = with(density) {
-                    section.maxOf { labelMeasurer.measure(it.label, labelStyle).size.width }.toDp()
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionDivider(labelWidth)
-                    section.forEach { DebugStatRow(it) }
-                    SectionDivider(labelWidth)
-                }
-                index += section.size
+        val groups = debugStatGroups(stats)
+        val labelWidth = { group: List<DebugStat> ->
+            with(density) { group.maxOf { labelMeasurer.measure(it.label, labelStyle).size.width }.toDp() }
+        }
+        groups.forEachIndexed { index, group ->
+            val section = group.first().section
+            if (section == null) {
+                group.forEach { DebugStatRow(it) }
             } else {
-                DebugStatRow(stats[index])
-                index++
+                val previous = groups.getOrNull(index - 1)?.first()?.section
+                val next = groups.getOrNull(index + 1)?.takeIf { it.first().section != null }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (previous == null) SectionDivider(labelWidth(group))
+                    group.forEach { DebugStatRow(it) }
+                    SectionDivider(next?.let { maxOf(labelWidth(group), labelWidth(it)) } ?: labelWidth(group))
+                }
             }
         }
     }
 }
 
 private val LabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+
+internal fun debugStatGroups(stats: List<DebugStat>): List<List<DebugStat>> {
+    val groups = mutableListOf<MutableList<DebugStat>>()
+    stats.forEach { stat ->
+        val last = groups.lastOrNull()
+        if (stat.section != null && last != null && last.first().section == stat.section) last += stat
+        else groups += mutableListOf(stat)
+    }
+    return groups
+}
 
 @Composable
 private fun SectionDivider(width: Dp) {
@@ -198,13 +219,14 @@ private fun DebugStatRow(stat: DebugStat) {
     Row {
         Text(
             text = stat.label,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.width(72.dp),
             style = LocalTextStyle.current.merge(LabelStyle),
             color = Color(0xFF8A8A8A)
         )
         val (color, fontWeight) = when (stat.severity) {
             DebugStatSeverity.DANGER -> Color(0xFFF44336) to FontWeight.Bold
             DebugStatSeverity.WARNING -> Color(0xFFFFB300) to FontWeight.Bold
+            DebugStatSeverity.ALERT -> Color(0xFFFF8A80) to FontWeight.Bold
             DebugStatSeverity.NORMAL -> Color(0xFFF0F0F0) to FontWeight.Normal
         }
         Text(
@@ -275,6 +297,7 @@ private class DebugStatsSampler(context: Context) {
         stalledStat(snapshot, live)?.let(::add)
         add(bitrateStat(snapshot))
         add(networkStat())
+        addAll(audioStats(snapshot))
         if (live != null) addAll(usenetStats(live, now))
         live?.let {
             lastMissing = it.missing
@@ -414,6 +437,46 @@ private class DebugStatsSampler(context: Context) {
         )
     }
 
+    private fun audioStats(snapshot: PlayerSnapshot?): List<DebugStat> = buildList {
+        snapshot?.inputAudioDescription?.let { add(DebugStat("audio", it)) }
+        snapshot?.outputAudioDescription?.let { output ->
+            when (snapshot.audioRouting?.mode) {
+                AudioRoutingMode.TRANSCODE_AC3, AudioRoutingMode.TRANSCODE_EAC3 ->
+                    add(DebugStat("Output", output.format))
+                else -> Unit
+            }
+            output.route?.let { add(DebugStat("Route", it)) }
+        }
+        add(audioRouteStat(snapshot))
+        add(audioBitrateStat(snapshot))
+        add(underrunStat(snapshot))
+        snapshot?.tunnel?.let { add(debugTunnelStat(it)) }
+    }.filterNot { it.value == UNAVAILABLE }.map { it.copy(section = AUDIO_SECTION) }
+
+    private fun audioRouteStat(snapshot: PlayerSnapshot?): DebugStat {
+        val routing = snapshot?.audioRouting ?: return DebugStat("audio out", UNAVAILABLE)
+        return DebugStat(
+            label = "audio out",
+            value = routing.outputFormat
+        )
+    }
+
+    private fun audioBitrateStat(snapshot: PlayerSnapshot?): DebugStat {
+        val measured = PlayerAudioBitrateMeter.bitrateBps()
+        val declared = (snapshot?.audioBitrate ?: -1).takeIf { it > 0 }
+        val bitrate = measured ?: declared ?: return DebugStat("audio bit", UNAVAILABLE)
+        val suffix = if (measured != null) "" else " declared"
+        return DebugStat(
+            "audio bit",
+            String.format(Locale.US, "%.0f kbps%s", bitrate / 1000.0, suffix)
+        )
+    }
+
+    private fun underrunStat(snapshot: PlayerSnapshot?): DebugStat {
+        val underruns = snapshot?.audioUnderruns ?: 0
+        return DebugStat("underrun", "$underruns", warn = underruns > 0)
+    }
+
     private fun usenetLive(streamUrl: String?): UsenetLiveStats? {
         val url = streamUrl?.takeIf { UsenetSidecar.isSessionUrl(it) }
         if (url != usenetUrl) {
@@ -445,10 +508,10 @@ private class DebugStatsSampler(context: Context) {
         return listOfNotNull(
             providerStat(live, asked, now),
             engineMemoryStat(),
-            DebugStat("articles", articles, articlesSeverity, inSection = true),
+            DebugStat("articles", articles, articlesSeverity, section = USENET_SECTION),
             ttfb?.let {
                 DebugStat("ttfb", String.format(Locale.US, "%.0f ms", it),
-                    if (it >= SLOW_TTFB_MS) DebugStatSeverity.WARNING else DebugStatSeverity.NORMAL, inSection = true)
+                    if (it >= SLOW_TTFB_MS) DebugStatSeverity.WARNING else DebugStatSeverity.NORMAL, section = USENET_SECTION)
             },
             errorStat(live)
         )
@@ -456,7 +519,7 @@ private class DebugStatsSampler(context: Context) {
 
     private fun engineMemoryStat(): DebugStat? {
         val memory = UsenetSidecar.peek()?.engineMemory() ?: return null
-        return DebugStat("u.memory", "${memory.rssMiB} MB   target ${memory.targetMiB} MB (${memory.profile})", inSection = true)
+        return DebugStat("u.memory", "${memory.rssMiB} MB   target ${memory.targetMiB} MB (${memory.profile})", section = USENET_SECTION)
     }
 
     private fun providerStat(live: UsenetLiveStats, asked: List<UsenetProviderLive>, now: Long): DebugStat? {
@@ -487,7 +550,7 @@ private class DebugStatsSampler(context: Context) {
             if (active) highlights.add(text.length until text.length + name.length)
             text.append(name).append(completion)
         }
-        return DebugStat("provider", text.toString(), inSection = true, highlights = highlights)
+        return DebugStat("provider", text.toString(), section = USENET_SECTION, highlights = highlights)
     }
 
     private fun errorStat(live: UsenetLiveStats): DebugStat? {
@@ -505,7 +568,7 @@ private class DebugStatsSampler(context: Context) {
             live.failure?.let { failureReasons[it] ?: it }
         )
         return DebugStat("nntp err", parts.joinToString("  ·  "),
-            if (live.failure != null) DebugStatSeverity.DANGER else DebugStatSeverity.WARNING, inSection = true)
+            if (live.failure != null) DebugStatSeverity.DANGER else DebugStatSeverity.WARNING, section = USENET_SECTION)
     }
 
     private fun providerName(server: String): String =

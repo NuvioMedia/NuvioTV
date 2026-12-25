@@ -37,14 +37,23 @@ import androidx.media3.decoder.SimpleDecoderOutputBuffer;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-/** FFmpeg audio decoder with optional float output for active FFmpeg downmixing. */
+/** FFmpeg audio decoder with downmixing and optional AC-3 / E-AC-3 transcoding. */
 /* package */ final class FfmpegAudioDecoder
     extends SimpleDecoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException> {
+
+  // Synthetic inputs used by EncodedEosDecoder to advance pending compressed
+  // packet delivery and staged EOS draining on the SimpleDecoder worker thread.
+  static final long ENCODED_DRAIN_INPUT_TIME_US = Long.MAX_VALUE;
+  static final long ENCODED_PENDING_INPUT_TIME_US = Long.MAX_VALUE - 1;
 
   private static final int INITIAL_OUTPUT_BUFFER_SIZE = 65535 * 2;
 
   private static final int AUDIO_DECODER_ERROR_INVALID_DATA = -1;
   private static final int AUDIO_DECODER_ERROR_OTHER = -2;
+  private static final int AUDIO_DECODER_ERROR_EAC3_LAYOUT_MISMATCH = -1000;
+
+  // Matches FFmpeg's AV_NOPTS_VALUE (INT64_MIN) across JNI.
+  private static final long NATIVE_NOPTS_VALUE = Long.MIN_VALUE;
 
   // FLAC parsing constants
   private static final byte[] flacStreamMarker = {'f', 'L', 'a', 'C'};
@@ -64,6 +73,9 @@ import java.util.List;
   private boolean hasOutputFormat;
   private volatile int channelCount;
   private volatile int sampleRate;
+  private volatile boolean encodedEndOfStreamComplete;
+  private volatile boolean syntheticDrainStepFinished;
+  private volatile int pendingEncodedPacketsSnapshot;
 
   public FfmpegAudioDecoder(
       Format format,
@@ -83,6 +95,10 @@ import java.util.List;
     extraData = getExtraData(format.sampleMimeType, format.initializationData);
     this.outputEncoding = outputEncoding;
     outputBufferSize = INITIAL_OUTPUT_BUFFER_SIZE;
+    int transcodingMode =
+        outputEncoding == C.ENCODING_E_AC3
+            ? 2
+            : outputEncoding == C.ENCODING_AC3 ? 1 : 0;
     nativeContext =
         ffmpegInitialize(
             codecName,
@@ -92,7 +108,7 @@ import java.util.List;
             outputChannelCount,
             requestedOutputLayoutName,
             outputEncoding == C.ENCODING_PCM_FLOAT,
-            outputEncoding == C.ENCODING_AC3);
+            transcodingMode);
     if (nativeContext == 0) {
       throw new FfmpegDecoderException("Initialization failed.");
     }
@@ -130,10 +146,42 @@ import java.util.List;
       if (nativeContext == 0) {
         return new FfmpegDecoderException("Error resetting (see logcat).");
       }
+      hasOutputFormat = false;
+      encodedEndOfStreamComplete = false;
+      syntheticDrainStepFinished = false;
+      pendingEncodedPacketsSnapshot = 0;
+    }
+    if (inputBuffer.timeUs == ENCODED_PENDING_INPUT_TIME_US) {
+      try {
+        if (!dequeuePendingEncodedPacket(outputBuffer)) {
+          outputBuffer.shouldBeSkipped = true;
+        }
+        return null;
+      } catch (FfmpegDecoderException error) {
+        return error;
+      } finally {
+        pendingEncodedPacketsSnapshot = getPendingEncodedPacketCount();
+        syntheticDrainStepFinished = true;
+      }
+    }
+    if (inputBuffer.timeUs == ENCODED_DRAIN_INPUT_TIME_US) {
+      try {
+        if (!drainNextEncodedEndOfStreamBuffer(outputBuffer)) {
+          outputBuffer.shouldBeSkipped = true;
+        }
+        return null;
+      } catch (FfmpegDecoderException error) {
+        return error;
+      } finally {
+        pendingEncodedPacketsSnapshot = getPendingEncodedPacketCount();
+        syntheticDrainStepFinished = true;
+      }
     }
     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
     int inputSize = inputData.limit();
     ByteBuffer outputData = outputBuffer.init(inputBuffer.timeUs, outputBufferSize);
+    long nativeInputTimeUs =
+        inputBuffer.timeUs == C.TIME_UNSET ? NATIVE_NOPTS_VALUE : inputBuffer.timeUs;
     int result =
         ffmpegDecode(
             nativeContext,
@@ -144,8 +192,14 @@ import java.util.List;
             outputBufferSize,
             userCenterMixLevelDb,
             downmixNormalizationEnabled,
-            lfeMixLevel);
-    if (result == AUDIO_DECODER_ERROR_OTHER) {
+            lfeMixLevel,
+            nativeInputTimeUs);
+    if (isCompressedOutput()) {
+      pendingEncodedPacketsSnapshot = getPendingEncodedPacketCount();
+    }
+    if (result == AUDIO_DECODER_ERROR_EAC3_LAYOUT_MISMATCH) {
+      return FfmpegDecoderException.eac3LayoutMismatch();
+    } else if (result == AUDIO_DECODER_ERROR_OTHER) {
       return new FfmpegDecoderException("Error decoding (see logcat).");
     } else if (result == AUDIO_DECODER_ERROR_INVALID_DATA) {
       // Treat invalid data errors as non-fatal to match the behavior of MediaCodec. No output will
@@ -176,6 +230,19 @@ import java.util.List;
     outputData = checkNotNull(outputBuffer.data);
     outputData.position(0);
     outputData.limit(result);
+    if (isCompressedOutput()) {
+      int accessUnitCount = ffmpegGetOutputPacketCount(nativeContext);
+      if (accessUnitCount != 1) {
+        return new FfmpegDecoderException(
+            "Expected exactly one encoded audio access unit, got "
+                + accessUnitCount
+                + ". Native packet scheduling returned an invalid buffer.");
+      }
+      long outputTimeUs = ffmpegGetOutputTimeUs(nativeContext);
+      if (outputTimeUs != NATIVE_NOPTS_VALUE) {
+        outputBuffer.timeUs = outputTimeUs;
+      }
+    }
     return null;
   }
 
@@ -227,6 +294,172 @@ import java.util.List;
     this.lfeMixLevel = lfeMixLevel;
   }
 
+  boolean isCompressedOutput() {
+    return outputEncoding == C.ENCODING_AC3 || outputEncoding == C.ENCODING_E_AC3;
+  }
+
+  int getPendingEncodedPacketsSnapshot() {
+    return pendingEncodedPacketsSnapshot;
+  }
+
+  void invalidatePendingEncodedPackets() {
+    pendingEncodedPacketsSnapshot = 0;
+    syntheticDrainStepFinished = false;
+    encodedEndOfStreamComplete = false;
+  }
+
+  boolean hasFinishedSyntheticDrainStep() {
+    return syntheticDrainStepFinished;
+  }
+
+  void prepareSyntheticDrainStep() {
+    syntheticDrainStepFinished = false;
+  }
+
+  boolean isEncodedEndOfStreamComplete() {
+    return encodedEndOfStreamComplete;
+  }
+
+  boolean drainNextEncodedEndOfStreamBuffer(SimpleDecoderOutputBuffer outputBuffer)
+      throws FfmpegDecoderException {
+    if (!isCompressedOutput()) {
+      throw new FfmpegDecoderException("Encoded EOS drain requires AC-3 or E-AC-3 output.");
+    }
+    if (encodedEndOfStreamComplete) {
+      return false;
+    }
+    if (dequeuePendingEncodedPacket(outputBuffer)) {
+      return true;
+    }
+    if (!isDecoderDrainComplete()) {
+      int size = drainDelayedDecoderFrames(outputBuffer);
+      return size > 0;
+    }
+    if (!isResamplerDrainComplete()) {
+      drainResamplerAfterDecoderEof();
+      return dequeuePendingEncodedPacket(outputBuffer);
+    }
+    if (!isEncoderFlushComplete()) {
+      flushEncodedFramesAfterUpstreamDrain();
+      return dequeuePendingEncodedPacket(outputBuffer);
+    }
+    if (dequeuePendingEncodedPacket(outputBuffer)) {
+      return true;
+    }
+    encodedEndOfStreamComplete = true;
+    return false;
+  }
+
+  int getPendingEncodedPacketCount() {
+    return ffmpegGetPendingEncodedPacketCount(nativeContext);
+  }
+
+  boolean dequeuePendingEncodedPacket(SimpleDecoderOutputBuffer outputBuffer)
+      throws FfmpegDecoderException {
+    if (!isCompressedOutput() || getPendingEncodedPacketCount() == 0) {
+      return false;
+    }
+    ByteBuffer data = outputBuffer.init(0, outputBufferSize);
+    int size = ffmpegDequeueEncodedPacket(nativeContext, outputBuffer, data, outputBufferSize);
+    if (size < 0) {
+      throw new FfmpegDecoderException("Failed to dequeue encoded access unit.");
+    }
+    if (size == 0) {
+      return false;
+    }
+    data = checkNotNull(outputBuffer.data);
+    data.position(0);
+    data.limit(size);
+    if (!hasOutputFormat) {
+      channelCount = ffmpegGetChannelCount(nativeContext);
+      sampleRate = ffmpegGetSampleRate(nativeContext);
+      if (channelCount <= 0 || sampleRate <= 0) {
+        throw new FfmpegDecoderException("Invalid compressed output format after drain.");
+      }
+      hasOutputFormat = true;
+    }
+    long outputTimeUs = ffmpegGetOutputTimeUs(nativeContext);
+    if (outputTimeUs != NATIVE_NOPTS_VALUE) {
+      outputBuffer.timeUs = outputTimeUs;
+    }
+    return true;
+  }
+
+  int drainDelayedDecoderFrames(SimpleDecoderOutputBuffer outputBuffer)
+      throws FfmpegDecoderException {
+    if (!isCompressedOutput()) {
+      return 0;
+    }
+    ByteBuffer data = outputBuffer.init(0, outputBufferSize);
+    int size =
+        ffmpegDrainDecoder(
+            nativeContext,
+            outputBuffer,
+            data,
+            outputBufferSize,
+            userCenterMixLevelDb,
+            downmixNormalizationEnabled,
+            lfeMixLevel);
+    if (size == AUDIO_DECODER_ERROR_EAC3_LAYOUT_MISMATCH) {
+      throw FfmpegDecoderException.eac3LayoutMismatch();
+    }
+    if (size < 0) {
+      throw new FfmpegDecoderException("Failed to drain delayed FFmpeg decoder frames.");
+    }
+    if (size > 0) {
+      data = checkNotNull(outputBuffer.data);
+      data.position(0);
+      data.limit(size);
+      if (!hasOutputFormat) {
+        channelCount = ffmpegGetChannelCount(nativeContext);
+        sampleRate = ffmpegGetSampleRate(nativeContext);
+        if (channelCount <= 0 || sampleRate <= 0) {
+          throw new FfmpegDecoderException("Invalid compressed output format after decoder drain.");
+        }
+        hasOutputFormat = true;
+      }
+      long outputTimeUs = ffmpegGetOutputTimeUs(nativeContext);
+      if (outputTimeUs != NATIVE_NOPTS_VALUE) {
+        outputBuffer.timeUs = outputTimeUs;
+      }
+    }
+    return size;
+  }
+
+  boolean isDecoderDrainComplete() {
+    return ffmpegIsDecoderDrainComplete(nativeContext);
+  }
+
+  int drainResamplerAfterDecoderEof() throws FfmpegDecoderException {
+    if (!isCompressedOutput()) {
+      return 0;
+    }
+    int count = ffmpegDrainResampler(nativeContext);
+    if (count < 0) {
+      throw new FfmpegDecoderException("Failed to drain FFmpeg resampler.");
+    }
+    return count;
+  }
+
+  boolean isResamplerDrainComplete() {
+    return ffmpegIsResamplerDrainComplete(nativeContext);
+  }
+
+  int flushEncodedFramesAfterUpstreamDrain() throws FfmpegDecoderException {
+    if (!isCompressedOutput()) {
+      return 0;
+    }
+    int count = ffmpegFlushEncodedFrames(nativeContext);
+    if (count < 0) {
+      throw new FfmpegDecoderException("Failed to flush encoded audio frames.");
+    }
+    return count;
+  }
+
+  boolean isEncoderFlushComplete() {
+    return ffmpegIsEncoderFlushComplete(nativeContext);
+  }
+
   /**
    * Returns FFmpeg-compatible codec-specific initialization data ("extra data"), or {@code null} if
    * not required.
@@ -250,11 +483,6 @@ import java.util.List;
   }
 
   private static byte[] getAlacExtraData(List<byte[]> initializationData) {
-    // FFmpeg's ALAC decoder expects an ALAC atom, which contains the ALAC "magic cookie", as extra
-    // data. initializationData[0] contains only the magic cookie, and so we need to package it into
-    // an ALAC atom. See:
-    // https://ffmpeg.org/doxygen/0.6/alac_8c.html
-    // https://github.com/macosforge/alac/blob/master/ALACMagicCookieDescription.txt
     byte[] magicCookie = initializationData.get(0);
     int alacAtomLength = 12 + magicCookie.length;
     ByteBuffer alacAtom = ByteBuffer.allocate(alacAtomLength);
@@ -348,7 +576,7 @@ import java.util.List;
       int outputChannelCount,
       @Nullable String requestedOutputLayoutName,
       boolean outputFloat,
-      boolean transcodeToAc3);
+      int transcodingMode);
 
   private native int ffmpegDecode(
       long context,
@@ -359,7 +587,39 @@ import java.util.List;
       int outputSize,
       int userCenterMixLevelDb,
       boolean downmixNormalizationEnabled,
+      float lfeMixLevel,
+      long inputTimeUs);
+
+  private native int ffmpegDrainDecoder(
+      long context,
+      SimpleDecoderOutputBuffer decoderOutputBuffer,
+      ByteBuffer outputData,
+      int outputSize,
+      int userCenterMixLevelDb,
+      boolean downmixNormalizationEnabled,
       float lfeMixLevel);
+
+  private native boolean ffmpegIsDecoderDrainComplete(long context);
+
+  private native int ffmpegDrainResampler(long context);
+
+  private native boolean ffmpegIsResamplerDrainComplete(long context);
+
+  private native int ffmpegFlushEncodedFrames(long context);
+
+  private native boolean ffmpegIsEncoderFlushComplete(long context);
+
+  private native int ffmpegGetPendingEncodedPacketCount(long context);
+
+  private native int ffmpegDequeueEncodedPacket(
+      long context,
+      SimpleDecoderOutputBuffer decoderOutputBuffer,
+      ByteBuffer outputData,
+      int outputSize);
+
+  private native int ffmpegGetOutputPacketCount(long context);
+
+  private native long ffmpegGetOutputTimeUs(long context);
 
   private native int ffmpegGetChannelCount(long context);
 

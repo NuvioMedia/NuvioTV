@@ -273,8 +273,6 @@
     <string name="audio_lang_device">Įrenginio kalba</string>
     <string name="audio_preferred_lang">Pageidaujama garso kalba</string>
     <string name="audio_skip_silence">Praleisti tylą</string>
-    <string name="audio_skip_silence_sub">Praleisti tylias garso dalis atkūrimo metu</string>
-    <string name="audio_advanced_section">Išplėstiniai garso nustatymai</string>
     <string name="audio_advanced_warning">Šie nustatymai kai kuriuose įrenginiuose gali sukelti problemų. Keiskite tik jei žinote, ką darote.</string>
     <string name="audio_decoder_device_only">Tik įrenginio dekoderiai</string>
     <string name="audio_decoder_prefer_device">Teikti pirmenybę įrenginio dekoderiams</string>
@@ -969,7 +967,6 @@
     <string name="profile_edit_title_id">Redaguoti profilį #%1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Tiesioginis garso perdavimas (TrueHD, DTS, AC-3 ir kt.) veikia automatiškai. Prijungus suderinamą AV imtuvą arba garso juostą per HDMI, neprarastos kokybės garsas perduodamas nedekoduotas.</string>
 
     <!-- SidebarNavigation / MainActivity -->
     <string name="nav_home">Pagrindinis</string>
@@ -1564,7 +1561,6 @@
     <string name="audio_night_mode_strong">Stiprus</string>
     <string name="audio_night_mode_strong_desc">Iki +15 dB, žiūrint vėlai vakare mažu garsumu</string>
     <string name="audio_remember_delay_per_device">Prisiminti garso delsą kiekvienam įrenginiui</string>
-    <string name="audio_remember_delay_per_device_sub">Išsaugoti ir atkurti grotuvo garso delsą dabartinei garso išvesčiai</string>
     <string name="audio_number_of_channels">Kanalų skaičius</string>
     <string name="audio_number_of_channels_desc">Nustato garsiakalbių išdėstymą, naudojamą FFmpeg kanalų sujungimui.</string>
     <string name="audio_enable_downmix_title">Įjungti kanalų sujungimą</string>

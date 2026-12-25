@@ -291,9 +291,11 @@ public class MatroskaExtractor implements Extractor {
   }
 
   private static final int MAX_DV_PEEK_BYTES = 1024 * 1024;
-  // Bounds for the early DTS mime scan that peeks ahead right after the Tracks element.
-  private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
+  // Bounds for the early audio scan that peeks ahead right after the Tracks element.
+  private static final int MAX_EARLY_AUDIO_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
+  private static final int MAX_EARLY_DTS_BLOCK_HEADER_BYTES = 4096;
+  private static final int MAX_E_AC3_PROBE_BYTES = 8192; // Two syncframes of up to 4096 bytes.
   private static final int MAX_EBML_HEADER_SIZE = 12; // 4-byte id + 8-byte data size.
   private static final int MAX_SEEK_HEAD_FOLLOWS = 4;
   // Cues up to this size are read in one go and walked in memory (see readWholeCues), which holds
@@ -652,8 +654,9 @@ public class MatroskaExtractor implements Extractor {
    */
   private boolean pendingFinishTracks;
 
-  // Reused scratch for the early DTS peek scan; grows on demand up to the scan budget.
-  private byte[] earlyDtsScanBuffer = new byte[64 * 1024];
+  // Reused scratch for the early audio peek scan; grows on demand up to the scan budget.
+  private byte[] earlyAudioScanBuffer = new byte[64 * 1024];
+  private int earlyAudioScanLength;
 
   // The track corresponding to the current TrackEntry element, or null.
   @Nullable private Track currentTrack;
@@ -904,7 +907,7 @@ public class MatroskaExtractor implements Extractor {
       if (pendingFinishTracks) {
         pendingFinishTracks = false;
         // Input is positioned right after the Tracks element (typically the first cluster),
-        // so the early scan can peek the first DTS block before formats are published.
+        // so we can inspect requested audio formats and capture a Dolby Vision primer.
         analyzePendingTracksEarly(input);
         finishTracksElement();
       }
@@ -2180,6 +2183,44 @@ public class MatroskaExtractor implements Extractor {
       return finishWriteSampleData();
     }
 
+    if (track.trueHdSamplesToAnalyze > 0 && sampleBytesRead == 0) {
+      int length = min(size, MAX_E_AC3_PROBE_BYTES);
+      byte[] sample = new byte[length];
+      try {
+        boolean available =
+            zlibSampleSource != null
+                ? peekSampleBytesFromBuffer(zlibSampleSource, sample, length)
+                : input.peekFully(sample, 0, length, true);
+        track.trueHdSamplesToAnalyze--;
+        if (available && refineTrueHdTrack(track, sample, 0, length)) {
+          track.output.format(checkNotNull(track.format));
+        }
+      } finally {
+        if (zlibSampleSource == null) {
+          input.resetPeekPosition();
+        }
+      }
+    }
+
+    if (track.waitingForEac3Analysis) {
+      int length = min(size, MAX_E_AC3_PROBE_BYTES);
+      byte[] sample = new byte[length];
+      try {
+        boolean available =
+            zlibSampleSource != null
+                ? peekSampleBytesFromBuffer(zlibSampleSource, sample, length)
+                : input.peekFully(sample, 0, length, true);
+        if (available && refineEac3Track(track, sample, 0, length)) {
+          track.output.format(checkNotNull(track.format));
+        }
+      } finally {
+        if (zlibSampleSource == null) {
+          input.resetPeekPosition();
+        }
+      }
+      track.waitingForEac3Analysis = false;
+    }
+
     if (track.waitingForDtsAnalysis) {
       checkNotNull(track.format);
       byte[] peekedData = new byte[size];
@@ -3005,18 +3046,18 @@ public class MatroskaExtractor implements Extractor {
     // reading media samples, but the loader is allowed to stop before the first sample
     // when the LoadControl target fills with an unprepared period. Gating here deadlocks
     // startup (observed as "Playback stuck buffering and not loading"). Instead, the early
-    // peek scan in analyzePendingTracksEarly() usually refines the mime before formats
-    // are published; tracks that escape it publish provisional audio/dts and get a late
+    // peek scan in analyzePendingTracksEarly() usually refines formats before tracks
+    // are published; tracks that escape it publish provisional formats and get a late
     // format update from writeSampleData().
     checkNotNull(extractorOutput).endTracks();
     pendingEndTracks = false;
   }
 
   /**
-   * Best-effort DTS refinement and optional Dolby Vision primer capture. The input
+   * Best-effort audio format refinement and optional Dolby Vision primer capture. The input
    * must be positioned right after the Tracks element (typically at the first cluster).
-   * Peeks forward up to {@link #MAX_EARLY_DTS_SCAN_BYTES} looking for the first block of
-   * each DTS track that is still awaiting analysis, and refines its format mime in place.
+   * Peeks forward up to {@link #MAX_EARLY_AUDIO_SCAN_BYTES} looking for the first block of
+   * each audio track awaiting analysis, and refines its format in place.
    * Any failure leaves tracks provisional; the late refinement in writeSampleData() still
    * applies in that case. Never consumes input; always resets the peek position.
    */
@@ -3026,7 +3067,8 @@ public class MatroskaExtractor implements Extractor {
     }
     try {
       input.resetPeekPosition();
-      scanElementSequence(input, 0, MAX_EARLY_DTS_SCAN_BYTES, 0);
+      earlyAudioScanLength = 0;
+      scanElementSequence(input, 0, MAX_EARLY_AUDIO_SCAN_BYTES, 0);
     } catch (IOException | RuntimeException e) {
       Log.w(TAG, "Early track analysis aborted: " + e.getMessage());
     } finally {
@@ -3041,8 +3083,12 @@ public class MatroskaExtractor implements Extractor {
   private boolean needsEarlyScan(int cursor) {
     for (int i = 0; i < tracks.size(); i++) {
       Track track = tracks.valueAt(i);
-      if (track.waitingForDtsAnalysis
-          || (cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)) {
+      if ((cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)
+          || track.waitingForDtsAnalysis
+          || (track.trueHdSamplesToAnalyze > 0
+              && track.contentCompressionAlgorithm != CONTENT_COMPRESSION_ZLIB)
+          || (track.waitingForEac3Analysis
+              && track.contentCompressionAlgorithm != CONTENT_COMPRESSION_ZLIB)) {
         return true;
       }
     }
@@ -3050,22 +3096,28 @@ public class MatroskaExtractor implements Extractor {
   }
 
   private boolean ensureScanBytes(ExtractorInput input, int length) throws IOException {
-    if (earlyDtsScanBuffer.length < length) {
-      int newSize = earlyDtsScanBuffer.length;
+    if (earlyAudioScanBuffer.length < length) {
+      int newSize = earlyAudioScanBuffer.length;
       while (newSize < length) {
         newSize *= 2;
       }
-      earlyDtsScanBuffer = Arrays.copyOf(earlyDtsScanBuffer, newSize);
+      earlyAudioScanBuffer = Arrays.copyOf(earlyAudioScanBuffer, newSize);
     }
-    // peekFully advances the peek cursor. All EBML offsets are relative to the end of Tracks.
-    int buffered = (int) (input.getPeekPosition() - input.getPosition());
-    return buffered >= length || input.peekFully(earlyDtsScanBuffer, buffered, length - buffered, true);
+    if (length <= earlyAudioScanLength) {
+      return true;
+    }
+    if (!input.peekFully(
+        earlyAudioScanBuffer, earlyAudioScanLength, length - earlyAudioScanLength, true)) {
+      return false;
+    }
+    earlyAudioScanLength = length;
+    return true;
   }
 
   /**
    * Walks a sequence of EBML elements starting at {@code cursor} (a peek offset), descending
    * into clusters and block groups. Stops at the scan budget or once all requested
-   * DTS formats and Dolby Vision primers have been inspected.
+   * audio formats and Dolby Vision primers have been inspected.
    */
   private void scanElementSequence(ExtractorInput input, int cursor, int sequenceEnd, int depth)
       throws IOException {
@@ -3076,13 +3128,13 @@ public class MatroskaExtractor implements Extractor {
       if (!ensureScanBytes(input, cursor + MAX_EBML_HEADER_SIZE)) {
         return;
       }
-      int idLength = ebmlVintLength(earlyDtsScanBuffer[cursor] & 0xFF);
+      int idLength = ebmlVintLength(earlyAudioScanBuffer[cursor] & 0xFF);
       if (idLength == 0 || idLength > 4) {
         return;
       }
       long id = readEbmlElementId(cursor, idLength);
       int sizeOffset = cursor + idLength;
-      int sizeLength = ebmlVintLength(earlyDtsScanBuffer[sizeOffset] & 0xFF);
+      int sizeLength = ebmlVintLength(earlyAudioScanBuffer[sizeOffset] & 0xFF);
       if (sizeLength == 0) {
         return;
       }
@@ -3111,89 +3163,131 @@ public class MatroskaExtractor implements Extractor {
   }
 
   /**
-   * Inspect one SimpleBlock/Block for a requested video primer or DTS format refinement.
+   * Inspect one SimpleBlock/Block for a requested video primer or audio format refinement.
    */
   private void analyzeEarlyBlock(ExtractorInput input, int dataStart, int dataEnd)
       throws IOException {
     if (dataEnd <= dataStart || !ensureScanBytes(input, dataStart + 8)) {
       return;
     }
-    int trackNumberLength = ebmlVintLength(earlyDtsScanBuffer[dataStart] & 0xFF);
+    int trackNumberLength = ebmlVintLength(earlyAudioScanBuffer[dataStart] & 0xFF);
     if (trackNumberLength == 0) {
       return;
     }
     int trackNumber = (int) readEbmlVintValue(dataStart, trackNumberLength);
     Track track = tracks.get(trackNumber);
-    if (track == null || (!track.waitingForDtsAnalysis && track.primer == null)) {
+    if (track == null
+        || (track.primer == null
+            && !track.waitingForDtsAnalysis
+            && !track.waitingForEac3Analysis
+            && track.trueHdSamplesToAnalyze == 0)) {
       return;
     }
     int pos = dataStart + trackNumberLength;
-    if (pos + 3 > dataEnd) {
+    if (pos + 3 > dataEnd || !ensureScanBytes(input, pos + 3)) {
       return;
     }
-    int flags = earlyDtsScanBuffer[pos + 2] & 0xFF;
+    int flags = earlyAudioScanBuffer[pos + 2] & 0xFF;
     pos += 3; // Skip the 2-byte timecode and the flags byte.
     if (track.primer != null) {
       if (track.primer.pending) {
         track.primer.pending = false;
         if ((flags & 0x06) == 0 && dataEnd <= MAX_DV_PEEK_BYTES && pos < dataEnd
             && ensureScanBytes(input, dataEnd)) {
-          byte[] sample = Arrays.copyOfRange(earlyDtsScanBuffer, pos, dataEnd);
+          byte[] sample = Arrays.copyOfRange(earlyAudioScanBuffer, pos, dataEnd);
           track.primer.idr = convertLengthDelimitedSampleToAnnexB(
               sample, sample.length, track.nalUnitLengthFieldLength, CODEC_ID_H265);
         }
       }
       return;
     }
-    switch ((flags & 0x06) >> 1) {
-      case 1: { // Xiph lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int laces = earlyDtsScanBuffer[pos++] & 0xFF;
-        for (int i = 0; i < laces && pos < dataEnd; i++) {
-          while (pos < dataEnd && (earlyDtsScanBuffer[pos] & 0xFF) == 0xFF) {
-            pos++;
-          }
-          pos++;
-        }
-        break;
+    if (!track.waitingForDtsAnalysis) {
+      int headerLimit = min(dataEnd, pos + MAX_EARLY_DTS_BLOCK_HEADER_BYTES);
+      if (!ensureScanBytes(input, headerLimit)) {
+        return;
       }
-      case 2: { // EBML lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int firstSizeLength = ebmlVintLength(earlyDtsScanBuffer[pos] & 0xFF);
-        if (firstSizeLength == 0) {
-          return;
-        }
-        pos += firstSizeLength; // First frame's signed size; frame data follows.
-        break;
+      pos =
+          MatroskaBlockLacing.sampleDataOffset(
+              earlyAudioScanBuffer, pos, headerLimit, (flags & 0x06) >> 1);
+      if (pos < 0) {
+        return; // Leave the late per-sample analysis enabled.
       }
-      case 3: { // Fixed-size lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        break;
-      }
-      default:
-        break; // No lacing.
     }
-    int frameLength = Math.min(dataEnd - pos, MAX_EARLY_DTS_FRAME_BYTES);
+    if (track.trueHdSamplesToAnalyze > 0) {
+      if (track.contentCompressionAlgorithm != CONTENT_COMPRESSION_ZLIB) {
+        int frameLength = min(dataEnd - pos, MAX_E_AC3_PROBE_BYTES);
+        if (frameLength >= 28 && ensureScanBytes(input, pos + frameLength)) {
+          track.trueHdSamplesToAnalyze--;
+          refineTrueHdTrack(track, earlyAudioScanBuffer, pos, pos + frameLength);
+        }
+      }
+      return;
+    }
+    if (track.waitingForEac3Analysis) {
+      if (track.contentCompressionAlgorithm != CONTENT_COMPRESSION_ZLIB) {
+        int frameLength = min(dataEnd - pos, MAX_E_AC3_PROBE_BYTES);
+        if (frameLength >= 16 && ensureScanBytes(input, pos + frameLength)) {
+          refineEac3Track(track, earlyAudioScanBuffer, pos, pos + frameLength);
+          track.waitingForEac3Analysis = false;
+        }
+      }
+      return;
+    }
+    int searchEnd = min(dataEnd, pos + MAX_EARLY_DTS_BLOCK_HEADER_BYTES);
+    if (!ensureScanBytes(input, searchEnd)) {
+      return;
+    }
+    int syncPos = -1;
+    for (int p = pos; p + 4 <= searchEnd; p++) {
+      int word =
+          (earlyAudioScanBuffer[p] & 0xFF) << 24
+              | (earlyAudioScanBuffer[p + 1] & 0xFF) << 16
+              | (earlyAudioScanBuffer[p + 2] & 0xFF) << 8
+              | (earlyAudioScanBuffer[p + 3] & 0xFF);
+      if (androidx.media3.extractor.DtsUtil.getFrameType(word)
+          != androidx.media3.extractor.DtsUtil.FRAME_TYPE_UNKNOWN) {
+        syncPos = p;
+        break;
+      }
+    }
+    if (syncPos < 0) {
+      return;
+    }
+    pos = syncPos;
+    int frameLength = min(dataEnd - pos, MAX_EARLY_DTS_FRAME_BYTES);
     if (frameLength < 16 || !ensureScanBytes(input, pos + frameLength)) {
       return;
     }
     String mimeType =
-        DtsUtil.getDtsAudioMimeType(Arrays.copyOfRange(earlyDtsScanBuffer, pos, pos + frameLength));
+        DtsUtil.getDtsAudioMimeType(
+            Arrays.copyOfRange(earlyAudioScanBuffer, pos, pos + frameLength));
     if (mimeType != null && !mimeType.equals(track.format.sampleMimeType)) {
       track.format = track.format.buildUpon().setSampleMimeType(mimeType).build();
     }
     track.waitingForDtsAnalysis = false;
+  }
+
+  private static boolean refineTrueHdTrack(Track track, byte[] data, int offset, int limit) {
+    Format format = checkNotNull(track.format);
+    @Nullable Format refined = TrueHdAtmos.refineFormat(format, data, offset, limit);
+    if (refined == null) {
+      return false; // Keep looking for a complete major sync.
+    }
+    track.trueHdSamplesToAnalyze = 0;
+    track.channelCount = refined.channelCount;
+    track.format = refined;
+    return refined != format;
+  }
+
+  private static boolean refineEac3Track(Track track, byte[] data, int offset, int limit) {
+    Format format = checkNotNull(track.format);
+    Format refined = Eac3Surround.refineFormat(format, data, offset, limit);
+    if (refined == format) {
+      return false;
+    }
+    track.channelCount = refined.channelCount;
+    track.format = refined;
+    return true;
   }
 
   private static int ebmlVintLength(int firstByte) {
@@ -3210,16 +3304,16 @@ public class MatroskaExtractor implements Extractor {
   private long readEbmlElementId(int offset, int length) {
     long value = 0;
     for (int i = 0; i < length; i++) {
-      value = (value << 8) | (earlyDtsScanBuffer[offset + i] & 0xFF);
+      value = (value << 8) | (earlyAudioScanBuffer[offset + i] & 0xFF);
     }
     return value;
   }
 
   /** Reads an EBML variable-size integer value with the marker bit stripped. */
   private long readEbmlVintValue(int offset, int length) {
-    long value = earlyDtsScanBuffer[offset] & (0xFF >>> length);
+    long value = earlyAudioScanBuffer[offset] & (0xFF >>> length);
     for (int i = 1; i < length; i++) {
-      value = (value << 8) | (earlyDtsScanBuffer[offset + i] & 0xFF);
+      value = (value << 8) | (earlyAudioScanBuffer[offset + i] & 0xFF);
     }
     return value;
   }
@@ -3506,6 +3600,9 @@ public class MatroskaExtractor implements Extractor {
     public long seekPreRollNs = 0;
     public @MonotonicNonNull TrueHdSampleRechunker trueHdSampleRechunker;
     public boolean waitingForDtsAnalysis = false;
+    public boolean waitingForEac3Analysis = false;
+    // Bounded late fallback for streams whose first samples contain only minor sync frames.
+    public int trueHdSamplesToAnalyze = 0;
 
     // Text elements.
     public boolean flagForced;
@@ -3621,10 +3718,12 @@ public class MatroskaExtractor implements Extractor {
           break;
         case CODEC_ID_E_AC3:
           mimeType = MimeTypes.AUDIO_E_AC3;
+          waitingForEac3Analysis = !hasContentEncryption && sampleStrippedBytes == null;
           break;
         case CODEC_ID_TRUEHD:
           mimeType = MimeTypes.AUDIO_TRUEHD;
           trueHdSampleRechunker = new TrueHdSampleRechunker();
+          trueHdSamplesToAnalyze = !hasContentEncryption && sampleStrippedBytes == null ? 256 : 0;
           break;
         case CODEC_ID_DTS:
         case CODEC_ID_DTS_EXPRESS:
