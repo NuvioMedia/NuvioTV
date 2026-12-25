@@ -292,7 +292,9 @@ internal fun ModernHeroScene(
     requestWidthPx: Int,
     requestHeightPx: Int,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    trailerOwner: String = HOME_HERO_TRAILER_OWNER,
+    seedBackdropFromSharedState: Boolean = true
 ) {
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
@@ -308,7 +310,9 @@ internal fun ModernHeroScene(
         onFirstFrameRendered = onFirstFrameRendered,
         modifier = modifier,
         requestWidthPx = requestWidthPx,
-        requestHeightPx = requestHeightPx
+        requestHeightPx = requestHeightPx,
+        trailerOwner = trailerOwner,
+        seedBackdropFromSharedState = seedBackdropFromSharedState
     )
     ModernHeroGradientLayer(
         bgColor = bgColor,
@@ -332,7 +336,9 @@ internal fun ModernHeroMediaLayer(
     onFirstFrameRendered: () -> Unit,
     modifier: Modifier,
     requestWidthPx: Int,
-    requestHeightPx: Int
+    requestHeightPx: Int,
+    trailerOwner: String = HOME_HERO_TRAILER_OWNER,
+    seedBackdropFromSharedState: Boolean = true
 ) {
     val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
     val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
@@ -359,9 +365,13 @@ internal fun ModernHeroMediaLayer(
     // Seeded from the last displayed backdrop so returning from Details does not flash. The seed is
     // reset when a nav session ends and when HomeViewModel starts a new Home session, so a profile
     // switch starts from the neutral background.
-    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: rawBackdrop) }
+    val displayedBackdropRef = remember {
+        arrayOf(if (seedBackdropFromSharedState) HeroBackdropState.lastDisplayedUrl ?: rawBackdrop else rawBackdrop)
+    }
     val displayedBackdrop = if (rawBackdrop != null && !enriching) {
         rawBackdrop!!.also { displayedBackdropRef[0] = it }
+    } else if (!seedBackdropFromSharedState && rawBackdrop == null && !enriching) {
+        null.also { displayedBackdropRef[0] = null }
     } else {
         displayedBackdropRef[0]
     }
@@ -399,9 +409,11 @@ internal fun ModernHeroMediaLayer(
             }
         )
     }
-    // Keep HeroBackdropState in sync for navigation transitions.
-    LaunchedEffect(displayedBackdrop) {
-        displayedBackdrop?.let { HeroBackdropState.update(it) }
+    // Keep HeroBackdropState in sync for navigation transitions when acting as Home hero.
+    LaunchedEffect(displayedBackdrop, seedBackdropFromSharedState) {
+        if (seedBackdropFromSharedState) {
+            displayedBackdrop?.let { HeroBackdropState.update(it) }
+        }
     }
     LaunchedEffect(shouldPlay && trailerRendered) {
         if (shouldPlay && trailerRendered) {
@@ -510,7 +522,7 @@ internal fun ModernHeroMediaLayer(
             }
             BackgroundTrailerRequestEffect(
                 controller = backgroundTrailerController,
-                owner = HOME_HERO_TRAILER_OWNER,
+                owner = trailerOwner,
                 request = request ?: retainedRequest[0]?.takeIf { keepRetainedRequest }
             )
         } else if (shouldPlay) {
@@ -1019,5 +1031,7 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+internal const val DISCOVER_HERO_TRAILER_OWNER = "discover_hero"
+internal const val SEARCH_HERO_TRAILER_OWNER = "search_hero"
 private const val HERO_TRAILER_HOLD_MS = 700L
 private const val HERO_TRAILER_RELEASE_DELAY_MS = 1000L
