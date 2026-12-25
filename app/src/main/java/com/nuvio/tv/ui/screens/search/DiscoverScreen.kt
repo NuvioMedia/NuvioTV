@@ -31,6 +31,8 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.ui.components.EmptyScreenState
+import com.nuvio.tv.ui.screens.search.tmdb.TmdbDiscoverSection
+import com.nuvio.tv.ui.screens.search.tmdb.TmdbDiscoverViewModel
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.theme.NuvioColors
@@ -39,10 +41,13 @@ import kotlin.math.roundToInt
 @Composable
 fun DiscoverScreen(
     viewModel: SearchViewModel = hiltViewModel(),
+    tmdbDiscoverViewModel: TmdbDiscoverViewModel = hiltViewModel(),
     showBuiltInHeader: Boolean = true,
     onNavigateToDetail: (String, String, String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val tmdbModeEnabled by tmdbDiscoverViewModel.modeEnabled.collectAsState()
+    val tmdbUiState by tmdbDiscoverViewModel.uiState.collectAsState()
     val watchedMovieIds by viewModel.watchedMovieIds.collectAsState()
     val watchedSeriesIds by viewModel.watchedSeriesIds.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -62,9 +67,13 @@ fun DiscoverScreen(
         )
     }
 
-    LaunchedEffect(uiState.discoverLocation) {
+    LaunchedEffect(uiState.discoverLocation, tmdbModeEnabled) {
         if (uiState.discoverLocation != DiscoverLocation.OFF) {
-            viewModel.ensureDiscoverLoaded()
+            if (tmdbModeEnabled) {
+                tmdbDiscoverViewModel.ensureLoaded()
+            } else {
+                viewModel.ensureDiscoverLoaded()
+            }
         }
     }
 
@@ -90,6 +99,48 @@ fun DiscoverScreen(
                 title = stringResource(R.string.discover_disabled_title),
                 subtitle = stringResource(R.string.discover_disabled_subtitle),
                 icon = Icons.Default.Search
+            )
+        } else if (tmdbModeEnabled) {
+            TmdbDiscoverSection(
+                uiState = tmdbUiState,
+                posterCardStyle = posterCardStyle,
+                watchedMovieIds = watchedMovieIds,
+                watchedSeriesIds = watchedSeriesIds,
+                showBuiltInHeader = showBuiltInHeader,
+                firstItemFocusRequester = discoverFirstItemFocusRequester,
+                focusedItemIndexProvider = { discoverFocusedItemIndexState.intValue },
+                shouldRestoreFocusedItem = restoreDiscoverFocus,
+                blockHeaderFocus = restoreDiscoverFocus || pendingDiscoverRestoreOnResume,
+                onRestoreFocusedItemHandled = { restoreDiscoverFocus = false },
+                onItemFocused = { index ->
+                    discoverFocusedItemIndexState.intValue = index
+                    tmdbUiState.results.getOrNull(index)?.let { item ->
+                        viewModel.prefetchMetaOnFocus(item.id, item.rawType)
+                    }
+                },
+                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                    pendingDiscoverRestoreOnResume = true
+                    onNavigateToDetail(itemId, itemType, addonBaseUrl)
+                },
+                onItemLongPress = { item -> viewModel.posterOptions.show(item, "") },
+                onSelectTab = {
+                    discoverFocusedItemIndexState.intValue = 0
+                    tmdbDiscoverViewModel.selectTab(it)
+                },
+                onUpdateFilters = { transform ->
+                    discoverFocusedItemIndexState.intValue = 0
+                    tmdbDiscoverViewModel.updateFilters(transform)
+                },
+                onResetFilters = {
+                    discoverFocusedItemIndexState.intValue = 0
+                    tmdbDiscoverViewModel.resetFilters()
+                },
+                onLoadMore = tmdbDiscoverViewModel::loadMore,
+                onRetry = tmdbDiscoverViewModel::retry,
+                onSearchEntities = tmdbDiscoverViewModel::searchEntities,
+                onClearEntitySearch = tmdbDiscoverViewModel::clearEntitySearch,
+                onLoadTrendingPeople = tmdbDiscoverViewModel::loadTrendingPeople,
+                modifier = Modifier.padding(top = NuvioTheme.spacing.lg)
             )
         } else {
             DiscoverSection(
@@ -140,7 +191,8 @@ fun DiscoverScreen(
             controller = viewModel.posterOptions,
             onNavigateToDetail = { id, type, addonBaseUrl ->
                 pendingDiscoverRestoreOnResume = true
-                val clickedItem = uiState.discoverResults.firstOrNull { it.id == id }
+                val clickedItem = (if (tmdbModeEnabled) tmdbUiState.results else uiState.discoverResults)
+                    .firstOrNull { it.id == id }
                 HeroBackdropState.update(clickedItem?.backdropUrl)
                 onNavigateToDetail(id, type, addonBaseUrl)
             }
