@@ -294,6 +294,8 @@ public class MatroskaExtractor implements Extractor {
   // Bounds for the early DTS mime scan that peeks ahead right after the Tracks element.
   private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
+  // How far into a block the first DTS sync word may sit, behind the lacing size table.
+  private static final int MAX_EARLY_DTS_SYNC_SEARCH_BYTES = 4096;
   private static final int MAX_EBML_HEADER_SIZE = 12; // 4-byte id + 8-byte data size.
   private static final int MAX_SEEK_HEAD_FOLLOWS = 4;
   // Cues up to this size are read in one go and walked in memory (see readWholeCues), which holds
@@ -3017,8 +3019,9 @@ public class MatroskaExtractor implements Extractor {
    * must be positioned right after the Tracks element (typically at the first cluster).
    * Peeks forward up to {@link #MAX_EARLY_DTS_SCAN_BYTES} looking for the first block of
    * each DTS track that is still awaiting analysis, and refines its format mime in place.
-   * Any failure leaves tracks provisional; the late refinement in writeSampleData() still
-   * applies in that case. Never consumes input; always resets the peek position.
+   * A failure, or a block without a DTS sync word, leaves tracks provisional; the late
+   * refinement in writeSampleData() still applies in that case. Never consumes input; always
+   * resets the peek position.
    */
   private void analyzePendingTracksEarly(ExtractorInput input) {
     if (!needsEarlyScan(0)) {
@@ -3041,7 +3044,7 @@ public class MatroskaExtractor implements Extractor {
   private boolean needsEarlyScan(int cursor) {
     for (int i = 0; i < tracks.size(); i++) {
       Track track = tracks.valueAt(i);
-      if (track.waitingForDtsAnalysis
+      if (track.needsEarlyDtsScan()
           || (cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)) {
         return true;
       }
@@ -3124,7 +3127,7 @@ public class MatroskaExtractor implements Extractor {
     }
     int trackNumber = (int) readEbmlVintValue(dataStart, trackNumberLength);
     Track track = tracks.get(trackNumber);
-    if (track == null || (!track.waitingForDtsAnalysis && track.primer == null)) {
+    if (track == null || (!track.needsEarlyDtsScan() && track.primer == null)) {
       return;
     }
     int pos = dataStart + trackNumberLength;
@@ -3145,44 +3148,12 @@ public class MatroskaExtractor implements Extractor {
       }
       return;
     }
-    switch ((flags & 0x06) >> 1) {
-      case 1: { // Xiph lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int laces = earlyDtsScanBuffer[pos++] & 0xFF;
-        for (int i = 0; i < laces && pos < dataEnd; i++) {
-          while (pos < dataEnd && (earlyDtsScanBuffer[pos] & 0xFF) == 0xFF) {
-            pos++;
-          }
-          pos++;
-        }
-        break;
-      }
-      case 2: { // EBML lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int firstSizeLength = ebmlVintLength(earlyDtsScanBuffer[pos] & 0xFF);
-        if (firstSizeLength == 0) {
-          return;
-        }
-        pos += firstSizeLength; // First frame's signed size; frame data follows.
-        break;
-      }
-      case 3: { // Fixed-size lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        break;
-      }
-      default:
-        break; // No lacing.
+    // Look at one block per track, so a track without a readable sync word does not peek the
+    // whole scan budget. writeSampleData() decides its mime from the first sample instead.
+    track.earlyDtsBlockInspected = true;
+    pos = findDtsSyncWord(input, pos, dataEnd);
+    if (pos == C.INDEX_UNSET) {
+      return;
     }
     int frameLength = Math.min(dataEnd - pos, MAX_EARLY_DTS_FRAME_BYTES);
     if (frameLength < 16 || !ensureScanBytes(input, pos + frameLength)) {
@@ -3194,6 +3165,28 @@ public class MatroskaExtractor implements Extractor {
       track.format = track.format.buildUpon().setSampleMimeType(mimeType).build();
     }
     track.waitingForDtsAnalysis = false;
+  }
+
+  /**
+   * Returns the peek offset of the first DTS sync word of a block, or {@link C#INDEX_UNSET}.
+   * Searching for it skips the lacing size table, whose length depends on the lacing type and
+   * the number of frames.
+   */
+  private int findDtsSyncWord(ExtractorInput input, int start, int blockEnd) throws IOException {
+    int searchEnd = Math.min(blockEnd, start + MAX_EARLY_DTS_SYNC_SEARCH_BYTES);
+    if (!ensureScanBytes(input, searchEnd)) {
+      return C.INDEX_UNSET;
+    }
+    int word = 0;
+    for (int i = start; i < searchEnd; i++) {
+      word = (word << 8) | (earlyDtsScanBuffer[i] & 0xFF);
+      if (i - start >= 3
+          && androidx.media3.extractor.DtsUtil.getFrameType(word)
+              != androidx.media3.extractor.DtsUtil.FRAME_TYPE_UNKNOWN) {
+        return i - 3;
+      }
+    }
+    return C.INDEX_UNSET;
   }
 
   private static int ebmlVintLength(int firstByte) {
@@ -3506,6 +3499,7 @@ public class MatroskaExtractor implements Extractor {
     public long seekPreRollNs = 0;
     public @MonotonicNonNull TrueHdSampleRechunker trueHdSampleRechunker;
     public boolean waitingForDtsAnalysis = false;
+    private boolean earlyDtsBlockInspected;
 
     // Text elements.
     public boolean flagForced;
@@ -3928,6 +3922,10 @@ public class MatroskaExtractor implements Extractor {
           (isHevc && isDolbyVisionTrack && dolbyVisionSampleTransformer != null)
               ? MAX_DOVI_RPU_INSPECT_SAMPLES
               : 0;
+    }
+
+    private boolean needsEarlyDtsScan() {
+      return waitingForDtsAnalysis && !earlyDtsBlockInspected;
     }
 
     /** Forces any pending sample metadata to be flushed to the output. */
