@@ -1878,6 +1878,9 @@
     <string name="addon_delete_no">No</string>
     <string name="addon_delete_yes">Yes</string>
     <string name="addons_badge_disabled">Disabled</string>
+    <string name="addons_badge_not_responding">Not responding</string>
+    <string name="addons_badge_http_error">Error %1$d</string>
+    <string name="addons_badge_invalid_manifest">Invalid manifest</string>
     <string name="addon_manage_from_phone_title">Manage from phone</string>
     <string name="addon_manage_from_phone_subtitle">Scan a QR code to manage addons, catalogs, and collections from your phone</string>
     <string name="addon_manage_addons_only_from_phone_subtitle">Scan a QR code to install or remove add-ons from your phone</string>

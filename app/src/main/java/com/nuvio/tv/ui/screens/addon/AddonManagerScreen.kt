@@ -98,6 +98,7 @@ import androidx.tv.material3.Switch
 import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonProblem
 import com.nuvio.tv.domain.model.ExperienceMode
 import com.nuvio.tv.ui.components.TvReorderList
 import com.nuvio.tv.ui.screens.settings.SettingsVerticalScrollIndicators
@@ -146,6 +147,8 @@ private sealed interface AddonDeleteFocusRestore {
         val targetAddonUrl: String?
     ) : AddonDeleteFocusRestore
 }
+
+private const val ADDON_CHECK_DELAY_MS = 750L
 
 internal fun resolvePostDeleteTargetAddonUrl(
     addonsBeforeDelete: List<Addon>,
@@ -368,6 +371,16 @@ fun AddonManagerScreen(
             repeat(2) { withFrameNanos { } }
             runCatching { deleteDialogFocusRequester.requestFocus() }
         }
+    }
+
+    val enabledAddonUrls = remember(uiState.installedAddons) {
+        uiState.installedAddons.filter { it.enabled }.mapTo(mutableSetOf()) { it.baseUrl }.toSet()
+    }
+    LaunchedEffect(enabledAddonUrls) {
+        if (enabledAddonUrls.isEmpty()) return@LaunchedEffect
+        // Lets a run of toggles settle before every addon is asked again.
+        delay(ADDON_CHECK_DELAY_MS)
+        viewModel.checkAddons(enabledAddonUrls)
     }
 
     LaunchedEffect(uiState.transientMessage) {
@@ -691,6 +704,7 @@ fun AddonManagerScreen(
                 )
                 is AddonRow.Installed -> AddonCard(
                     addon = row.addon,
+                    problem = uiState.addonProblems[key],
                     isMoving = isMoving,
                     canMove = canReorderAddons,
                     actionsEnabled = actionsEnabled,
@@ -1402,6 +1416,7 @@ internal fun ConfirmAddonChangesDialog(
 private fun AddonCard(
     modifier: Modifier = Modifier,
     addon: Addon,
+    problem: AddonProblem?,
     isMoving: Boolean,
     canMove: Boolean,
     actionsEnabled: Boolean,
@@ -1433,7 +1448,7 @@ private fun AddonCard(
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)
         ) {
-            AddonCardContent(addon = addon, isReadOnly = true)
+            AddonCardContent(addon = addon, problem = problem, isReadOnly = true)
         }
     } else {
         val internalToggleFocusRequester = remember { FocusRequester() }
@@ -1466,6 +1481,7 @@ private fun AddonCard(
         ) {
             AddonCardContent(
                 addon = addon,
+                problem = problem,
                 isReadOnly = false,
                 isMoving = isMoving,
                 canMove = canMove,
@@ -1486,6 +1502,7 @@ private fun AddonCard(
 @Composable
 private fun AddonCardContent(
     addon: Addon,
+    problem: AddonProblem?,
     isReadOnly: Boolean,
     isMoving: Boolean = false,
     canMove: Boolean = false,
@@ -1527,6 +1544,8 @@ private fun AddonCardContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = NuvioTheme.colors.TextSecondary
                         )
+                    } else if (problem != null) {
+                        AddonProblemBadge(problem)
                     }
                 }
             }
@@ -1599,6 +1618,22 @@ private fun AddonCardContent(
             color = NuvioTheme.colors.TextTertiary
         )
     }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun AddonProblemBadge(problem: AddonProblem) {
+    val text = when (problem) {
+        AddonProblem.NotResponding -> stringResource(R.string.addons_badge_not_responding)
+        is AddonProblem.HttpError -> stringResource(R.string.addons_badge_http_error, problem.code)
+        AddonProblem.InvalidManifest -> stringResource(R.string.addons_badge_invalid_manifest)
+    }
+    val mayBeTemporary = problem is AddonProblem.HttpError && problem.mayBeTemporary
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (mayBeTemporary) NuvioTheme.colors.TextSecondary else NuvioTheme.colors.Error
+    )
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
