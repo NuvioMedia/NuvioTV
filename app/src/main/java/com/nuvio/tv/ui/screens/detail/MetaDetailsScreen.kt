@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.core.player.TrailerSubtitlePlacement
 import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
@@ -760,6 +761,7 @@ fun MetaDetailsScreen(
                                 isPaused = isTrailerPaused,
                                 cropToFill = uiState.isBackgroundTrailerPlaying,
                                 autoCropLetterbox = uiState.isBackgroundTrailerPlaying,
+                                subtitlePlacement = detailsTrailerSubtitlePlacement(uiState.isBackgroundTrailerPlaying),
                                 onEnded = { viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded) }
                             )
                         }
@@ -3850,6 +3852,7 @@ private fun BackdropLayer(
                     isPaused = isTrailerPlaybackPaused,
                     cropToFill = isBackgroundTrailerPlaying,
                     autoCropLetterbox = isBackgroundTrailerPlaying,
+                    subtitlePlacement = detailsTrailerSubtitlePlacement(isBackgroundTrailerPlaying),
                     seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
                     seekDeltaMs = if (showTrailerControls) trailerSeekDeltaMs else 0L,
                     alpha = { trailerAlphaState.value },
@@ -3881,6 +3884,7 @@ private fun BackdropLayer(
                 onFirstFrameRendered = { isTrailerRendered = true },
                 cropToFill = isBackgroundTrailerPlaying,
                 autoCropLetterbox = isBackgroundTrailerPlaying,
+                subtitlePlacement = detailsTrailerSubtitlePlacement(isBackgroundTrailerPlaying),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -4018,3 +4022,6 @@ private fun PeopleSectionTabButton(
     }
 }
 
+/** Behind the details page, the page's own text covers the lower part of the trailer, so subtitles go on top. */
+private fun detailsTrailerSubtitlePlacement(isBackgroundTrailer: Boolean): TrailerSubtitlePlacement =
+    if (isBackgroundTrailer) TrailerSubtitlePlacement.TOP else TrailerSubtitlePlacement.BOTTOM

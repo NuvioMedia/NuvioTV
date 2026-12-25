@@ -22,17 +22,23 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
+import androidx.media3.common.text.Cue
 import com.nuvio.tv.core.player.BackgroundTrailerController
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
+import com.nuvio.tv.core.player.LocalTrailerPlayerPool
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val BOUNDS_ANIMATION_MS = 450
+private const val SUBTITLE_MOVE_FADE_MS = 200
 
 @Composable
 fun BackgroundTrailerLayer(
@@ -48,6 +54,23 @@ fun BackgroundTrailerLayer(
     var toZoom by remember { mutableStateOf(1f) }
     val progress = remember { Animatable(1f) }
     var shownVideoUrl by remember { mutableStateOf<String?>(null) }
+    var cues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    val subtitleStyle by rememberTrailerSubtitleStyle(LocalTrailerPlayerPool.current)
+    var shownSubtitlePlacement by remember { mutableStateOf(request.subtitlePlacement) }
+    var shownSubtitleScale by remember { mutableStateOf(request.subtitleScale) }
+    val subtitleMoveAlpha = remember { Animatable(1f) }
+
+    LaunchedEffect(request.subtitlePlacement, request.subtitleScale) {
+        if (request.subtitlePlacement == shownSubtitlePlacement && request.subtitleScale == shownSubtitleScale) {
+            return@LaunchedEffect
+        }
+        // Moving to another screen (home hero to details) changes where and how big subtitles are: fade them out
+        // where they were and back in at the new place, instead of jumping.
+        subtitleMoveAlpha.animateTo(0f, tween(SUBTITLE_MOVE_FADE_MS))
+        shownSubtitlePlacement = request.subtitlePlacement
+        shownSubtitleScale = request.subtitleScale
+        subtitleMoveAlpha.animateTo(1f, tween(SUBTITLE_MOVE_FADE_MS))
+    }
 
     DisposableEffect(controller) {
         onDispose { controller.clearRendered() }
@@ -137,6 +160,9 @@ fun BackgroundTrailerLayer(
                     cropToFill = request.cropToFill,
                     autoCropLetterbox = request.autoCropLetterbox,
                     detectLetterbox = true,
+                    // Drawn below over the visible area: this layer is scaled and clipped to the bounds.
+                    renderSubtitles = false,
+                    onCuesChanged = { cues = it },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -145,6 +171,33 @@ fun BackgroundTrailerLayer(
                         }
                 )
             }
+        }
+        if (cues.isNotEmpty()) {
+            TrailerSubtitleOverlay(
+                cues = cues,
+                style = subtitleStyle,
+                placement = shownSubtitlePlacement,
+                textScale = shownSubtitleScale,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        // The part of the layer the trailer is shown in, following the bounds animation.
+                        val full = layerRect
+                        val start = fromRect
+                        val end = toRect
+                        val visible = if (full != null && start != null && end != null) {
+                            lerpRect(start, end, progress.value).translate(-full.left, -full.top)
+                        } else {
+                            Rect(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+                        }
+                        val width = visible.width.roundToInt().coerceAtLeast(0)
+                        val height = visible.height.roundToInt().coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints.fixed(width, height))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.place(visible.left.roundToInt(), visible.top.roundToInt())
+                        }
+                    }
+                    .graphicsLayer { alpha = latestRequest.alpha() * subtitleMoveAlpha.value }
+            )
         }
     }
 }
