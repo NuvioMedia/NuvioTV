@@ -11,8 +11,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -175,6 +181,114 @@ class HueRepositoryBehaviorTest {
         assertTrue(result.isFailure)
         assertEquals(listOf(remaining), repository.scenes.value)
         assertEquals(HueBridgeStatus.CONNECTED, repository.status.value)
+    }
+
+    @Test
+    fun `sunset lookup is cached per local day and recent days are kept as history`() = runTest {
+        val clock = AdjustableClock(Instant.parse("2026-12-25T12:00:00Z"))
+        val today = LocalDate.of(2026, 12, 25).toEpochDay()
+        val tomorrow = LocalDate.of(2026, 12, 26).toEpochDay()
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.fetchSunsetMinutes("https://192.168.1.50", "app-key")
+        } returnsMany listOf(18 * 60 + 30, 18 * 60 + 42)
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = HueRepository(
+            api = api,
+            dataStore = store,
+            nowNanos = { 0L },
+            pairingWindowMs = 60_000L,
+            clock = clock
+        )
+
+        repository.ensureSunsetTime()
+        repository.ensureSunsetTime()
+        assertEquals(18 * 60 + 30, repository.sunsetMinutesForDay(today))
+        coVerify(exactly = 1) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+
+        clock.instantMs = clock.instantMs.plusSeconds(24 * 60 * 60L)
+        repository.ensureSunsetTime()
+        assertEquals(18 * 60 + 42, repository.sunsetMinutesForDay(tomorrow))
+        assertEquals(18 * 60 + 30, repository.sunsetMinutesForDay(today))
+        coVerify(exactly = 2) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+
+        repository.clearBridge()
+        assertNull(repository.sunsetMinutesForDay(today))
+        assertNull(repository.sunsetMinutesForDay(tomorrow))
+    }
+
+    @Test
+    fun `refresh refetches today sunset and a missing geolocation clears the stale value`() = runTest {
+        val clock = AdjustableClock(Instant.parse("2026-12-25T12:00:00Z"))
+        val today = LocalDate.of(2026, 12, 25).toEpochDay()
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.fetchSunsetMinutes("https://192.168.1.50", "app-key")
+        } returnsMany listOf(18 * 60 + 30, null)
+        coEvery {
+            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
+        } returns emptyList()
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = HueRepository(
+            api = api,
+            dataStore = store,
+            nowNanos = { 0L },
+            pairingWindowMs = 60_000L,
+            clock = clock
+        )
+
+        repository.ensureSunsetTime()
+        assertEquals(18 * 60 + 30, repository.sunsetMinutesForDay(today))
+
+        repository.refreshScenes()
+        assertNull(repository.sunsetMinutesForDay(today))
+        repository.ensureSunsetTime()
+
+        assertNull(repository.sunsetMinutesForDay(today))
+        coVerify(exactly = 2) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+    }
+
+    @Test
+    fun `an in-flight sunset lookup cannot restore a value after unpair`() = runTest {
+        val clock = AdjustableClock(Instant.parse("2026-12-25T12:00:00Z"))
+        val today = LocalDate.of(2026, 12, 25).toEpochDay()
+        val gate = CompletableDeferred<Int?>()
+        val api = mockk<HueApiClient>()
+        coEvery { api.fetchSunsetMinutes(any(), any()) } coAnswers { gate.await() }
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = HueRepository(
+            api = api,
+            dataStore = store,
+            nowNanos = { 0L },
+            pairingWindowMs = 60_000L,
+            clock = clock
+        )
+
+        val lookup = launch { repository.ensureSunsetTime() }
+        runCurrent()
+        repository.clearBridge()
+        gate.complete(18 * 60 + 30)
+        lookup.join()
+
+        assertNull(repository.sunsetMinutesForDay(today))
+    }
+
+    private class AdjustableClock(
+        var instantMs: Instant,
+        private val zoneId: ZoneId = ZoneOffset.UTC
+    ) : Clock() {
+        override fun getZone(): ZoneId = zoneId
+        override fun withZone(zone: ZoneId): Clock = AdjustableClock(instantMs, zone)
+        override fun instant(): Instant = instantMs
     }
 
     private fun kotlinx.coroutines.test.TestScope.repository(

@@ -28,6 +28,7 @@ import com.nuvio.tv.data.repository.PlaybackIssueErrorInput
 import com.nuvio.tv.data.repository.PlaybackIssuePlaybackSettingsInput
 import com.nuvio.tv.data.repository.PlaybackIssueReportInput
 import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.domain.model.HuePlaybackContext
 import com.nuvio.tv.domain.model.WatchProgress
 import java.io.IOException
 import kotlinx.coroutines.delay
@@ -421,7 +422,9 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                             }
                         }
                     if (shouldNotifyHueFirstFrame(firstFrameJustReady, isInBackground)) {
-                        huePlaybackCoordinator.onPlayerFirstFrame()
+                        huePlaybackCoordinator.onPlayerFirstFrame(
+                            context = currentHuePlaybackContext()
+                        )
                     }
                     maybeRunMpvStartupWatchdog(view)
                     if (playerDuration > lastKnownDuration) {
@@ -1166,15 +1169,34 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     addonEventDispatcher.player(target, action, positionMs, durationMs)
     if (!resend) {
         val key = huePlaybackKey(target.type, target.videoId)
+        val context = HuePlaybackContext(
+            type = target.type,
+            durationMs = durationMs.coerceAtLeast(0L),
+            season = currentSeason,
+            episode = currentEpisode
+        )
         when (action) {
             AddonPlayerAction.START -> huePlaybackCoordinator.onPlayerStart(
                 key = key,
-                firstFrameReady = hasRenderedFirstFrame
+                firstFrameReady = hasRenderedFirstFrame,
+                context = context
             )
-            AddonPlayerAction.PAUSE -> huePlaybackCoordinator.onPlayerPause(key)
+            AddonPlayerAction.PAUSE -> huePlaybackCoordinator.onPlayerPause(key, context)
             AddonPlayerAction.STOP -> Unit
         }
     }
+}
+
+internal fun PlayerRuntimeController.currentHuePlaybackContext(): HuePlaybackContext? {
+    val type = contentType ?: return null
+    val durationMs = (currentPlaybackDurationMs().takeIf { it > 0L } ?: lastKnownDuration)
+        .coerceAtLeast(0L)
+    return HuePlaybackContext(
+        type = type,
+        durationMs = durationMs,
+        season = currentSeason,
+        episode = currentEpisode
+    )
 }
 
 internal fun PlayerRuntimeController.emitScrobbleStart() {

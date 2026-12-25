@@ -8,6 +8,8 @@ import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueScene
 import com.nuvio.tv.domain.model.HueSettings
+import java.time.Clock
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,7 +41,8 @@ class HueRepository internal constructor(
     private val api: HueApiClient,
     private val dataStore: HueSettingsDataStore,
     private val nowNanos: () -> Long,
-    private val pairingWindowMs: Long
+    private val pairingWindowMs: Long,
+    private val clock: Clock = Clock.systemDefaultZone()
 ) {
     @Inject
     constructor(
@@ -49,17 +52,31 @@ class HueRepository internal constructor(
         api = api,
         dataStore = dataStore,
         nowNanos = System::nanoTime,
-        pairingWindowMs = PAIRING_WINDOW_MS
+        pairingWindowMs = PAIRING_WINDOW_MS,
+        clock = Clock.systemDefaultZone()
     )
 
     private val refreshMutex = Mutex()
     private val bridgeGeneration = AtomicLong(0L)
+    private val sunsetMutex = Mutex()
+    private val sunsetLock = Any()
+    private var sunsetGeneration = 0L
+    private var sunsetFetchedEpochDay: Long? = null
+    private val sunsetByEpochDay = mutableMapOf<Long, Int>()
 
     private val _scenes = MutableStateFlow<List<HueScene>>(emptyList())
     val scenes: StateFlow<List<HueScene>> = _scenes.asStateFlow()
 
     private val _status = MutableStateFlow(HueBridgeStatus.UNPAIRED)
     val status: StateFlow<HueBridgeStatus> = _status.asStateFlow()
+
+    /**
+     * Hue's sunset time in local minutes since midnight for [epochDay], when previously fetched
+     * for the current bridge. Recent days are kept so after-midnight parts of a sunset window use
+     * the previous day's sunset. Access is safe from any thread.
+     */
+    fun sunsetMinutesForDay(epochDay: Long): Int? =
+        synchronized(sunsetLock) { sunsetByEpochDay[epochDay] }
 
     suspend fun discoverBridges(): List<HueDiscoveredBridge> = api.discoverBridges()
 
@@ -99,6 +116,7 @@ class HueRepository internal constructor(
                     }
                     is HuePairAttempt.Paired -> {
                         bridgeGeneration.incrementAndGet()
+                        clearSunsetHistory()
                         dataStore.saveBridge(address, attempt.appKey)
                         refreshScenes()
                         return Result.success(Unit)
@@ -125,6 +143,7 @@ class HueRepository internal constructor(
                 _status.value = HueBridgeStatus.UNPAIRED
                 return
             }
+            invalidateSunsetForToday()
             _status.value = HueBridgeStatus.LOADING
             try {
                 val scenes = api.fetchSceneSnapshot(
@@ -147,6 +166,70 @@ class HueRepository internal constructor(
                 if (bridgeGeneration.get() != generation) return
                 _status.value = HueBridgeStatus.UNREACHABLE
             }
+        }
+    }
+
+    /**
+     * Fetches the bridge's sunset time once per local day. Called only when a sunset-based
+     * schedule is running; concurrent callers are serialized and an unpair/refresh in flight wins
+     * over a stale lookup. A null result (no geolocation) or a failed lookup clears today's entry,
+     * leaving the coordinator's 19:00 fallback in place until the next refresh or day.
+     */
+    suspend fun ensureSunsetTime() {
+        sunsetMutex.withLock {
+            val today = LocalDate.now(clock).toEpochDay()
+            var generation = 0L
+            synchronized(sunsetLock) {
+                if (sunsetFetchedEpochDay == today) return
+                generation = sunsetGeneration
+            }
+            val settings = try {
+                dataStore.settings.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return
+            }
+            if (!settings.isPaired) return
+            val fetched = try {
+                api.fetchSunsetMinutes(
+                    baseUrl = bridgeBaseUrl(settings.bridgeIp),
+                    appKey = settings.appKey
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            synchronized(sunsetLock) {
+                if (sunsetGeneration != generation) return
+                if (fetched != null) {
+                    sunsetByEpochDay[today] = fetched
+                } else {
+                    sunsetByEpochDay.remove(today)
+                }
+                sunsetFetchedEpochDay = today
+                val oldestKeptDay = today - SUNSET_HISTORY_DAYS
+                sunsetByEpochDay.keys.removeAll { it < oldestKeptDay }
+            }
+        }
+    }
+
+    /** Re-fetches today's sunset on the next call while keeping previous days for after-midnight windows. */
+    private fun invalidateSunsetForToday() {
+        val today = LocalDate.now(clock).toEpochDay()
+        synchronized(sunsetLock) {
+            sunsetGeneration++
+            sunsetFetchedEpochDay = null
+            sunsetByEpochDay.remove(today)
+        }
+    }
+
+    private fun clearSunsetHistory() {
+        synchronized(sunsetLock) {
+            sunsetGeneration++
+            sunsetFetchedEpochDay = null
+            sunsetByEpochDay.clear()
         }
     }
 
@@ -185,6 +268,7 @@ class HueRepository internal constructor(
 
     fun clearBridge() {
         bridgeGeneration.incrementAndGet()
+        clearSunsetHistory()
         _scenes.value = emptyList()
         _status.value = HueBridgeStatus.UNPAIRED
     }
@@ -194,6 +278,7 @@ class HueRepository internal constructor(
         const val PAIRING_RETRY_DELAY_MS = 1_000L
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val MILLIS_PER_SECOND = 1_000L
+        const val SUNSET_HISTORY_DAYS = 7L
         const val HTTP_UNAUTHORIZED = 401
         const val HTTP_NOT_FOUND = 404
     }

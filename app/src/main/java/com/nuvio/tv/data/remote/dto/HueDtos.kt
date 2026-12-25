@@ -86,6 +86,23 @@ data class HueRecallRequestDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class HueGeolocationResponseDto(
+    val errors: List<HueApiErrorDto> = emptyList(),
+    val data: List<HueGeolocationDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class HueGeolocationDto(
+    @Json(name = "is_configured") val isConfigured: Boolean? = null,
+    @Json(name = "sun_today") val sunToday: HueSunTodayDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class HueSunTodayDto(
+    @Json(name = "sunset_time") val sunsetTime: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class HueRecallDto(
     val action: String = "active",
     val duration: Int

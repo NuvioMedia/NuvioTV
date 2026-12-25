@@ -60,4 +60,51 @@
     <string name="hue_unpair_dialog_subtitle">Playback will no longer change Hue lights. Existing scenes stay in the Hue app.</string>
     <string name="hue_unpair_confirm">Disconnect</string>
     <string name="hue_unpair_cancel">Cancel</string>
+
+    <string name="hue_section_scenes">PLAYBACK SCENES</string>
+    <string name="hue_section_schedule">SCHEDULE</string>
+    <string name="hue_section_media">MEDIA FILTERS</string>
+
+    <string name="hue_schedule_mode_title">Active window</string>
+    <string name="hue_schedule_mode_always">Always active</string>
+    <string name="hue_schedule_mode_fixed">Fixed times</string>
+    <string name="hue_schedule_mode_sunset">Sunset to morning</string>
+    <string name="hue_schedule_mode_subtitle_off">No time restriction</string>
+    <string name="hue_schedule_mode_subtitle_fixed">Active between start and stop times</string>
+    <string name="hue_schedule_mode_subtitle_sunset">From Hue sunset until the morning stop time</string>
+    <string name="hue_schedule_mode_dialog_title">Active window</string>
+    <string name="hue_schedule_mode_dialog_subtitle">Choose when Hue scenes are allowed to change the lights.</string>
+    <string name="hue_schedule_mode_desc_off">Apply scenes whenever playback transitions happen.</string>
+    <string name="hue_schedule_mode_desc_fixed">Use 24-hour start and stop times. A window can wrap past midnight.</string>
+    <string name="hue_schedule_mode_desc_sunset">Use the Hue Bridge home sunset time plus an offset, ending at a morning stop time.</string>
+
+    <string name="hue_schedule_start_title">Start time</string>
+    <string name="hue_schedule_start_subtitle">Scenes start being applied at this time</string>
+    <string name="hue_schedule_stop_title">Stop time</string>
+    <string name="hue_schedule_stop_subtitle">Scenes stop being applied at this time</string>
+    <string name="hue_schedule_stop_subtitle_overnight">Wraps past midnight and ends at this time</string>
+    <string name="hue_schedule_morning_title">Morning stop</string>
+    <string name="hue_schedule_morning_subtitle">Scenes stop being applied at this time</string>
+    <string name="hue_schedule_sunset_offset_title">Sunset offset</string>
+    <string name="hue_schedule_sunset_offset_subtitle">Shift the Hue sunset start earlier or later</string>
+    <string name="hue_schedule_activate_title">Activate during playback</string>
+    <string name="hue_schedule_activate_subtitle">Apply the scene for the current state when the active window begins</string>
+
+    <string name="hue_media_movies_title">Movies</string>
+    <string name="hue_media_movies_subtitle">Apply scenes to movies</string>
+    <string name="hue_media_shows_title">Shows and episodes</string>
+    <string name="hue_media_shows_subtitle">Apply scenes to series and episodes</string>
+    <string name="hue_media_other_title">Live TV and other videos</string>
+    <string name="hue_media_other_subtitle">Apply scenes to channels and other video types</string>
+    <string name="hue_media_min_duration_title">Minimum length</string>
+    <string name="hue_media_min_duration_subtitle">Skip playback shorter than this</string>
+    <string name="hue_media_duration_off">Off</string>
+    <string name="hue_time_dialog_subtitle">24-hour format. Left and right adjust the selected value.</string>
+    <string name="hue_time_hour">Hour</string>
+    <string name="hue_time_minute">Minute</string>
+
+    <plurals name="hue_media_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
 </resources>

@@ -16,4 +16,16 @@ class HueTransitionSnapTest {
         assertEquals(60_000, snapHueTransitionMs(120_000))
         assertEquals(0, snapHueTransitionMs(-1_000))
     }
+
+    @Test
+    fun `sunset offset snaps to five minutes and clamps to the supported range`() {
+        assertEquals(0, snapHueSunsetOffsetMinutes(0))
+        assertEquals(0, snapHueSunsetOffsetMinutes(2))
+        assertEquals(5, snapHueSunsetOffsetMinutes(3))
+        assertEquals(-5, snapHueSunsetOffsetMinutes(-3))
+        assertEquals(-30, snapHueSunsetOffsetMinutes(-32))
+        assertEquals(-35, snapHueSunsetOffsetMinutes(-33))
+        assertEquals(120, snapHueSunsetOffsetMinutes(180))
+        assertEquals(-120, snapHueSunsetOffsetMinutes(-180))
+    }
 }

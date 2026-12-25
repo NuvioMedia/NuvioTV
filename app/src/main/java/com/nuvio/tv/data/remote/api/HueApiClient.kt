@@ -4,6 +4,7 @@ import com.nuvio.tv.data.remote.dto.HueAreaDto
 import com.nuvio.tv.data.remote.dto.HueAreasResponseDto
 import com.nuvio.tv.data.remote.dto.HueCommandResponseDto
 import com.nuvio.tv.data.remote.dto.HueDiscoveredBridgeDto
+import com.nuvio.tv.data.remote.dto.HueGeolocationResponseDto
 import com.nuvio.tv.data.remote.dto.HuePairRequestDto
 import com.nuvio.tv.data.remote.dto.HuePairResultDto
 import com.nuvio.tv.data.remote.dto.HueRecallDto
@@ -74,6 +75,7 @@ class HueApiClient @Inject constructor(
     private val scenesResponseAdapter = moshi.adapter(HueScenesResponseDto::class.java)
     private val areasResponseAdapter = moshi.adapter(HueAreasResponseDto::class.java)
     private val commandResponseAdapter = moshi.adapter(HueCommandResponseDto::class.java)
+    private val geolocationResponseAdapter = moshi.adapter(HueGeolocationResponseDto::class.java)
     private val recallRequestAdapter = moshi.adapter(HueRecallRequestDto::class.java)
 
     suspend fun discoverBridges(): List<HueDiscoveredBridge> {
@@ -152,6 +154,25 @@ class HueApiClient @Inject constructor(
                 )
             )
             .toList()
+    }
+
+    /**
+     * Hue bridge sunset time in local minutes since midnight, or null when the bridge has no
+     * geolocation configured. The bridge's `sun_today.sunset_time` is "HH:MM:SS" local time.
+     */
+    suspend fun fetchSunsetMinutes(baseUrl: String, appKey: String): Int? {
+        val body = getV2(
+            url = "${baseUrl.trimEnd('/')}/clip/v2/resource/geolocation",
+            appKey = appKey
+        )
+        val parsed = runCatching { geolocationResponseAdapter.fromJson(body) }.getOrNull()
+            ?: return null
+        if (parsed.errors.isNotEmpty()) return null
+        return parsed.data
+            .asSequence()
+            .filter { it.isConfigured != false }
+            .mapNotNull { parseHueClockMinutes(it.sunToday?.sunsetTime) }
+            .firstOrNull()
     }
 
     suspend fun recallScene(
@@ -261,4 +282,16 @@ class HueApiClient @Inject constructor(
         const val UNNAMED_SCENE = "Unnamed scene"
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
+}
+
+private val HUE_CLOCK_TIME_REGEX = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?$""")
+
+/** Parses Hue's local "HH:MM:SS" (or "HH:MM") clock strings into minutes since midnight. */
+internal fun parseHueClockMinutes(raw: String?): Int? {
+    val match = HUE_CLOCK_TIME_REGEX.matchEntire(raw?.trim().orEmpty()) ?: return null
+    val hour = match.groupValues[1].toIntOrNull() ?: return null
+    val minute = match.groupValues[2].toIntOrNull() ?: return null
+    val second = match.groupValues[3].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: 0
+    if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return null
+    return hour * 60 + minute
 }

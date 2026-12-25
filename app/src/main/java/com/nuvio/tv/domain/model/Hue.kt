@@ -1,5 +1,7 @@
 package com.nuvio.tv.domain.model
 
+import java.util.Locale
+
 /**
  * Playback moments that can recall a Philips Hue scene.
  *
@@ -20,13 +22,109 @@ data class HueTriggerSettings(
     val transitionMs: Int = HueSettings.DEFAULT_TRANSITION_MS
 )
 
+enum class HueScheduleMode(val storageKey: String) {
+    OFF("off"),
+    FIXED("fixed"),
+    SUNSET("sunset");
+
+    companion object {
+        fun fromStorage(value: String?): HueScheduleMode =
+            entries.firstOrNull { it.storageKey == value?.trim()?.lowercase(Locale.ROOT) } ?: OFF
+    }
+}
+
+/**
+ * When scenes may be applied.
+ *
+ * [FIXED] uses [startMinutes] until [endMinutes] (wrapping past midnight when start > end; equal
+ * times mean all day). [SUNSET] starts at Hue's sunset plus [sunsetOffsetMinutes] and ends at
+ * [morningMinutes], mirroring the Kodi add-on's daytime disable with a configurable morning stop.
+ */
+data class HueScheduleSettings(
+    val mode: HueScheduleMode = HueScheduleMode.OFF,
+    val startMinutes: Int = DEFAULT_START_MINUTES,
+    val endMinutes: Int = DEFAULT_END_MINUTES,
+    val morningMinutes: Int = DEFAULT_MORNING_MINUTES,
+    val sunsetOffsetMinutes: Int = DEFAULT_SUNSET_OFFSET_MINUTES,
+    val activateDuringPlayback: Boolean = true
+) {
+    fun normalized(): HueScheduleSettings = copy(
+        startMinutes = Math.floorMod(startMinutes, MINUTES_PER_DAY),
+        endMinutes = Math.floorMod(endMinutes, MINUTES_PER_DAY),
+        morningMinutes = Math.floorMod(morningMinutes, MINUTES_PER_DAY),
+        sunsetOffsetMinutes = sunsetOffsetMinutes.coerceIn(
+            MIN_SUNSET_OFFSET_MINUTES,
+            MAX_SUNSET_OFFSET_MINUTES
+        )
+    )
+
+    companion object {
+        const val MINUTES_PER_DAY = 24 * 60
+        const val DEFAULT_START_MINUTES = 18 * 60
+        const val DEFAULT_END_MINUTES = 22 * 60
+        const val DEFAULT_MORNING_MINUTES = 8 * 60
+        const val DEFAULT_SUNSET_OFFSET_MINUTES = -30
+        const val MIN_SUNSET_OFFSET_MINUTES = -120
+        const val MAX_SUNSET_OFFSET_MINUTES = 120
+        const val SUNSET_OFFSET_STEP_MINUTES = 5
+        const val DEFAULT_SUNSET_MINUTES = 19 * 60
+    }
+}
+
+/**
+ * Media filters applied before any scene is recalled.
+ *
+ * Durations and types mirror the Kodi add-on: the playback must be one of the enabled media kinds
+ * and at least [minDurationMinutes] long (0 disables the length check).
+ */
+data class HueMediaSettings(
+    val moviesEnabled: Boolean = true,
+    val showsEnabled: Boolean = true,
+    val otherEnabled: Boolean = true,
+    val minDurationMinutes: Int = 0
+) {
+    fun normalized(): HueMediaSettings = copy(
+        minDurationMinutes = minDurationMinutes.coerceIn(0, MAX_MIN_DURATION_MINUTES)
+    )
+
+    companion object {
+        const val MAX_MIN_DURATION_MINUTES = 300
+        const val DURATION_STEP_MINUTES = 1
+    }
+}
+
+enum class HueMediaCategory {
+    MOVIE,
+    SHOW,
+    OTHER
+}
+
+/** Playback facts available when a Hue trigger fires. */
+data class HuePlaybackContext(
+    val type: String,
+    val durationMs: Long = 0L,
+    val season: Int? = null,
+    val episode: Int? = null
+) {
+    fun category(): HueMediaCategory {
+        val normalized = type.trim().lowercase(Locale.ROOT)
+        return when {
+            normalized == "movie" -> HueMediaCategory.MOVIE
+            season != null || episode != null || isSeriesLikeType(normalized) -> HueMediaCategory.SHOW
+            else -> HueMediaCategory.OTHER
+        }
+    }
+}
+
 /**
  * Device-local Hue configuration. The bridge key and scene choices never leave this device.
  */
 data class HueSettings(
     val bridgeIp: String = "",
     val appKey: String = "",
-    val triggers: Map<HueTrigger, HueTriggerSettings> = defaultTriggers()
+    val triggers: Map<HueTrigger, HueTriggerSettings> = defaultTriggers(),
+    val schedule: HueScheduleSettings = HueScheduleSettings(),
+    val media: HueMediaSettings = HueMediaSettings()
 ) {
     val isPaired: Boolean
         get() = bridgeIp.isNotBlank() && appKey.isNotBlank()

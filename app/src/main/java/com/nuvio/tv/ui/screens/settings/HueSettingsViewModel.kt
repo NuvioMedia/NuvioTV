@@ -11,6 +11,9 @@ import com.nuvio.tv.data.repository.InvalidHueBridgeAddressException
 import com.nuvio.tv.data.repository.normalizeHueBridgeAddress
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
+import com.nuvio.tv.domain.model.HueMediaSettings
+import com.nuvio.tv.domain.model.HueScheduleMode
+import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueScene
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
@@ -196,6 +199,74 @@ class HueSettingsViewModel @Inject constructor(
         }
     }
 
+    fun setScheduleMode(mode: HueScheduleMode) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(mode = mode) }
+        }
+    }
+
+    fun setScheduleStartMinutes(minutes: Int) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(startMinutes = minutes) }
+        }
+    }
+
+    fun setScheduleEndMinutes(minutes: Int) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(endMinutes = minutes) }
+        }
+    }
+
+    fun setScheduleMorningMinutes(minutes: Int) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(morningMinutes = minutes) }
+        }
+    }
+
+    fun setSunsetOffsetMinutes(minutes: Int) {
+        val snapped = snapHueSunsetOffsetMinutes(minutes)
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(sunsetOffsetMinutes = snapped) }
+        }
+    }
+
+    fun setActivateDuringPlayback(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(activateDuringPlayback = enabled) }
+        }
+    }
+
+    fun setMoviesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateMediaSettings { it.copy(moviesEnabled = enabled) }
+        }
+    }
+
+    fun setShowsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateMediaSettings { it.copy(showsEnabled = enabled) }
+        }
+    }
+
+    fun setOtherMediaEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateMediaSettings { it.copy(otherEnabled = enabled) }
+        }
+    }
+
+    fun setMinDurationMinutes(minutes: Int) {
+        viewModelScope.launch {
+            dataStore.updateMediaSettings {
+                it.copy(
+                    minDurationMinutes = minutes.coerceIn(
+                        0,
+                        HueMediaSettings.MAX_MIN_DURATION_MINUTES
+                    )
+                )
+            }
+        }
+    }
+
     fun unpair() {
         pairingJob?.cancel()
         discoveryJob?.cancel()
@@ -231,4 +302,21 @@ internal fun snapHueTransitionMs(value: Int): Int {
     val step = HueSettings.TRANSITION_STEP_MS
     return (((clamped + step / 2) / step) * step)
         .coerceIn(HueSettings.MIN_TRANSITION_MS, HueSettings.MAX_TRANSITION_MS)
+}
+
+internal fun snapHueSunsetOffsetMinutes(value: Int): Int {
+    val clamped = value.coerceIn(
+        HueScheduleSettings.MIN_SUNSET_OFFSET_MINUTES,
+        HueScheduleSettings.MAX_SUNSET_OFFSET_MINUTES
+    )
+    val step = HueScheduleSettings.SUNSET_OFFSET_STEP_MINUTES
+    val snapped = if (clamped >= 0) {
+        ((clamped + step / 2) / step) * step
+    } else {
+        -(((-clamped + step / 2) / step) * step)
+    }
+    return snapped.coerceIn(
+        HueScheduleSettings.MIN_SUNSET_OFFSET_MINUTES,
+        HueScheduleSettings.MAX_SUNSET_OFFSET_MINUTES
+    )
 }

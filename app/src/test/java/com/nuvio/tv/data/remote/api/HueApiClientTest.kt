@@ -5,6 +5,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -130,6 +131,55 @@ class HueApiClientTest {
 
         assertEquals(401, error.statusCode)
         assertEquals(listOf("unauthorized"), error.errors)
+    }
+
+    @Test
+    fun `fetch sunset reads the configured bridge local time`() = runTest {
+        server.enqueue(
+            jsonResponse(
+                """{"errors":[],"data":[{"is_configured":true,"sun_today":{"sunset_time":"18:42:17"}}]}"""
+            )
+        )
+
+        val sunset = client().fetchSunsetMinutes(baseUrl(), "app-key")
+
+        assertEquals(18 * 60 + 42, sunset)
+        val request = server.takeRequest()
+        assertEquals("/clip/v2/resource/geolocation", request.path)
+        assertEquals("app-key", request.getHeader("hue-application-key"))
+    }
+
+    @Test
+    fun `fetch sunset returns null when unconfigured missing or malformed`() = runTest {
+        server.enqueue(
+            jsonResponse(
+                """{"errors":[],"data":[{"is_configured":false,"sun_today":{"sunset_time":"18:42:00"}}]}"""
+            )
+        )
+        assertNull(client().fetchSunsetMinutes(baseUrl(), "app-key"))
+
+        server.enqueue(jsonResponse("""{"errors":[],"data":[{"is_configured":true}]}"""))
+        assertNull(client().fetchSunsetMinutes(baseUrl(), "app-key"))
+
+        server.enqueue(
+            jsonResponse(
+                """{"errors":[],"data":[{"is_configured":true,"sun_today":{"sunset_time":"25:99:00"}}]}"""
+            )
+        )
+        assertNull(client().fetchSunsetMinutes(baseUrl(), "app-key"))
+    }
+
+    @Test
+    fun `hue clock parser accepts seconds optional and rejects invalid times`() {
+        assertEquals(18 * 60 + 42, parseHueClockMinutes("18:42:17"))
+        assertEquals(18 * 60 + 42, parseHueClockMinutes("18:42"))
+        assertEquals(0, parseHueClockMinutes("00:00:00"))
+        assertEquals(23 * 60 + 59, parseHueClockMinutes("23:59:59"))
+        assertNull(parseHueClockMinutes("24:00:00"))
+        assertNull(parseHueClockMinutes("12:60:00"))
+        assertNull(parseHueClockMinutes("12:30:60"))
+        assertNull(parseHueClockMinutes(""))
+        assertNull(parseHueClockMinutes(null))
     }
 
     @Test

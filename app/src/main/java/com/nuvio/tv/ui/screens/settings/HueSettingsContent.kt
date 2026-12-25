@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -37,7 +38,10 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
+import com.nuvio.tv.domain.model.HueMediaSettings
 import com.nuvio.tv.domain.model.HueScene
+import com.nuvio.tv.domain.model.HueScheduleMode
+import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
 import com.nuvio.tv.domain.model.HueTriggerSettings
@@ -45,6 +49,12 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
 import java.util.Locale
+
+private enum class HueTimeField {
+    START,
+    END,
+    MORNING
+}
 
 @Composable
 fun HueSettingsContent(
@@ -54,7 +64,9 @@ fun HueSettingsContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showPairDialog by rememberSaveable { mutableStateOf(false) }
     var showUnpairDialog by rememberSaveable { mutableStateOf(false) }
-    var scenePickerTrigger by remember { mutableStateOf<HueTrigger?>(null) }
+    var scheduleModePickerVisible by rememberSaveable { mutableStateOf(false) }
+    var scenePickerTrigger by rememberSaveable { mutableStateOf<HueTrigger?>(null) }
+    var timePickerField by rememberSaveable { mutableStateOf<HueTimeField?>(null) }
 
     LaunchedEffect(uiState.settings.isPaired) {
         if (uiState.settings.isPaired && showPairDialog) {
@@ -129,6 +141,9 @@ fun HueSettingsContent(
                     }
 
                     if (settings.isPaired) {
+                        item(key = "hue_section_scenes") {
+                            HueSectionLabel(stringResource(R.string.hue_section_scenes))
+                        }
                         HueTrigger.entries.forEach { trigger ->
                             val config = settings.trigger(trigger)
                             item(key = "hue_trigger_${trigger.storageKey}_scene") {
@@ -157,6 +172,123 @@ fun HueSettingsContent(
                                     onValueChange = { viewModel.setTriggerTransitionMs(trigger, it) }
                                 )
                             }
+                        }
+
+                        val schedule = settings.schedule
+                        item(key = "hue_section_schedule") {
+                            HueSectionLabel(stringResource(R.string.hue_section_schedule))
+                        }
+                        item(key = "hue_schedule_mode") {
+                            SettingsActionRow(
+                                title = stringResource(R.string.hue_schedule_mode_title),
+                                subtitle = hueScheduleModeSubtitle(schedule.mode),
+                                value = hueScheduleModeTitle(schedule.mode),
+                                onClick = { scheduleModePickerVisible = true }
+                            )
+                        }
+                        when (schedule.mode) {
+                            HueScheduleMode.OFF -> Unit
+                            HueScheduleMode.FIXED -> {
+                                item(key = "hue_schedule_start") {
+                                    SettingsActionRow(
+                                        title = stringResource(R.string.hue_schedule_start_title),
+                                        subtitle = stringResource(R.string.hue_schedule_start_subtitle),
+                                        value = formatHueClock(schedule.startMinutes),
+                                        onClick = { timePickerField = HueTimeField.START }
+                                    )
+                                }
+                                item(key = "hue_schedule_end") {
+                                    SettingsActionRow(
+                                        title = stringResource(R.string.hue_schedule_stop_title),
+                                        subtitle = stringResource(
+                                            if (schedule.startMinutes > schedule.endMinutes) {
+                                                R.string.hue_schedule_stop_subtitle_overnight
+                                            } else {
+                                                R.string.hue_schedule_stop_subtitle
+                                            }
+                                        ),
+                                        value = formatHueClock(schedule.endMinutes),
+                                        onClick = { timePickerField = HueTimeField.END }
+                                    )
+                                }
+                            }
+                            HueScheduleMode.SUNSET -> {
+                                item(key = "hue_schedule_sunset_offset") {
+                                    SliderSettingsItem(
+                                        title = stringResource(R.string.hue_schedule_sunset_offset_title),
+                                        subtitle = stringResource(R.string.hue_schedule_sunset_offset_subtitle),
+                                        value = schedule.sunsetOffsetMinutes,
+                                        valueText = formatHueSunsetOffset(schedule.sunsetOffsetMinutes),
+                                        minValue = HueScheduleSettings.MIN_SUNSET_OFFSET_MINUTES,
+                                        maxValue = HueScheduleSettings.MAX_SUNSET_OFFSET_MINUTES,
+                                        step = HueScheduleSettings.SUNSET_OFFSET_STEP_MINUTES,
+                                        onValueChange = viewModel::setSunsetOffsetMinutes
+                                    )
+                                }
+                                item(key = "hue_schedule_morning") {
+                                    SettingsActionRow(
+                                        title = stringResource(R.string.hue_schedule_morning_title),
+                                        subtitle = stringResource(R.string.hue_schedule_morning_subtitle),
+                                        value = formatHueClock(schedule.morningMinutes),
+                                        onClick = { timePickerField = HueTimeField.MORNING }
+                                    )
+                                }
+                            }
+                        }
+                        if (schedule.mode != HueScheduleMode.OFF) {
+                            item(key = "hue_schedule_activate") {
+                                SettingsToggleRow(
+                                    title = stringResource(R.string.hue_schedule_activate_title),
+                                    subtitle = stringResource(R.string.hue_schedule_activate_subtitle),
+                                    checked = schedule.activateDuringPlayback,
+                                    onToggle = {
+                                        viewModel.setActivateDuringPlayback(
+                                            !schedule.activateDuringPlayback
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        val media = settings.media
+                        item(key = "hue_section_media") {
+                            HueSectionLabel(stringResource(R.string.hue_section_media))
+                        }
+                        item(key = "hue_media_movies") {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.hue_media_movies_title),
+                                subtitle = stringResource(R.string.hue_media_movies_subtitle),
+                                checked = media.moviesEnabled,
+                                onToggle = { viewModel.setMoviesEnabled(!media.moviesEnabled) }
+                            )
+                        }
+                        item(key = "hue_media_shows") {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.hue_media_shows_title),
+                                subtitle = stringResource(R.string.hue_media_shows_subtitle),
+                                checked = media.showsEnabled,
+                                onToggle = { viewModel.setShowsEnabled(!media.showsEnabled) }
+                            )
+                        }
+                        item(key = "hue_media_other") {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.hue_media_other_title),
+                                subtitle = stringResource(R.string.hue_media_other_subtitle),
+                                checked = media.otherEnabled,
+                                onToggle = { viewModel.setOtherMediaEnabled(!media.otherEnabled) }
+                            )
+                        }
+                        item(key = "hue_media_min_duration") {
+                            SliderSettingsItem(
+                                title = stringResource(R.string.hue_media_min_duration_title),
+                                subtitle = stringResource(R.string.hue_media_min_duration_subtitle),
+                                value = media.minDurationMinutes,
+                                valueText = hueMinDurationValue(media.minDurationMinutes),
+                                minValue = 0,
+                                maxValue = HueMediaSettings.MAX_MIN_DURATION_MINUTES,
+                                step = HueMediaSettings.DURATION_STEP_MINUTES,
+                                onValueChange = viewModel::setMinDurationMinutes
+                            )
                         }
                         item(key = "hue_disconnect") {
                             SettingsActionRow(
@@ -214,6 +346,56 @@ fun HueSettingsContent(
             onDismiss = { scenePickerTrigger = null },
             width = 600.dp,
             maxHeight = 460.dp
+        )
+    }
+
+    if (scheduleModePickerVisible) {
+        SettingsSingleChoiceDialog(
+            title = stringResource(R.string.hue_schedule_mode_dialog_title),
+            subtitle = stringResource(R.string.hue_schedule_mode_dialog_subtitle),
+            options = HueScheduleMode.entries.map { mode ->
+                SettingsPickerOption(
+                    value = mode,
+                    title = hueScheduleModeTitle(mode),
+                    description = hueScheduleModeDescription(mode)
+                )
+            },
+            selectedValue = settings.schedule.mode,
+            onOptionSelected = { mode ->
+                viewModel.setScheduleMode(mode)
+                scheduleModePickerVisible = false
+            },
+            onDismiss = { scheduleModePickerVisible = false },
+            width = 620.dp,
+            maxHeight = 400.dp
+        )
+    }
+
+    val pickerTimeField = timePickerField
+    if (pickerTimeField != null) {
+        val initialMinutes = when (pickerTimeField) {
+            HueTimeField.START -> settings.schedule.startMinutes
+            HueTimeField.END -> settings.schedule.endMinutes
+            HueTimeField.MORNING -> settings.schedule.morningMinutes
+        }
+        HueTimePickerDialog(
+            title = stringResource(
+                when (pickerTimeField) {
+                    HueTimeField.START -> R.string.hue_schedule_start_title
+                    HueTimeField.END -> R.string.hue_schedule_stop_title
+                    HueTimeField.MORNING -> R.string.hue_schedule_morning_title
+                }
+            ),
+            initialMinutes = initialMinutes,
+            onConfirm = { minutes ->
+                when (pickerTimeField) {
+                    HueTimeField.START -> viewModel.setScheduleStartMinutes(minutes)
+                    HueTimeField.END -> viewModel.setScheduleEndMinutes(minutes)
+                    HueTimeField.MORNING -> viewModel.setScheduleMorningMinutes(minutes)
+                }
+                timePickerField = null
+            },
+            onDismiss = { timePickerField = null }
         )
     }
 
@@ -485,3 +667,126 @@ private fun huePairingErrorText(error: HuePairingError): String = stringResource
         HuePairingError.FAILED -> R.string.hue_pair_error_failed
     }
 )
+
+@Composable
+private fun HueSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = NuvioTheme.colors.TextTertiary,
+        modifier = Modifier.padding(
+            start = NuvioTheme.spacing.lg,
+            top = NuvioTheme.spacing.sm
+        )
+    )
+}
+
+@Composable
+private fun hueScheduleModeTitle(mode: HueScheduleMode): String = stringResource(
+    when (mode) {
+        HueScheduleMode.OFF -> R.string.hue_schedule_mode_always
+        HueScheduleMode.FIXED -> R.string.hue_schedule_mode_fixed
+        HueScheduleMode.SUNSET -> R.string.hue_schedule_mode_sunset
+    }
+)
+
+@Composable
+private fun hueScheduleModeSubtitle(mode: HueScheduleMode): String = stringResource(
+    when (mode) {
+        HueScheduleMode.OFF -> R.string.hue_schedule_mode_subtitle_off
+        HueScheduleMode.FIXED -> R.string.hue_schedule_mode_subtitle_fixed
+        HueScheduleMode.SUNSET -> R.string.hue_schedule_mode_subtitle_sunset
+    }
+)
+
+@Composable
+private fun hueScheduleModeDescription(mode: HueScheduleMode): String = stringResource(
+    when (mode) {
+        HueScheduleMode.OFF -> R.string.hue_schedule_mode_desc_off
+        HueScheduleMode.FIXED -> R.string.hue_schedule_mode_desc_fixed
+        HueScheduleMode.SUNSET -> R.string.hue_schedule_mode_desc_sunset
+    }
+)
+
+@Composable
+private fun hueMinDurationValue(minutes: Int): String =
+    if (minutes <= 0) {
+        stringResource(R.string.hue_media_duration_off)
+    } else {
+        pluralStringResource(R.plurals.hue_media_minutes, minutes, minutes)
+    }
+
+private fun formatHueClock(minutes: Int): String {
+    val normalized = Math.floorMod(minutes, HueScheduleSettings.MINUTES_PER_DAY)
+    return "${formatHueTwoDigits(normalized / 60)}:${formatHueTwoDigits(normalized % 60)}"
+}
+
+private fun formatHueTwoDigits(value: Int): String = value.toString().padStart(2, '0')
+
+private fun formatHueSunsetOffset(minutes: Int): String = when {
+    minutes > 0 -> "+$minutes min"
+    else -> "$minutes min"
+}
+
+@Composable
+private fun HueTimePickerDialog(
+    title: String,
+    initialMinutes: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val normalized = Math.floorMod(initialMinutes, HueScheduleSettings.MINUTES_PER_DAY)
+    var hour by remember(normalized) { mutableStateOf(normalized / 60) }
+    var minute by remember(normalized) { mutableStateOf(normalized % 60) }
+    val hourFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        hourFocusRequester.requestFocusAfterFrames()
+    }
+
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = title,
+        subtitle = stringResource(R.string.hue_time_dialog_subtitle),
+        width = 620.dp
+    ) {
+        Text(
+            text = formatHueClock(hour * 60 + minute),
+            style = MaterialTheme.typography.headlineSmall,
+            color = NuvioTheme.colors.Primary,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.Start)
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.hue_time_hour),
+            value = hour,
+            valueText = formatHueTwoDigits(hour),
+            minValue = 0,
+            maxValue = 23,
+            step = 1,
+            onValueChange = { hour = it },
+            modifier = Modifier.focusRequester(hourFocusRequester),
+            showStepper = true
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.hue_time_minute),
+            value = minute,
+            valueText = formatHueTwoDigits(minute),
+            minValue = 0,
+            maxValue = 59,
+            step = 1,
+            onValueChange = { minute = it },
+            showStepper = true
+        )
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss
+            )
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_save),
+                onClick = { onConfirm(hour * 60 + minute) },
+                primary = true
+            )
+        }
+    }
+}
