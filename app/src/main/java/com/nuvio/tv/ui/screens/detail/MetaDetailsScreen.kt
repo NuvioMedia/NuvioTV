@@ -481,6 +481,8 @@ fun MetaDetailsScreen(
     playOnLoadManually: Boolean = false,
     onBackPress: () -> Unit,
     onReturnFocusConsumed: () -> Unit = {},
+    afterWatchRatingPrompt: AfterWatchRatingPrompt? = null,
+    onAfterWatchRatingConsumed: () -> Unit = {},
     onNavigateToCastDetail: (personId: Int, personName: String, preferCrew: Boolean) -> Unit = { _, _, _ -> },
     onNavigateToTmdbEntityBrowse: (entityKind: String, entityId: Int, entityName: String, sourceType: String) -> Unit = { _, _, _, _ -> },
     onNavigateToDetail: (itemId: String, itemType: String, addonBaseUrl: String?) -> Unit = { _, _, _ -> },
@@ -1033,6 +1035,8 @@ fun MetaDetailsScreen(
                         allowSeasonAdvance = returnFocusAllowSeasonAdvance
                     ),
                     onDetailReturnEpisodeFocusConsumed = onReturnFocusConsumed,
+                    afterWatchRatingPrompt = afterWatchRatingPrompt,
+                    onAfterWatchRatingConsumed = onAfterWatchRatingConsumed,
                     lastFocusedEpisodeIdBySeason = viewModel.lastFocusedEpisodeIdBySeason,
                     heroRestoreToken = heroRestoreToken,
                     seasons = uiState.seasons,
@@ -1382,6 +1386,8 @@ private fun MetaDetailsContent(
     entryEpisodeFocus: DetailEntryEpisodeFocus? = null,
     detailReturnEpisodeFocusRequest: DetailReturnEpisodeFocusRequest? = null,
     onDetailReturnEpisodeFocusConsumed: () -> Unit,
+    afterWatchRatingPrompt: AfterWatchRatingPrompt? = null,
+    onAfterWatchRatingConsumed: () -> Unit = {},
     lastFocusedEpisodeIdBySeason: MutableMap<Int, String>,
     heroRestoreToken: Int = 0,
     seasons: List<Int>,
@@ -1599,6 +1605,19 @@ private fun MetaDetailsContent(
     var showRatingDialog by rememberSaveable(meta.id) { mutableStateOf(false) }
     val titleRatingMedia = remember(meta) { meta.ratingReference() }
     val titleRatingState by rememberRatingState(titleRatingMedia)
+    val ratingViewModel: RatingViewModel = hiltViewModel()
+    var afterWatchRating by remember(meta.id) { mutableStateOf<AfterWatchRatingTarget?>(null) }
+    LaunchedEffect(meta.id, afterWatchRatingPrompt) {
+        val prompt = afterWatchRatingPrompt ?: return@LaunchedEffect
+        try {
+            val target = meta.afterWatchRatingTarget(prompt) ?: return@LaunchedEffect
+            if (ratingViewModel.shouldAskAfterWatching(target.media)) afterWatchRating = target
+        } finally {
+            // Consumed only once decided: clearing the request recomposes with no prompt, which would
+            // cancel this effect while it still waits for the rating to settle.
+            onAfterWatchRatingConsumed()
+        }
+    }
     var showSynopsisOverlay by rememberSaveable(meta.id) { mutableStateOf(false) }
     var showRandomEpisodeOverlay by rememberSaveable(meta.id) { mutableStateOf(false) }
     var randomEpisodePlaybackPending by rememberSaveable(meta.id) { mutableStateOf(false) }
@@ -3501,6 +3520,19 @@ private fun MetaDetailsContent(
                 state = titleRatingState,
                 onDismiss = { showRatingDialog = false }
             )
+        }
+
+        afterWatchRating?.let { target ->
+            val state by rememberRatingState(target.media)
+            if (state.isAvailable) {
+                RatingDialog(
+                    media = target.media,
+                    title = meta.name,
+                    subtitle = target.episode?.let { afterWatchEpisodeLabel(it) },
+                    state = state,
+                    onDismiss = { afterWatchRating = null }
+                )
+            }
         }
 
         if (showHeroPlayOptionsDialog && isPlayEnabled) {
