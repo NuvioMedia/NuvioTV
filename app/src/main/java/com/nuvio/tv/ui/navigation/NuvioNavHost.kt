@@ -1361,7 +1361,11 @@ private fun PlaybackNavHost(
                         Screen.Detail.createRoute(
                             itemId = info.contentId,
                             itemType = info.contentType,
-                            entryEpisodeFocus = DetailEntryEpisodeFocus(info.videoId, info.season, info.episode)
+                            entryEpisodeFocus = if (info.isDigitalRelease) {
+                                null
+                            } else {
+                                DetailEntryEpisodeFocus(info.videoId, info.season, info.episode)
+                            }
                         )
                     )
                 }

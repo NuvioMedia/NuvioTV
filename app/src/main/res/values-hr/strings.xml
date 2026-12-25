@@ -2205,6 +2205,21 @@
     <string name="calendar_aired">Emitirano</string>
     <string name="calendar_upcoming">Uskoro</string>
     <string name="calendar_premiere">Premijera</string>
+    <string name="calendar_digital_release">Digitalno izdanje</string>
+    <string name="calendar_released">Izašlo</string>
+    <string name="calendar_out_date">Izlazi %1$s</string>
+    <string name="calendar_out_today">Izlazi danas</string>
+    <string name="calendar_out_tomorrow">Izlazi sutra</string>
+    <plurals name="calendar_out_in_days">
+        <item quantity="one">Izlazi za %d dan</item>
+        <item quantity="few">Izlazi za %d dana</item>
+        <item quantity="other">Izlazi za %d dana</item>
+    </plurals>
+    <plurals name="calendar_movie_count">
+        <item quantity="one">%d film</item>
+        <item quantity="few">%d filma</item>
+        <item quantity="other">%d filmova</item>
+    </plurals>
     <string name="calendar_next_airing">Sljedeće: %1$s</string>
     <plurals name="calendar_episode_count">
         <item quantity="one">%d epizoda</item>

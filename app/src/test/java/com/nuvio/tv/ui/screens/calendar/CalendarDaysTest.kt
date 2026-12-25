@@ -258,6 +258,35 @@ class CalendarDaysTest {
         assertTrue(calendarWatchedKeys(days, emptyMap(), emptyMap()).isEmpty())
     }
 
+    @Test
+    fun `a movie's digital release is shown on its day as a digital release`() {
+        val movie = CalendarSeries(
+            contentId = "tt-movie",
+            contentType = "movie",
+            name = "Movie",
+            episodes = listOf(
+                CalendarEpisode(videoId = "tt-movie", season = 0, episode = 0, released = "2026-12-04")
+            ),
+            fetchedAt = now,
+            nextRefreshAt = now
+        )
+
+        val item = buildCalendarDays(
+            series = listOf(movie),
+            nowMs = now,
+            zone = utc,
+            from = today.minusDays(CALENDAR_PAST_DAYS),
+            to = today.plusDays(CALENDAR_FUTURE_DAYS),
+            formatAirDate = format
+        ).single { it.date == LocalDate.of(2026, 12, 4) }.items.single().info
+
+        assertTrue(item.isDigitalRelease)
+        assertFalse(item.hasAired)
+        assertFalse(item.isPremiere)
+        assertFalse(item.isNewSeasonRelease)
+        assertEquals("2026-12-04", item.airDateLabel)
+    }
+
     private fun episode(number: Int, released: String) =
         CalendarEpisode(videoId = "tt1:1:$number", season = 1, episode = number, released = released)
 
