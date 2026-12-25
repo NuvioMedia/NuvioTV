@@ -65,10 +65,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,13 +171,15 @@ import com.nuvio.tv.data.local.StartupAuthNotice
 import com.nuvio.tv.data.local.ThemeDataStore
 import com.nuvio.tv.data.repository.MemberAccessRepository
 import com.nuvio.tv.data.remote.supabase.AvatarRepository
+import com.nuvio.tv.data.remote.supabase.profileAvatarIds
 import com.nuvio.tv.data.simkl.SimklRewatchConsentRepository
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AppFont
 import com.nuvio.tv.domain.model.AppTheme
-import com.nuvio.tv.domain.model.CustomThemeColors
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CosmeticEntitlement
+import com.nuvio.tv.domain.model.CustomThemeColors
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.ExperienceMode
 import com.nuvio.tv.domain.model.MemberAccess
@@ -229,6 +233,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -454,12 +459,13 @@ open class MainActivity : ComponentActivity() {
             var focusedSplashCacheKey by remember { mutableStateOf<String?>(null) }
             var focusedSplashTheme by remember { mutableStateOf<AppTheme?>(null) }
             var onboardingCompletedThisSession by remember { mutableStateOf(false) }
-            var onboardingProfileSyncInProgress by remember { mutableStateOf(false) }
+            var onboardingSession by remember { mutableStateOf<AccountSession?>(null) }
             val hasSeenAuthQrFlow = remember(appOnboardingDataStore) {
                 appOnboardingDataStore.hasSeenAuthQrOnFirstLaunch.map<Boolean, Boolean?> { it }
             }
             val hasSeenAuthQrOnFirstLaunch by hasSeenAuthQrFlow.collectAsState(initial = null)
-            val authState by authManager.authState.collectAsState()
+            val navigationAuth = remember(authManager) { authManager.authState.forStartupNavigation() }
+            val authState by navigationAuth.collectAsState(initial = AuthState.Loading)
             val context = LocalContext.current
 
             LaunchedEffect(authSessionNoticeDataStore, context) {
@@ -498,14 +504,22 @@ open class MainActivity : ComponentActivity() {
                 PartyEffects(partyRepository)
             }
 
-            LaunchedEffect(hasSeenAuthQrOnFirstLaunch, authState) {
-                if (hasSeenAuthQrOnFirstLaunch == false && authState is AuthState.FullAccount) {
+            val profiles by profileManager.profiles.collectAsState()
+            val signInPending = hasSeenAuthQrOnFirstLaunch == false && authState is AuthState.FullAccount
+            LaunchedEffect(signInPending, authState.session) {
+                if (signInPending) {
+                    val session = authState.session ?: return@LaunchedEffect
+                    // Wait for the same list that decides whether the picker is visible.
+                    if (!awaitSignInProfiles(snapshotFlow { profiles }) { profileSyncService.pullFromRemote() }) {
+                        android.util.Log.w("MainActivity", "Onboarding profile sync unavailable, using local profiles")
+                    }
+                    if (navigationAuth.first().session != session) return@LaunchedEffect
+                    onboardingSession = session
                     appOnboardingDataStore.setHasSeenAuthQrOnFirstLaunch(true)
                     onboardingCompletedThisSession = true
                 }
             }
 
-            val profiles by profileManager.profiles.collectAsState()
             val hasEverSelectedProfile by profileManager.hasEverSelectedProfile.collectAsState()
             val rememberLastProfileEnabled by profileManager.rememberLastProfileEnabled.collectAsState()
             val activeProfile = remember(activeProfileId, profiles) {
@@ -547,28 +561,40 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            var avatarCatalog by remember { mutableStateOf(emptyList<com.nuvio.tv.data.remote.supabase.AvatarCatalogItem>()) }
             val avatarMemberAccess by memberAccessRepository.access.collectAsState()
             val hasProfileAvatarAccess = avatarMemberAccess.entitlements
                 .includes(CosmeticEntitlement.PROFILE_AVATARS)
+            val avatarCatalog by remember(hasProfileAvatarAccess) {
+                avatarRepository.observeAvatarCatalog(hasProfileAvatarAccess)
+            }.collectAsState(initial = emptyList())
+            val assignedAvatars = remember(profiles) { profileAvatarIds(profiles) }
+            // Warm the public catalog while the QR code is on screen, in parallel with login.
+            val loadAvatars = postStartupReady || hasSeenAuthQrOnFirstLaunch == false || assignedAvatars.isNotEmpty()
+            LaunchedEffect(loadAvatars) {
+                if (loadAvatars) avatarRepository.loadStandardAvatars()
+            }
+            LaunchedEffect(hasProfileAvatarAccess, assignedAvatars) {
+                if (hasProfileAvatarAccess) avatarRepository.loadMemberAvatars(assignedAvatars)
+            }
 
-            LaunchedEffect(postStartupReady, hasProfileAvatarAccess) {
-                if (!postStartupReady) return@LaunchedEffect
-                avatarCatalog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        avatarRepository.getAvatarCatalog(hasProfileAvatarAccess)
-                    }.getOrDefault(emptyList())
+            val activeProfileAvatarImageUrl by key(activeProfileId, activeProfile?.avatarId, activeProfile?.avatarUrl) {
+                val custom = activeProfile?.avatarUrl?.takeIf { it.isNotBlank() }
+                produceState<String?>(initialValue = custom, key1 = avatarCatalog) {
+                    value = custom ?: activeProfile?.avatarId?.let { avatarRepository.getAvatarImageUrl(it, avatarCatalog) }
                 }
             }
 
-            val activeProfileAvatarImageUrl = remember(activeProfile, avatarCatalog) {
-                activeProfile?.avatarUrl?.takeIf { it.isNotBlank() }
-                    ?: activeProfile?.avatarId?.let { avatarRepository.getAvatarImageUrl(it, avatarCatalog) }
+            val shouldShowProfileSelection =
+                !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
+            // Defer profile 1 until the picker closes. Selecting a secondary profile already
+            // changes the collector key, so keep its session stable through the selection callback.
+            val setupSession = onboardingSession?.takeIf {
+                it == authState.session && (activeProfileId != 1 || !shouldShowProfileSelection)
             }
-
             val mainUiPrefsFlow = remember(
                 activeProfileId,
                 startupSession,
+                setupSession,
                 themeDataStore,
                 layoutPreferenceDataStore,
                 experienceModeDataStore,
@@ -667,9 +693,16 @@ open class MainActivity : ComponentActivity() {
                         landscapePosterMode = landscapePosterMode,
                         alwaysBackdropWithLogo = alwaysBackdropWithLogo
                     )
-                }
+                }.restoreBeforeProfileSetup(
+                    profileId = activeProfileId,
+                    authState = authManager.authState,
+                    hasChosenLayout = layoutPreferenceDataStore.hasChosenLayout,
+                    mode = experienceModeDataStore.mode,
+                    afterSignIn = setupSession != null,
+                    restore = startupSyncService::restoreProfileSettings
+                )
             }
-            val mainUiPrefs by key(activeProfileId, startupSession) {
+            val mainUiPrefs by key(activeProfileId, startupSession, setupSession) {
                 mainUiPrefsFlow.collectAsState(initial = MainUiPrefs(hasChosenLayout = null))
             }
             val installedAddons by key(activeProfileId, startupSession) {
@@ -825,7 +858,7 @@ open class MainActivity : ComponentActivity() {
 
                     var startupDestination = StartupDestination.Loading
                     val surfaceContentReady = hasSeenAuthQrOnFirstLaunch != null &&
-                        authState !is AuthState.Loading
+                        authState !is AuthState.Loading && !signInPending
 
                     if (!surfaceContentReady) {
                         // Still loading auth state; nothing to show yet.
@@ -838,45 +871,16 @@ open class MainActivity : ComponentActivity() {
                         AuthQrSignInScreen(
                             onBackPress = { finish() },
                             onContinue = {
+                                // Signed-in transitions are handled by the activity above.
                                 lifecycleScope.launch {
-                                    val shouldRunRemoteOnboardingSync =
-                                        authManager.authState.value is AuthState.FullAccount
-
-                                    if (shouldRunRemoteOnboardingSync) {
-                                        if (onboardingProfileSyncInProgress) return@launch
-                                        onboardingProfileSyncInProgress = true
-                                        val maxAttempts = 3
-                                        var synced = false
-                                        for (attempt in 0 until maxAttempts) {
-                                            val result = profileSyncService.pullFromRemote()
-                                            if (result.isSuccess) {
-                                                synced = true
-                                                break
-                                            }
-                                            if (attempt < maxAttempts - 1) {
-                                                delay(1_000)
-                                            }
-                                        }
-                                        if (!synced) {
-                                            android.util.Log.w(
-                                                "MainActivity",
-                                                "Onboarding profile sync failed after retries; continuing"
-                                            )
-                                        }
+                                    if (authManager.authState.value is AuthState.SignedOut) {
+                                        appOnboardingDataStore.setHasSeenAuthQrOnFirstLaunch(true)
+                                        onboardingCompletedThisSession = true
                                     }
-                                    appOnboardingDataStore.setHasSeenAuthQrOnFirstLaunch(true)
-                                    onboardingCompletedThisSession = true
-                                    onboardingProfileSyncInProgress = false
-                                }
-                                if (authManager.authState.value is AuthState.FullAccount) {
-                                    startupSyncService.requestSyncNow()
                                 }
                             }
                         )
                     } else {
-
-                    val shouldShowProfileSelection =
-                        !hasSelectedProfileThisSession && (profiles.size > 1 || activeProfileHasPin)
 
                     if (shouldShowProfileSelection) {
                         startupDestination = if (splashTriggered) StartupDestination.Loading else StartupDestination.ProfileSelection

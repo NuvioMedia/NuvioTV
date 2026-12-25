@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -43,6 +44,7 @@ class ProfileManager internal constructor(
 
     companion object {
         const val MAX_PROFILES = 6
+        internal const val ACTIVE_PROFILE_TIMEOUT_MS = 2_000L
     }
 
     /**
@@ -57,6 +59,7 @@ class ProfileManager internal constructor(
      * an unlisted, unmarked id whose in-flight writes recreate its files for the next profile to reuse it.
      */
     private val profileListMutex = Mutex()
+    private val selectionMutex = Mutex()
 
     val resolvedActiveProfileId: StateFlow<Int?> = profileDataStore.activeProfileId
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -110,11 +113,18 @@ class ProfileManager internal constructor(
      */
     fun isProfileDeleted(profileId: Int): Boolean = factory.isProfileDeleted(profileId)
 
-    suspend fun setActiveProfile(id: Int) {
-        val exists = profiles.value.any { it.id == id }
-        if (exists) {
+    // Serialize only competing selections while the observable id catches up. A profile
+    // replacement or deletion can still proceed during that wait.
+    suspend fun setActiveProfile(id: Int): Unit = selectionMutex.withLock {
+        profileListMutex.withLock {
+            check(profileDataStore.profilesList.first().any { it.id == id }) { "Profile no longer exists" }
             profileDataStore.setActiveProfile(id)
         }
+        // Selection callbacks read this flow. A superseding write must not lock out later selections.
+        val selected = withTimeoutOrNull(ACTIVE_PROFILE_TIMEOUT_MS) {
+            activeProfileId.first { it == id }
+        }
+        check(selected != null) { "Selected profile did not become active" }
     }
 
     suspend fun setRememberLastProfileEnabled(enabled: Boolean) {
@@ -136,23 +146,25 @@ class ProfileManager internal constructor(
         usesPrimaryPlugins: Boolean = false,
         avatarId: String? = null
     ): UserProfile? {
-        val current = profiles.value
-        if (current.size >= MAX_PROFILES) return null
-
-        val usedIds = current.map { it.id }.toSet()
-        val nextId = (2..MAX_PROFILES).firstOrNull { it !in usedIds } ?: return null
-
-        val profile = UserProfile(
-            id = nextId,
-            name = name.trim().ifEmpty { context.getString(R.string.profile_default_name, nextId) },
-            avatarColorHex = avatarColorHex,
-            usesPrimaryAddons = usesPrimaryAddons,
-            usesPrimaryPlugins = usesPrimaryPlugins,
-            avatarId = avatarId
-        )
-        factory.markProfileCreated(nextId)
-        profileDataStore.upsertProfile(profile)
-        profiles.first { entries -> entries.any { it.id == nextId } }
+        // A remote replacement can publish a free id before its old files have been removed.
+        val profile = profileListMutex.withLock {
+            val current = profileDataStore.profilesList.first()
+            if (current.size >= MAX_PROFILES) return null
+            val usedIds = current.map { it.id }.toSet()
+            val nextId = (2..MAX_PROFILES).firstOrNull { it !in usedIds } ?: return null
+            val created = UserProfile(
+                id = nextId,
+                name = name.trim().ifEmpty { context.getString(R.string.profile_default_name, nextId) },
+                avatarColorHex = avatarColorHex,
+                usesPrimaryAddons = usesPrimaryAddons,
+                usesPrimaryPlugins = usesPrimaryPlugins,
+                avatarId = avatarId
+            )
+            factory.markProfileCreated(nextId)
+            profileDataStore.upsertProfile(created)
+            created
+        }
+        profiles.first { entries -> entries.any { it.id == profile.id } }
         return profile
     }
 
@@ -177,15 +189,23 @@ class ProfileManager internal constructor(
      * were deleted on another device, so their local data goes too: profile ids are reused, and
      * the next profile created with the same id would otherwise inherit it.
      */
-    suspend fun replaceAllProfiles(remoteProfiles: List<UserProfile>) = profileListMutex.withLock {
+    suspend fun replaceAllProfiles(
+        remoteProfiles: List<UserProfile>,
+        isCurrentAccount: () -> Boolean = { true }
+    ): Unit = profileListMutex.withLock {
         val previousIds = profileDataStore.profilesList.first().map { it.id }.toSet()
         val remoteIds = remoteProfiles.map { it.id }.toSet()
-        // Every listed id, before the list is published: a listed profile can become active at once,
-        // and its writes are skipped while its id is still marked deleted (a reused id, or a local
-        // delete of the same id that finished before this sync).
-        remoteIds.forEach { id -> factory.markProfileCreated(id) }
-        profileDataStore.replaceAllProfiles(remoteProfiles)
-        (previousIds - remoteIds).forEach { id -> removeLocalProfileData(id) }
+        check(isCurrentAccount()) { "Account changed while waiting to replace profiles" }
+        // A later pull cannot discover removed ids after the new list has been committed.
+        // Finish their cleanup even if the caller times out during publication.
+        withContext(NonCancellable) {
+            remoteIds.forEach { id -> factory.markProfileCreated(id) }
+            profileDataStore.replaceAllProfiles(remoteProfiles, isCurrentAccount)
+            (previousIds - remoteIds).forEach { id ->
+                check(isCurrentAccount()) { "Account changed during profile cleanup" }
+                removeLocalProfileData(id)
+            }
+        }
     }
 
     private suspend fun removeLocalProfileData(id: Int) = withContext(dispatcher) {

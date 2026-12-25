@@ -8,9 +8,11 @@ import com.nuvio.tv.data.remote.supabase.SupabaseProfileLockState
 import com.nuvio.tv.data.remote.supabase.SupabaseProfile
 import com.nuvio.tv.data.remote.supabase.SupabaseProfilePinVerifyResult
 import com.nuvio.tv.domain.model.UserProfile
-import com.nuvio.tv.domain.model.AuthState
+import com.nuvio.tv.domain.model.AccountSession
 import io.github.jan.supabase.postgrest.Postgrest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,12 +53,14 @@ class ProfileSyncService @Inject constructor(
 ) {
     private val pullMutex = Mutex()
     private var pullFreshness = ProfilePullFreshness()
+    private var lastPullAccount: AccountSession? = null
     private var lastPulledProfiles = emptyList<UserProfile>()
 
     private suspend fun <T> withJwtRefreshRetry(block: suspend () -> T): T {
         return try {
             block()
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             if (!authManager.refreshSessionIfJwtExpired(e)) throw e
             block()
         }
@@ -99,9 +103,12 @@ class ProfileSyncService @Inject constructor(
 
     suspend fun pullFromRemote(force: Boolean = false): Result<List<UserProfile>> = withContext(Dispatchers.IO) {
         pullMutex.withLock {
-            val userId = (authManager.authState.value as? AuthState.FullAccount)?.userId
+            val account = authManager.authState.value.session
+                ?: return@withLock Result.failure(IllegalStateException("No account for profile sync"))
+            val userId = account.userId
             val now = SystemClock.elapsedRealtime()
-            if (!force && userId != null && pullFreshness.isRecent(userId, now)) {
+            // Signing back into the same account creates a new state after clearing local profiles.
+            if (!force && lastPullAccount == account && pullFreshness.isRecent(userId, now)) {
                 return@withLock Result.success(lastPulledProfiles)
             }
             try {
@@ -126,13 +133,16 @@ class ProfileSyncService @Inject constructor(
                     )
                 }
 
+                // Applying a stale list can delete profiles belonging to the next account.
+                fun isCurrentAccount() = authManager.localSession == account
+                check(isCurrentAccount()) { "Account changed during profile sync" }
                 if (profiles.isNotEmpty()) {
-                    profileManager.replaceAllProfiles(profiles)
+                    profileManager.replaceAllProfiles(profiles, ::isCurrentAccount)
                     Log.d(TAG, "Merged ${profiles.size} remote profiles into local store")
                 }
 
-                val currentUserId = (authManager.authState.value as? AuthState.FullAccount)?.userId
-                if (userId != null && currentUserId == userId) {
+                if (isCurrentAccount()) {
+                    lastPullAccount = account
                     lastPulledProfiles = profiles
                     pullFreshness = ProfilePullFreshness(
                         userId = userId,
@@ -141,6 +151,7 @@ class ProfileSyncService @Inject constructor(
                 }
                 Result.success(profiles)
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 Log.e(TAG, "Failed to pull profiles from remote", e)
                 Result.failure(e)
             }
