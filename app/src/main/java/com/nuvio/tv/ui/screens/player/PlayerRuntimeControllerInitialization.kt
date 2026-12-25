@@ -370,6 +370,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             rebufferCount = 0
             rebufferTotalMs = 0L
             rebufferStartedAtMs = 0L
+            resetLateVideoWatch()
 
             // Resolve effective DV7 mode — AUTO consults the display-capability policy.
             // The persisted enum stays as-is; only the runtime behavior is derived per playback.
@@ -1239,6 +1240,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         reason: Int
                     ) {
                         if (isReleasingPlayer || reason != Player.DISCONTINUITY_REASON_SEEK) return
+                        onSeekForLateVideoWatch()
                         // Holding the seek button emits a discontinuity per step, and reading the
                         // span set on each one is real work on a cache holding thousands of spans.
                         val seekedToMs = newPosition.positionMs
@@ -1493,6 +1495,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (!isPlaying) lateVideoLastNotPlayingMs = SystemClock.elapsedRealtime()
                         logScrobbleDiagnostic(
                             "exo_is_playing_changed",
                             "isPlaying=$isPlaying playbackState=$playbackState playWhenReady=$playWhenReady " +
