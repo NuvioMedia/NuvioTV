@@ -23,17 +23,38 @@ Scenes are the standard scenes from your Hue app, grouped by room/zone in the pi
 
 - Selecting **Off** for a trigger disables it. The previously selected scene is kept so it can be picked again.
 - Each trigger has its own transition time (0 - 60 s, in 0.5 s steps). `Instant` sends `duration: 0`.
-- **Refresh** reloads scenes from the bridge. **Disconnect Hue Bridge** removes the pairing and all trigger choices from this TV.
+- **Refresh** reloads scenes from the bridge. **Disconnect Hue Bridge** removes the pairing and all Hue settings from this TV.
 - If the player auto-plays the next episode, the normal stop then start events fire, so the Stop and Start scenes can briefly run back to back.
+
+## Schedule and filters
+
+The defaults leave the feature always active for every media type. All rules are evaluated before a scene recall, and an active playback can light up when the window opens.
+
+### Active window
+
+- **Always active** (default) - no time restriction.
+- **Fixed times** - active from the start time until the stop time using 24-hour local time. Start and stop are entered in one-minute steps. A start after the stop wraps past midnight, and equal times mean all day.
+- **Sunset to morning** - active from the Hue Bridge home's sunset time plus a sunset offset (-120 to +120 minutes, 5-minute steps; default -30) until the morning stop time (default 08:00). The bridge's geolocation sunset is refreshed at most once per local day; recent days are cached so the after-midnight tail of a window uses the previous day's sunset when the offset crosses midnight. If the lookup fails or no geolocation is configured, the window falls back to 19:00 until the next refresh or day.
+- **Activate during playback** (default on) - if the active window opens while playback is already running, the scene for the current state is applied once: Start while playing, Pause while paused. The media filters still apply. Closing the window does not recall a scene; it only stops later triggers from changing lights.
+
+### Media filters
+
+Each category can be switched off independently:
+
+- **Movies** - content type `movie`.
+- **Shows and episodes** - series-like content types (`series`, `tv`, `show`, `tvshow`, `anime`) or any title carrying season/episode metadata.
+- **Live TV and other videos** - channels and any other content type.
+
+**Minimum length** (default 0 = Off, up to 300 minutes in one-minute steps) skips media shorter than the threshold. Duration must be known: a title with no reported duration is skipped while the threshold is above zero. Durations are compared in milliseconds, so a 29:59 title does not pass a 30-minute threshold.
 
 ## How it works
 
 - Pairing and scene queries use the local Hue API v2 (CLIP v2) over HTTPS:
-  - `GET /clip/v2/resource/scene`, `/room`, `/zone`
+  - `GET /clip/v2/resource/scene`, `/room`, `/zone`, `/geolocation`
   - `PUT /clip/v2/resource/scene/{id}` with `{"recall":{"action":"active","duration":<milliseconds>}}`
-- Bridge credentials and trigger settings are stored in a device-local DataStore (`hue_settings`), shared by every profile on the TV and never synced.
+- Bridge credentials, trigger choices, schedule, and media filters are stored in a device-local DataStore (`hue_settings`), shared by every profile on the TV and never synced.
 - The bridge uses a self-signed/Signify certificate, so `HueModule` supplies a dedicated local OkHttp client that trusts the bridge and has short timeouts. Hue cloud discovery (`https://discovery.meethue.com`) uses the normal validating client.
-- `HuePlaybackCoordinator` listens to the same player transitions that feed Stremio tracking add-ons, but derives four distinct events (`STARTED`, `PAUSED`, `RESUMED`, `STOPPED`). A start before the first frame is held until the frame is rendered so failed or buffering streams do not change the lights.
+- `HuePlaybackCoordinator` listens to the same player transitions that feed Stremio tracking add-ons, but derives four distinct events (`STARTED`, `PAUSED`, `RESUMED`, `STOPPED`). A start before the first frame is held until the frame is rendered so failed or buffering streams do not change the lights. The activation policy (`HueActivationPolicy`) gates recalls using the schedule and media filters; a 15-second schedule watcher runs only while playback is active and a window is enabled.
 - Recalls run off the playback path through a conflated channel: if the bridge is slow or offline, playback is unaffected and the latest lighting state wins.
 - A revoked key (`401`) marks the bridge as needing re-pairing. A deleted scene (`404`) triggers a scene-list refresh; once the list confirms it is gone, later recalls skip it and the picker marks it as unavailable.
 
@@ -41,5 +62,6 @@ Scenes are the standard scenes from your Hue app, grouped by room/zone in the pi
 
 - Scene automation only; Hue Entertainment/Ambilight streaming is not implemented.
 - One bridge per TV.
+- Schedule and filters use the TV's local timezone for clock times; sunset comes from the Hue Bridge home's configured location.
 - The bridge must be reachable from the TV on the local network. Cloud discovery requires internet access, but manual IP entry works without it.
 - If NuvioTV is force-stopped, the Stop scene cannot be sent.
