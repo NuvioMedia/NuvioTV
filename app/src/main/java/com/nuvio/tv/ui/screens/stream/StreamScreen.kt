@@ -209,7 +209,11 @@ fun StreamScreen(
         }
     }
 
+    // Set by openExternalInBrowser: true only when the link was handed to an app. Meaningful right after that call.
+    var lastLinkOpenedInApp = false
+
     fun openExternalInBrowser(playbackInfo: StreamPlaybackInfo): Boolean {
+        lastLinkOpenedInApp = false
         if (!playbackInfo.isExternal) return false
         val url = playbackInfo.url?.takeIf { it.isNotBlank() } ?: return false
         val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -222,6 +226,7 @@ fun StreamScreen(
             launchExternalPlayer(playbackInfo)
             return true
         }
+        lastLinkOpenedInApp = true
         viewModel.rememberPlayedPlugin(playbackInfo.bingeGroup)
         return true
     }
@@ -262,6 +267,10 @@ fun StreamScreen(
     fun routeAutoPlay(playbackInfo: StreamPlaybackInfo) {
         if (openExternalInBrowser(playbackInfo)) {
             viewModel.onEvent(StreamScreenEvent.OnAutoPlayConsumed)
+            // nuvio:// links open a Nuvio page over this screen: leave this screen out of the back stack.
+            if (lastLinkOpenedInApp && playbackInfo.url?.startsWith("nuvio://", ignoreCase = true) == true) {
+                onBackPress()
+            }
             return
         }
         // Always check P2P consent for torrents, even in direct auto-play flow
