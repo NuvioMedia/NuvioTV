@@ -57,6 +57,33 @@ class PlaylistAnsweredByFileTest {
         assertNull(HlsParameterSetInitDataSource.videoFiles["https://example.test/mux/2/playlist.m3u8"])
     }
 
+    @Test
+    fun aFileOfAnUnknownTypeIsNotReadWholeEither() {
+        val avi = "RIFF    AVI LIST".toByteArray()
+        val film = Upstream(size = 9_340_000_000L) { if (it < avi.size) avi[it.toInt()] else 1 }
+        val source = HlsParameterSetInitDataSource(film) { film }
+
+        assertEquals(film.size, source.open(DataSpec(uri("https://example.test/mux/3/playlist.m3u8"))))
+        assertTrue("read ${film.served} bytes just to open", film.served < 64 * 1024)
+        assertArrayEquals(ByteArray(3_000) { film.at(it.toLong()) }, source.readBytes(3_000))
+        assertNull(HlsParameterSetInitDataSource.videoFiles["https://example.test/mux/3/playlist.m3u8"])
+    }
+
+    @Test
+    fun aPlaylistReplacesTheVideoFileSeenAtTheSameAddress() {
+        val changing = "https://example.test/mux/4/playlist.m3u8"
+        val film = Upstream(size = 9_340_000_000L) { if (it < 4) MKV[it.toInt()] else 1 }
+        HlsParameterSetInitDataSource(film) { film }.open(DataSpec(uri(changing)))
+        assertEquals(MimeTypes.VIDEO_MATROSKA, HlsParameterSetInitDataSource.videoFiles[changing])
+
+        val text = "\uFEFF\n#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-ENDLIST\n".toByteArray()
+        val playlist = Upstream(text.size.toLong()) { text[it.toInt()] }
+        val source = HlsParameterSetInitDataSource(playlist) { playlist }
+        assertEquals(text.size.toLong(), source.open(DataSpec(uri(changing))))
+        assertArrayEquals(text, source.readBytes(text.size))
+        assertNull(HlsParameterSetInitDataSource.videoFiles[changing])
+    }
+
     private fun uri(address: String) = mockk<Uri> {
         every { path } returns "/" + address.substringAfter("://").substringAfter('/')
         every { this@mockk.toString() } returns address
