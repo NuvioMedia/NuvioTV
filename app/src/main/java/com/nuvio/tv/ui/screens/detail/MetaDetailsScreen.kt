@@ -3581,8 +3581,8 @@ private fun MetaDetailsContent(
         if (isSharedTrailerOverlayVisible) {
             SharedTrailerOverlay(
                 title = selectedSharedTrailer?.name?.takeIf { it.isNotBlank() }
-                    ?: selectedSharedTrailer?.type?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.detail_tab_trailer),
+                    ?: localizedTrailerType(selectedSharedTrailer?.type, strTabTrailer)
+                    ?: strTabTrailer,
                 trailerUrl = sharedTrailerUrl,
                 trailerAudioUrl = sharedTrailerAudioUrl,
                 isLoading = isSharedTrailerLoading,
