@@ -28,6 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -762,6 +764,7 @@ internal fun SourceField(label: String, value: String, changed: (String) -> Unit
                 focusedContainerColor = NuvioTheme.colors.BackgroundElevated), scale = CardDefaults.scale(focusedScale = 1f)) {
             BasicTextField(value = value, onValueChange = changed, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus).testTag(label)
+                    .semantics { contentDescription = label }
                     // A focused text field keeps the D-pad; without this a remote cannot reach the next field.
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

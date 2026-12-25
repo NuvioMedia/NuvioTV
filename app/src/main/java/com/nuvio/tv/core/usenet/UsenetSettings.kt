@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.usenet
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -8,6 +9,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 
 /**
  * How Nuvio names itself to indexers and NZB servers, like the app's other HTTP requests.
@@ -20,6 +22,7 @@ internal const val USER_AGENT = "User-Agent"
 /** An HTTP header value: printable ASCII on one line. */
 internal fun isValidUserAgent(value: String) = value.length <= 256 && value.all { it in ' '..'~' }
 
+@Serializable
 data class UsenetConfiguration(
     val profile: String = "balanced",
     val readAhead: Int = 0,
@@ -46,43 +49,55 @@ data class UsenetConfiguration(
     val downloadAgent: String get() = downloadUserAgent.trim().ifEmpty { NUVIO_USER_AGENT }
 }
 
+internal fun UsenetConfiguration.validated(): UsenetConfiguration {
+    // Saving Nuvio's own User-Agent keeps the automatic one, which follows app updates.
+    fun customAgent(agent: String) = agent.trim().takeUnless { it == NUVIO_USER_AGENT }.orEmpty()
+    val value = copy(
+        searchUserAgent = customAgent(searchUserAgent),
+        downloadUserAgent = customAgent(downloadUserAgent)
+    )
+    require(isValidUserAgent(value.searchUserAgent))
+    require(isValidUserAgent(value.downloadUserAgent))
+    require(value.profile in listOf("low-memory", "balanced", "throughput"))
+    require(value.readAhead in 0..512 && value.maxConnections in 0..4096)
+    require(value.fallbackMaxAttempts in 1..50)
+    require(value.maxMissingArticles in 1..50)
+    require(value.maxConsecutiveMissing in 1..10 && value.maxConsecutiveMissing <= value.maxMissingArticles)
+    return value
+}
+
+internal fun SharedPreferences.Editor.withPlayback(value: UsenetConfiguration): SharedPreferences.Editor =
+    putString("profile", value.profile)
+        .putInt("readAhead", value.readAhead).putInt("maxConnections", value.maxConnections)
+        .putBoolean("prewarmOnLaunch", value.prewarmOnLaunch)
+        .putBoolean("fastMkvStartup", value.fastMkvStartup)
+        .putBoolean("fastNzbFetch", value.fastNzbFetch)
+        .putBoolean("prefetchResults", value.prefetchResults)
+        .putBoolean("cacheNzb", value.cacheNzb)
+        .putBoolean("allowPrivateNetwork", value.allowPrivateNetwork)
+        .putBoolean("holeFilling", value.holeFilling)
+        .putInt("maxMissingArticles", value.maxMissingArticles)
+        .putInt("maxConsecutiveMissing", value.maxConsecutiveMissing)
+        .putBoolean("fallbackEnabled", value.fallbackEnabled)
+        .putInt("fallbackMaxAttempts", value.fallbackMaxAttempts)
+        .putString("searchUserAgent", value.searchUserAgent)
+        .putString("downloadUserAgent", value.downloadUserAgent)
+        .remove("userAgent")
+
 /** Device-local tuning; never contains provider credentials or NZB URLs. */
 @Singleton
 class UsenetSettings @Inject constructor(@ApplicationContext private val context: Context) {
-    private val preferences = context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE)
     private val state = MutableStateFlow(read(context))
     val settings = state.asStateFlow()
 
+    @Synchronized
     fun update(configuration: UsenetConfiguration) {
-        // Saving Nuvio's own User-Agent keeps the automatic one, which follows app updates.
-        fun customAgent(agent: String) = agent.trim().takeUnless { it == NUVIO_USER_AGENT }.orEmpty()
-        val value = configuration.copy(
-            searchUserAgent = customAgent(configuration.searchUserAgent),
-            downloadUserAgent = customAgent(configuration.downloadUserAgent)
-        )
-        require(isValidUserAgent(value.searchUserAgent))
-        require(isValidUserAgent(value.downloadUserAgent))
-        require(value.profile in listOf("low-memory", "balanced", "throughput"))
-        require(value.readAhead in 0..512 && value.maxConnections in 0..4096)
-        require(value.fallbackMaxAttempts in 1..50)
-        require(value.maxMissingArticles in 1..50)
-        require(value.maxConsecutiveMissing in 1..10 && value.maxConsecutiveMissing <= value.maxMissingArticles)
-        preferences.edit().putString("profile", value.profile)
-            .putInt("readAhead", value.readAhead).putInt("maxConnections", value.maxConnections)
-            .putBoolean("prewarmOnLaunch", value.prewarmOnLaunch)
-            .putBoolean("fastMkvStartup", value.fastMkvStartup)
-            .putBoolean("fastNzbFetch", value.fastNzbFetch)
-            .putBoolean("prefetchResults", value.prefetchResults)
-            .putBoolean("cacheNzb", value.cacheNzb)
-            .putBoolean("allowPrivateNetwork", value.allowPrivateNetwork)
-            .putBoolean("holeFilling", value.holeFilling)
-            .putInt("maxMissingArticles", value.maxMissingArticles)
-            .putInt("maxConsecutiveMissing", value.maxConsecutiveMissing)
-            .putBoolean("fallbackEnabled", value.fallbackEnabled)
-            .putInt("fallbackMaxAttempts", value.fallbackMaxAttempts)
-            .putString("searchUserAgent", value.searchUserAgent)
-            .putString("downloadUserAgent", value.downloadUserAgent)
-            .remove("userAgent").apply()
+        val value = configuration.validated()
+        playbackPreferences(context).edit().withPlayback(value).apply()
+        publish(value)
+    }
+
+    internal fun publish(value: UsenetConfiguration) {
         state.value = value
         UsenetSidecar.get(context).settingsChanged()
     }
@@ -93,10 +108,20 @@ class UsenetSettings @Inject constructor(@ApplicationContext private val context
         @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
         private fun deviceIsLowRamTier(): Boolean = MemoryBudget.isLowRamTier
 
-        private const val LOW_RAM_PROFILE_MIGRATED = "lowRamProfileMigrated"
+        internal const val LOW_RAM_PROFILE_MIGRATED = "lowRamProfileMigrated"
+
+        internal const val SOURCE_STORE = "usenet_sources"
+
+        // After the first import playback and Keystore ciphertext share one atomic preferences
+        // commit. Until then all existing installs continue to use their original playback file.
+        internal fun playbackPreferences(context: Context): SharedPreferences {
+            val combined = context.getSharedPreferences(SOURCE_STORE, Context.MODE_PRIVATE)
+            return if (combined.getString("profile", null) != null) combined
+            else context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE)
+        }
 
         fun read(context: Context, lowRamTier: Boolean? = null): UsenetConfiguration {
-            val prefs = context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE)
+            val prefs = playbackPreferences(context)
             val isLowRam = lowRamTier ?: deviceIsLowRamTier()
             val defaultProfile = defaultProfile(isLowRam)
             if (isLowRam && !prefs.getBoolean(LOW_RAM_PROFILE_MIGRATED, false)) {

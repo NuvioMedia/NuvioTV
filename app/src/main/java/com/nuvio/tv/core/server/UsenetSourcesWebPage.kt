@@ -72,6 +72,18 @@ object UsenetSourcesWebPage {
   .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 1.5rem; }
   .tab { border: 1px solid rgba(255,255,255,0.12); border-radius: 999px; background: transparent; color: rgba(255,255,255,0.58);
     font: inherit; font-size: 0.875rem; font-weight: 600; padding: 0.8rem 0.4rem; }
+  .tabs .backup-tab { grid-column: 1 / -1; }
+  .backup-section { background: #101113; border: 1px solid #292c30; border-radius: 16px; padding: 1rem; margin-bottom: 0.75rem; }
+  .backup-section h2 { font-size: 1rem; margin-bottom: 0.5rem; }
+  .backup-section .check { align-items: flex-start; margin: 0.65rem 0 0; padding: 0.65rem; border: 1px solid #35383d; border-radius: 12px; }
+  .backup-section .check:focus-within { border-color: #fff; }
+  .backup-section .check input { flex: 0 0 auto; margin: 0.25rem 0 0; }
+  .backup-section .check span { letter-spacing: normal; }
+  .backup-section .check small { display: block; color: #b6b9bf; font-size: 0.79rem; }
+  .backup-section .add { margin-top: 0.75rem; }
+  .backup-copy { color: #b6b9bf; font-size: 0.85rem; margin-bottom: 0.5rem; }
+  .backup-section input[type=file] { margin: 0.25rem 0 0; padding: 0.6rem; font-size: 0.85rem; }
+  #backupStatus:empty { display: none; }
   .tab.active { background: #fff; border-color: #fff; color: #000; }
   .item { display: block; width: 100%; text-align: start; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
     border-radius: 16px; padding: 0.9rem 1rem; margin-bottom: 0.6rem; color: #fff; font: inherit; }
@@ -119,6 +131,7 @@ ${UsenetRankingWebPage.style}
     <button class="tab" type="button" data-tab="indexers">${s(R.string.usenet_phone_indexers)}</button>
     <button class="tab" type="button" data-tab="ranking">${s(R.string.usenet_ranking_tab)}</button>
     <button class="tab" type="button" data-tab="formatter">${s(R.string.usenet_phone_formatter)}</button>
+    <button class="tab backup-tab" type="button" data-tab="backup">${s(R.string.usenet_backup_title)}</button>
   </div>
 
   <div id="panel-providers">
@@ -232,16 +245,44 @@ ${UsenetRankingWebPage.panel(context)}
     </form>
   </div>
 
+  <div id="panel-backup" hidden>
+    <div class="backup-section" aria-labelledby="backupExportTitle">
+      <h2 id="backupExportTitle">${s(R.string.usenet_backup_export_title)}</h2>
+      <fieldset id="backupScope" aria-labelledby="backupExportTitle">
+        <label class="check">
+          <input type="radio" name="backupScope" value="settings" checked>
+          <span><b>${s(R.string.usenet_backup_settings_only)}</b><small>${s(R.string.usenet_backup_settings_only_description)}</small></span>
+        </label>
+        <label class="check">
+          <input type="radio" name="backupScope" value="credentials">
+          <span><b>${s(R.string.usenet_backup_include_credentials)}</b><small>${s(R.string.usenet_backup_include_credentials_description)}</small></span>
+        </label>
+      </fieldset>
+      <button class="btn primary add" id="backupDownload" type="button">${s(R.string.usenet_backup_web_download)}</button>
+    </div>
+    <div class="backup-section" aria-labelledby="backupImportTitle">
+      <h2 id="backupImportTitle">${s(R.string.usenet_backup_import)}</h2>
+      <p class="backup-copy" id="backupFileHint">${s(R.string.usenet_backup_web_import_hint)}</p>
+      <label for="backupUploadFile">${s(R.string.usenet_backup_phone_file)}</label>
+      <input id="backupUploadFile" type="file" accept=".json,application/json" aria-describedby="backupFileHint">
+      <button class="btn add" id="backupUpload" type="button" disabled>${s(R.string.usenet_backup_phone_upload)}</button>
+    </div>
+    <p id="backupStatus" class="status" role="status" aria-live="polite"></p>
+  </div>
+
   <div class="status" id="status"></div>
 </div>
 <script>
 // Keep the token out of the address bar, history and any shared screenshot; the tab still survives a reload.
-let token = new URLSearchParams(location.search).get('t');
-const addOnOpen = new URLSearchParams(location.search).get('${UsenetSourcesConfigServer.ADD_PARAM}');
+const fragmentParams = new URLSearchParams(location.hash.slice(1));
+const legacyParams = new URLSearchParams(location.search);
+let token = fragmentParams.get('t') || legacyParams.get('t');
+const addOnOpen = fragmentParams.get('${UsenetSourcesConfigServer.ADD_PARAM}')
+  || legacyParams.get('${UsenetSourcesConfigServer.ADD_PARAM}');
 try {
   if (token) sessionStorage.setItem('t', token); else token = sessionStorage.getItem('t');
-  history.replaceState(null, '', '/');
-} catch (e) {}
+} catch (_) {}
+try { history.replaceState(null, '', '/'); } catch (_) {}
 token = token || '';
 const $ = id => document.getElementById(id);
 const statusBox = $('status');
@@ -286,16 +327,15 @@ function render() {
   document.querySelectorAll('[data-indexer]').forEach(b => b.onclick = () => openIndexer(sources.indexers[b.dataset.indexer]));
 }
 async function load() {
-  const firstLoad = sources.addonNameFormat === null;
-  sources = await api('/api/sources');
-  if (firstLoad) {
-    formatInput.value = sources.addonNameFormat;
-    addonNameInput.value = sources.customAddonName;
-    $('formatterFields').disabled = false;
-  }
+  const next = await api('/api/sources');
+  // Saving the formatter sends both labels. Keep edits, not untouched pre-import values.
+  if (sources.addonNameFormat === null || formatInput.value === sources.addonNameFormat) formatInput.value = next.addonNameFormat;
+  if (sources.customAddonName == null || addonNameInput.value === sources.customAddonName) addonNameInput.value = next.customAddonName;
+  sources = next;
+  $('formatterFields').disabled = false;
   render();
   previewFormat();
-  await loadRanking();
+  await loadRanking(true);
 }
 function previewFormat() {
   const customName = sources.indexers.find(indexer => indexer.enabled)?.name || '${exampleCustomName.js()}';
@@ -366,7 +406,7 @@ async function run(button, pending, action) {
   setStatus(pending);
   try { await action(); }
   catch (e) { setStatus(e.message, true); }
-  finally { button.disabled = false; }
+  finally { button.disabled = backupLocksSaves && (button === $('saveRanking') || button === $('saveFormatter')); }
 }
 $('pTls').onchange = () => {
   const port = $('pPort');
@@ -423,6 +463,147 @@ $('formatterForm').onsubmit = e => {
     previewFormat();
     setStatus(result.message);
   });
+};
+// Keep requests and files in page memory, never in the URL or browser storage.
+const backupFile = $('backupUploadFile');
+const backupDownload = $('backupDownload');
+const backupUpload = $('backupUpload');
+const backupScope = $('backupScope');
+let backupRequest = null;
+let backupBusy = false;
+let backupReady = false;
+let backupLocksSaves = false;
+const backupMaxBytes = ${com.nuvio.tv.core.usenet.UsenetBackup.MAX_FILE_BYTES};
+const backupFailed = '${js(R.string.usenet_backup_web_failed)}';
+
+function backupStatus(text, error = false) {
+  const box = $('backupStatus');
+  box.textContent = text;
+  box.className = error ? 'status error' : 'status';
+  if (!$('panel-backup').hidden) box.scrollIntoView({ block: 'nearest' });
+}
+function backupControls() {
+  backupUpload.disabled = backupBusy || backupReady || !backupFile.files.length;
+  backupFile.disabled = backupBusy || backupReady;
+  backupScope.disabled = backupBusy || backupReady;
+  backupDownload.disabled = backupBusy;
+  backupDownload.textContent = backupReady ? '${js(R.string.usenet_backup_phone_download)}' : '${js(R.string.usenet_backup_web_download)}';
+}
+async function backupFetch(path, options = {}, request) {
+  const headers = { '${UsenetSourcesConfigServer.TOKEN_HEADER}': token, ...options.headers };
+  if (request) headers['x-backup-request'] = request;
+  const response = await fetch('/api/backup/' + path, { ...options, headers, cache: 'no-store', redirect: 'error' });
+  if (!response.ok) throw response;
+  return response;
+}
+function backupError(error) {
+  // Do not surface browser-specific network errors or arbitrary response text.
+  if (error instanceof Response && error.status === 409) return '${js(R.string.usenet_backup_web_busy)}';
+  if (error instanceof Response && error.status === 403) return '${js(R.string.usenet_phone_link_expired)}';
+  return backupFailed;
+}
+function backupLockSaves(locked) {
+  // The TV may have committed the import already, even before our next status poll.
+  backupLocksSaves = locked;
+  $('saveRanking').disabled = locked;
+  $('saveFormatter').disabled = locked;
+}
+async function backupWait(request, importing) {
+  // TV approval and any passphrase take place on the TV while this page waits.
+  while (backupRequest === request) {
+    await new Promise(resolve => setTimeout(resolve, 1250));
+    const { status } = await (await backupFetch('status', {}, request)).json();
+    if (status === 'waiting') continue;
+    if (status === 'ready') {
+      backupReady = true;
+      backupStatus('${js(R.string.usenet_backup_web_ready)}');
+    } else {
+      backupRequest = null;
+      if (importing && status === 'imported') {
+        try {
+          await load();
+        } catch (_) {
+          backupStatus('${js(R.string.usenet_backup_imported)} ${js(R.string.usenet_backup_web_refresh_failed)}', true);
+          return;
+        }
+      }
+      if (importing) backupLockSaves(false);
+      if (status === 'imported') {
+        backupStatus('${js(R.string.usenet_backup_imported)}');
+      } else if (status === 'canceled') {
+        backupStatus('${js(R.string.usenet_backup_web_canceled)}');
+      } else {
+        throw new Error(backupFailed);
+      }
+    }
+    return;
+  }
+}
+async function backupStart(path, options, pending) {
+  if (backupBusy || backupReady) return;
+  backupBusy = true;
+  const importing = path === 'import';
+  const button = importing ? backupUpload : backupDownload;
+  button.insertAdjacentElement('afterend', $('backupStatus'));
+  backupControls();
+  backupStatus(pending);
+  try {
+    const { requestId } = await (await backupFetch(path, options)).json();
+    if (typeof requestId !== 'string' || requestId.length !== 32 || /[^0-9a-f]/.test(requestId)) throw new Error(backupFailed);
+    backupRequest = requestId;
+    if (importing) {
+      backupFile.value = '';
+      backupLockSaves(true);
+    }
+    await backupWait(requestId, importing);
+  } catch (error) {
+    backupRequest = null;
+    const hint = backupLocksSaves ? ' ${js(R.string.usenet_backup_web_refresh_failed)}' : '';
+    backupStatus(backupError(error) + hint, true);
+  } finally {
+    backupBusy = false;
+    backupControls();
+  }
+}
+backupFile.onchange = backupControls;
+backupUpload.onclick = () => {
+  const file = backupFile.files[0];
+  if (!file || file.size < 1 || file.size > backupMaxBytes) {
+    backupStatus('${js(R.string.usenet_backup_phone_size)}', true);
+    return;
+  }
+  backupStart('import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    '${js(R.string.usenet_backup_web_wait_import)}');
+};
+backupDownload.onclick = async () => {
+  if (backupBusy) return;
+  if (!backupReady) {
+    const include = backupScope.querySelector('input:checked').value === 'credentials';
+    backupStart(include ? 'export/credentials' : 'export/settings', { method: 'POST' },
+      include ? '${js(R.string.usenet_backup_web_wait_credentials)}' : '${js(R.string.usenet_backup_web_wait_export)}');
+    return;
+  }
+  backupBusy = true;
+  backupControls();
+  try {
+    const blob = await (await backupFetch('download', {}, backupRequest)).blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'nuvio-usenet.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    backupStatus('${js(R.string.usenet_backup_phone_download_done)}');
+  } catch (error) {
+    backupStatus(backupError(error), true);
+  } finally {
+    backupBusy = false;
+    backupReady = false;
+    backupRequest = null;
+    backupControls();
+  }
 };
 document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => { b.closest('form').classList.remove('open'); setStatus(''); });
 $('addProvider').onclick = () => openProvider(null);

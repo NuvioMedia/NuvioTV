@@ -161,7 +161,7 @@
     <string name="usenet_indexer_left_as_of">%1$s (as of %2$s)</string>
     <string name="usenet_phone_setup">Set up from phone</string>
     <string name="usenet_phone_setup_description">Use your phone to edit Usenet sources and result labels.</string>
-    <string name="usenet_phone_qr_instruction">Scan this QR code with a phone on the same network to edit Usenet sources, the addon name and result labels.</string>
+    <string name="usenet_phone_qr_instruction">Scan this code on trusted Wi-Fi to edit Usenet or transfer backups from your phone.</string>
     <string name="usenet_phone_saved_on_tv">Saved from phone: %1$s</string>
     <string name="usenet_phone_intro">Choose a source or sorting profile, then Save to apply your changes on the TV. Saved passwords and API keys are never shown here: leave them blank to keep them.</string>
     <string name="usenet_phone_providers">Providers</string>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_phone_download">Back-up downloaden</string>
+    <string name="usenet_backup_phone_upload">Back-up naar tv sturen</string>
+    <string name="usenet_backup_phone_download_help">Sla het Usenet-back-upbestand van je tv op dit apparaat op.</string>
+    <string name="usenet_backup_phone_upload_help">Kies je Usenet-back-upbestand. Controleer de import en voer een eventuele wachtzin in op je tv, niet hier.</string>
+    <string name="usenet_backup_phone_file">Usenet-back-upbestand</string>
+    <string name="usenet_backup_phone_download_done">De download is gestart. Je kunt deze pagina sluiten.</string>
+    <string name="usenet_backup_phone_upload_done">Bestand verstuurd. Ga verder op je tv.</string>
+    <string name="usenet_backup_phone_failed">Het bestand kon niet worden overgezet. Open een nieuwe link op je tv en probeer het opnieuw.</string>
+    <string name="usenet_backup_phone_size">Kies een back-upbestand dat niet leeg is en maximaal 768 KiB groot is.</string>
+</resources>

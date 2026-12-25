@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_editor_tv_title">Back up Usenet to your phone?</string>
+    <string name="usenet_backup_editor_tv_settings">The paired phone requested a settings-only backup. It won’t include providers, indexers, logins or API keys.</string>
+    <string name="usenet_backup_editor_tv_allow">Allow export</string>
+    <string name="usenet_backup_editor_tv_prepare">Prepare backup</string>
+</resources>

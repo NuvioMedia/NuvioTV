@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_title">Importeren en exporteren</string>
+    <string name="usenet_backup_export_hint">Bewaar alleen instellingen of beveilig een volledige back-up met een wachtzin.</string>
+    <string name="usenet_backup_import">Usenet-instellingen importeren</string>
+    <string name="usenet_backup_import_hint">Kies een back-up op je tv of telefoon. Controleer de inhoud voordat je importeert.</string>
+    <string name="usenet_backup_save_to">Usenet-back-up opslaan</string>
+    <string name="usenet_backup_open_from">Usenet-back-up openen</string>
+    <string name="usenet_backup_files">Bestanden op deze tv</string>
+    <string name="usenet_backup_files_hint">Kies een bestand of locatie via Android, ook op een aangesloten USB-stick.</string>
+    <string name="usenet_backup_phone">Telefoon gebruiken</string>
+    <string name="usenet_backup_phone_hint">Scan de code op vertrouwde wifi. Voer de wachtzin alleen op je tv in.</string>
+    <string name="usenet_backup_no_picker">De bestandskiezer is gesloten of niet beschikbaar. Gebruik je telefoon of probeer het opnieuw.</string>
+    <string name="usenet_backup_scan_download">Scan de code om de back-up op je telefoon op te slaan.</string>
+    <string name="usenet_backup_scan_upload">Scan de code om een back-up vanaf je telefoon te versturen.</string>
+    <string name="usenet_backup_once">Eén overdracht via je lokale netwerk. De code verloopt na 3 minuten.</string>
+    <string name="usenet_backup_expired">De QR-code is verlopen. Start een nieuwe overdracht.</string>
+    <string name="usenet_backup_phone_error">Kan de overdracht niet starten. Controleer je netwerk en probeer het opnieuw.</string>
+    <string name="usenet_backup_working">Usenet-instellingen voorbereiden…</string>
+    <string name="usenet_backup_export_error">Kan geen back-up maken. Controleer je Usenet-instellingen en probeer het opnieuw.</string>
+    <string name="usenet_backup_write_error">Kan de back-up niet opslaan. Probeer een andere locatie.</string>
+    <string name="usenet_backup_read_error">Kan het bestand niet lezen. Kies een geldige Usenet-back-up van NuvioTV van maximaal 768 KiB.</string>
+    <string name="usenet_backup_restore_error">Importeren mislukt. Controleer het actieve profiel en probeer het opnieuw.</string>
+    <string name="usenet_backup_sent">Back-up verstuurd. Kijk bij de downloads op je telefoon.</string>
+    <string name="usenet_backup_exported">Usenet-back-up opgeslagen.</string>
+    <string name="usenet_backup_imported">Usenet-instellingen geïmporteerd.</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_web_download">Request export on TV</string>
+    <string name="usenet_backup_web_import_hint">Choose a backup file. Review it and enter any passphrase on your TV.</string>
+    <string name="usenet_backup_web_wait_import">Continue on your TV to review the import. Enter any passphrase there.</string>
+    <string name="usenet_backup_web_wait_credentials">Continue on your TV and create a passphrase there. Then return here to download.</string>
+    <string name="usenet_backup_web_wait_export">Approve the export on your TV. Then return here to download.</string>
+    <string name="usenet_backup_web_ready">Your backup is ready. Download it to this device.</string>
+    <string name="usenet_backup_web_canceled">Canceled on your TV.</string>
+    <string name="usenet_backup_web_busy">Check that the editor is open on your TV. If a transfer is pending, use the original tab or try again after it expires in up to 3 minutes.</string>
+    <string name="usenet_backup_web_refresh_failed">Reload this page before saving changes. Unsaved drafts won’t carry over.</string>
+    <string name="usenet_backup_web_failed">The transfer couldn’t finish. Check your TV and try again.</string>
+</resources>
