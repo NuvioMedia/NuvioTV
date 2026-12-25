@@ -3747,4 +3747,18 @@
         <item quantity="many">%d klipów</item>
         <item quantity="other">%d klipu</item>
     </plurals>
+    <!-- Settings Search -->
+    <string name="settings_search_title">Szukaj</string>
+    <string name="settings_search_header_subtitle">Znajdź dowolne ustawienie w Nuvio</string>
+    <string name="settings_search_placeholder">Szukaj ustawień…</string>
+    <string name="settings_search_clear">Wyczyść wyszukiwanie</string>
+    <string name="settings_search_clear_recent">Wyczyść ostatnie</string>
+    <string name="settings_search_empty_title">Brak pasujących ustawień</string>
+    <string name="settings_search_empty_subtitle">Spróbuj innego słowa, kategorii lub nazwy funkcji.</string>
+    <string name="settings_search_idle_title">Wyszukaj dowolne ustawienie</string>
+    <string name="settings_search_idle_subtitle">Spróbuj wyszukać \"Dolby Vision\", \"opóźnienie dźwięku\" lub \"napisy\".</string>
+    <string name="settings_search_results_header">Wyniki (%1$d)</string>
+    <string name="settings_search_recent_header">Ostatnie</string>
+    <string name="settings_search_hint">Wybierz pole wyszukiwania, aby pisać, lub użyj mikrofonu, aby wyszukać ustawienie po nazwie lub opisie.</string>
+    <string name="settings_search_voice_hint">Słucham…</string>
 </resources>

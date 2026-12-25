@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,20 @@ internal fun UsenetSettingsContent(
     val toggle = { section: UsenetSettingsSection ->
         expandedNames = if (section.name in expandedNames) expandedNames - section.name else expandedNames + section.name
     }
+    val deepLinkController = LocalSettingsDeepLinkController.current
+    val deepLinkRequest = deepLinkController?.pendingRequest
+    LaunchedEffect(deepLinkRequest?.requestId, sources.loaded) {
+        val req = deepLinkRequest ?: return@LaunchedEffect
+        req.usenetSection?.let { section ->
+            if (section.name !in expandedNames) {
+                expandedNames = expandedNames + section.name
+            }
+        }
+        listState.scrollToSearchLazyKey(
+            orderedKeys = listOf("header", "usenet_sources", "usenet_settings", "usenet_diagnostics"),
+            targetKey = req.lazyItemKey
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -103,7 +118,7 @@ internal fun UsenetSettingsContent(
                         initialFocusRequester = initialFocusRequester,
                         expanded = expanded,
                         onToggleSection = toggle,
-                        takeEntryFocus = { entryFocusPending.also { entryFocusPending = false } && playbackHasFocus })
+                        takeEntryFocus = { entryFocusPending.also { entryFocusPending = false } && playbackHasFocus && deepLinkController?.pendingRequest == null })
                     if (sources.error) Text(stringResource(R.string.usenet_sources_save_error))
                     providerTune?.let { tune ->
                         ProviderTuneDialog(tune, sources.configuration.providers.find { it.id == tune.providerId },
@@ -131,6 +146,7 @@ internal fun UsenetSettingsContent(
                     subtitle = stringResource(section.description),
                     value = stringResource(if (open) R.string.layout_open else R.string.layout_closed),
                     onClick = { toggle(section) },
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.USENET_DIAGNOSTICS),
                     leadingIcon = section.icon,
                     trailingIcon = if (open) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight
                 )

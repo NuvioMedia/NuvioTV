@@ -191,11 +191,15 @@ internal fun MDBListSettingsBody(
                                         onEvent(MDBListSettingsEvent.ToggleEnabled(!uiState.enabled))
                                     }
                                 },
-                                modifier = if (initialFocusRequester != null) {
-                                    Modifier.focusRequester(initialFocusRequester)
-                                } else {
-                                    Modifier
-                                }
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_ENABLED),
+                                modifier = Modifier
+                                    .then(
+                                        if (initialFocusRequester != null) {
+                                            Modifier.focusRequester(initialFocusRequester)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             )
 
                             SettingsActionRow(
@@ -213,7 +217,8 @@ internal fun MDBListSettingsBody(
                                         onOpenApiKeyDialog()
                                     }
                                 },
-                                enabled = uiState.enabled
+                                enabled = uiState.enabled,
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_API_KEY)
                             )
 
                             SettingsToggleRow(
@@ -226,12 +231,14 @@ internal fun MDBListSettingsBody(
                                         onEvent(MDBListSettingsEvent.ToggleShowOnHero(!uiState.showOnHero))
                                     }
                                 },
-                                modifier = Modifier.focusProperties {
-                                    val firstMoveRequester = ratingItems.firstOrNull()
-                                        ?.takeIf { it.enabled }
-                                        ?.let { moveButtonFocusRequesters[it.provider] }
-                                    if (firstMoveRequester != null) down = firstMoveRequester
-                                }
+                                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.MDBLIST_HERO_RATINGS),
+                                modifier = Modifier
+                                    .focusProperties {
+                                        val firstMoveRequester = ratingItems.firstOrNull()
+                                            ?.takeIf { it.enabled }
+                                            ?.let { moveButtonFocusRequesters[it.provider] }
+                                        if (firstMoveRequester != null) down = firstMoveRequester
+                                    }
                             )
 
                             Text(
@@ -257,7 +264,8 @@ internal fun MDBListSettingsBody(
                         moveFocusRequester = moveButtonFocusRequesters.getOrPut(item.provider) { FocusRequester() },
                         onToggle = { toggleEvent?.let { onEvent(it) } },
                         onStartMove = onItemStartMove,
-                        onConfirmMove = onItemConfirmMove
+                        onConfirmMove = onItemConfirmMove,
+                        anchorKey = SettingsSearchKeys.mdbListProvider(item.provider)
                     )
                 }
                 val movingIndex = uiState.movingRatingKey?.let { movingKey ->
@@ -415,7 +423,8 @@ private fun RatingOrderRow(
     moveFocusRequester: FocusRequester,
     onToggle: () -> Unit,
     onStartMove: () -> Unit,
-    onConfirmMove: () -> Unit
+    onConfirmMove: () -> Unit,
+    anchorKey: String? = null
 ) {
     LaunchedEffect(isMoving) {
         if (isMoving) {
@@ -481,6 +490,17 @@ private fun RatingOrderRow(
                         if (canToggle) onToggle()
                     },
                     modifier = Modifier
+                        .then(
+                            if (anchorKey != null) {
+                                Modifier.settingsSearchAnchor(
+                                    anchorKey,
+                                    canFocus = enabled,
+                                    shape = toggleShape
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .focusProperties { canFocus = enabled }
                         .semantics {
                             if (!canToggle) disabled()

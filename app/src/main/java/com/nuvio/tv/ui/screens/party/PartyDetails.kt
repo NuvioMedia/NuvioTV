@@ -68,6 +68,7 @@ import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import com.nuvio.tv.ui.screens.settings.SettingsDialogActionButton
 import com.nuvio.tv.ui.screens.settings.SettingsDialogActionRow
 import com.nuvio.tv.ui.screens.settings.SettingsNote
+import com.nuvio.tv.ui.screens.settings.SettingsSearchBinding
 import com.nuvio.tv.ui.screens.settings.SettingsToggleRow
 import com.nuvio.tv.ui.screens.settings.settingsRowBorder
 import com.nuvio.tv.ui.screens.settings.settingsRowColors
@@ -333,12 +334,14 @@ internal fun HostSettings(
             subtitle = stringResource(R.string.party_host_only_description),
             checked = party.hostOnly,
             onToggle = { onHostOnlyChange(!party.hostOnly) },
+            searchBinding = SettingsSearchBinding.Unsearchable("Watch Party room control outside Settings"),
         )
         SettingsToggleRow(
             title = stringResource(R.string.party_share_title),
             subtitle = stringResource(R.string.party_share_description),
             checked = party.sharing,
             onToggle = { onSharingChange(!party.sharing) },
+            searchBinding = SettingsSearchBinding.Unsearchable("Watch Party room control outside Settings"),
             expandSubtitleOnFocus = true,
         )
         if (party.sharing && sharingNote != null) SettingsNote(sharingNote)
@@ -391,6 +394,7 @@ internal fun PartyActions(
             title = stringResource(R.string.party_leave),
             subtitle = null,
             onClick = onLeave,
+            searchBinding = SettingsSearchBinding.Unsearchable("Watch Party room control outside Settings"),
             leadingIcon = Icons.AutoMirrored.Rounded.Logout,
         )
         if (party.isHost && party.members.size > 1) {
@@ -398,6 +402,7 @@ internal fun PartyActions(
                 title = stringResource(R.string.party_end),
                 subtitle = null,
                 onClick = { confirmEnd = true },
+                searchBinding = SettingsSearchBinding.Unsearchable("Watch Party room control outside Settings"),
                 leadingIcon = Icons.Rounded.StopCircle,
             )
         }

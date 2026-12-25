@@ -3659,4 +3659,19 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clips</item>
     </plurals>
+
+    <!-- Settings Search -->
+    <string name="settings_search_title">Search</string>
+    <string name="settings_search_header_subtitle">Find any setting across Nuvio</string>
+    <string name="settings_search_placeholder">Search settings…</string>
+    <string name="settings_search_clear">Clear search</string>
+    <string name="settings_search_clear_recent">Clear recent</string>
+    <string name="settings_search_empty_title">No matching settings</string>
+    <string name="settings_search_empty_subtitle">Try a different keyword, category, or feature name.</string>
+    <string name="settings_search_idle_title">Search any setting</string>
+    <string name="settings_search_idle_subtitle">Try searching for \"Dolby Vision\", \"audio delay\", or \"subtitles\".</string>
+    <string name="settings_search_results_header">Results (%1$d)</string>
+    <string name="settings_search_recent_header">Recent</string>
+    <string name="settings_search_hint">Select the search box to type, or use the mic to search settings by name or description.</string>
+    <string name="settings_search_voice_hint">Listening…</string>
 </resources>

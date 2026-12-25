@@ -40,7 +40,8 @@ internal fun ContentDiscoverySettingsContent(
     showPlugins: Boolean,
     showCatalogOrder: Boolean,
     showCollections: Boolean,
-    initialFocusRequester: FocusRequester?
+    initialFocusRequester: FocusRequester?,
+    onInterceptBackToSearch: (() -> Unit)? = null
 ) {
     var serverPage by rememberSaveable { mutableStateOf<String?>(null) }
     var returnFocusRow by rememberSaveable { mutableStateOf(ADDONS_ROW) }
@@ -48,13 +49,25 @@ internal fun ContentDiscoverySettingsContent(
     val serversRequester = remember { FocusRequester() }
     val serverRequester = remember { FocusRequester() }
     var returningToHub by remember { mutableStateOf(false) }
+    val deepLinkController = LocalSettingsDeepLinkController.current
+    val deepLinkRequest = deepLinkController?.pendingRequest
 
-    BackHandler(enabled = serverPage != null) {
-        serverPage = if (serverPage == SERVERS_PAGE) null else SERVERS_PAGE
-        if (serverPage == null) returningToHub = true
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        if (deepLinkRequest?.openMediaServers == true) {
+            serverPage = SERVERS_PAGE
+        }
     }
 
-    LaunchedEffect(serverPage) {
+    BackHandler(enabled = serverPage != null) {
+        if (serverPage == SERVERS_PAGE && onInterceptBackToSearch != null) {
+            onInterceptBackToSearch()
+        } else {
+            serverPage = if (serverPage == SERVERS_PAGE) null else SERVERS_PAGE
+            if (serverPage == null) returningToHub = true
+        }
+    }
+
+    LaunchedEffect(serverPage, deepLinkRequest?.requestId) {
         val requester = when (serverPage) {
             null -> hubServersRequester.takeIf { returningToHub }
             SERVERS_PAGE -> serversRequester
@@ -62,6 +75,9 @@ internal fun ContentDiscoverySettingsContent(
         } ?: return@LaunchedEffect
         returningToHub = false
         runCatching { requester.requestFocus() }
+        if (serverPage == SERVERS_PAGE && deepLinkRequest?.openMediaServers == true) {
+            deepLinkController.clearPending(deepLinkRequest.requestId)
+        }
     }
 
     when (val page = serverPage) {
@@ -149,6 +165,7 @@ private fun ContentDiscoveryHub(
                     title = stringResource(R.string.addon_title),
                     subtitle = stringResource(R.string.settings_content_discovery_addons_list_subtitle),
                     onClick = onNavigateToAddons,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_ADDONS),
                     leadingIcon = Icons.Default.Extension,
                     modifier = rowModifier(ADDONS_ROW)
                 )
@@ -156,6 +173,7 @@ private fun ContentDiscoveryHub(
                     title = stringResource(R.string.settings_media_servers),
                     subtitle = stringResource(R.string.settings_media_servers_subtitle),
                     onClick = onNavigateToServers,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_MEDIA_SERVERS),
                     leadingIcon = Icons.Default.Dns,
                     modifier = Modifier.focusRequester(serversFocusRequester)
                 )
@@ -164,6 +182,7 @@ private fun ContentDiscoveryHub(
                         title = stringResource(R.string.plugin_title),
                         subtitle = stringResource(R.string.settings_content_discovery_plugins_subtitle),
                         onClick = onNavigateToPlugins,
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_PLUGINS),
                         leadingIcon = Icons.Default.Power,
                         modifier = rowModifier(PLUGINS_ROW)
                     )
@@ -179,6 +198,7 @@ private fun ContentDiscoveryHub(
                             title = stringResource(R.string.addon_reorder_title),
                             subtitle = stringResource(R.string.addon_reorder_subtitle),
                             onClick = onNavigateToCatalogOrder,
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_CATALOG_ORDER),
                             leadingIcon = Icons.Default.Reorder,
                             modifier = rowModifier(CATALOG_ORDER_ROW)
                         )
@@ -188,6 +208,7 @@ private fun ContentDiscoveryHub(
                             title = stringResource(R.string.collections_card_title),
                             subtitle = stringResource(R.string.collections_card_subtitle),
                             onClick = onNavigateToCollections,
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.DISCOVERY_COLLECTIONS),
                             leadingIcon = Icons.Default.FolderOpen,
                             modifier = rowModifier(COLLECTIONS_ROW)
                         )

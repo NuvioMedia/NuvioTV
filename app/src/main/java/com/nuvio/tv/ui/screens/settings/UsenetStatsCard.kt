@@ -108,7 +108,9 @@ private fun <T> StatsChoiceRow(title: Int, description: Int, icon: androidx.comp
     options: List<T>, selected: T, label: (T) -> Int, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     SettingsActionRow(title = stringResource(title), subtitle = stringResource(description),
-        value = stringResource(label(selected)), onClick = { open = true }, leadingIcon = icon)
+        value = stringResource(label(selected)), onClick = { open = true },
+        searchBinding = SettingsSearchBinding.Unsearchable("Usenet runtime statistics display or reset action"),
+        leadingIcon = icon)
     if (open) SettingsSingleChoiceDialog(title = stringResource(title),
         options = options.map { SettingsPickerOption(it, stringResource(label(it))) },
         selectedValue = selected, onOptionSelected = { onSelect(it); open = false }, onDismiss = { open = false })
@@ -118,7 +120,9 @@ private fun <T> StatsChoiceRow(title: Int, description: Int, icon: androidx.comp
 private fun StatsResetRow(onReset: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     SettingsActionRow(title = stringResource(R.string.usenet_stats_reset), subtitle = stringResource(R.string.usenet_stats_reset_desc),
-        onClick = { confirm = true }, leadingIcon = Icons.Default.DeleteSweep)
+        onClick = { confirm = true },
+        searchBinding = SettingsSearchBinding.Unsearchable("Usenet runtime statistics display or reset action"),
+        leadingIcon = Icons.Default.DeleteSweep)
     if (confirm) NuvioDialog(title = stringResource(R.string.usenet_stats_reset),
         subtitle = stringResource(R.string.usenet_stats_reset_confirm), onDismiss = { confirm = false }) {
         SettingsDialogActionRow {
