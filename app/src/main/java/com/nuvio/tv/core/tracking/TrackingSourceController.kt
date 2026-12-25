@@ -125,7 +125,7 @@ class TrackingSourceController @Inject constructor(
         } else if (source == WatchProgressSource.NUVIO_SYNC) {
             repopulateWatchedItemsFromNuvioSync(profileId)
             if (profileManager.activeProfileId.value == profileId) {
-                startupSyncService.requestSyncNow()
+                startupSyncService.requestWatchProgressPull(profileId)
             }
         }
     }
