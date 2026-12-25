@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hue_title">Philips Hue</string>
+    <string name="hue_subtitle">Control Hue lights with scenes when playback starts, pauses, resumes, or stops</string>
+    <string name="hue_integration_subtitle">Philips Hue lighting scenes</string>
+
+    <string name="hue_bridge_connect_title">Connect Hue Bridge</string>
+    <string name="hue_bridge_connect_subtitle">Find your bridge and press its link button to pair</string>
+    <string name="hue_bridge_title">Hue Bridge</string>
+    <string name="hue_bridge_refresh_value">Refresh</string>
+    <string name="hue_bridge_refreshing_value">Refreshing...</string>
+    <string name="hue_bridge_status_connected">Connected - %1$s - %2$d scenes</string>
+    <string name="hue_bridge_status_loading">Connecting - %1$s</string>
+    <string name="hue_bridge_status_unauthorized">Pairing expired - %1$s - disconnect below and pair again</string>
+    <string name="hue_bridge_status_unreachable">Bridge unreachable - %1$s - refresh to retry</string>
+
+    <string name="hue_trigger_start">Start</string>
+    <string name="hue_trigger_start_subtitle">First play of a title</string>
+    <string name="hue_trigger_pause">Pause</string>
+    <string name="hue_trigger_pause_subtitle">When playback pauses</string>
+    <string name="hue_trigger_play">Play</string>
+    <string name="hue_trigger_play_subtitle">When playback resumes after a pause</string>
+    <string name="hue_trigger_stop">Stop</string>
+    <string name="hue_trigger_stop_subtitle">When playback stops or ends</string>
+
+    <string name="hue_transition_title">%1$s transition</string>
+    <string name="hue_transition_instant">Instant</string>
+    <string name="hue_transition_seconds">%1$.1f s</string>
+
+    <string name="hue_scene_off">Off</string>
+    <string name="hue_scene_unavailable">%1$s (unavailable)</string>
+    <string name="hue_scene_dialog_title">%1$s scene</string>
+    <string name="hue_scene_dialog_subtitle">Choose a scene from your Hue app. Selecting Off disables this trigger.</string>
+    <string name="hue_scene_dialog_subtitle_no_scenes">No scenes found. Create scenes in the Hue app, then refresh the bridge.</string>
+    <string name="hue_scene_dialog_subtitle_unavailable">Scenes are not loaded. Refresh the bridge and try again.</string>
+    <string name="hue_scene_dialog_off_description">Do not change lights for this trigger</string>
+    <string name="hue_scene_dialog_unknown_area">Other</string>
+
+    <string name="hue_pair_title">Pair Hue Bridge</string>
+    <string name="hue_pair_subtitle">Find your bridge, then press the link button on the bridge when prompted.</string>
+    <string name="hue_pair_searching">Searching for Hue Bridges...</string>
+    <string name="hue_pair_found_header">BRIDGES FOUND</string>
+    <string name="hue_pair_manual_header">OR ENTER THE BRIDGE IP ADDRESS</string>
+    <string name="hue_pair_manual_label">Bridge IP address</string>
+    <string name="hue_pair_button">Pair</string>
+    <string name="hue_pair_discovered_row_title">Hue Bridge %1$s</string>
+    <string name="hue_pair_discovered_row_title_unknown">Hue Bridge</string>
+    <string name="hue_pair_discovered_row_value">Pair</string>
+    <string name="hue_pair_waiting_title">Press the link button on your Hue Bridge</string>
+    <string name="hue_pair_waiting_body">Pairing with %1$s. Waiting for the button press... %2$d s</string>
+    <string name="hue_pair_waiting_button">Cancel</string>
+    <string name="hue_pair_error_invalid_address">Enter a valid bridge IP address or hostname.</string>
+    <string name="hue_pair_error_timeout">Pairing timed out. Press the link button on the bridge and try again.</string>
+    <string name="hue_pair_error_unreachable">Could not reach the Hue Bridge. Check the IP address and that it is on the same network.</string>
+    <string name="hue_pair_error_failed">Hue Bridge refused pairing. Close any Hue app pairing flow and try again.</string>
+
+    <string name="hue_unpair_row_title">Disconnect Hue Bridge</string>
+    <string name="hue_unpair_row_subtitle">Remove the pairing and scene triggers from this TV</string>
+    <string name="hue_unpair_dialog_title">Disconnect Hue Bridge?</string>
+    <string name="hue_unpair_dialog_subtitle">Playback will no longer change Hue lights. Existing scenes stay in the Hue app.</string>
+    <string name="hue_unpair_confirm">Disconnect</string>
+    <string name="hue_unpair_cancel">Cancel</string>
+</resources>

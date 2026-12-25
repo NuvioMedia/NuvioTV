@@ -752,16 +752,18 @@ private fun PhoneSetupRow(onClick: () -> Unit) = SettingsActionRow(title = strin
 
 @Composable
 internal fun SourceField(label: String, value: String, changed: (String) -> Unit,
-    secret: Boolean = false, numeric: Boolean = false) {
+    secret: Boolean = false, numeric: Boolean = false,
+    modifier: Modifier = Modifier, focusRequester: FocusRequester? = null) {
     val focus = remember { FocusRequester() }
+    val activeFocus = focusRequester ?: focus
     val focusManager = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = NuvioTheme.colors.TextSecondary)
-        Card(onClick = { focus.requestFocus() }, modifier = Modifier.fillMaxWidth(),
+        Card(onClick = { activeFocus.requestFocus() }, modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.colors(containerColor = NuvioTheme.colors.Background,
                 focusedContainerColor = NuvioTheme.colors.BackgroundElevated), scale = CardDefaults.scale(focusedScale = 1f)) {
             BasicTextField(value = value, onValueChange = changed, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus).testTag(label)
+                modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(activeFocus).testTag(label)
                     // A focused text field keeps the D-pad; without this a remote cannot reach the next field.
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
