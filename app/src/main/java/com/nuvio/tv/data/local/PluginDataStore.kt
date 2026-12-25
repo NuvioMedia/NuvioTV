@@ -39,7 +39,7 @@ class PluginDataStore @Inject constructor(
         private const val MAX_PLUGIN_PROVIDER_PLAYS = 40
     }
 
-    private fun effectiveProfileId(): Int {
+    internal fun effectiveProfileId(): Int {
         PluginSyncProfile.current()?.let { return it }
         val active = profileManager.activeProfile
         return effectivePluginProfileId(

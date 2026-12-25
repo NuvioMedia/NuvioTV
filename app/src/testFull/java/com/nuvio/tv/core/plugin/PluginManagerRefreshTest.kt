@@ -1,33 +1,45 @@
 package com.nuvio.tv.core.plugin
 
+import com.nuvio.tv.TestPreferencesStore
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.plugin.cloudstream.ExternalExtensionLoader
 import com.nuvio.tv.core.plugin.cloudstream.ExternalExtensionRunner
 import com.nuvio.tv.core.plugin.cloudstream.ExternalRepoParseResult
 import com.nuvio.tv.core.plugin.cloudstream.ExternalRepoParser
+import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.sync.PluginSyncService
 import com.nuvio.tv.data.local.PluginDataStore
+import com.nuvio.tv.data.local.PluginSyncProfile
+import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.domain.model.ExternalPluginEntry
 import com.nuvio.tv.domain.model.PluginRepository
 import com.nuvio.tv.domain.model.RemotePluginInfo
 import com.nuvio.tv.domain.model.RepositoryType
 import com.nuvio.tv.domain.model.ScraperInfo
+import com.nuvio.tv.domain.model.UserProfile
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.io.path.createTempDirectory
 
 class PluginManagerRefreshTest {
     @Test
@@ -69,6 +81,52 @@ class PluginManagerRefreshTest {
             assertEquals("no-cache", server.takeRequest().getHeader("Cache-Control"))
         }
         server.shutdown()
+    }
+
+    @Test
+    fun `a refresh that crosses a profile switch keeps the plugins of both profiles`() = runBlocking {
+        val activeProfileId = MutableStateFlow(1)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/manifest.json") {
+                    return MockResponse().setBody(
+                        """{"name":"First","version":"2","scrapers":[{"id":"scraper","name":"Scraper","version":"2","filename":"scraper.js"}]}""",
+                    )
+                }
+                activeProfileId.value = 2
+                return if (request.method == "HEAD") MockResponse() else MockResponse().setBody("module.exports = {}")
+            }
+        }
+        server.start()
+        val filesDir = createTempDirectory("plugin-refresh").toFile()
+        val dataStore = profileDataStore(activeProfileId, filesDir)
+        withContext(PluginSyncProfile(1)) {
+            dataStore.saveRepositories(
+                listOf(PluginRepository(id = "repo-1", name = "First", url = server.url("/manifest.json").toString())),
+            )
+        }
+        withContext(PluginSyncProfile(2)) {
+            dataStore.saveRepositories(
+                listOf(PluginRepository(id = "repo-2", name = "Second", url = "https://second.example/manifest.json")),
+            )
+            dataStore.saveScrapers(listOf(scraper("repo-2")))
+        }
+
+        newManager(dataStore).refreshAllRepositories()
+
+        assertEquals(2, activeProfileId.value)
+        assertEquals(
+            listOf("repo-2:scraper"),
+            withContext(PluginSyncProfile(2)) { dataStore.scrapers.first().map { it.id } },
+        )
+        assertEquals(
+            listOf("repo-1:scraper"),
+            withContext(PluginSyncProfile(1)) { dataStore.scrapers.first().map { it.id } },
+        )
+        server.shutdown()
+        filesDir.deleteRecursively()
+        Unit
     }
 
     @Test
@@ -507,6 +565,23 @@ class PluginManagerRefreshTest {
         externalExtensionLoader = externalExtensionLoader,
         externalExtensionRunner = mockk<ExternalExtensionRunner>(relaxed = true),
     )
+
+    private fun profileDataStore(activeProfileId: MutableStateFlow<Int>, filesDir: File): PluginDataStore {
+        val stores = mutableMapOf<Int, TestPreferencesStore>()
+        val profiles = listOf(UserProfile(1, "First", "#000000"), UserProfile(2, "Second", "#000000"))
+        return PluginDataStore(
+            context = mockk { every { this@mockk.filesDir } returns filesDir },
+            moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build(),
+            factory = mockk<ProfileDataStoreFactory> {
+                every { get(any(), any()) } answers { stores.getOrPut(firstArg()) { TestPreferencesStore() } }
+            },
+            profileManager = mockk<ProfileManager> {
+                every { this@mockk.activeProfileId } returns activeProfileId
+                every { this@mockk.profiles } returns MutableStateFlow(profiles)
+                every { activeProfile } answers { profiles.first { it.id == activeProfileId.value } }
+            },
+        )
+    }
 
     private fun scraper(
         repositoryId: String,
