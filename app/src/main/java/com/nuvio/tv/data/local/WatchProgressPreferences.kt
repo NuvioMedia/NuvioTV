@@ -796,7 +796,9 @@ class WatchProgressPreferences @Inject constructor(
             backdrop = existing.backdrop ?: remote.backdrop,
             logo = existing.logo ?: remote.logo,
             episodeTitle = existing.episodeTitle ?: remote.episodeTitle,
-            addonBaseUrl = remote.addonBaseUrl ?: existing.addonBaseUrl
+            addonBaseUrl = remote.addonBaseUrl ?: existing.addonBaseUrl,
+            completionThresholdOverride = remote.completionThresholdOverride
+                ?: existing.completionThresholdOverride.takeIf { existing.duration == remote.duration }
         )
     }
 
@@ -858,7 +860,8 @@ class WatchProgressPreferences @Inject constructor(
             traktPlaybackId = obj.getLong("traktPlaybackId", "trakt_playback_id"),
             traktMovieId = obj.getInt("traktMovieId", "trakt_movie_id"),
             traktShowId = obj.getInt("traktShowId", "trakt_show_id"),
-            traktEpisodeId = obj.getInt("traktEpisodeId", "trakt_episode_id")
+            traktEpisodeId = obj.getInt("traktEpisodeId", "trakt_episode_id"),
+            completionThresholdOverride = obj.getFloat("completionThresholdOverride", "completion_threshold_override")
         )
     }
 
