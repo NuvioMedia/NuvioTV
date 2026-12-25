@@ -588,16 +588,41 @@ fun MetaDetailsScreen(
     val trailerSeekOverlayState = remember { TrailerSeekOverlayState() }
     var trailerSeekToken by remember { mutableIntStateOf(0) }
     var trailerSeekDeltaMs by remember { mutableLongStateOf(0L) }
+    // Leaves the fullscreen trailer the same way Back does.
+    val exitFullscreenTrailer = {
+        restorePlayFocusAfterTrailerBackToken += 1
+        isTrailerPaused = false
+        viewModel.onEvent(MetaDetailsEvent.OnTrailerBackPress)
+    }
     var lastUserInteractionDispatchMs by remember { mutableLongStateOf(0L) }
+    // The idle fullscreen wait starts once the trailer behind the page is really playing: its position
+    // moves. A trailer still loading or buffering doesn't count, one carried over from home does at once.
+    val currentIsBackgroundTrailerPlaying by rememberUpdatedState(uiState.isBackgroundTrailerPlaying)
+    val lastBackgroundTrailerPositionMs = remember { mutableLongStateOf(-1L) }
+    val backgroundTrailerPlaybackReported = remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isBackgroundTrailerPlaying, uiState.trailerUrl) {
+        lastBackgroundTrailerPositionMs.longValue = -1L
+        backgroundTrailerPlaybackReported.value = false
+    }
     val onTrailerProgressChanged = remember(trailerSeekOverlayState) {
         { position: Long, duration: Long ->
             trailerSeekOverlayState.positionMs = position
             trailerSeekOverlayState.durationMs = duration
+            if (currentIsBackgroundTrailerPlaying && !backgroundTrailerPlaybackReported.value) {
+                val last = lastBackgroundTrailerPositionMs.longValue
+                if (last >= 0L && position > last) {
+                    backgroundTrailerPlaybackReported.value = true
+                    viewModel.onEvent(MetaDetailsEvent.OnBackgroundTrailerPlaying)
+                }
+                lastBackgroundTrailerPositionMs.longValue = position
+            }
         }
     }
 
+    // The fullscreen trailer hides the page's buttons, so the key surface takes focus in both
+    // the auto preview and the Trailer button mode; without it the remote has nowhere to go.
     LaunchedEffect(uiState.isTrailerPlaying, uiState.showTrailerControls) {
-        if (uiState.isTrailerPlaying && uiState.showTrailerControls) {
+        if (uiState.isTrailerPlaying) {
             trailerControllerFocusRequester.requestFocusAfterFrames()
         }
     }
@@ -688,11 +713,19 @@ fun MetaDetailsScreen(
                                 true
                             }
                             KeyEvent.KEYCODE_DPAD_UP -> {
-                                trailerSeekOverlayVisible = true
+                                // Up shows the seek bar, or hides it when it's already showing.
+                                if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                                    trailerSeekOverlayVisible = !trailerSeekOverlayVisible
+                                }
                                 true
                             }
                             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                trailerSeekOverlayVisible = false
+                                // Down hides the seek bar first; with it hidden, Down leaves the trailer.
+                                if (trailerSeekOverlayVisible) {
+                                    trailerSeekOverlayVisible = false
+                                } else if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                                    exitFullscreenTrailer()
+                                }
                                 true
                             }
                             KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -723,9 +756,47 @@ fun MetaDetailsScreen(
                             }
                             else -> false
                         }
+                        // Handled here: the auto preview keys below must not run as well.
+                        val controlKey = keyEvent.nativeKeyEvent.keyCode
+                        return@onPreviewKeyEvent controlKey != KeyEvent.KEYCODE_BACK &&
+                            controlKey != KeyEvent.KEYCODE_ESCAPE
                     }
-                    // During auto trailer preview, consume all keys except back/ESC so content doesn't scroll.
+                    // During the auto trailer preview, seek, pause and Up hand the remote to the trailer
+                    // (as the Trailer button does) and act at once; Down leaves the trailer.
                     val keyCode = keyEvent.nativeKeyEvent.keyCode
+                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                        val repeatCount = keyEvent.nativeKeyEvent.repeatCount
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT,
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                val step = when {
+                                    repeatCount >= 12 -> 12_000L
+                                    repeatCount >= 6 -> 8_000L
+                                    repeatCount >= 2 -> 5_000L
+                                    else -> 3_000L
+                                }
+                                trailerSeekDeltaMs = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -step else step
+                                trailerSeekToken += 1
+                                trailerSeekOverlayVisible = true
+                                viewModel.onEvent(MetaDetailsEvent.OnTrailerTakeControls)
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER,
+                            KeyEvent.KEYCODE_ENTER,
+                            KeyEvent.KEYCODE_NUMPAD_ENTER -> if (repeatCount == 0) {
+                                // The seek token reaches the player once controls are on: no move.
+                                trailerSeekDeltaMs = 0L
+                                isTrailerPaused = !isTrailerPaused
+                                trailerSeekOverlayVisible = true
+                                viewModel.onEvent(MetaDetailsEvent.OnTrailerTakeControls)
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP -> if (repeatCount == 0) {
+                                trailerSeekDeltaMs = 0L
+                                trailerSeekOverlayVisible = true
+                                viewModel.onEvent(MetaDetailsEvent.OnTrailerTakeControls)
+                            }
+                            KeyEvent.KEYCODE_DPAD_DOWN -> if (repeatCount == 0) exitFullscreenTrailer()
+                        }
+                    }
                     return@onPreviewKeyEvent keyCode != KeyEvent.KEYCODE_BACK &&
                             keyCode != KeyEvent.KEYCODE_ESCAPE
                 }
@@ -1167,6 +1238,7 @@ fun MetaDetailsScreen(
                     isTrailerPaused = isTrailerPaused,
                     showTrailerControls = uiState.showTrailerControls,
                     hideLogoDuringTrailer = uiState.hideLogoDuringTrailer,
+                    trailerSeekBarVisible = uiState.showTrailerControls && trailerSeekOverlayVisible,
                     trailerButtonEnabled = uiState.trailerButtonEnabled,
                     isSharedTrailerOverlayVisible = uiState.isSharedTrailerOverlayVisible,
                     isSharedTrailerLoading = uiState.isSharedTrailerLoading,
@@ -1209,11 +1281,17 @@ fun MetaDetailsScreen(
                                     true
                                 }
                                 KeyEvent.KEYCODE_DPAD_UP -> {
-                                    trailerSeekOverlayVisible = true
+                                    if (repeatCount == 0) {
+                                        trailerSeekOverlayVisible = !trailerSeekOverlayVisible
+                                    }
                                     true
                                 }
                                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    trailerSeekOverlayVisible = false
+                                    if (trailerSeekOverlayVisible) {
+                                        trailerSeekOverlayVisible = false
+                                    } else if (repeatCount == 0) {
+                                        exitFullscreenTrailer()
+                                    }
                                     true
                                 }
                                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1328,7 +1406,7 @@ fun MetaDetailsScreen(
             }
         }
 
-        if (uiState.isTrailerPlaying && uiState.showTrailerControls) {
+        if (uiState.isTrailerPlaying) {
             // This surface exists only to capture remote keys (back/play/pause/seek) while the
             // trailer is playing, so it has no visible label of its own to announce.
             val trailerControlsDescription = stringResource(R.string.cd_trailer_controls)
@@ -1348,8 +1426,16 @@ fun MetaDetailsScreen(
         )
     }
 
-    LaunchedEffect(trailerSeekOverlayVisible, uiState.isTrailerPlaying, uiState.showTrailerControls, trailerSeekToken) {
-        if (trailerSeekOverlayVisible && uiState.isTrailerPlaying && uiState.showTrailerControls) {
+    // Like the player's controls, the seek bar only hides by itself while the trailer plays: paused, it
+    // stays up so a still picture doesn't look frozen. Up and Down still hide it.
+    LaunchedEffect(
+        trailerSeekOverlayVisible,
+        uiState.isTrailerPlaying,
+        uiState.showTrailerControls,
+        trailerSeekToken,
+        isTrailerPaused
+    ) {
+        if (trailerSeekOverlayVisible && uiState.isTrailerPlaying && uiState.showTrailerControls && !isTrailerPaused) {
             delay(3000)
             trailerSeekOverlayVisible = false
         }
@@ -1458,6 +1544,7 @@ private fun MetaDetailsContent(
     isTrailerPaused: Boolean = false,
     showTrailerControls: Boolean,
     hideLogoDuringTrailer: Boolean,
+    trailerSeekBarVisible: Boolean,
     trailerButtonEnabled: Boolean,
     isSharedTrailerOverlayVisible: Boolean,
     isSharedTrailerLoading: Boolean,
@@ -2848,6 +2935,7 @@ private fun MetaDetailsContent(
                         shuffleActionPending = stoppingShuffle,
                         randomEpisodeFocusRequester = randomEpisodeFocusRequester,
                         hideLogoDuringTrailer = hideLogoDuringTrailer,
+                        trailerSeekBarVisible = trailerSeekBarVisible,
                         isTrailerPlaying = isTrailerPlaying,
                         playButtonFocusRequester = heroPlayButtonFocusRequester,
                         onHeroActionFocused = {

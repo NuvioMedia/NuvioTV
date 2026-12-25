@@ -92,6 +92,9 @@ import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
 
+/** How long a background trailer plays with Play focused and no input before it moves to fullscreen. */
+private const val BACKGROUND_TRAILER_FULLSCREEN_DELAY_MS = 7_000L
+
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
  * detail page as a background trailer instead of stopping it.
@@ -172,6 +175,10 @@ class MetaDetailsViewModel @Inject constructor(
 
     private var idleTimerJob: Job? = null
     private var listPickerLoadJob: Job? = null
+    private var backgroundTrailerFullscreenJob: Job? = null
+    private var backgroundTrailerFullscreenUsed = false
+    /** Whether the trailer behind the page has started playing (not just loading) since it was requested. */
+    private var backgroundTrailerPlaybackStarted = false
     private var trailerFetchJob: Job? = null
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
@@ -366,6 +373,7 @@ class MetaDetailsViewModel @Inject constructor(
         hideLogo: Boolean,
         isBackgroundPlaying: Boolean = false
     ) {
+        if (!isPlaying && !isBackgroundPlaying) backgroundTrailerPlaybackStarted = false
         _uiState.update { state ->
             if (state.isTrailerPlaying == isPlaying &&
                 state.isBackgroundTrailerPlaying == isBackgroundPlaying &&
@@ -455,6 +463,11 @@ class MetaDetailsViewModel @Inject constructor(
             MetaDetailsEvent.OnTrailerButtonClick -> handleTrailerButtonClick()
             MetaDetailsEvent.OnTrailerEnded -> handleTrailerEnded()
             MetaDetailsEvent.OnTrailerBackPress -> handleTrailerBackPress()
+            MetaDetailsEvent.OnTrailerTakeControls -> handleTrailerTakeControls()
+            MetaDetailsEvent.OnBackgroundTrailerPlaying -> {
+                backgroundTrailerPlaybackStarted = true
+                startBackgroundTrailerFullscreenTimer()
+            }
             is MetaDetailsEvent.OnSharedTrailerSelected -> handleSharedTrailerSelected(event.trailer)
             MetaDetailsEvent.OnDismissSharedTrailer -> dismissSharedTrailerOverlay()
             MetaDetailsEvent.OnRetrySharedTrailer -> retrySharedTrailer()
@@ -3404,13 +3417,40 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * A trailer playing behind the page (started here or carried over from the home screen) goes to the
+     * fullscreen preview, as with fullscreen autoplay, once the Play button has sat focused with no input for
+     * [BACKGROUND_TRAILER_FULLSCREEN_DELAY_MS], counted from when the trailer is really playing, not loading.
+     * Kept apart from the Trailer Delay setting, which is when the trailer starts. Only once per visit: after
+     * Back the user chose the page, so the trailer stays behind it.
+     */
+    private fun startBackgroundTrailerFullscreenTimer() {
+        backgroundTrailerFullscreenJob?.cancel()
+        if (backgroundTrailerFullscreenUsed || !backgroundTrailerPlaybackStarted || !isPlayButtonFocused) return
+        val state = _uiState.value
+        if (!state.isBackgroundTrailerPlaying || state.isTrailerPlaying) return
+        backgroundTrailerFullscreenJob = viewModelScope.launch {
+            delay(BACKGROUND_TRAILER_FULLSCREEN_DELAY_MS)
+            val current = _uiState.value
+            if (!isPlayButtonFocused || !current.isBackgroundTrailerPlaying || current.isTrailerPlaying) return@launch
+            backgroundTrailerFullscreenUsed = true
+            setTrailerPlaybackState(
+                isPlaying = true,
+                showControls = false,
+                hideLogo = false
+            )
+        }
+    }
+
     private fun handlePlayButtonFocused() {
         if (isPlayButtonFocused) return
         isPlayButtonFocused = true
         startIdleTimer()
+        startBackgroundTrailerFullscreenTimer()
     }
 
     private fun handleUserInteraction() {
+        backgroundTrailerFullscreenJob?.cancel()
         val state = _uiState.value
         val shouldStopAutoTrailer = state.isTrailerPlaying && !state.showTrailerControls
         val hasActiveIdleTimer = idleTimerJob?.isActive == true
@@ -3455,6 +3495,22 @@ class MetaDetailsViewModel @Inject constructor(
             isPlaying = true,
             showControls = true,
             hideLogo = true
+        )
+    }
+
+    /**
+     * A seek or pause key during the fullscreen trailer preview hands the remote to the trailer, as the
+     * Trailer button does. The logo stays, so the page can show it again whenever the seek bar hides.
+     */
+    private fun handleTrailerTakeControls() {
+        val state = _uiState.value
+        if (!state.isTrailerPlaying || state.showTrailerControls) return
+        idleTimerJob?.cancel()
+        backgroundTrailerFullscreenJob?.cancel()
+        setTrailerPlaybackState(
+            isPlaying = true,
+            showControls = true,
+            hideLogo = false
         )
     }
 
