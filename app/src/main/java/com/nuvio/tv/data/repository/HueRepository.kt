@@ -9,16 +9,22 @@ import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueScene
 import com.nuvio.tv.domain.model.HueSettings
 import java.time.Clock
-import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -42,7 +48,9 @@ class HueRepository internal constructor(
     private val dataStore: HueSettingsDataStore,
     private val nowNanos: () -> Long,
     private val pairingWindowMs: Long,
-    private val clock: Clock = Clock.systemDefaultZone()
+    private val clock: Clock = Clock.systemUTC(),
+    private val zoneIdProvider: () -> ZoneId = { clock.zone },
+    private val refreshDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     @Inject
     constructor(
@@ -53,15 +61,19 @@ class HueRepository internal constructor(
         dataStore = dataStore,
         nowNanos = System::nanoTime,
         pairingWindowMs = PAIRING_WINDOW_MS,
-        clock = Clock.systemDefaultZone()
+        clock = Clock.systemUTC(),
+        zoneIdProvider = { ZoneId.systemDefault() }
     )
 
     private val refreshMutex = Mutex()
     private val bridgeGeneration = AtomicLong(0L)
+    private val refreshScope = CoroutineScope(SupervisorJob() + refreshDispatcher)
     private val sunsetMutex = Mutex()
     private val sunsetLock = Any()
     private var sunsetGeneration = 0L
     private var sunsetFetchedEpochDay: Long? = null
+    private var sunsetFailureCount = 0
+    private var sunsetRetryAtMs = 0L
     private val sunsetByEpochDay = mutableMapOf<Long, Int>()
 
     private val _scenes = MutableStateFlow<List<HueScene>>(emptyList())
@@ -77,6 +89,15 @@ class HueRepository internal constructor(
      */
     fun sunsetMinutesForDay(epochDay: Long): Int? =
         synchronized(sunsetLock) { sunsetByEpochDay[epochDay] }
+
+    /** Most recent cached sunset on or before [epochDay], used while a fresh lookup is failing. */
+    fun latestSunsetMinutes(epochDay: Long): Int? =
+        synchronized(sunsetLock) {
+            sunsetByEpochDay
+                .filterKeys { it <= epochDay }
+                .maxByOrNull { it.key }
+                ?.value
+        }
 
     suspend fun discoverBridges(): List<HueDiscoveredBridge> = api.discoverBridges()
 
@@ -96,6 +117,7 @@ class HueRepository internal constructor(
         val baseUrl = bridgeBaseUrl(address)
         val deadlineNanos = nowNanos() + pairingWindowMs * NANOS_PER_MILLISECOND
         var lastReportedSeconds = -1
+        var consecutiveTransientFailures = 0
         try {
             while (true) {
                 val remainingMs = (deadlineNanos - nowNanos()) / NANOS_PER_MILLISECOND
@@ -107,7 +129,22 @@ class HueRepository internal constructor(
                     onWaitingSeconds(remainingSeconds)
                     lastReportedSeconds = remainingSeconds
                 }
-                val attempt = withTimeoutOrNull(remainingMs) { api.pair(baseUrl) }
+                val attempt = try {
+                    withTimeoutOrNull(remainingMs) { api.pair(baseUrl) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!e.isTransientPairingError() ||
+                        ++consecutiveTransientFailures >= MAX_CONSECUTIVE_PAIRING_FAILURES
+                    ) {
+                        return Result.failure(e)
+                    }
+                    val leftMs = (deadlineNanos - nowNanos()) / NANOS_PER_MILLISECOND
+                    if (leftMs <= 0L) break
+                    delay(minOf(PAIRING_RETRY_DELAY_MS, leftMs))
+                    continue
+                }
+                if (attempt != null) consecutiveTransientFailures = 0
                 when (attempt) {
                     null, HuePairAttempt.LinkButtonNotPressed -> {
                         val leftMs = (deadlineNanos - nowNanos()) / NANOS_PER_MILLISECOND
@@ -137,7 +174,16 @@ class HueRepository internal constructor(
     suspend fun refreshScenes() {
         refreshMutex.withLock {
             val generation = bridgeGeneration.get()
-            val settings = dataStore.settings.first()
+            val settings = try {
+                dataStore.settings.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (bridgeGeneration.get() == generation) {
+                    _status.value = HueBridgeStatus.UNREACHABLE
+                }
+                return
+            }
             if (!settings.isPaired) {
                 _scenes.value = emptyList()
                 _status.value = HueBridgeStatus.UNPAIRED
@@ -157,7 +203,7 @@ class HueRepository internal constructor(
                 throw e
             } catch (e: HueApiException) {
                 if (bridgeGeneration.get() != generation) return
-                _status.value = if (e.statusCode == HTTP_UNAUTHORIZED) {
+                _status.value = if (e.statusCode.isUnauthorizedHueStatus()) {
                     HueBridgeStatus.UNAUTHORIZED
                 } else {
                     HueBridgeStatus.UNREACHABLE
@@ -172,15 +218,17 @@ class HueRepository internal constructor(
     /**
      * Fetches the bridge's sunset time once per local day. Called only when a sunset-based
      * schedule is running; concurrent callers are serialized and an unpair/refresh in flight wins
-     * over a stale lookup. A null result (no geolocation) or a failed lookup clears today's entry,
-     * leaving the coordinator's 19:00 fallback in place until the next refresh or day.
+     * over a stale lookup. A successful lookup without geolocation clears today's entry, leaving
+     * the fallback in place until the next refresh or day. Network failures are not cached as a
+     * result: the previous days stay available and the lookup retries after an exponential backoff.
      */
     suspend fun ensureSunsetTime() {
         sunsetMutex.withLock {
-            val today = LocalDate.now(clock).toEpochDay()
+            val today = currentEpochDay()
             var generation = 0L
             synchronized(sunsetLock) {
                 if (sunsetFetchedEpochDay == today) return
+                if (clock.millis() < sunsetRetryAtMs) return
                 generation = sunsetGeneration
             }
             val settings = try {
@@ -191,36 +239,48 @@ class HueRepository internal constructor(
                 return
             }
             if (!settings.isPaired) return
-            val fetched = try {
-                api.fetchSunsetMinutes(
-                    baseUrl = bridgeBaseUrl(settings.bridgeIp),
-                    appKey = settings.appKey
+            val result = try {
+                Result.success(
+                    api.fetchSunsetMinutes(
+                        baseUrl = bridgeBaseUrl(settings.bridgeIp),
+                        appKey = settings.appKey
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                null
+                Result.failure(e)
             }
             synchronized(sunsetLock) {
                 if (sunsetGeneration != generation) return
-                if (fetched != null) {
-                    sunsetByEpochDay[today] = fetched
+                if (result.isSuccess) {
+                    val fetched = result.getOrNull()
+                    if (fetched != null) {
+                        sunsetByEpochDay[today] = fetched
+                    } else {
+                        sunsetByEpochDay.remove(today)
+                    }
+                    sunsetFetchedEpochDay = today
+                    sunsetFailureCount = 0
+                    sunsetRetryAtMs = 0L
+                    val oldestKeptDay = today - SUNSET_HISTORY_DAYS
+                    sunsetByEpochDay.keys.removeAll { it < oldestKeptDay }
                 } else {
-                    sunsetByEpochDay.remove(today)
+                    sunsetFailureCount = (sunsetFailureCount + 1).coerceAtMost(MAX_SUNSET_BACKOFF_STEPS)
+                    sunsetRetryAtMs = clock.millis() + sunsetRetryDelayMs(sunsetFailureCount)
                 }
-                sunsetFetchedEpochDay = today
-                val oldestKeptDay = today - SUNSET_HISTORY_DAYS
-                sunsetByEpochDay.keys.removeAll { it < oldestKeptDay }
             }
         }
     }
 
     /** Re-fetches today's sunset on the next call while keeping previous days for after-midnight windows. */
     private fun invalidateSunsetForToday() {
-        val today = LocalDate.now(clock).toEpochDay()
+        val today = currentEpochDay()
         synchronized(sunsetLock) {
             sunsetGeneration++
             sunsetFetchedEpochDay = null
+            sunsetFailureCount = 0
+            sunsetRetryAtMs = 0L
             sunsetByEpochDay.remove(today)
         }
     }
@@ -229,8 +289,18 @@ class HueRepository internal constructor(
         synchronized(sunsetLock) {
             sunsetGeneration++
             sunsetFetchedEpochDay = null
+            sunsetFailureCount = 0
+            sunsetRetryAtMs = 0L
             sunsetByEpochDay.clear()
         }
+    }
+
+    private fun currentEpochDay(): Long =
+        Instant.ofEpochMilli(clock.millis()).atZone(zoneIdProvider()).toLocalDate().toEpochDay()
+
+    private fun sunsetRetryDelayMs(failureCount: Int): Long {
+        val shift = (failureCount - 1).coerceIn(0, MAX_SUNSET_BACKOFF_STEPS - 1)
+        return (SUNSET_RETRY_BASE_DELAY_MS shl shift).coerceAtMost(SUNSET_RETRY_MAX_DELAY_MS)
     }
 
     suspend fun recallScene(
@@ -254,15 +324,28 @@ class HueRepository internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: HueApiException) {
-            when (e.statusCode) {
-                HTTP_UNAUTHORIZED -> _status.value = HueBridgeStatus.UNAUTHORIZED
-                // The scene was deleted in the Hue app. Refresh the picker list so later recalls
-                // skip the stale id and the settings screen can mark it unavailable.
-                HTTP_NOT_FOUND -> refreshScenes()
+            when {
+                e.statusCode.isUnauthorizedHueStatus() ->
+                    _status.value = HueBridgeStatus.UNAUTHORIZED
+                // The scene was deleted in the Hue app. Refresh the picker list in the background
+                // so a slow bridge does not delay the next recall (for example Stop).
+                e.statusCode == HTTP_NOT_FOUND -> launchSceneRefresh()
             }
             Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun launchSceneRefresh() {
+        refreshScope.launch {
+            try {
+                refreshScenes()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // refreshScenes records its own failure state; a stale scene list stays usable.
+            }
         }
     }
 
@@ -276,17 +359,30 @@ class HueRepository internal constructor(
     private companion object {
         const val PAIRING_WINDOW_MS = 60_000L
         const val PAIRING_RETRY_DELAY_MS = 1_000L
+        const val MAX_CONSECUTIVE_PAIRING_FAILURES = 3
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val MILLIS_PER_SECOND = 1_000L
         const val SUNSET_HISTORY_DAYS = 7L
+        const val SUNSET_RETRY_BASE_DELAY_MS = 15_000L
+        const val SUNSET_RETRY_MAX_DELAY_MS = 300_000L
+        const val MAX_SUNSET_BACKOFF_STEPS = 5
         const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_FORBIDDEN = 403
         const val HTTP_NOT_FOUND = 404
     }
 }
 
+internal fun Int?.isUnauthorizedHueStatus(): Boolean =
+    this == 401 || this == 403
+
+private fun Exception.isTransientPairingError(): Boolean =
+    this is HueApiException &&
+        (statusCode == null || statusCode == 429 || statusCode >= 500)
+
 /**
  * Accepts a bare IP/hostname, with an optional port, and normalizes accidental scheme/path input.
- * The bridge API itself is always reached over HTTPS.
+ * The bridge API itself is always reached over HTTPS, so an HTTP URL's implicit port 80 means the
+ * default HTTPS port 443, while an explicit port is preserved. IPv6 literals stay bracketed.
  */
 internal fun normalizeHueBridgeAddress(raw: String): String? {
     val trimmed = raw.trim()
@@ -300,8 +396,13 @@ internal fun normalizeHueBridgeAddress(raw: String): String? {
         "https://$trimmed"
     }
     val url = candidate.toHttpUrlOrNull() ?: return null
-    if (url.host.isBlank()) return null
-    return if (url.port == HTTPS_PORT) url.host else "${url.host}:${url.port}"
+    val host = url.host
+    if (host.isBlank()) return null
+    val bracketedHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+    val schemeDefaultPort = if (url.scheme.equals("https", ignoreCase = true)) 443 else 80
+    val usesImplicitOrDefaultHttpsPort =
+        url.port == schemeDefaultPort || url.port == HTTPS_PORT
+    return if (usesImplicitOrDefaultHttpsPort) bracketedHost else "$bracketedHost:${url.port}"
 }
 
 internal fun bridgeBaseUrl(address: String): String = "https://${address.trim()}"

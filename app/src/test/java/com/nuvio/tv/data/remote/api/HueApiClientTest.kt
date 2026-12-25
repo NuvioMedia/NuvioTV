@@ -221,6 +221,31 @@ class HueApiClientTest {
         assertEquals(listOf("schema validation"), bodyError.errors)
     }
 
+    @Test
+    fun `recall scene retries 429 and 503 busy responses`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(429)
+                .addHeader("Retry-After", "0")
+                .setBody("""{"errors":[{"description":"busy"}]}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(503)
+                .setBody("""{"errors":[{"description":"unavailable"}]}""")
+        )
+        server.enqueue(jsonResponse("""{"errors":[],"data":[{"rid":"scene-1","rtype":"scene"}]}"""))
+
+        client().recallScene(
+            baseUrl = baseUrl(),
+            appKey = "app-key",
+            sceneId = "scene-1",
+            durationMs = 1000
+        )
+
+        assertEquals(3, server.requestCount)
+    }
+
     private fun client(): HueApiClient {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         return HueApiClient(

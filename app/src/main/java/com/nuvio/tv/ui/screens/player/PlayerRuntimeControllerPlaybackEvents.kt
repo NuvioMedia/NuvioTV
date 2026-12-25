@@ -421,7 +421,9 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                 }
                             }
                         }
-                    if (shouldNotifyHueFirstFrame(firstFrameJustReady, isInBackground)) {
+                    if (shouldNotifyHueFirstFrame(firstFrameJustReady, isInBackground) &&
+                        !isShortPlaceholderStream()
+                    ) {
                         huePlaybackCoordinator.onPlayerFirstFrame(
                             context = currentHuePlaybackContext()
                         )
@@ -920,9 +922,33 @@ internal fun PlayerRuntimeController.getEffectiveDuration(position: Long): Long 
     return effectiveDuration
 }
 
-private fun PlayerRuntimeController.isShortPlaceholderStream(): Boolean {
+internal fun PlayerRuntimeController.isShortPlaceholderStream(): Boolean {
+    val liveContent = _uiState.value.isLive ||
+        _playbackTimeline.value.isLive ||
+        LivePlaybackUiPolicy.isLiveContentType(contentType)
+    if (liveContent) return false
+    if (isUsingMpvEngine()) {
+        val mpv = mpvView
+        if (mpv != null && runCatching { mpv.isLiveStreamNow() }.getOrDefault(false)) return false
+    } else {
+        if (_exoPlayer?.isCurrentMediaItemLive == true) return false
+    }
     val position = currentPlaybackPositionMs() ?: return false
     return isShortPlaceholderDuration(getEffectiveDuration(position))
+}
+
+/**
+ * A manual pause while still buffering before the first frame sends no tracking Pause event, but
+ * the Hue pending Start must still be cleared so the next play is not swallowed as a duplicate.
+ */
+internal fun PlayerRuntimeController.cancelPendingHueStartBeforeFirstFrame() {
+    if (hasRenderedFirstFrame) return
+    val target = activeAddonPlayerEventTarget ?: return
+    huePlaybackCoordinator.onPlayerPause(
+        huePlaybackKey(target.type, target.videoId),
+        currentHuePlaybackContext()
+    )
+    lastAddonPlayerAction = null
 }
 
 /**
@@ -1139,20 +1165,26 @@ internal fun PlayerRuntimeController.buildScrobbleItem(): TrackingMediaReference
 
 internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     action: AddonPlayerAction,
-    resend: Boolean = false
+    resend: Boolean = false,
+    notifyHue: Boolean = true
 ) {
-    if (isShortPlaceholderStream()) return
     val positionMs = currentPlaybackPositionMs() ?: 0L
     val durationMs = currentPlaybackDurationMs().takeIf { it > 0 } ?: lastKnownDuration
     val active = activeAddonPlayerEventTarget
     if (action == AddonPlayerAction.STOP) {
-        if (active == null) return
+        if (active == null) {
+            if (notifyHue) huePlaybackCoordinator.onPlayerStop()
+            return
+        }
         activeAddonPlayerEventTarget = null
         lastAddonPlayerAction = null
         addonEventDispatcher.player(active, AddonPlayerAction.STOP, positionMs, durationMs)
-        huePlaybackCoordinator.onPlayerStop(huePlaybackKey(active.type, active.videoId))
+        if (notifyHue) {
+            huePlaybackCoordinator.onPlayerStop(huePlaybackKey(active.type, active.videoId))
+        }
         return
     }
+    if (isShortPlaceholderStream()) return
     val type = contentType ?: return
     val videoId = currentVideoId?.takeIf { it.isNotBlank() } ?: contentId ?: return
     val target = AddonPlayerEventTarget(type = type, videoId = videoId)
@@ -1463,8 +1495,10 @@ internal fun PlayerRuntimeController.emitCompletionScrobbleStop(progressPercent:
     emitScrobbleStop(progressPercent = progressPercent)
 }
 
-internal fun PlayerRuntimeController.emitStopScrobbleForCurrentProgress() {
-    emitAddonPlayerEvent(AddonPlayerAction.STOP)
+internal fun PlayerRuntimeController.emitStopScrobbleForCurrentProgress(
+    notifyHueStop: Boolean = true
+) {
+    emitAddonPlayerEvent(AddonPlayerAction.STOP, notifyHue = notifyHueStop)
     val progressPercent = currentPlaybackProgressPercent()
     if (!shouldSendStopScrobble(
             hasActiveScrobble = hasRequestedScrobbleStartForCurrentItem,
@@ -1526,9 +1560,11 @@ internal fun PlayerRuntimeController.emitSeekScrobbleRestart(progressPercent: Fl
     }
 }
 
-internal fun PlayerRuntimeController.flushPlaybackSnapshotForSwitchOrExit() {
+internal fun PlayerRuntimeController.flushPlaybackSnapshotForSwitchOrExit(
+    notifyHueStop: Boolean = true
+) {
     logScrobbleDiagnostic("flush_switch_or_exit")
-    emitStopScrobbleForCurrentProgress()
+    emitStopScrobbleForCurrentProgress(notifyHueStop = notifyHueStop)
     saveWatchProgress()
 }
 
@@ -1757,6 +1793,7 @@ fun PlayerRuntimeController.onEvent(
                 if (canPause) {
                     userPausedManually = true
                     player.pause()
+                    cancelPendingHueStartBeforeFirstFrame()
                     if (bufferingWithPlayIntent && hasRenderedFirstFrame) {
                         emitPauseScrobbleForCurrentProgress()
                         saveWatchProgress()
@@ -2260,7 +2297,7 @@ fun PlayerRuntimeController.onEvent(
                 )
             }
             if (isTorrentStream && currentInfoHash != null) {
-                releasePlayer()
+                releasePlayer(flushPlaybackState = true, notifyHueStop = false)
                 stopTorrentStream()
                 launchTorrentSourceStream(
                     stream = com.nuvio.tv.domain.model.Stream(
@@ -2280,7 +2317,7 @@ fun PlayerRuntimeController.onEvent(
                     loadSavedProgress = true
                 )
             } else {
-                releasePlayer()
+                releasePlayer(flushPlaybackState = true, notifyHueStop = false)
                 reinitializeCurrentStream()
             }
         }

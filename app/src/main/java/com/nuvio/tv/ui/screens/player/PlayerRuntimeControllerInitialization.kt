@@ -1508,6 +1508,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                             tryShowParentalGuide()
                             emitScrobbleStart()
                         } else {
+                            if (!hasRenderedFirstFrame && userPausedManually) {
+                                cancelPendingHueStartBeforeFirstFrame()
+                            }
                             if (userPausedManually) schedulePauseOverlay() else cancelPauseOverlay()
                             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
                                 stopProgressUpdates()
@@ -1555,9 +1558,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                             if (!startPaused && !userPausedManually) {
                                 playWhenReady = true
                                 play()
-                                huePlaybackCoordinator.onPlayerFirstFrame(
-                                    context = currentHuePlaybackContext()
-                                )
+                                if (!isShortPlaceholderStream()) {
+                                    huePlaybackCoordinator.onPlayerFirstFrame(
+                                        context = currentHuePlaybackContext()
+                                    )
+                                }
                             }
                             _uiState.update {
                                 it.copy(

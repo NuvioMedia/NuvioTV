@@ -995,7 +995,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
     nextEpisodeAutoPlayJob = null
 
     val resumePositionMs = currentPlaybackPositionMs()?.coerceAtLeast(0L) ?: 0L
-    flushPlaybackSnapshotForSwitchOrExit()
+    flushPlaybackSnapshotForSwitchOrExit(notifyHueStop = false)
 
     val newHeaders = PlayerMediaSourceFactory.sanitizeHeaders(
         stream.behaviorHints?.proxyHeaders?.request
@@ -1161,7 +1161,7 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     stopTorrentStream()
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
-    flushPlaybackSnapshotForSwitchOrExit()
+    flushPlaybackSnapshotForSwitchOrExit(notifyHueStop = false)
     resetLoadingOverlayForNewStream()
     releasePlayer(flushPlaybackState = false)
     hasRetriedCurrentStreamAfter416 = false
@@ -1729,7 +1729,10 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     stillWatchingPromptJob?.cancel()
     stillWatchingPromptJob = null
 
-    flushPlaybackSnapshotForSwitchOrExit()
+    val targetVideo = forcedTargetVideo
+        ?: _uiState.value.episodes.firstOrNull { it.id == _uiState.value.episodeStreamsForVideoId }
+    val targetVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
+    flushPlaybackSnapshotForSwitchOrExit(notifyHueStop = targetVideoId != currentVideoId)
 
     // Pause current playback immediately so the old stream doesn't continue
     // playing audio/video in the background while the new episode is being prepared.
@@ -1739,8 +1742,6 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     val newHeaders = PlayerMediaSourceFactory.sanitizeHeaders(
         stream.behaviorHints?.proxyHeaders?.request
     )
-    val targetVideo = forcedTargetVideo
-        ?: _uiState.value.episodes.firstOrNull { it.id == _uiState.value.episodeStreamsForVideoId }
 
     currentStreamBingeGroup = stream.behaviorHints?.bingeGroup
     currentVideoHash = stream.behaviorHints?.videoHash
@@ -1758,7 +1759,6 @@ internal fun PlayerRuntimeController.switchToEpisodeStream(
     val playbackUrl = currentStreamUrl
     val playbackHeaders = currentHeaders
     restartSourceFallback(playbackUrl, autoSelection)
-    val targetVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
     // Do not persist an episode switch under the outgoing episode's reuse key.
     if (targetVideoId == currentVideoId) {
         persistSelectedStreamForReuse(stream = stream, url = playbackUrl, headers = playbackHeaders)
@@ -1878,10 +1878,10 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     stillWatchingPromptJob?.cancel()
     stillWatchingPromptJob = null
     streamRepository.setLocalPluginSearchPaused(true)
-    flushPlaybackSnapshotForSwitchOrExit()
-
     val targetVideo = forcedTargetVideo
         ?: _uiState.value.episodes.firstOrNull { it.id == _uiState.value.episodeStreamsForVideoId }
+    val targetVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
+    flushPlaybackSnapshotForSwitchOrExit(notifyHueStop = targetVideoId != currentVideoId)
 
     resetLoadingOverlayForNewStream()
     releasePlayer(flushPlaybackState = false)
@@ -1898,7 +1898,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     hasRetriedCurrentStreamAfterUnexpectedNpe = false
     hasRetriedCurrentStreamAfterMediaPeriodHolderCrash = false
 
-    currentVideoId = targetVideo?.id ?: _uiState.value.episodeStreamsForVideoId ?: currentVideoId
+    currentVideoId = targetVideoId
     currentSeason = targetVideo?.season ?: _uiState.value.episodeStreamsSeason ?: currentSeason
     currentEpisode = targetVideo?.episode ?: _uiState.value.episodeStreamsEpisode ?: currentEpisode
     currentEpisodeTitle = targetVideo?.title ?: _uiState.value.episodeStreamsTitle ?: currentEpisodeTitle

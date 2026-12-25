@@ -25,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -282,6 +283,122 @@ class HueRepositoryBehaviorTest {
         assertNull(repository.sunsetMinutesForDay(today))
     }
 
+    @Test
+    fun `a pairing network error is retried within the same window`() = runTest {
+        val scene = HueScene(id = "scene-1", name = "Movie Night", areaName = "Living Room")
+        var attempts = 0
+        val api = mockk<HueApiClient>()
+        coEvery { api.pair("https://192.168.1.50") } coAnswers {
+            attempts++
+            if (attempts == 1) {
+                throw HueApiException(null, emptyList(), java.io.IOException("connection reset"))
+            }
+            HuePairAttempt.Paired("app-key")
+        }
+        coEvery {
+            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
+        } returns listOf(scene)
+        val store = mockk<HueSettingsDataStore>(relaxed = true)
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = repository(api = api, store = store, windowMs = 60_000L)
+
+        val result = repository.pair("192.168.1.50") {}
+
+        assertTrue(result.isSuccess)
+        assertEquals(2, attempts)
+        coVerify(exactly = 1) { store.saveBridge("192.168.1.50", "app-key") }
+        assertEquals(listOf(scene), repository.scenes.value)
+    }
+
+    @Test
+    fun `a 403 response marks the bridge as needing re-pairing`() = runTest {
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
+        } throws HueApiException(403, listOf("forbidden"))
+        coEvery {
+            api.recallScene(
+                baseUrl = "https://192.168.1.50",
+                appKey = "app-key",
+                sceneId = "scene-1",
+                durationMs = 1_000
+            )
+        } throws HueApiException(403, listOf("forbidden"))
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = repository(api = api, store = store, windowMs = 60_000L)
+
+        repository.refreshScenes()
+        assertEquals(HueBridgeStatus.UNAUTHORIZED, repository.status.value)
+
+        repository.clearBridge()
+        repository.refreshScenes()
+        assertTrue(repository.recallScene("192.168.1.50", "app-key", "scene-1", 1_000).isFailure)
+        assertEquals(HueBridgeStatus.UNAUTHORIZED, repository.status.value)
+    }
+
+    @Test
+    fun `sunset network failures retry with backoff and keep previous days for fallback`() = runTest {
+        val clock = AdjustableClock(Instant.parse("2026-12-24T12:00:00Z"))
+        val firstDay = LocalDate.of(2026, 12, 24).toEpochDay()
+        val secondDay = LocalDate.of(2026, 12, 25).toEpochDay()
+        var calls = 0
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.fetchSunsetMinutes("https://192.168.1.50", "app-key")
+        } coAnswers {
+            calls++
+            when (calls) {
+                1 -> 16 * 60 + 40
+                2 -> throw HueApiException(null, emptyList(), java.io.IOException("timeout"))
+                else -> 16 * 60 + 50
+            }
+        }
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = HueRepository(
+            api = api,
+            dataStore = store,
+            nowNanos = { 0L },
+            pairingWindowMs = 60_000L,
+            clock = clock
+        )
+
+        repository.ensureSunsetTime()
+        assertEquals(16 * 60 + 40, repository.sunsetMinutesForDay(firstDay))
+
+        clock.instantMs = Instant.parse("2026-12-25T16:30:00Z")
+        repository.ensureSunsetTime()
+        assertNull(repository.sunsetMinutesForDay(secondDay))
+        assertEquals(16 * 60 + 40, repository.latestSunsetMinutes(secondDay))
+        coVerify(exactly = 2) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+
+        // Before the backoff expires the failed lookup is not retried on every poll.
+        repository.ensureSunsetTime()
+        coVerify(exactly = 2) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+
+        clock.instantMs = clock.instantMs.plusSeconds(15)
+        repository.ensureSunsetTime()
+        assertEquals(16 * 60 + 50, repository.sunsetMinutesForDay(secondDay))
+        coVerify(exactly = 3) { api.fetchSunsetMinutes("https://192.168.1.50", "app-key") }
+    }
+
+    @Test
+    fun `bridge addresses normalize legacy http ports and IPv6 literals`() {
+        assertEquals("192.168.1.2", normalizeHueBridgeAddress("http://192.168.1.2"))
+        assertEquals("192.168.1.2", normalizeHueBridgeAddress("https://192.168.1.2:443/"))
+        assertEquals("192.168.1.2:8080", normalizeHueBridgeAddress("http://192.168.1.2:8080/path"))
+        assertEquals("192.168.1.2", normalizeHueBridgeAddress("  http://192.168.1.2:80/  "))
+        assertEquals("[fe80::1]", normalizeHueBridgeAddress("https://[fe80::1]/"))
+        assertEquals("[fe80::1]:8080", normalizeHueBridgeAddress("http://[fe80::1]:8080/x"))
+    }
+
     private class AdjustableClock(
         var instantMs: Instant,
         private val zoneId: ZoneId = ZoneOffset.UTC
@@ -299,6 +416,7 @@ class HueRepositoryBehaviorTest {
         api = api,
         dataStore = store,
         nowNanos = { testScheduler.currentTime * 1_000_000L },
-        pairingWindowMs = windowMs
+        pairingWindowMs = windowMs,
+        refreshDispatcher = StandardTestDispatcher(testScheduler)
     )
 }

@@ -9,8 +9,8 @@ import com.nuvio.tv.domain.model.HueScheduleMode
 import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueTrigger
 import java.time.Clock
-import java.time.LocalDate
-import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -22,6 +22,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,14 +46,21 @@ class HuePlaybackCoordinator internal constructor(
     private val repository: HueRepository,
     private val dataStore: HueSettingsDataStore,
     dispatcher: CoroutineDispatcher,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val clock: Clock = Clock.systemUTC(),
+    private val zoneIdProvider: () -> ZoneId = { clock.zone },
     private val schedulePollMs: Long = DEFAULT_SCHEDULE_POLL_MS
 ) {
     @Inject
     constructor(
         repository: HueRepository,
         dataStore: HueSettingsDataStore
-    ) : this(repository, dataStore, Dispatchers.IO)
+    ) : this(
+        repository = repository,
+        dataStore = dataStore,
+        dispatcher = Dispatchers.IO,
+        clock = Clock.systemUTC(),
+        zoneIdProvider = { ZoneId.systemDefault() }
+    )
 
     private data class RecallRequest(
         val trigger: HueTrigger,
@@ -68,7 +76,9 @@ class HuePlaybackCoordinator internal constructor(
     private val events = Channel<RecallRequest>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val playbackPhase = MutableStateFlow(policy.state.phase)
+    private val appForeground = MutableStateFlow(true)
     private var activeContext: HuePlaybackContext? = null
+    private var sessionApplied = false
 
     init {
         scope.launch {
@@ -78,11 +88,21 @@ class HuePlaybackCoordinator internal constructor(
         }
         scope.launch {
             combine(
-                playbackPhase
-                    .map { it != HuePlaybackPhase.IDLE }
-                    .distinctUntilChanged(),
+                combine(
+                    playbackPhase
+                        .map { it != HuePlaybackPhase.IDLE }
+                        .distinctUntilChanged(),
+                    appForeground
+                ) { hasPlayback, isForeground ->
+                    hasPlayback && isForeground
+                }.distinctUntilChanged(),
                 dataStore.settings
                     .map { ScheduleWatchConfig(isPaired = it.isPaired, schedule = it.schedule) }
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Could not observe Hue schedule settings", error)
+                        emit(ScheduleWatchConfig(isPaired = false, schedule = HueScheduleSettings()))
+                    }
                     .distinctUntilChanged()
             ) { hasPlayback, config ->
                 hasPlayback to config
@@ -94,6 +114,15 @@ class HuePlaybackCoordinator internal constructor(
                 monitorSchedule(schedule)
             }
         }
+    }
+
+    /** Stops the opening-window watcher while the player activity is not in the foreground. */
+    fun onAppBackground() {
+        appForeground.value = false
+    }
+
+    fun onAppForeground() {
+        appForeground.value = true
     }
 
     @Synchronized
@@ -172,6 +201,15 @@ class HuePlaybackCoordinator internal constructor(
         events.trySend(RecallRequest(effect.toTrigger(), context ?: HuePlaybackContext(type = "")))
     }
 
+    /**
+     * Sends the opening-window recall under the same lock as playback transitions, so a Stop
+     * published while the watcher polls cannot be overwritten by a stale Start/Pause request.
+     */
+    @Synchronized
+    private fun notifyScheduleWindowOpened() {
+        currentActiveRequest()?.let { events.trySend(it) }
+    }
+
     private suspend fun monitorSchedule(schedule: HueScheduleSettings) {
         var wasActive: Boolean? = null
         while (currentCoroutineContext().isActive) {
@@ -188,7 +226,7 @@ class HuePlaybackCoordinator internal constructor(
                 val previous = wasActive
                 wasActive = active
                 if (active && previous == false && schedule.activateDuringPlayback) {
-                    currentActiveRequest()?.let { events.trySend(it) }
+                    notifyScheduleWindowOpened()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -200,73 +238,91 @@ class HuePlaybackCoordinator internal constructor(
     }
 
     private suspend fun recall(request: RecallRequest) {
-        val settings = try {
-            dataStore.settings.first()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read Hue settings", e)
-            return
-        }
-        if (!settings.isPaired) return
-        if (repository.status.value == HueBridgeStatus.UNAUTHORIZED) return
-        val schedule = settings.schedule
-        if (schedule.mode == HueScheduleMode.SUNSET) {
-            try {
-                repository.ensureSunsetTime()
+        val isStop = request.trigger == HueTrigger.STOP
+        val restoreStopAfterAppliedScene = isStop && sessionApplied
+        try {
+            val settings = try {
+                dataStore.settings.first()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Could not load Hue sunset time", e)
+                Log.w(TAG, "Could not read Hue settings", e)
+                return
             }
-        }
-        val nowMinutes = currentLocalMinutes()
-        if (!HueActivationPolicy.isAllowed(
-                schedule = schedule,
-                media = settings.media,
-                context = request.context,
-                nowMinutes = nowMinutes,
-                sunsetMinutes = effectiveSunsetMinutes(schedule, nowMinutes)
+            if (!settings.isPaired) return
+            if (repository.status.value == HueBridgeStatus.UNAUTHORIZED) return
+            val schedule = settings.schedule
+            if (schedule.mode == HueScheduleMode.SUNSET) {
+                try {
+                    repository.ensureSunsetTime()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not load Hue sunset time", e)
+                }
+            }
+            val nowMinutes = currentLocalMinutes()
+            if (!restoreStopAfterAppliedScene && !HueActivationPolicy.isAllowed(
+                    schedule = schedule,
+                    media = settings.media,
+                    context = request.context,
+                    nowMinutes = nowMinutes,
+                    sunsetMinutes = effectiveSunsetMinutes(schedule, nowMinutes)
+                )
+            ) {
+                return
+            }
+            val config = settings.trigger(request.trigger)
+            val sceneId = config.sceneId
+            if (!config.enabled || sceneId.isNullOrBlank()) return
+            // When the scene list for this bridge is already loaded, do not keep sending a deleted scene.
+            if (
+                repository.status.value == HueBridgeStatus.CONNECTED &&
+                repository.scenes.value.none { it.id == sceneId }
+            ) {
+                return
+            }
+            val result = repository.recallScene(
+                bridgeIp = settings.bridgeIp,
+                appKey = settings.appKey,
+                sceneId = sceneId,
+                transitionMs = config.transitionMs
             )
-        ) {
-            return
-        }
-        val config = settings.trigger(request.trigger)
-        val sceneId = config.sceneId
-        if (!config.enabled || sceneId.isNullOrBlank()) return
-        // When the scene list for this bridge is already loaded, do not keep sending a deleted scene.
-        if (
-            repository.status.value == HueBridgeStatus.CONNECTED &&
-            repository.scenes.value.none { it.id == sceneId }
-        ) {
-            return
-        }
-        repository.recallScene(
-            bridgeIp = settings.bridgeIp,
-            appKey = settings.appKey,
-            sceneId = sceneId,
-            transitionMs = config.transitionMs
-        ).onFailure { error ->
-            Log.w(TAG, "Hue scene recall failed for ${request.trigger.storageKey}", error)
+            result.onFailure { error ->
+                Log.w(TAG, "Hue scene recall failed for ${request.trigger.storageKey}", error)
+            }
+            if (!isStop && result.isSuccess) {
+                sessionApplied = true
+            }
+        } finally {
+            if (isStop) sessionApplied = false
         }
     }
 
-    private fun currentLocalMinutes(): Int = LocalTime.now(clock).let { it.hour * 60 + it.minute }
+    private fun currentLocalMinutes(): Int =
+        Instant.ofEpochMilli(clock.millis())
+            .atZone(zoneIdProvider())
+            .let { it.hour * 60 + it.minute }
 
     /**
      * Picks the sunset that governs [schedule] at [nowMinutes]. Before the morning stop the active
      * window (if any) belongs to yesterday's sunset; using today's would shift the after-midnight
-     * portion of a window whose sunset offset crosses midnight.
+     * portion of a window whose sunset offset crosses midnight. If a fresh lookup is failing, the
+     * most recent cached day is used instead of jumping straight to the 19:00 fallback.
      */
     private fun effectiveSunsetMinutes(schedule: HueScheduleSettings, nowMinutes: Int): Int {
         if (schedule.mode != HueScheduleMode.SUNSET) {
             return HueScheduleSettings.DEFAULT_SUNSET_MINUTES
         }
         val normalized = schedule.normalized()
-        val today = LocalDate.now(clock).toEpochDay()
+        val today = Instant.ofEpochMilli(clock.millis())
+            .atZone(zoneIdProvider())
+            .toLocalDate()
+            .toEpochDay()
         val preferredDay = if (nowMinutes < normalized.morningMinutes) today - 1 else today
         return repository.sunsetMinutesForDay(preferredDay)
             ?: repository.sunsetMinutesForDay(today)
+            ?: repository.latestSunsetMinutes(today)
             ?: HueScheduleSettings.DEFAULT_SUNSET_MINUTES
     }
 

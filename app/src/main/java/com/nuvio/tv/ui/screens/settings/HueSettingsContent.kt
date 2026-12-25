@@ -45,6 +45,7 @@ import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
 import com.nuvio.tv.domain.model.HueTriggerSettings
+import com.nuvio.tv.data.repository.normalizeHueBridgeAddress
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -64,17 +65,21 @@ fun HueSettingsContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showPairDialog by rememberSaveable { mutableStateOf(false) }
     var showUnpairDialog by rememberSaveable { mutableStateOf(false) }
+    var showBridgeAddressDialog by rememberSaveable { mutableStateOf(false) }
     var scheduleModePickerVisible by rememberSaveable { mutableStateOf(false) }
     var scenePickerTrigger by rememberSaveable { mutableStateOf<HueTrigger?>(null) }
     var timePickerField by rememberSaveable { mutableStateOf<HueTimeField?>(null) }
 
-    LaunchedEffect(uiState.settings.isPaired) {
-        if (uiState.settings.isPaired && showPairDialog) {
+    val settings = uiState.settings
+    LaunchedEffect(uiState.pairing.completed) {
+        if (uiState.pairing.completed) {
             showPairDialog = false
+            viewModel.onPairDialogDismissed()
         }
     }
-
-    val settings = uiState.settings
+    LaunchedEffect(uiState.isLoaded, settings.isPaired) {
+        initialFocusRequester?.requestFocusAfterFrames()
+    }
     val bridgeStatus = if (
         settings.isPaired && uiState.bridgeStatus == HueBridgeStatus.UNPAIRED
     ) {
@@ -104,7 +109,18 @@ fun HueSettingsContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item(key = "hue_bridge") {
-                        if (!settings.isPaired) {
+                        if (!uiState.isLoaded) {
+                            SettingsActionRow(
+                                title = stringResource(R.string.hue_bridge_title),
+                                subtitle = stringResource(R.string.hue_bridge_loading_subtitle),
+                                value = stringResource(R.string.hue_bridge_refreshing_value),
+                                leadingIcon = Icons.Default.Lightbulb,
+                                onClick = {},
+                                modifier = Modifier
+                                    .padding(top = NuvioTheme.spacing.xxs)
+                                    .then(initialFocusModifier(initialFocusRequester))
+                            )
+                        } else if (!settings.isPaired) {
                             SettingsActionRow(
                                 title = stringResource(R.string.hue_bridge_connect_title),
                                 subtitle = stringResource(R.string.hue_bridge_connect_subtitle),
@@ -131,8 +147,9 @@ fun HueSettingsContent(
                                     stringResource(R.string.hue_bridge_refresh_value)
                                 },
                                 leadingIcon = Icons.Default.Lightbulb,
-                                onClick = viewModel::refreshScenes,
-                                enabled = bridgeStatus != HueBridgeStatus.LOADING,
+                                onClick = {
+                                    if (bridgeStatus != HueBridgeStatus.LOADING) viewModel.refreshScenes()
+                                },
                                 modifier = Modifier
                                     .padding(top = NuvioTheme.spacing.xxs)
                                     .then(initialFocusModifier(initialFocusRequester))
@@ -140,7 +157,25 @@ fun HueSettingsContent(
                         }
                     }
 
-                    if (settings.isPaired) {
+                    if (uiState.isLoaded && settings.isPaired) {
+                        item(key = "hue_bridge_address") {
+                            SettingsActionRow(
+                                title = stringResource(R.string.hue_bridge_update_address_title),
+                                subtitle = stringResource(R.string.hue_bridge_update_address_subtitle),
+                                value = settings.bridgeIp,
+                                onClick = { showBridgeAddressDialog = true }
+                            )
+                        }
+                        item(key = "hue_bridge_repair") {
+                            SettingsActionRow(
+                                title = stringResource(R.string.hue_bridge_repair_title),
+                                subtitle = stringResource(R.string.hue_bridge_repair_subtitle),
+                                onClick = {
+                                    showPairDialog = true
+                                    viewModel.startDiscovery()
+                                }
+                            )
+                        }
                         item(key = "hue_section_scenes") {
                             HueSectionLabel(stringResource(R.string.hue_section_scenes))
                         }
@@ -399,6 +434,17 @@ fun HueSettingsContent(
         )
     }
 
+    if (showBridgeAddressDialog) {
+        HueBridgeAddressDialog(
+            currentAddress = settings.bridgeIp,
+            onSave = { address ->
+                viewModel.updateBridgeAddress(address)
+                showBridgeAddressDialog = false
+            },
+            onDismiss = { showBridgeAddressDialog = false }
+        )
+    }
+
     if (showPairDialog) {
         HuePairBridgeDialog(
             pairing = uiState.pairing,
@@ -438,6 +484,68 @@ fun HueSettingsContent(
                     primary = true
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HueBridgeAddressDialog(
+    currentAddress: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var address by remember(currentAddress) { mutableStateOf(currentAddress) }
+    var invalid by remember(currentAddress) { mutableStateOf(false) }
+    val fieldFocusRequester = remember { FocusRequester() }
+    val cancelFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        if (address.isBlank()) cancelFocusRequester.requestFocusAfterFrames()
+        else fieldFocusRequester.requestFocusAfterFrames()
+    }
+
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.hue_bridge_address_dialog_title),
+        subtitle = stringResource(R.string.hue_bridge_address_dialog_subtitle),
+        width = 620.dp
+    ) {
+        SourceField(
+            label = stringResource(R.string.hue_pair_manual_label),
+            value = address,
+            changed = {
+                address = it
+                invalid = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+            focusRequester = fieldFocusRequester
+        )
+        if (invalid) {
+            Text(
+                text = stringResource(R.string.hue_pair_error_invalid_address),
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.Error
+            )
+        }
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(
+                text = stringResource(R.string.hue_unpair_cancel),
+                onClick = onDismiss,
+                modifier = Modifier.focusRequester(cancelFocusRequester)
+            )
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_save),
+                onClick = {
+                    val normalized = normalizeHueBridgeAddress(address)
+                    if (normalized == null) {
+                        invalid = true
+                    } else {
+                        onSave(normalized)
+                    }
+                },
+                primary = true,
+                enabled = address.isNotBlank()
+            )
         }
     }
 }

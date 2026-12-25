@@ -14,6 +14,7 @@ import com.nuvio.tv.domain.model.HueTriggerSettings
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -22,6 +23,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -219,7 +221,12 @@ class HuePlaybackCoordinatorTest {
 
         coordinator.onPlayerStop("movie\u0000tt1")
         runCurrent()
-        assertEquals(listOf("scene-start", "scene-pause"), calls.map { it.sceneId })
+        // This playback already recalled a scene, so stopping restores the room even though
+        // the active window has closed.
+        assertEquals(
+            listOf("scene-start", "scene-pause", "scene-stop"),
+            calls.map { it.sceneId }
+        )
     }
 
     @Test
@@ -456,6 +463,140 @@ class HuePlaybackCoordinatorTest {
         assertEquals(listOf("scene-start", "scene-stop"), calls.map { it.sceneId })
     }
 
+    @Test
+    fun `a stop is blocked outside the window when this playback never applied a scene`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 17, 0))
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(
+                    schedule = HueScheduleSettings(
+                        mode = HueScheduleMode.FIXED,
+                        startMinutes = 18 * 60,
+                        endMinutes = 22 * 60,
+                        activateDuringPlayback = false
+                    )
+                )
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        // Started before the window; no scene was applied for this playback.
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+        assertEquals(emptyList<RecallCall>(), calls)
+
+        clock.instantMs = utcMillis(2026, 12, 25, 22, 0)
+        coordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+        assertEquals(emptyList<RecallCall>(), calls)
+    }
+
+    @Test
+    fun `the schedule watcher is suspended while the app is in the background`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 17, 59))
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(
+                    schedule = HueScheduleSettings(
+                        mode = HueScheduleMode.FIXED,
+                        startMinutes = 18 * 60,
+                        endMinutes = 22 * 60,
+                        activateDuringPlayback = true
+                    )
+                )
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        coordinator.onPlayerPause("movie\u0000tt1", context)
+        runCurrent()
+        coordinator.onAppBackground()
+
+        clock.instantMs = utcMillis(2026, 12, 25, 18, 0)
+        advanceTimeBy(120_000L)
+        runCurrent()
+        assertEquals(emptyList<RecallCall>(), calls)
+
+        coordinator.onAppForeground()
+        advanceTimeBy(60_000L)
+        runCurrent()
+        // Returning to the app must not recall a Pause/Start scene on its own.
+        assertEquals(emptyList<RecallCall>(), calls)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
+
+        coordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+        assertEquals(listOf("scene-play", "scene-stop"), calls.map { it.sceneId })
+    }
+
+    @Test
+    fun `a settings read failure stops the watcher without crashing playback`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val failingSettings = flow<HueSettings> { throw IOException("disk error") }
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls),
+            dataStore = mockDataStore(failingSettings),
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<RecallCall>(), calls)
+    }
+
+    @Test
+    fun `sunset schedule falls back to the most recent cached day while today is unavailable`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 16, 40))
+        val yesterday = LocalDate.of(2026, 12, 24).toEpochDay()
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(
+                calls = calls,
+                sunsetByDay = mapOf(yesterday to 16 * 60 + 40)
+            ),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(
+                    schedule = HueScheduleSettings(
+                        mode = HueScheduleMode.SUNSET,
+                        morningMinutes = 8 * 60,
+                        sunsetOffsetMinutes = -30,
+                        activateDuringPlayback = true
+                    )
+                )
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+
+        // Today's 16:40 sunset is missing, so yesterday's 16:40 is used (-30 -> 16:10).
+        // Jumping to the 19:00 fallback would suppress this Start.
+        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+
+        coordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+    }
+
     private class MutableHueClock(
         var instantMs: Long,
         private val zoneId: ZoneId = ZoneOffset.UTC
@@ -523,6 +664,10 @@ class HuePlaybackCoordinatorTest {
             every { repository.scenes } returns MutableStateFlow(connectedScenes.orEmpty())
             every { repository.sunsetMinutesForDay(any()) } answers {
                 sunsetByDay[firstArg()] ?: sunsetMinutes
+            }
+            every { repository.latestSunsetMinutes(any()) } answers {
+                val day = firstArg<Long>()
+                sunsetByDay.filterKeys { it <= day }.maxByOrNull { it.key }?.value ?: sunsetMinutes
             }
             coEvery { repository.ensureSunsetTime() } returns Unit
             coEvery {

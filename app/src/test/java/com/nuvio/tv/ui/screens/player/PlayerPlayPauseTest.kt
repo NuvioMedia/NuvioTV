@@ -2,6 +2,8 @@ package com.nuvio.tv.ui.screens.player
 
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.nuvio.tv.core.hue.HuePlaybackCoordinator
+import com.nuvio.tv.core.hue.huePlaybackKey
 import com.nuvio.tv.core.party.PartyRepository
 import com.nuvio.tv.core.party.PartyUiState
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -64,6 +66,29 @@ class PlayerPlayPauseTest {
     @Test
     fun `manual pause before the first frame does not notify the active addon`() {
         verifyExplicitPauseNotification(Player.STATE_BUFFERING, hasRenderedFirstFrame = false, expectedCount = 0)
+    }
+
+    @Test
+    fun `manual pause before the first frame clears the pending Hue start`() {
+        val controller = controllerWithExoPlayer(playWhenReady = true, playbackState = Player.STATE_BUFFERING)
+        val target = AddonPlayerEventTarget("movie", "fixture")
+        val dispatcher = mockk<AddonEventDispatcher>(relaxed = true)
+        val hueCoordinator = mockk<HuePlaybackCoordinator>(relaxed = true)
+        every { controller.hasRenderedFirstFrame } returns false
+        every { controller.contentType } returns target.type
+        every { controller.currentVideoId } returns target.videoId
+        every { controller.activeAddonPlayerEventTarget } returns target
+        every { controller.addonEventDispatcher } returns dispatcher
+        every { controller.huePlaybackCoordinator } returns hueCoordinator
+        every { controller._playbackTimeline } returns MutableStateFlow(PlaybackTimelineState(isLive = false))
+        every { controller.lastKnownDuration } returns 0L
+
+        controller.onEvent(PlayerEvent.OnPlayPause, showPlaybackControls = false)
+
+        verify(exactly = 1) {
+            hueCoordinator.onPlayerPause(huePlaybackKey(target.type, target.videoId), any())
+        }
+        verify(exactly = 0) { dispatcher.player(target, AddonPlayerAction.PAUSE, any(), any()) }
     }
 
     @Test

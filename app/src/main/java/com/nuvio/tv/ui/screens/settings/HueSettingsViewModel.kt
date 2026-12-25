@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.data.local.HueSettingsDataStore
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -43,10 +45,12 @@ data class HuePairingUiState(
     val isPairing: Boolean = false,
     val pairingIp: String? = null,
     val secondsRemaining: Int = 0,
-    val error: HuePairingError? = null
+    val error: HuePairingError? = null,
+    val completed: Boolean = false
 )
 
 data class HueSettingsUiState(
+    val isLoaded: Boolean = false,
     val settings: HueSettings = HueSettings(),
     val scenes: List<HueScene> = emptyList(),
     val bridgeStatus: HueBridgeStatus = HueBridgeStatus.UNPAIRED,
@@ -62,12 +66,17 @@ class HueSettingsViewModel @Inject constructor(
     private val pairing = MutableStateFlow(HuePairingUiState())
 
     val uiState: StateFlow<HueSettingsUiState> = combine(
-        dataStore.settings,
+        dataStore.settings.catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Could not read Hue settings", error)
+            emit(HueSettings())
+        },
         repository.scenes,
         repository.status,
         pairing
     ) { settings, scenes, bridgeStatus, pairingState ->
         HueSettingsUiState(
+            isLoaded = true,
             settings = settings,
             scenes = scenes,
             bridgeStatus = bridgeStatus,
@@ -84,7 +93,15 @@ class HueSettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            if (dataStore.settings.first().isPaired) {
+            val settings = try {
+                dataStore.settings.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not load initial Hue settings", e)
+                null
+            }
+            if (settings?.isPaired == true) {
                 repository.refreshScenes()
             }
         }
@@ -101,7 +118,8 @@ class HueSettingsViewModel @Inject constructor(
             it.copy(
                 isDiscovering = true,
                 discoveredBridges = emptyList(),
-                error = null
+                error = null,
+                completed = false
             )
         }
         discoveryJob = viewModelScope.launch {
@@ -146,7 +164,7 @@ class HueSettingsViewModel @Inject constructor(
                 }
             }
             result.fold(
-                onSuccess = { pairing.value = HuePairingUiState() },
+                onSuccess = { pairing.value = HuePairingUiState(completed = true) },
                 onFailure = { error ->
                     pairing.update {
                         it.copy(
@@ -267,6 +285,27 @@ class HueSettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Moves an existing pairing to a new bridge address (for example after a DHCP lease change)
+     * without touching scene choices, schedule, or media filters.
+     */
+    fun updateBridgeAddress(rawAddress: String) {
+        val address = normalizeHueBridgeAddress(rawAddress) ?: return
+        viewModelScope.launch {
+            val settings = try {
+                dataStore.settings.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read Hue settings for address update", e)
+                return@launch
+            }
+            if (!settings.isPaired) return@launch
+            dataStore.saveBridge(address, settings.appKey)
+            repository.refreshScenes()
+        }
+    }
+
     fun unpair() {
         pairingJob?.cancel()
         discoveryJob?.cancel()
@@ -292,6 +331,7 @@ class HueSettingsViewModel @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "HueSettingsViewModel"
         const val STATE_SUBSCRIPTION_TIMEOUT_MS = 5_000L
         const val PAIRING_WINDOW_SECONDS = 60
     }

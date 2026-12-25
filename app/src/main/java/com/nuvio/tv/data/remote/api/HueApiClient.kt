@@ -22,6 +22,7 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -189,7 +190,7 @@ class HueApiClient @Inject constructor(
             .header(APP_KEY_HEADER, appKey)
             .put(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val response = localClient.newCall(request).await()
+        val response = executeLocalWithRetries(request)
         response.use { result ->
             val body = result.body?.string().orEmpty()
             if (!result.isSuccessful) {
@@ -235,7 +236,7 @@ class HueApiClient @Inject constructor(
             .header(APP_KEY_HEADER, appKey)
             .get()
             .build()
-        val response = localClient.newCall(request).await()
+        val response = executeLocalWithRetries(request)
         response.use { result ->
             val body = result.body?.string().orEmpty()
             if (!result.isSuccessful) {
@@ -243,6 +244,33 @@ class HueApiClient @Inject constructor(
             }
             return body
         }
+    }
+
+    /**
+     * Busy bridges answer 429/503 while they process another request; retrying briefly avoids
+     * losing a lighting transition to a single transient response.
+     */
+    private suspend fun executeLocalWithRetries(request: Request): Response {
+        var attempt = 0
+        while (true) {
+            val response = localClient.newCall(request).await()
+            if (response.code !in RETRYABLE_STATUS_CODES || attempt >= MAX_LOCAL_RETRIES) {
+                return response
+            }
+            val retryDelayMs = retryDelayMs(response.header(RETRY_AFTER_HEADER), attempt)
+            response.close()
+            delay(retryDelayMs)
+            attempt++
+        }
+    }
+
+    private fun retryDelayMs(retryAfterHeader: String?, attempt: Int): Long {
+        val retryAfterMs = retryAfterHeader
+            ?.trim()
+            ?.toLongOrNull()
+            ?.let { (it * 1_000L).coerceAtLeast(0L) }
+        val fallbackMs = BASE_RETRY_DELAY_MS * (attempt + 1)
+        return (retryAfterMs ?: fallbackMs).coerceAtMost(MAX_RETRY_DELAY_MS)
     }
 
     private fun parseApiErrors(body: String): List<String> =
@@ -277,9 +305,14 @@ class HueApiClient @Inject constructor(
     private companion object {
         const val DISCOVERY_URL = "https://discovery.meethue.com/"
         const val APP_KEY_HEADER = "hue-application-key"
+        const val RETRY_AFTER_HEADER = "Retry-After"
         const val LINK_BUTTON_NOT_PRESSED = 101
         const val OTHER_AREA = "Other"
         const val UNNAMED_SCENE = "Unnamed scene"
+        const val MAX_LOCAL_RETRIES = 2
+        const val BASE_RETRY_DELAY_MS = 150L
+        const val MAX_RETRY_DELAY_MS = 1_000L
+        val RETRYABLE_STATUS_CODES = setOf(429, 503)
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
     }
 }

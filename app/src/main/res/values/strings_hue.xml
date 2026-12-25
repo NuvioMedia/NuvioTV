@@ -13,6 +13,13 @@
     <string name="hue_bridge_status_loading">Connecting - %1$s</string>
     <string name="hue_bridge_status_unauthorized">Pairing expired - %1$s - disconnect below and pair again</string>
     <string name="hue_bridge_status_unreachable">Bridge unreachable - %1$s - refresh to retry</string>
+    <string name="hue_bridge_loading_subtitle">Loading bridge settings...</string>
+    <string name="hue_bridge_update_address_title">Update bridge address</string>
+    <string name="hue_bridge_update_address_subtitle">Move this pairing to a new bridge IP without erasing settings</string>
+    <string name="hue_bridge_address_dialog_title">Bridge IP address</string>
+    <string name="hue_bridge_address_dialog_subtitle">Enter the new bridge IP address or hostname. The existing pairing key and Hue settings are kept.</string>
+    <string name="hue_bridge_repair_title">Re-pair or change bridge</string>
+    <string name="hue_bridge_repair_subtitle">Pair again without erasing scene, schedule, or filter settings</string>
 
     <string name="hue_trigger_start">Start</string>
     <string name="hue_trigger_start_subtitle">First play of a title</string>

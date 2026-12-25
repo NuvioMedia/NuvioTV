@@ -127,7 +127,7 @@ internal fun PlayerRuntimeController.switchToInternalPlayerEngine(
     pendingMpvHardRestartOnNextAttach = switchingToMpv
     delayMpvResumeSeekUntilVideoTrack = switchingToMpv
 
-    releasePlayer(flushPlaybackState = true, keepTorrentStream = true)
+    releasePlayer(flushPlaybackState = true, keepTorrentStream = true, notifyHueStop = false)
     // Only once released: while the extra plays, the release saves no progress for the item.
     returnToDiscFeature()
     initializePlayer(
