@@ -1555,6 +1555,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             if (!startPaused && !userPausedManually) {
                                 playWhenReady = true
                                 play()
+                                huePlaybackCoordinator.onPlayerFirstFrame()
                             }
                             _uiState.update {
                                 it.copy(

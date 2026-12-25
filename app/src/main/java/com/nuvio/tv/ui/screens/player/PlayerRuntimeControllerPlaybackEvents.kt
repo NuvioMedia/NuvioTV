@@ -7,6 +7,8 @@ import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.SeekParameters
 import com.nuvio.tv.R
+import com.nuvio.tv.core.hue.huePlaybackKey
+import com.nuvio.tv.core.hue.shouldNotifyHueFirstFrame
 import com.nuvio.tv.core.player.DolbyVisionConversionStats
 import com.nuvio.tv.core.player.DolbyVisionMetadataFormatter
 import com.nuvio.tv.core.player.DoviBridge
@@ -387,11 +389,13 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     subtitleCueTracker.updateText(view.currentSubtitleText())
                     val cacheBuffering = view.isPausedForCacheNow() || view.isCoreIdleNow()
                     var firstFrameReady = hasRenderedFirstFrame
+                    var firstFrameJustReady = false
                         if (!firstFrameReady) {
                             firstFrameReady = view.isPositionFromRequestedMedia() &&
                                 (pos > 0L || (playingNow && !cacheBuffering && playerDuration > 0L))
                             if (firstFrameReady) {
                                 hasRenderedFirstFrame = true
+                                firstFrameJustReady = true
                                 if (mpvFallbackUserAgentRetried) {
                                     PlayerPlaybackNetworking.rememberFallbackUserAgentHost(currentStreamUrl)
                                 }
@@ -416,6 +420,9 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                                 }
                             }
                         }
+                    if (shouldNotifyHueFirstFrame(firstFrameJustReady, isInBackground)) {
+                        huePlaybackCoordinator.onPlayerFirstFrame()
+                    }
                     maybeRunMpvStartupWatchdog(view)
                     if (playerDuration > lastKnownDuration) {
                         lastKnownDuration = playerDuration
@@ -1140,6 +1147,7 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
         activeAddonPlayerEventTarget = null
         lastAddonPlayerAction = null
         addonEventDispatcher.player(active, AddonPlayerAction.STOP, positionMs, durationMs)
+        huePlaybackCoordinator.onPlayerStop(huePlaybackKey(active.type, active.videoId))
         return
     }
     val type = contentType ?: return
@@ -1147,6 +1155,7 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     val target = AddonPlayerEventTarget(type = type, videoId = videoId)
     if (active != null && active != target) {
         addonEventDispatcher.player(active, AddonPlayerAction.STOP, positionMs, durationMs)
+        huePlaybackCoordinator.onPlayerStop(huePlaybackKey(active.type, active.videoId))
         activeAddonPlayerEventTarget = null
         lastAddonPlayerAction = null
     }
@@ -1155,6 +1164,17 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     activeAddonPlayerEventTarget = target
     lastAddonPlayerAction = action
     addonEventDispatcher.player(target, action, positionMs, durationMs)
+    if (!resend) {
+        val key = huePlaybackKey(target.type, target.videoId)
+        when (action) {
+            AddonPlayerAction.START -> huePlaybackCoordinator.onPlayerStart(
+                key = key,
+                firstFrameReady = hasRenderedFirstFrame
+            )
+            AddonPlayerAction.PAUSE -> huePlaybackCoordinator.onPlayerPause(key)
+            AddonPlayerAction.STOP -> Unit
+        }
+    }
 }
 
 internal fun PlayerRuntimeController.emitScrobbleStart() {
