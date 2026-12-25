@@ -805,4 +805,22 @@ class NewznabClientTest {
             }
         }
     }
+
+    @Test fun `a free-text search pages like a search but never reads every page`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                val offset = url.queryParameter("offset")!!.toInt()
+                MockResponse().setBody(server.page("Event.Name.2026.1080p-G$offset", offset, total = 10000))
+            }
+            val client = NewznabClient(MemoryStorage())
+            val found = client.query(server.indexer(), "event name", NewznabCapabilities(limit = 100), results = 0)
+            // An unlimited indexer reads the default count: a broad query would page through years of uploads.
+            assertEquals(UsenetSourceConfiguration.DEFAULT_INDEXER_RESULTS / 100, found.size)
+            assertEquals(UsenetSourceConfiguration.DEFAULT_INDEXER_RESULTS / 100, server.requestCount)
+            assertTrue(asked.all { it.queryParameter("t") == "search" && it.queryParameter("q") == "event name" })
+            // An indexer without a generic search is not asked.
+            assertTrue(client.query(server.indexer(), "event name", NewznabCapabilities(searchAvailable = false)).isEmpty())
+            assertEquals(UsenetSourceConfiguration.DEFAULT_INDEXER_RESULTS / 100, server.requestCount)
+        }
+    }
 }

@@ -182,6 +182,26 @@ object NewznabProtocol {
             .setQueryParameter("offset", offset.toString()).build()
     }
 
+    /**
+     * A free-text search ([UsenetQuery]): the indexer's generic search for [query] over its movie and
+     * TV categories together, since the query does not say which it is. Null when the indexer has no
+     * generic search, or the query no letter or digit.
+     */
+    fun queryUrl(indexer: UsenetIndexer, query: String, caps: NewznabCapabilities, offset: Int = 0): HttpUrl? {
+        if (!caps.searchAvailable) return null
+        // Spelled the way release names are, like a title search.
+        val text = releaseSpelling(query).replace(NON_WORD, " ").trim().takeIf { it.isNotBlank() } ?: return null
+        val categories = (indexer.categories(series = false).split(',') + indexer.categories(series = true).split(','))
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
+        val builder = apiUrl(indexer, "search")
+        SEARCH_PARAMS.forEach { builder.removeAllQueryParameters(it) }
+        return builder.setQueryParameter("q", text)
+            .setQueryParameter("extended", "1")
+            .setQueryParameter("cat", categories)
+            .setQueryParameter("limit", caps.limit.coerceIn(1, 100).toString())
+            .setQueryParameter("offset", offset.toString()).build()
+    }
+
     /** Whether [url] names the content by id rather than by title. */
     fun isIdSearch(url: HttpUrl) = ID_PARAMS.any { url.queryParameter(it) != null }
 
