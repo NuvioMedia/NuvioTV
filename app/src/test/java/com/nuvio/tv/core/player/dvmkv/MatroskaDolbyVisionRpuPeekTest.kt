@@ -3,6 +3,7 @@ package com.nuvio.tv.core.player.dvmkv
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorInput
@@ -14,11 +15,136 @@ import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 @UnstableApi
 class MatroskaDolbyVisionRpuPeekTest {
+
+    // 1024-byte core followed by a DTS-HD extension, as in a backwards-compatible DTS:X track.
+    private val core = "7ffe8001fc3c3ff2".hexToByteArray().copyOf(1024)
+    private val extension = "64582025".hexToByteArray().copyOf(68)
+    private val hd = core + extension
+
+    @Test
+    fun `fixed-size DTS-HD laces and the DV8 IDR are both ready before track selection`() {
+        // Eight equal frames. Only the count precedes the first sync word.
+        checkDtsBlock(0x84, byteArrayOf(7), List(8) { hd }, audioFirst = true)
+    }
+
+    @Test
+    fun `EBML DTS-HD laces skip every size delta after the DV8 IDR`() {
+        // First size 1092, then +96 and -96. The last frame size is implicit.
+        val header = "034444605f5f9f".hexToByteArray()
+        checkDtsBlock(0x86, header, listOf(hd, hd + ByteArray(96), hd, hd))
+    }
+
+    @Test
+    fun `Xiph DTS-HD lace sizes can extend beyond the initial block peek`() {
+        val size = byteArrayOf(-1, -1, -1, -1, 72) // 4 * 255 + 72 = 1092
+        checkDtsBlock(0x82, byteArrayOf(2) + size + size, listOf(hd, hd, hd))
+    }
+
+    @Test
+    fun `unlaced DTS-HD and core-only laces keep their respective formats`() {
+        checkDtsBlock(0x80, byteArrayOf(), listOf(hd))
+        checkDtsBlock(0x84, byteArrayOf(1), listOf(core, core), expectedMime = MimeTypes.AUDIO_DTS)
+    }
+
+    @Test
+    fun `an extension sync in the next lace does not belong to the first frame`() {
+        checkDtsBlock(
+            0x86, byteArrayOf(1, 0x44, 0), listOf(core, extension), expectedMime = MimeTypes.AUDIO_DTS,
+        )
+    }
+
+    @Test
+    fun `header stripping restores the DTS sync word for both inspection and playback`() {
+        checkDtsBlock(0x84, byteArrayOf(1), listOf(hd, hd), strippedBytes = 4)
+    }
+
+    @Test
+    fun `DTS-HD accepts only zero padding up to the next 32-bit boundary`() {
+        for (padding in 1..3) {
+            val shorter = core.copyOf(core.size - padding)
+            // The low four frame-size bits are in the high nibble of byte 7.
+            shorter[7] = (shorter[7] - (padding shl 4)).toByte()
+            val padded = shorter + ByteArray(padding) + extension
+            assertEquals(MimeTypes.AUDIO_DTS_HD, DtsUtil.sniffDtsAudioMimeType(shorter + extension))
+            assertEquals(MimeTypes.AUDIO_DTS_HD, DtsUtil.sniffDtsAudioMimeType(padded))
+            padded[shorter.size] = 1
+            assertEquals(MimeTypes.AUDIO_DTS, DtsUtil.sniffDtsAudioMimeType(padded))
+        }
+    }
+
+    @Test
+    fun `DTS UHD P2 sync and non-sync frames keep their distinct MIME type`() {
+        for (sync in listOf("40411bf2", "71c442e8")) {
+            val frame = sync.hexToByteArray().copyOf(64)
+            checkDtsBlock(0x84, byteArrayOf(1), listOf(frame, frame), expectedMime = MimeTypes.AUDIO_DTS_X)
+        }
+    }
+
+    @Test
+    fun `missing sync or an incomplete core leaves the DTS peek inconclusive`() {
+        assertNull(DtsUtil.sniffDtsAudioMimeType(ByteArray(32)))
+        assertNull(DtsUtil.sniffDtsAudioMimeType(core.copyOf(4)))
+        assertNull(DtsUtil.sniffDtsAudioMimeType(core.copyOf(512)))
+        assertEquals(MimeTypes.AUDIO_DTS, DtsUtil.sniffDtsAudioMimeType(core))
+    }
+
+    private fun checkDtsBlock(
+        flags: Int,
+        laceHeader: ByteArray,
+        samples: List<ByteArray>,
+        audioFirst: Boolean = false,
+        expectedMime: String = MimeTypes.AUDIO_DTS_HD,
+        strippedBytes: Int = 0,
+    ) {
+        val idr = byteArrayOf(0x28, 1, -128, 42)
+        val block = ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x82.toByte(), 0, 0, flags.toByte()))
+            write(laceHeader)
+            samples.forEach { write(it, strippedBytes, it.size - strippedBytes) }
+        }
+        val audioEncoding = if (strippedBytes == 0) byteArrayOf() else {
+            val compression = ebmlUInt(0x4254, 3) + ebmlBinary(0x4255, samples.first().copyOf(strippedBytes))
+            ebmlElement(0x6D80, ebmlElement(0x6240, ebmlElement(0x5034, compression)))
+        }
+        val mkv = buildMinimalHevcDvMkv(
+            byteArrayOf(1, 0, 0x10, 0x1e, 0x10), lengthDelimited(idr),
+            dtsBlock = ebmlBinary(0xA3, block.toByteArray()), audioFirst = audioFirst,
+            audioEncoding = audioEncoding,
+        )
+        val video = CapturingTrackOutput()
+        val audio = CapturingTrackOutput()
+        var mimeAtEndTracks: String? = null
+        var primerAtEndTracks: ByteArray? = null
+        val extractor = MatroskaExtractor(DefaultSubtitleParserFactory(), 0, idrTransformer)
+        extractor.init(object : ExtractorOutput {
+            override fun track(id: Int, type: Int) = if (type == C.TRACK_TYPE_AUDIO) audio else video
+            override fun endTracks() {
+                mimeAtEndTracks = audio.trackFormat.sampleMimeType
+                primerAtEndTracks = (video.trackFormat.customData as MatroskaExtractor.DolbyVisionPrimer).idr
+            }
+            override fun seekMap(seekMap: SeekMap) = Unit
+        })
+        val input = DefaultExtractorInput(ChunkedDataReader(mkv, 2), 0L, mkv.size.toLong())
+        val holder = PositionHolder()
+        while (extractor.read(input, holder) != Extractor.RESULT_END_OF_INPUT) {}
+        assertEquals(expectedMime, mimeAtEndTracks)
+        assertEquals(expectedMime, audio.trackFormat.sampleMimeType)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1) + idr, primerAtEndTracks)
+        assertArrayEquals(primerAtEndTracks, video.emittedSamples.single())
+        assertEquals(samples.size, audio.emittedSamples.size)
+        samples.forEachIndexed { i, sample -> assertArrayEquals(sample, audio.emittedSamples[i]) }
+    }
+
+    private val idrTransformer = object : MatroskaExtractor.DolbyVisionSampleTransformer {
+        override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?) = false
+        override fun needsDolbyVisionIdr() = true
+    }
 
     @Test
     fun `eligible DV8 track keeps same source IDR without consuming the first sample`() {
@@ -28,12 +154,8 @@ class MatroskaDolbyVisionRpuPeekTest {
             byteArrayOf(1, 0, 0x10, 0x1e, 0x10),
             lengthDelimited(idr, rpu), lengthDelimited(byteArrayOf(2, 1, -128, 33)),
         )
-        val transformer = object : MatroskaExtractor.DolbyVisionSampleTransformer {
-            override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?) = false
-            override fun needsDolbyVisionIdr() = true
-        }
         val output = CapturingTrackOutput()
-        val extractor = MatroskaExtractor(DefaultSubtitleParserFactory(), 0, transformer)
+        val extractor = MatroskaExtractor(DefaultSubtitleParserFactory(), 0, idrTransformer)
         extractor.init(object : ExtractorOutput {
             override fun track(id: Int, type: Int): TrackOutput = output
             override fun endTracks() = Unit
@@ -111,7 +233,10 @@ class MatroskaDolbyVisionRpuPeekTest {
 
     private fun buildMinimalHevcDvMkv(
         dvcC: ByteArray,
-        vararg samples: ByteArray
+        vararg samples: ByteArray,
+        dtsBlock: ByteArray? = null,
+        audioFirst: Boolean = false,
+        audioEncoding: ByteArray = byteArrayOf(),
     ): ByteArray {
         val ebmlHeader = ebmlElement(
             0x1A45DFA3,
@@ -145,10 +270,14 @@ class MatroskaDolbyVisionRpuPeekTest {
                 videoElement +
                 blockAddMapping
         )
-        val tracks = ebmlElement(0x1654AE6B, trackEntry)
+        val audioTrack = if (dtsBlock == null) byteArrayOf() else ebmlElement(
+            0xAE, ebmlUInt(0xD7, 2) + ebmlUInt(0x83, 2) + ebmlString(0x86, "A_DTS") + audioEncoding
+        )
+        val tracks = ebmlElement(0x1654AE6B, trackEntry + audioTrack)
 
         val clusterPayload = ByteArrayOutputStream()
         clusterPayload.write(ebmlUInt(0xE7, 0)) // Cluster Timecode = 0
+        if (dtsBlock != null && audioFirst) clusterPayload.write(dtsBlock)
         samples.forEachIndexed { index, sample ->
             val block = ByteArrayOutputStream()
             block.write(0x81) // TrackNumber vint = 1
@@ -159,6 +288,7 @@ class MatroskaDolbyVisionRpuPeekTest {
             block.write(sample)
             clusterPayload.write(ebmlBinary(0xA3, block.toByteArray())) // SimpleBlock
         }
+        if (dtsBlock != null && !audioFirst) clusterPayload.write(dtsBlock)
         val cluster = ebmlElement(0x1F43B675, clusterPayload.toByteArray())
 
         val segment = ebmlElement(0x18538067, info + tracks + cluster)
