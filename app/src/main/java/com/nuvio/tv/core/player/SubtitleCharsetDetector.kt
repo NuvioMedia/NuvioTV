@@ -82,8 +82,32 @@ object SubtitleCharsetDetector {
         return decoded.toByteArray(StandardCharsets.UTF_8)
     }
 
+    private val win1252Encoding: Map<Char, Byte> by lazy {
+        val decoder = CHARSET_WIN1252.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        buildMap {
+            for (index in 0 until 256) {
+                try {
+                    val decoded = decoder.reset().decode(ByteBuffer.wrap(byteArrayOf(index.toByte()))).toString()
+                    if (decoded.length == 1 && decoded[0] != '\uFFFD') {
+                        put(decoded[0], index.toByte())
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun whatwgWin1252Byte(ch: Char): Byte? =
+        win1252Encoding[ch] ?: when (ch.code) {
+            0x81, 0x8D, 0x8F, 0x90, 0x9D -> ch.code.toByte()
+            else -> null
+        }
+
     fun repairDoubleEncodedUtf8IfNeeded(text: String, languageHint: String? = null): String {
-        if (text.isEmpty()) return text
+        if (text.isEmpty() || text.all { it.code < 0x80 }) return text
+
+        repairDoubleEncodedUtf8ToUtf8(text)?.let { return it }
 
         val normalized = languageHint?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_')
         val isHebrewHint = normalized == "heb" || normalized == "hbo" || normalized == "he" || normalized == "iw" || normalized?.startsWith("hebrew") == true
@@ -121,6 +145,32 @@ object SubtitleCharsetDetector {
         }
 
         return text
+    }
+
+    private fun repairDoubleEncodedUtf8ToUtf8(text: String): String? {
+        if (win1252Encoding.isEmpty()) return null
+        val bytes = ByteArray(text.length)
+        var nonAscii = 0
+        for (i in text.indices) {
+            val ch = text[i]
+            val mapped = whatwgWin1252Byte(ch) ?: return null
+            bytes[i] = mapped
+            if ((mapped.toInt() and 0xFF) >= 0x80) nonAscii++
+        }
+        if (nonAscii < 8 || !isFastValidUtf8(bytes, 0, bytes.size)) return null
+        val decoded = String(bytes, StandardCharsets.UTF_8)
+        var decodedNonAscii = 0
+        var decodedLetters = 0
+        for (ch in decoded) {
+            val code = ch.code
+            if (code == 0xFFFD || code in 0..8 || code in 11..12 || code in 14..31) return null
+            if (code >= 0x80) {
+                decodedNonAscii++
+                if (ch.isLetter()) decodedLetters++
+            }
+        }
+        if (decodedNonAscii < 4 || decodedLetters < 4 || decoded.length + 4 > text.length) return null
+        return decoded
     }
 
     private fun resolveCharsetFromLanguageHint(
