@@ -14,6 +14,14 @@ class EpisodeReleaseDateParserTest {
     private val eastern = ZoneId.of("America/Detroit")
 
     @Test
+    fun `trimmed dates use UTC midnight and reject invalid leap days`() {
+        val midnight = Instant.parse("2024-02-29T00:00:00Z")
+        assertEquals(midnight, parseEpisodeReleaseInstant(" 2024-02-29 ", eastern))
+        assertEquals(midnight, parseEpisodeReleaseInstant("2024-02-29", ZoneId.of("Pacific/Kiritimati")))
+        assertNull(parseEpisodeReleaseInstant("2025-02-29", eastern))
+    }
+
+    @Test
     fun `utc timestamp uses the viewers local episode date`() {
         assertEquals(
             LocalDate.of(2026, 7, 15),
