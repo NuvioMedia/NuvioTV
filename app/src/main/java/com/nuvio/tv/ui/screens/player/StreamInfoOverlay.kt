@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -90,6 +90,7 @@ fun StreamInfoOverlay(
             runCatching { hudFocusRequester.requestFocus() }.isSuccess
         },
         dismissOnCenter = !hudButtonShown,
+        dismissOnBackgroundClick = true,
         contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = 36.dp, bottom = 36.dp)
     ) {
         // Someone who never turned the overlay on has no use for a control they cannot interpret.

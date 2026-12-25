@@ -55,11 +55,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.pointer.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -182,7 +182,13 @@ internal fun CalendarMonthView(
                     selectedEpochDay = date.toEpochDay()
                     focusMemory.target = cellRequesters[date]
                 },
-                onCellClick = { runCatching { panelRequester.requestFocus() } },
+                onCellClick = { cell ->
+                    // Pointer clicks do not focus the cell, so select it here as well;
+                    // D-pad selection still happens on focus.
+                    selectedEpochDay = cell.date.toEpochDay()
+                    focusMemory.target = cellRequesters[cell.date]
+                    runCatching { panelRequester.requestFocus() }
+                },
                 modifier = Modifier.weight(1f)
             )
         }

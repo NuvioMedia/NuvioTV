@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -56,6 +59,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingRatings
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -152,6 +156,31 @@ internal fun RatingStars(
                     setProgress { target ->
                         select(target.roundToInt())
                         true
+                    }
+                }
+                .pointerInput(rtl) {
+                    // Pointer: tap or drag picks the rating in half stars; Save confirms it.
+                    val inset = horizontalPadding.toPx()
+                    fun selectAt(x: Float) {
+                        val width = size.width - inset * 2
+                        if (width <= 0f) return
+                        val fraction = ((x - inset) / width).coerceIn(0f, 1f)
+                        val directed = if (rtl) 1f - fraction else fraction
+                        select(ceil(directed * TrackingRatings.MAX).toInt())
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        selectAt(down.position.x)
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            selectAt(change.position.x)
+                            change.consume()
+                        }
                     }
                 }
                 .focusable()

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.pointer.videoPointerControls
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.AnimatedVisibility
@@ -28,8 +29,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -51,6 +56,8 @@ import com.nuvio.tv.ui.components.TrailerPlayer
 import kotlinx.coroutines.delay
 import android.view.KeyEvent
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
+
+internal const val TRAILER_POINTER_SEEK_STEP_MS = 3_000L
 
 @Stable
 class TrailerSeekOverlayState {
@@ -78,6 +85,22 @@ fun SharedTrailerOverlay(
     val overlayFocusRequester = remember { FocusRequester() }
     val canControlPlayback = !trailerUrl.isNullOrBlank() && !isLoading && errorMessage == null
 
+    val onPointerTap by rememberUpdatedState {
+        if (canControlPlayback) {
+            isPaused = !isPaused
+            seekOverlayVisible = true
+        }
+    }
+
+    val onPointerMove by rememberUpdatedState { if (canControlPlayback) seekOverlayVisible = true }
+    val seekBy by rememberUpdatedState { deltaMs: Long ->
+        if (canControlPlayback) {
+            seekDeltaMs = deltaMs
+            seekToken += 1
+            seekOverlayVisible = true
+        }
+    }
+
     LaunchedEffect(trailerUrl, trailerAudioUrl, isLoading, errorMessage) {
         isPaused = false
         seekOverlayVisible = false
@@ -103,6 +126,11 @@ fun SharedTrailerOverlay(
                 .fillMaxSize()
                 .background(Color.Black)
                 .focusRequester(overlayFocusRequester)
+                .videoPointerControls(
+                    onTap = { onPointerTap() },
+                    onPointerMove = { onPointerMove() },
+                    onScrollStep = { seekBy(it * TRAILER_POINTER_SEEK_STEP_MS) }
+                )
                 .focusable()
                 // This surface exists only to capture remote keys (back/play/pause/seek) and has no
                 // label of its own, so merge the overlay's own text (title + "press back" hint)
@@ -256,6 +284,7 @@ fun SharedTrailerOverlay(
             TrailerSeekOverlayHost(
                 visible = canControlPlayback && seekOverlayVisible,
                 overlayState = seekOverlayState,
+                onSeekTo = { seekBy(it - seekOverlayState.positionMs) },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -266,7 +295,8 @@ fun SharedTrailerOverlay(
 fun TrailerSeekOverlayHost(
     visible: Boolean,
     overlayState: TrailerSeekOverlayState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSeekTo: ((Long) -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -276,7 +306,8 @@ fun TrailerSeekOverlayHost(
     ) {
         TrailerSeekOverlay(
             currentPosition = overlayState.positionMs,
-            duration = overlayState.durationMs
+            duration = overlayState.durationMs,
+            onSeekTo = onSeekTo
         )
     }
 }
@@ -284,9 +315,16 @@ fun TrailerSeekOverlayHost(
 @Composable
 fun TrailerSeekOverlay(
     currentPosition: Long,
-    duration: Long
+    duration: Long,
+    onSeekTo: ((Long) -> Unit)? = null
 ) {
-    val progress = if (duration > 0) {
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val latestDuration by rememberUpdatedState(duration)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val dragged = dragFraction
+    val progress = if (dragged != null) {
+        dragged
+    } else if (duration > 0) {
         (currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
@@ -305,20 +343,50 @@ fun TrailerSeekOverlay(
                 .fillMaxWidth()
                 .padding(horizontal = NuvioTheme.spacing.xxl, vertical = NuvioTheme.spacing.xl)
         ) {
+            // The touch area is taller than the visible bar so a pointer can hit it.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color.White.copy(alpha = 0.3f))
+                    .height(32.dp)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            if (latestOnSeekTo == null || latestDuration <= 0L || size.width <= 0) return@awaitEachGesture
+                            down.consume()
+                            var fraction = (down.position.x / size.width).coerceIn(0f, 1f)
+                            dragFraction = fraction
+                            var released = false
+                            try {
+                                while (!released) {
+                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                    fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    dragFraction = fraction
+                                    released = !change.pressed
+                                    change.consume()
+                                }
+                                if (released) latestOnSeekTo?.invoke((fraction * latestDuration).toLong())
+                            } finally {
+                                dragFraction = null
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(animatedProgress)
+                        .fillMaxWidth()
+                        .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(NuvioTheme.colors.Secondary)
-                )
+                        .background(Color.White.copy(alpha = 0.3f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(animatedProgress)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(NuvioTheme.colors.Secondary)
+                    )
+                }
             }
     
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))

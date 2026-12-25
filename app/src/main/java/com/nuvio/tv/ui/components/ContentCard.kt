@@ -318,6 +318,7 @@ fun ContentCard(
         val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
         LightweightCard(
+            onPointerLongClick = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false

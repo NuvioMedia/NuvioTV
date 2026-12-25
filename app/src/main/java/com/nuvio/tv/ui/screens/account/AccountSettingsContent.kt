@@ -48,7 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -75,8 +76,10 @@ fun AccountSettingsContent(
         return
     }
 
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(listState),
         contentPadding = PaddingValues(bottom = NuvioTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -144,7 +147,8 @@ private fun SignedInAccountSettingsContent(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .pointerVerticalDragScroll(listState),
             contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xs),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {

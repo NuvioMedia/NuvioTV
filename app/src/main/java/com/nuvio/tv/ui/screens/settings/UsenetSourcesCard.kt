@@ -35,7 +35,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -48,6 +48,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -491,7 +492,8 @@ private fun ProviderEditor(item: UsenetProvider, isNew: Boolean, test: suspend (
     fun value() = item.copy(name = name.trim(), host = host.trim(), port = port.toIntOrNull() ?: 0,
         connections = connections.toIntOrNull() ?: 0, tls = tls, username = username, password = password)
     NuvioDialog(title = stringResource(if (isNew) R.string.usenet_add_provider else R.string.usenet_edit_provider), onDismiss = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val scrollState = rememberScrollState()
+        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isNew && onSetUpFromPhone != null) PhoneSetupRow(onSetUpFromPhone)
             SourceField(stringResource(R.string.usenet_source_name), name, { name = it })
             SourceField(stringResource(R.string.usenet_provider_host), host, { host = it })
@@ -629,7 +631,8 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
     val downloadAgentLabel = downloadAgent.ifBlank { stringResource(R.string.usenet_user_agent_global, globalDownloadAgent) }
     NuvioDialog(title = stringResource(if (isNew) R.string.usenet_add_indexer else R.string.usenet_edit_indexer), subtitle = stringResource(R.string.usenet_indexer_hint), onDismiss = onDismiss) {
         // Scrolls, so the buttons below stay on screen.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val scrollState = rememberScrollState()
+        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isNew && onSetUpFromPhone != null) PhoneSetupRow(onSetUpFromPhone)
             SourceField(stringResource(R.string.usenet_source_name), name, { name = it })
             SourceField(stringResource(R.string.usenet_indexer_url), url, { url = it })

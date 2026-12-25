@@ -6,6 +6,8 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -68,12 +70,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.withFrameNanos
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+import com.nuvio.tv.ui.pointer.pointerTapFallback
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
+import androidx.tv.material3.TabRowScope
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.nuvio.tv.domain.model.FolderViewMode
@@ -383,45 +389,67 @@ private fun TabbedGridContent(
         )
 
         if (uiState.tabs.size > 1) {
-            TabRow(
-                selectedTabIndex = uiState.selectedTabIndex,
+            val tabScrollState = rememberScrollState()
+            var tabRowHasFocus by remember { mutableStateOf(false) }
+            val tabScope = remember(tabRowHasFocus) { CollectionTabRowScope(tabRowHasFocus) }
+            // TV Material's TabRow nests its own horizontalScroll, which crashes if wrapped
+            // in another one measured with infinite width. A bounded Row hosting Tab items
+            // keeps the exact Tab visuals and gives mouse drags 1:1 tab-strip scrolling.
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHorizontalDragScroll(tabScrollState)
+                    .horizontalScroll(tabScrollState)
                     .focusRestorer {
                         tabFocusRequesters.getOrNull(uiState.selectedTabIndex) ?: FocusRequester.Default
                     }
+                    .onFocusChanged { tabRowHasFocus = it.hasFocus },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                uiState.tabs.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = index == uiState.selectedTabIndex,
-                        onFocus = { onSelectTab(index) },
-                        onClick = {
-                            onSelectTab(index)
-                            gridScrollToTopTrigger++
-                        },
-                        modifier = if (index < tabFocusRequesters.size) {
-                            Modifier.focusRequester(tabFocusRequesters[index])
-                        } else Modifier
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.sm),
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            Text(
-                                text = if (tab.isAllTab) stringResource(R.string.collections_tab_all) else tab.label,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            if (uiState.catalogTypeSuffixEnabled && tab.typeLabel.isNotBlank()) {
-                                val localizedType = when {
-                                    tab.isAllTab -> stringResource(R.string.collections_tab_combined)
-                                    tab.rawType.lowercase() == "movie" -> stringResource(R.string.type_movie)
-                                    tab.rawType.lowercase() == "series" -> stringResource(R.string.type_series)
-                                    else -> tab.typeLabel
+                with(tabScope) {
+                    uiState.tabs.forEachIndexed { index, tab ->
+                        Tab(
+                            selected = index == uiState.selectedTabIndex,
+                            onFocus = { onSelectTab(index) },
+                            onClick = {
+                                onSelectTab(index)
+                                runCatching { tabFocusRequesters.getOrNull(index)?.requestFocus() }
+                                gridScrollToTopTrigger++
+                            },
+                            modifier = Modifier
+                                .pointerTapFallback {
+                                    onSelectTab(index)
+                                    runCatching { tabFocusRequesters.getOrNull(index)?.requestFocus() }
+                                    gridScrollToTopTrigger++
                                 }
-                                Text(
-                                    text = localizedType,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NuvioTheme.colors.TextTertiary
+                                .pointerHoverHighlight(shape = RoundedCornerShape(NuvioTheme.radii.md))
+                                .then(
+                                    if (index < tabFocusRequesters.size) {
+                                        Modifier.focusRequester(tabFocusRequesters[index])
+                                    } else Modifier
                                 )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.sm),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                Text(
+                                    text = if (tab.isAllTab) stringResource(R.string.collections_tab_all) else tab.label,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                if (uiState.catalogTypeSuffixEnabled && tab.typeLabel.isNotBlank()) {
+                                    val localizedType = when {
+                                        tab.isAllTab -> stringResource(R.string.collections_tab_combined)
+                                        tab.rawType.lowercase() == "movie" -> stringResource(R.string.type_movie)
+                                        tab.rawType.lowercase() == "series" -> stringResource(R.string.type_series)
+                                        else -> tab.typeLabel
+                                    }
+                                    Text(
+                                        text = localizedType,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NuvioTheme.colors.TextTertiary
+                                    )
+                                }
                             }
                         }
                     }
@@ -551,6 +579,7 @@ private fun TabbedGridContent(
                     .focusRestorer {
                         lastFocusedItemKey?.let { itemFocusRequesters[it] } ?: FocusRequester.Default
                     }
+                    .pointerVerticalDragScroll(gridState)
                     .dpadRepeatThrottle(),
                 contentPadding = PaddingValues(
                     start = NuvioTheme.spacing.xxxl,
@@ -781,6 +810,7 @@ private fun RowsContent(
         modifier = Modifier
             .fillMaxSize()
             .focusRestorer()
+            .pointerVerticalDragScroll(columnListState)
             .dpadVerticalFastScroll(
                 scrollableState = columnListState,
                 resolveVerticalLanding = { sign ->
@@ -1091,3 +1121,5 @@ private fun FollowLayoutContent(
         )
     }
 }
+
+private class CollectionTabRowScope(override val hasFocus: Boolean) : TabRowScope

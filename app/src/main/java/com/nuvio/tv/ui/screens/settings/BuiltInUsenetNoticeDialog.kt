@@ -19,6 +19,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.launch
 
@@ -46,7 +47,8 @@ internal fun BuiltInUsenetNoticeDialog(onTurnOn: () -> Unit, onDismiss: () -> Un
             true
         }, verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)) {
             Text(text = stringResource(R.string.usenet_notice_body), style = MaterialTheme.typography.bodyMedium,
-                color = NuvioTheme.colors.TextSecondary, modifier = Modifier.weight(1f, fill = false).verticalScroll(scroll))
+                color = NuvioTheme.colors.TextSecondary,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(scroll).pointerVerticalDragScroll(scroll))
             SettingsDialogActionRow {
                 SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
                 SettingsDialogActionButton(text = stringResource(R.string.usenet_notice_turn_on), primary = true, onClick = onTurnOn)

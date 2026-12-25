@@ -68,11 +68,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import coil3.Image
@@ -89,6 +91,8 @@ import com.nuvio.tv.ui.components.GridContinueWatchingSection
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.ui.components.HeroCarousel
+import com.nuvio.tv.ui.pointer.HeroEdgeGate
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.PosterCardDefaults
@@ -233,6 +237,20 @@ fun GridHomeContent(
         gridItems.firstOrNull() is GridItem.Hero
     }
     val topPadding = if (hasHero) NuvioTheme.spacing.none else NuvioTheme.spacing.xl
+
+    // Grid's hero puts its own Prev/Next tap zones at the screen edges. Publish the
+    // hero band so the generic sidebar dwell strip stands down there.
+    val edgeGateAtTop by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    LaunchedEffect(edgeGateAtTop, hasHero) {
+        HeroEdgeGate.atTop = edgeGateAtTop && hasHero
+    }
+    DisposableEffect(Unit) {
+        onDispose { HeroEdgeGate.clearHero() }
+    }
 
     // Determine if hero is scrolled past
     val isScrolledPastHeroState = remember(hasHero, gridState) {
@@ -447,6 +465,7 @@ fun GridHomeContent(
                     contentHasFocus.value = it.hasFocus
                 }
                 .focusRequester(contentFocusRequester)
+                .pointerVerticalDragScroll(gridState)
                 .focusRestorer {
                     val cwRow = activeCwRowKey.value
                     val fromCwRow = when (cwRow) {
@@ -522,7 +541,11 @@ fun GridHomeContent(
                                     }
                                 },
                                 fullWidth = gridWidth,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned {
+                                        HeroEdgeGate.heroBottomPx = it.boundsInRoot().bottom
+                                    }
                             )
                         }
                         else -> { /* pre-section should only contain Hero */ }
@@ -701,7 +724,11 @@ fun GridHomeContent(
                                     }
                                 },
                                 fullWidth = gridWidth,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned {
+                                        HeroEdgeGate.heroBottomPx = it.boundsInRoot().bottom
+                                    }
                             )
                         }
 

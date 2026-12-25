@@ -62,9 +62,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -156,7 +158,7 @@ fun GenrePickerContent(
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(listState),
                 contentPadding = PaddingValues(start = NuvioTheme.spacing.sm, end = NuvioTheme.spacing.sm, top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.xxxl),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
             ) {
@@ -352,7 +354,7 @@ fun EmojiPickerContent(
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = columnState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(columnState),
                 contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xxxl),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
@@ -369,7 +371,7 @@ fun EmojiPickerContent(
                         Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm))
                         LazyRow(
                             state = rowState,
-                            modifier = Modifier.trapHorizontalFocus(),
+                            modifier = Modifier.trapHorizontalFocus().pointerHorizontalDragScroll(rowState),
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xs)
                         ) {

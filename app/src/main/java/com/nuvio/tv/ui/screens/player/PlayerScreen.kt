@@ -1,4 +1,4 @@
-@file:OptIn(
+﻿@file:OptIn(
     ExperimentalTvMaterial3Api::class,
     androidx.compose.ui.ExperimentalComposeUiApi::class
 )
@@ -34,6 +34,14 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -138,13 +146,16 @@ import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.PointerHoverFocusScope
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.pointer.IconButton
+import com.nuvio.tv.ui.pointer.horizontalScrollSteps
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -515,7 +526,7 @@ fun PlayerScreen(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     // Re-create the MediaSession so media controls work in foreground.
-                    // Don't auto-resume playback — let the user press play.
+                    // Don't auto-resume playback â€” let the user press play.
                     viewModel.resumeForLifecycle()
                 }
                 else -> {}
@@ -596,12 +607,19 @@ fun PlayerScreen(
         if (shouldConfirmNextEpisodeOnEnd || postPlayRecommendationState.isVisible) return@LaunchedEffect
         if (uiState.error != null) return@LaunchedEffect
         if (uiState.showPartyPanel) return@LaunchedEffect
-        if (uiState.showControls && !uiState.showEpisodesPanel && !uiState.showSourcesPanel && !uiState.showChaptersPanel &&
-            !uiState.showAudioOverlay && !uiState.showSubtitleOverlay &&
-            !uiState.showSubtitleStylePanel && !uiState.showSubtitleDelayOverlay &&
-            !uiState.showSubtitleTimingDialog &&
-            !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog)
-        ) {
+        val anyOverlayOpen = uiState.showEpisodesPanel ||
+            uiState.showSourcesPanel ||
+            uiState.showChaptersPanel ||
+            uiState.showPartyPanel ||
+            uiState.showAudioOverlay ||
+            uiState.showSubtitleOverlay ||
+            uiState.showSubtitleStylePanel ||
+            uiState.showSubtitleDelayOverlay ||
+            uiState.showSubtitleTimingDialog ||
+            uiState.showSpeedDialog ||
+            uiState.showDiscTitlesDialog ||
+            uiState.showMoreDialog
+        if (uiState.showControls && !anyOverlayOpen) {
             // Wait for AnimatedVisibility animation to complete before focusing play/pause button
             kotlinx.coroutines.delay(250)
             try {
@@ -609,7 +627,7 @@ fun PlayerScreen(
             } catch (e: Exception) {
                 // Focus requester may not be ready yet
             }
-        } else if (!uiState.showControls) {
+        } else if (!uiState.showControls && !anyOverlayOpen) {
             // When controls are hidden, let skip intro button take focus if visible
             val skipVisible = uiState.activeSkipInterval != null && !uiState.skipIntervalDismissed
             val nextEpisodeVisible = uiState.postPlayMode is PostPlayMode.AutoPlay
@@ -672,12 +690,60 @@ fun PlayerScreen(
     // the video surface and its subtitles are never inside this layer.
     val playerControlsDim = Modifier.playerControlsBrightness(uiState.playerControlsBrightness)
 
+    val pointerControlsShown by rememberUpdatedState(uiState.showControls)
+    val pointerPanelsClosed by rememberUpdatedState(
+        uiState.error == null &&
+            !uiState.showLoadingOverlay &&
+            !uiState.showStreamInfoOverlay &&
+            !uiState.showSubtitleStylePanel &&
+            !uiState.showSubtitleDelayOverlay &&
+            !uiState.showSubtitleTimingDialog &&
+            !uiState.showEpisodesPanel &&
+            !uiState.showSourcesPanel && !uiState.showChaptersPanel &&
+            !uiState.showPartyPanel &&
+            !uiState.showAudioOverlay &&
+            !uiState.showSubtitleOverlay &&
+            !uiState.showSpeedDialog &&
+            !uiState.showMoreDialog &&
+            !postPlayRecommendationState.isVisible &&
+            uiState.postPlayMode !is PostPlayMode.StillWatching
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
             .focusable(enabled = uiState.error == null)
+            // Controller thumbstick / horizontal wheel: seek 10s per step, like the left/right clicks.
+            .horizontalScrollSteps(intervalMs = 400L) { direction ->
+                if (pointerPanelsClosed) {
+                    viewModel.onEvent(PlayerEvent.OnSeekBy(direction * 10_000L))
+                }
+            }
+            .pointerInput(Unit) {
+                // Pointer hover keeps the 3s hide timer alive while the pointer is over
+                // the player. One re-arm per 2.5s is enough; re-arming every 400ms only
+                // cancels and relaunches the hide coroutine on the main thread.
+                var lastHoverReArmMs = 0L
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val now = android.os.SystemClock.uptimeMillis()
+                        when (event.type) {
+                            PointerEventType.Press -> lastHoverReArmMs = now
+                            PointerEventType.Move, PointerEventType.Enter -> {
+                                if (pointerControlsShown && now - lastHoverReArmMs >= 2_500L) {
+                                    lastHoverReArmMs = now
+                                    viewModel.scheduleHideControls()
+                                    viewModel.onUserInteraction()
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
             .onPreviewKeyEvent { keyEvent ->
                 // Consume the confirm KEY_UP that opened the subtitle timing dialog before
                 // the newly focused "Sync" button can treat it as a second click. Preview
@@ -1253,6 +1319,42 @@ fun PlayerScreen(
             }
         }
 
+        // Pointer tap layer sits below every control (no zIndex: later siblings draw
+        // above it), so clicks on Skip Intro / seek bar / control bar are handled only
+        // by those controls and never fall through here. One click acts immediately:
+        // center = play/pause, left = seek -10s, right = seek +10s.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        val downPos = down.position
+                        var upPos = downPos
+                        var canceled = false
+                        var upMs = 0L
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) { canceled = true; break }
+                            if (change.isConsumed) canceled = true
+                            if ((change.position - downPos).getDistance() > slop) canceled = true
+                            if (change.changedToUp()) { upPos = change.position; upMs = change.uptimeMillis; break }
+                        }
+                        if (PointerClickDebounce.isDuplicate(upMs)) return@awaitEachGesture
+                        PointerClickDebounce.markUp(upMs)
+                        if (canceled || !pointerPanelsClosed) return@awaitEachGesture
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        when {
+                            upPos.x / width < 0.3f -> viewModel.onEvent(PlayerEvent.OnSeekBy(-10_000L))
+                            upPos.x / width > 0.7f -> viewModel.onEvent(PlayerEvent.OnSeekBy(10_000L))
+                            else -> viewModel.onEvent(PlayerEvent.OnPlayPause)
+                        }
+                    }
+                }
+        )
+
         if (!exitDispatched) {
             PostPlayRecommendationOverlay(
                 state = postPlayRecommendationState,
@@ -1334,7 +1436,7 @@ fun PlayerScreen(
         PauseOverlay(
             visible = uiState.showPauseOverlay && uiState.error == null &&
                 !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
-            onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
+            onClose = { viewModel.onEvent(PlayerEvent.OnPlayPause) },
             title = uiState.title,
             logo = uiState.logo,
             episodeTitle = uiState.currentEpisodeTitle,
@@ -1392,7 +1494,7 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         )
 
-        // Buffering indicator — isolated in its own composable scope so that
+        // Buffering indicator â€” isolated in its own composable scope so that
         // isBuffering state changes only recompose this small subtree instead
         // of the entire PlayerScreen.
         PlayerBufferingIndicator(
@@ -1438,10 +1540,27 @@ fun PlayerScreen(
             label = "skipButtonBottomPadding"
         )
 
+        // Never yank focus back to the video container while another overlay/panel is open
+        // (e.g. clicking Subtitles in PlayerControlsOverlay triggers Exit as controls hide).
+        val controlsExitFocusRequester = containerFocusRequester.takeIf {
+            !uiState.showSubtitleOverlay &&
+                !uiState.showAudioOverlay &&
+                !uiState.showEpisodesPanel &&
+                !uiState.showSourcesPanel &&
+                !uiState.showChaptersPanel &&
+                !uiState.showPartyPanel &&
+                !uiState.showSubtitleStylePanel &&
+                !uiState.showSubtitleDelayOverlay &&
+                !uiState.showSubtitleTimingDialog &&
+                !(uiState.showSpeedDialog || uiState.showDiscTitlesDialog) &&
+                !uiState.showMoreDialog
+        }
+
         // Skip Intro button (bottom-left, lifted when controls are visible)
         val skipIntroCanFocus = isSkipIntroCanFocus(
             subtitleOverlayVisible = uiState.showSubtitleOverlay,
         )
+        PointerHoverFocusScope(exitFocusRequester = controlsExitFocusRequester) {
         SkipIntroButton(
             interval = if (uiState.showPauseOverlay || uiState.showLoadingOverlay || postPlayRecommendationState.isVisible) {
                 null
@@ -1488,6 +1607,7 @@ fun PlayerScreen(
                 .then(playerControlsDim)
                 .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx.floatValue = it }
         )
+        }
         PostPlayOverlay(
             mode = postPlayOverlayMode,
             controlsVisible = uiState.showControls,
@@ -1570,6 +1690,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             val context = LocalContext.current
+            PointerHoverFocusScope(exitFocusRequester = controlsExitFocusRequester) {
             PlayerControlsOverlay(
                 uiState = uiState,
                 playerBadges = playerBadges,
@@ -1660,6 +1781,7 @@ fun PlayerScreen(
                 onBack = { exitPlayer() },
                 skipButtonVisible = skipButtonActuallyVisible
             )
+            }
         }
 
         // Aspect ratio indicator (floating pill)
@@ -1770,7 +1892,7 @@ fun PlayerScreen(
                 },
                 onOpenSyncByLine = {
                     subtitleDelayFocusTarget = SubtitleDelayFocusTarget.SLIDER
-                    // Card onClick already runs on confirm KEY_UP — no trailing release
+                    // Card onClick already runs on confirm KEY_UP â€” no trailing release
                     // to swallow. KEY_DOWN open (SYNC_LINE branch above) sets the flag.
                     viewModel.onEvent(PlayerEvent.OnShowSubtitleTimingDialog)
                 }
@@ -1803,6 +1925,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) }
+                    }
             )
         }
         AnimatedVisibility(
@@ -1813,6 +1938,7 @@ fun PlayerScreen(
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
             Box(modifier = Modifier.fillMaxSize()) {
+                PointerHoverFocusScope {
                 ChaptersSidePanel(
                     chapters = uiState.chapters,
                     positionMs = chaptersTimeline.currentPosition,
@@ -1820,8 +1946,10 @@ fun PlayerScreen(
                     focusRequester = chaptersFocusRequester,
                     onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
                     onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
                 )
+                }
             }
         }
 
@@ -1837,6 +1965,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures { viewModel.onEvent(PlayerEvent.OnDismissEpisodesPanel) }
+                    }
             )
         }
 
@@ -1855,6 +1986,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                PointerHoverFocusScope {
                 EpisodesSidePanel(
                     uiState = uiState,
                     episodesFocusRequester = episodesFocusRequester,
@@ -1869,8 +2001,10 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnEpisodeSelected(it, manualSelection = true))
                     },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnEpisodeStreamSelected(it)) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
                 )
+                }
             }
         }
 
@@ -1884,6 +2018,15 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(uiState.currentStreamUrl) {
+                        detectTapGestures {
+                            if (uiState.currentStreamUrl.isNullOrBlank()) {
+                                exitPlayer()
+                            } else {
+                                viewModel.onEvent(PlayerEvent.OnDismissSourcesPanel)
+                            }
+                        }
+                    }
             )
         }
 
@@ -1901,6 +2044,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                PointerHoverFocusScope {
                 StreamSourcesSidePanel(
                     uiState = uiState,
                     currentFilename = viewModel.playerStreamFilename(),
@@ -1916,8 +2060,10 @@ fun PlayerScreen(
                     onAddonFilterSelected = { viewModel.onEvent(PlayerEvent.OnSourceAddonFilterSelected(it)) },
                     onStreamSelected = { viewModel.onEvent(PlayerEvent.OnSourceStreamSelected(it)) },
                     onExpandStreams = { viewModel.controller.expandSourceFilteredStreamsIfNeeded() },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
                 )
+                }
             }
         }
 
@@ -1930,6 +2076,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f))
+                    .pointerInput(Unit) {
+                        detectTapGestures { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) }
+                    }
             )
         }
 
@@ -1946,6 +2095,7 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                PointerHoverFocusScope {
                 PartyPanel(
                     state = partyState,
                     profile = partyProfile,
@@ -1979,8 +2129,10 @@ fun PlayerScreen(
                         viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
                     },
                     onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
                 )
+                }
             }
         }
 
@@ -1994,6 +2146,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.35f))
+                    .pointerInput(Unit) {
+                        detectTapGestures { viewModel.onEvent(PlayerEvent.OnDismissSubtitleStylePanel) }
+                    }
             )
         }
 
@@ -2018,6 +2173,7 @@ fun PlayerScreen(
                 val isAssStyleRestricted = uiState.isAssSubtitleStyleActive &&
                     !(supportsAssStyleCustomization && uiState.editableSubtitleStyle.customizeAss)
 
+                PointerHoverFocusScope {
                 SubtitleStyleSidePanel(
                     subtitleStyle = uiState.editableSubtitleStyle,
                     isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
@@ -2031,11 +2187,14 @@ fun PlayerScreen(
                     supportsAssStyleCustomization = supportsAssStyleCustomization,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
+
                 )
+                }
             }
         }
 
         // Audio track dialog
+        PointerHoverFocusScope {
         AudioSelectionOverlay(
             visible = uiState.showAudioOverlay,
             tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks },
@@ -2064,7 +2223,9 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
+        }
 
+        PointerHoverFocusScope {
         SubtitleSelectionOverlay(
             visible = uiState.showSubtitleOverlay,
             internalTracks = uiState.serverSubtitleTracks.ifEmpty { uiState.subtitleTracks },
@@ -2094,6 +2255,7 @@ fun PlayerScreen(
                 .zIndex(2.6f)
                 .then(playerControlsDim)
         )
+        }
 
         var lastSubtitleSyncPanel by remember { mutableStateOf<SubtitleSyncPanelState?>(null) }
         uiState.subtitleSyncPanel?.let { lastSubtitleSyncPanel = it }
@@ -2108,6 +2270,7 @@ fun PlayerScreen(
             val subtitleSyncTimeline by viewModel.playbackTimeline.collectAsState()
             Box(modifier = Modifier.fillMaxSize()) {
                 lastSubtitleSyncPanel?.let { panel ->
+                    PointerHoverFocusScope {
                     SubtitleSyncSidePanel(
                         panel = panel,
                         positionMs = subtitleSyncTimeline.currentPosition,
@@ -2116,8 +2279,11 @@ fun PlayerScreen(
                         focusRequester = subtitleSyncFocusRequester,
                         onAction = { viewModel.onEvent(PlayerEvent.OnApplySubtitleSyncAction(it)) },
                         onClose = { viewModel.onEvent(PlayerEvent.OnDismissSubtitleSyncPanel) },
-                        modifier = Modifier.align(Alignment.CenterEnd)
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+
                     )
+                    }
                 }
             }
         }
@@ -2142,8 +2308,10 @@ fun PlayerScreen(
                 .zIndex(2.35f)
                 .then(playerControlsDim),
             captureKeys = false,
+            dismissOnBackgroundClick = true,
             contentPadding = PaddingValues(top = 44.dp)
         ) {
+            PointerHoverFocusScope {
             SubtitleTimingDialogHost(
                 viewModel = viewModel,
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -2159,6 +2327,7 @@ fun PlayerScreen(
                     viewModel.onEvent(PlayerEvent.OnApplySubtitleAutoSyncCue(cue.startTimeMs))
                 }
             )
+            }
         }
 
         if (uiState.showDiscTitlesDialog) {
@@ -2541,6 +2710,23 @@ private data class SubtitleAppliedConfig(
 
 private val SUBTITLE_CONTROLS_LIFT = 130.dp
 private val SUBTITLE_CONTROLS_GAP = 8.dp
+
+/**
+ * Shared by the pointer tap layer and the seek bar. Some trackpads emit two
+ * down/up pairs per tap, ~8-16ms apart; a human double click is always >100ms
+ * apart. Without this the second pair lands on whatever appeared after the
+ * first - e.g. the seek overlay's progress bar - and seeks a second time.
+ */
+private object PointerClickDebounce {
+    @Volatile
+    private var lastUpMs = 0L
+
+    fun isDuplicate(timeMs: Long): Boolean = timeMs - lastUpMs in 1..49
+
+    fun markUp(timeMs: Long) {
+        lastUpMs = timeMs
+    }
+}
 private val SUBTITLE_TITLE_MARGIN = 16.dp
 private const val EXO_SUBTITLE_INNER_PADDING_RATIO = 0.125f
 
@@ -3051,7 +3237,7 @@ private fun PlayerControlsOverlay(
                             ?.takeIf { it.isNotBlank() }
                             ?.localizeEpisodeTitle(appContext)
                         val episodeInfo = if (localizedEpisodeTitle != null) {
-                            "$seasonEpisodeCode • $localizedEpisodeTitle"
+                            "$seasonEpisodeCode â€¢ $localizedEpisodeTitle"
                         } else {
                             seasonEpisodeCode
                         }
@@ -3090,7 +3276,7 @@ private fun PlayerControlsOverlay(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
 
             if (!isLivePlayback) {
-                // Progress bar — always LTR regardless of locale
+                // Progress bar â€” always LTR regardless of locale
                 DisposableEffect(Unit) {
                     onDispose { progressBarClearancePx = 0f }
                 }
@@ -3126,7 +3312,7 @@ private fun PlayerControlsOverlay(
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
             }
 
-            // Control buttons row — always LTR regardless of locale
+            // Control buttons row â€” always LTR regardless of locale
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3582,11 +3768,15 @@ private fun ProgressBar(
         label = "bufferedProgress"
     )
     var isFocused by remember { mutableStateOf(false) }
+    val latestDuration by rememberUpdatedState(duration)
+    val latestCurrentPosition by rememberUpdatedState(currentPosition)
+    val latestSeekPreview by rememberUpdatedState(onSeekPreview)
+    val latestSeekCommit by rememberUpdatedState(onSeekCommit)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(NuvioTheme.spacing.md)
+            .height(maxOf(NuvioTheme.spacing.md, 28.dp))
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
@@ -3606,6 +3796,43 @@ private fun ProgressBar(
                 if (it.isFocused) onFocused?.invoke()
             }
             .focusable()
+            .pointerInput(Unit) {
+                // Pointer click or drag on the bar previews the target position and commits
+                // on release. requireUnconsumed keeps controls drawn above this bar in charge
+                // of their own clicks.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    // Ignore the second half of a trackpad's double-fired click, which
+                    // lands on this bar right after the tap layer handled the first.
+                    if (PointerClickDebounce.isDuplicate(down.uptimeMillis)) return@awaitEachGesture
+                    val width = size.width.toFloat()
+                    val total = latestDuration
+                    if (total <= 0L || width <= 0f) return@awaitEachGesture
+                    var last = latestCurrentPosition
+                    fun seekToX(x: Float) {
+                        val target = (x / width).coerceIn(0f, 1f).let { (it * total).toLong() }
+                        val delta = target - last
+                        last = target
+                        if (delta != 0L) latestSeekPreview(delta)
+                    }
+                    down.consume()
+                    seekToX(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUp()) {
+                            PointerClickDebounce.markUp(change.uptimeMillis)
+                            change.consume()
+                            break
+                        }
+                        if (change.positionChanged()) {
+                            seekToX(change.position.x)
+                            change.consume()
+                        }
+                    }
+                    latestSeekCommit()
+                }
+            }
             .semantics {
                 contentDescription = seekBarLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
@@ -4512,6 +4739,7 @@ private fun SpeedSelectionDialog(
 
                 LazyColumn(
                     state = listState,
+                    modifier = Modifier.pointerVerticalDragScroll(listState),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.xs)
                 ) {
@@ -4565,7 +4793,9 @@ private fun DiscTitlesDialog(
 
                 LazyColumn(
                     // A disc can carry many titles: the list scrolls within the screen.
-                    modifier = Modifier.heightIn(max = 380.dp),
+                    modifier = Modifier
+                        .pointerVerticalDragScroll(listState)
+                        .heightIn(max = 380.dp),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     // Room for the focused card's border at either end of the list.
@@ -4630,7 +4860,7 @@ private fun DiscTitleItem(
                     }
                 }
                 Text(
-                    text = details.joinToString(" · "),
+                    text = details.joinToString(" Â· "),
                     style = MaterialTheme.typography.bodySmall,
                     color = NuvioTheme.colors.TextSecondary,
                     maxLines = 2
@@ -4835,7 +5065,7 @@ private fun formatSubtitleDelay(delayMs: Int): String {
 /**
  * Buffering indicator extracted into its own composable to isolate
  * recomposition scope. When [isBuffering] toggles, only this subtree
- * is recomposed — the rest of [PlayerScreen] is skipped by Compose.
+ * is recomposed â€” the rest of [PlayerScreen] is skipped by Compose.
  */
 @Composable
 private fun PlayerBufferingIndicator(

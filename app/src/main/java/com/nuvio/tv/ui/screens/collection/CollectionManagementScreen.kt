@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -61,7 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -457,12 +459,16 @@ internal fun ImportContent(
         ImportMode.entries.associateWith { FocusRequester() }
     }
     val fileTabFocusRequester = modeFocusRequesters.getValue(ImportMode.FILE)
+    val listState = rememberLazyListState()
     LaunchedEffect(Unit) {
         requestFocusWhenReady(modeFocusRequesters[importMode] ?: fileTabFocusRequester)
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerVerticalDragScroll(listState),
         contentPadding = PaddingValues(
             top = NuvioTheme.spacing.xxxl,
             start = NuvioTheme.spacing.xxxl,

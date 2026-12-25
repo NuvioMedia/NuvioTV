@@ -50,7 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.Surface as PointerSurface
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -268,7 +269,7 @@ private fun CatalogOrderHeader(
                 color = NuvioTheme.colors.TextSecondary,
             )
         }
-        Surface(
+        PointerSurface(
             onClick = {
                 if (movingKey == null) {
                     onToggleFollowAddons(!followAddonsOrder)
@@ -394,7 +395,7 @@ private fun CatalogOrderCard(
                 val toggleLabel = stringResource(
                     if (item.isDisabled) R.string.catalog_order_enable else R.string.catalog_order_disable
                 )
-                Surface(
+                PointerSurface(
                     onClick = {
                         if (actionsEnabled && !isMoving) onToggleEnabled()
                     },
