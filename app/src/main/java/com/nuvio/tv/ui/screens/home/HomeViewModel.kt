@@ -254,6 +254,12 @@ class HomeViewModel @Inject constructor(
     internal val catalogsMap = linkedMapOf<String, CatalogRow>()
     internal val catalogItemKeyIndex = mutableMapOf<String, MutableSet<String>>()
     internal val catalogOrder = mutableListOf<String>()
+    /**
+     * Page-1 refresh results that were held back because their row was holding focus, keyed by
+     * the row's catalog key. They are applied as soon as focus leaves that row, so the row is
+     * still never rebuilt under the focus ring. Guarded by [catalogStateLock].
+     */
+    internal val heldCatalogRowRefreshes = mutableMapOf<String, CatalogRow>()
     internal var addonsCache: List<Addon> = emptyList()
     internal var collectionsCache: List<Collection> = emptyList()
     internal var homeCatalogOrderKeys: List<String> = emptyList()
@@ -515,6 +521,7 @@ class HomeViewModel @Inject constructor(
                     }
                     clearFocusState()
                     _gridFocusState.value = HomeScreenFocusState()
+                    clearHeldCatalogRowRefreshes()
                     // Reset so the new profile's pipeline signals first completion correctly.
                     _initialCwResolved.value = false
                     val hadPendingCatalogUpdate = catalogUpdateJob?.isActive == true
@@ -1143,6 +1150,7 @@ class HomeViewModel @Inject constructor(
     /** Called by the Home content when the focused row changes. */
     fun setLiveFocusedRowKey(rowKey: String?) {
         liveFocusedRowKey = rowKey
+        applyHeldCatalogRowRefreshes(rowKey)
         onFocusedRowChangedForMdbBatch(rowKey)
     }
 
