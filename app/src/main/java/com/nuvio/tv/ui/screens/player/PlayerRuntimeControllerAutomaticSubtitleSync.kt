@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.ExtractorsFactory
+import com.nuvio.tv.core.torrent.TorrentState
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncFallback
 import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncSettings
@@ -46,6 +47,44 @@ import kotlinx.coroutines.withContext
 /** Thin TV adapter around the feature-owned progressive AutoSync V2 pipeline. */
 
 private const val SHARED_PROVIDER_GRACE_BUDGET_MS = 10_000L
+
+/** Only follow renewed stream URLs when the file itself can be identified. */
+internal fun PlayerRuntimeController.subtitleSyncMediaKey(): String {
+    val state = _uiState.value
+    val hash = currentVideoHash?.lowercase()
+    val size = currentVideoSize
+    val url = currentStreamUrl
+    val videoId = currentVideoId
+    val file = when {
+        currentStreamBluray != null || discTitlePlaylists.isNotEmpty() -> "disc:${state.currentDiscTitle}:$url"
+        hash != null && hash.matches(Regex("[0-9a-f]{16}")) && hash.any { it != '0' } &&
+            size != null && size > 0L -> "video:$hash:$size"
+        else -> torrentSyncKey(state, url)
+            ?: currentFilenameHint?.trim()?.takeIf { it.isNotEmpty() && !videoId.isNullOrBlank() && !isTorrentStream }
+                ?.let { "file:$it" }
+            ?: "url:$url"
+    }
+    return "${videoId ?: contentId}:$currentSeason:$currentEpisode:$file"
+}
+
+private fun PlayerRuntimeController.torrentSyncKey(state: PlayerUiState, url: String): String? {
+    val infoHash: String
+    val index: Int
+    if (isTorrentStream) {
+        // The UI can still hold the original torrent link or an empty URL. Only trust
+        // the file the engine actually selected for the current loopback route.
+        val active = torrentService.state.value as? TorrentState.Streaming ?: return null
+        if (active.localUrl != url) return null
+        infoHash = active.infoHash
+        index = active.fileIndex
+    } else {
+        if (state.currentStreamUrl != url) return null
+        infoHash = state.currentStreamInfoHash?.lowercase() ?: return null
+        index = state.currentStreamFileIdx ?: return null
+    }
+    if (index < 0 || infoHash.all { it == '0' } || !infoHash.matches(Regex("[0-9a-f]{40}|[0-9a-f]{64}"))) return null
+    return "torrent:$infoHash:$index"
+}
 
 /**
  * Wraps Nuvio's extractors so AutoSync can observe embedded subtitle timing (output is forwarded
@@ -205,7 +244,7 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = audioFallback,
         initialStatusRun = statusRun,
     )
@@ -294,6 +333,8 @@ internal fun PlayerRuntimeController.maybeRunAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -434,7 +475,7 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = audioFallback,
         initialStatusRun = statusRun,
     )
@@ -508,6 +549,8 @@ private fun PlayerRuntimeController.runMpvAutomaticSubtitleSync(
             var analysisOutcome: AutoSyncAnalysisOutcome? = null
             suspend fun search(withAlternatives: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -641,7 +684,7 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
         selectedSubtitle = selectedSubtitle,
         originalKey = originalKey,
         candidateByKey = candidateByKey,
-        sourceUrl = sourceUrlAtStart,
+        mediaKey = subtitleSyncMediaKey(),
         audioFallback = null,
         initialStatusRun = statusRun,
     )
@@ -911,6 +954,8 @@ private fun PlayerRuntimeController.runLibassAutomaticSubtitleSync(
             var startupSearch = candidateScope == AutoSyncCandidateScope.STARTUP_SEARCH
             suspend fun search(ass: Boolean) = AutomaticSubtitleSync.findTimelineRetime(
                 sourceKey = sourceUrlAtStart,
+                mediaKey = ui.mediaKey,
+                resuming = autoSyncResumeSourceUrl == sourceUrlAtStart,
                 episode = playingSubtitleEpisode(),
                 sourceHeaders = sourceHeadersAtStart,
                 selectedSubtitleUrl = selectedUrl,
@@ -1047,7 +1092,7 @@ private class AutoSyncRunUi(
     private val selectedSubtitle: Subtitle,
     private val originalKey: AutoSyncSubtitleKey,
     private val candidateByKey: Map<AutoSyncSubtitleKey, Subtitle>,
-    private val sourceUrl: String,
+    val mediaKey: String,
     private val audioFallback: AudioSyncFallback?,
     initialStatusRun: AutoSyncSyncedSubtitle.Status,
 ) {
@@ -1087,7 +1132,7 @@ private class AutoSyncRunUi(
             controller.setSubtitleDelayMs(targetMs = 0, showOverlay = false)
         }
         audioFallback?.disarm()
-        AutomaticSubtitleSync.recordAppliedTimeline(sourceUrl, proposal)
+        AutomaticSubtitleSync.recordAppliedTimeline(mediaKey, proposal)
         val chosen = resolveSubtitle(proposal)
         if (chosen != null && controller._uiState.value.selectedAddonSubtitle?.toSubtitleKey() != proposal.candidateKey) {
             controller._uiState.update {

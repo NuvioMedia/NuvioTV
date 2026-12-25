@@ -38,6 +38,7 @@ import com.nuvio.tv.ui.screens.player.parseSidecarTimedCuesRobust
 import com.nuvio.tv.ui.screens.player.playingSubtitleEpisode
 import com.nuvio.tv.ui.screens.player.rememberAddonSubtitleSelection
 import com.nuvio.tv.ui.screens.player.setSubtitleDelayMs
+import com.nuvio.tv.ui.screens.player.subtitleSyncMediaKey
 import com.nuvio.tv.ui.screens.player.audiosync.asr.AsrModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,6 +84,7 @@ internal class AudioSyncFallback private constructor(
         context = appContext,
         // Subtitles are retimed in place, so the user's delay simply adds on top.
         manualDelayMs = { 0 },
+        mediaKey = runtime::subtitleSyncMediaKey,
         onStatus = ::onStatus,
         requestSwitch = ::replaceSubtitle,
     )
@@ -125,10 +127,7 @@ internal class AudioSyncFallback private constructor(
         if (isMpv) controller.spotOnlyAudioLanguage = mpvAudioLanguage()
         controller.enabled = AudioSyncSettings.fallbackEnabled.value
         controller.samplingMode = AudioSyncSettings.samplingMode.value
-        controller.onSourceChanged(
-            newSourceKey = sourceUrl,
-            newPersistenceKey = stablePersistenceKey(runtime.currentVideoId, runtime.currentFilename, sourceUrl),
-        )
+        controller.onSourceChanged(sourceUrl)
         controller.setSpotSource(
             forSourceKey = sourceUrl,
             url = sourceUrl,
@@ -536,12 +535,6 @@ internal class AudioSyncFallback private constructor(
         private const val CUES_WAIT_MS = 5_000L
         private const val CUES_POLL_MS = 50L
         private const val UNMATCHED_REPORT_MS = 90_000L
-
-        internal fun stablePersistenceKey(videoId: String?, filename: String?, sourceUrl: String): String {
-            val video = videoId?.trim().orEmpty()
-            val file = filename?.trim().orEmpty()
-            return if (video.isNotEmpty() && file.isNotEmpty()) "$video|$file" else sourceUrl
-        }
         private val initialized = AtomicBoolean(false)
         private val fallbacks = WeakHashMap<PlayerRuntimeController, AudioSyncFallback>()
         private val allSubtitles = WeakHashMap<PlayerRuntimeController, Pair<String?, List<Subtitle>>>()
@@ -578,12 +571,12 @@ internal class AudioSyncFallback private constructor(
             val mpvView = if (runtime.isUsingMpvEngine()) runtime.mpvView else null
             val exoPlayer = if (mpvView == null) runtime._exoPlayer else null
             val engine: Any = mpvView ?: exoPlayer ?: return null
+            val sourceUrl = runtime.currentStreamUrl
             val existing = fallbacks[runtime]
-            if (existing != null && existing.engine === engine && existing.sourceUrl == runtime.currentStreamUrl) {
-                return existing
-            }
+            // The video hash can arrive after arm() has already collected speech.
+            if (existing != null && existing.engine === engine && existing.sourceUrl == sourceUrl) return existing
             existing?.release()
-            AudioSyncFallback(runtime, exoPlayer, engine, runtime.currentStreamUrl).also { fallbacks[runtime] = it }
+            AudioSyncFallback(runtime, exoPlayer, engine, sourceUrl).also { fallbacks[runtime] = it }
         }
 
         /** The player is closing: stop and free [runtime]'s fallback. */

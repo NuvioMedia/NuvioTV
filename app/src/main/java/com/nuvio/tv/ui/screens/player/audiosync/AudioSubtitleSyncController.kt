@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.player.audiosync
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Process
 import android.os.SystemClock
@@ -33,7 +34,9 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import okio.Buffer
 
 /**
  * Keeps external subtitles in sync with the audio of the playing stream.
@@ -47,19 +50,21 @@ internal class AudioSubtitleSyncController(
     context: Context,
     /** The user's current manual subtitle delay. */
     private val manualDelayMs: () -> Int,
+    /** Read on the player thread when starting a session, after any late file metadata. */
+    private val mediaKey: () -> String,
     /** User-visible progress, called from background threads. */
     private val onStatus: (AudioSyncStatus) -> Unit = {},
     /** Asks for the subtitle [url] to be shown instead of the current one (it fits the audio). */
     private val requestSwitch: (url: String) -> Unit,
-) : AudioSampleSink, PlaybackPcmListener {
-    private val appContext = context.applicationContext
-    private val timeline = SpeechTimeline()
+    private val timeline: SpeechTimeline = SpeechTimeline(),
     private val aligner: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             runnable.run()
         }, "NuvioAudioSyncAlign").apply { isDaemon = true }
-    }
+    },
+) : AudioSampleSink, PlaybackPcmListener {
+    private val appContext = context.applicationContext
     private val alignRunning = AtomicBoolean(false)
     private val sessionRequest = AtomicInteger(0)
 
@@ -69,12 +74,34 @@ internal class AudioSubtitleSyncController(
     @Volatile
     private var decoderUnavailable = false
 
+    private data class RememberedSync(val model: SubtitleSyncModel, val liveConfirmed: Boolean) {
+        // Accumulate small corrections against the last write, never across rate or segment changes.
+        fun isMinorRefinementOf(saved: RememberedSync): Boolean {
+            val before = saved.model.segments.last()
+            val after = model.segments.last()
+            return liveConfirmed == saved.liveConfirmed && before.scale == after.scale &&
+                before.fromMediaMs == after.fromMediaMs && abs(before.shiftMs - after.shiftMs) < SAVE_SHIFT_MS
+        }
+    }
+
     private class Session(
         val key: String,
         val track: SubtitleSpeechTrack,
         val dialogue: List<Triple<Long, Long, String>>,
+        mediaKey: String,
     ) {
+        // Hash once on the alignment worker. Signed subtitle URLs can rotate, and the same
+        // URL can serve different revisions or episodes. Never store URLs or dialogue.
+        val storageKey by lazy {
+            val bytes = Buffer().writeInt(mediaKey.length).writeUtf8(mediaKey)
+            for ((start, end, text) in dialogue) {
+                bytes.writeLong(start).writeLong(end).writeInt(text.length).writeUtf8(text)
+            }
+            REMEMBER_PREFIX + bytes.sha256().hex()
+        }
         val tracker = AudioSyncTracker(track)
+        var saved: RememberedSync? = null
+        var pending: RememberedSync? = null
 
         /** Recognition locked and keeps the mapping current; speech detection only listens. */
         @Volatile
@@ -171,9 +198,6 @@ internal class AudioSubtitleSyncController(
 
     @Volatile
     private var sourceKey: String = ""
-
-    @Volatile
-    private var persistenceKey: String = ""
     private val preferences by lazy { appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE) }
 
     @Volatile
@@ -322,16 +346,15 @@ internal class AudioSubtitleSyncController(
     }
 
     /** Called on the main thread from the player's periodic snapshot; [durationMs] <= 0 when unknown. */
-    fun onPlaybackPosition(positionMs: Long, durationMs: Long = 0L) {
+    fun onPlaybackPosition(positionMs: Long, durationMs: Long = 0L, now: Long = SystemClock.elapsedRealtime()) {
         playbackPositionMs = positionMs.coerceAtLeast(0L)
         if (durationMs > 0 && durationMs != mediaDurationMs) {
             mediaDurationMs = durationMs
             pool?.mediaDurationMs = durationMs
         }
         asr?.onPlayhead(playbackPositionMs)
-        scheduleAlignment()
+        scheduleAlignment(now)
         maybeSampleSpots()
-        val now = SystemClock.elapsedRealtime()
         if (now - lastRecognizerRefreshAtMs >= RECOGNIZER_REFRESH_MS) {
             lastRecognizerRefreshAtMs = now
             refreshRecognizer()
@@ -346,9 +369,8 @@ internal class AudioSubtitleSyncController(
         }
     }
 
-    fun onSourceChanged(newSourceKey: String, newPersistenceKey: String = newSourceKey) {
+    fun onSourceChanged(newSourceKey: String) {
         sourceKey = newSourceKey
-        persistenceKey = newPersistenceKey.ifBlank { newSourceKey }
         timeline.clear()
         decoder?.discontinuity()
         asr?.clear()
@@ -365,11 +387,12 @@ internal class AudioSubtitleSyncController(
         spotBytesUsed = 0L
         spotRestarts.set(0)
         spotDeclined = false
+        val previous = finishSession()
         model = null
         lockedAtElapsedMs = 0L
         lastAlignVersion = -1L
-        session?.let { current ->
-            val restarted = Session(current.key, current.track, current.dialogue)
+        previous?.let { current ->
+            val restarted = Session(current.key, current.track, current.dialogue, mediaKey())
             session = restarted
             startPool(restarted)
         }
@@ -628,8 +651,9 @@ internal class AudioSubtitleSyncController(
      */
     fun startSession(key: String, cues: List<CuesWithTiming>) {
         prepareRecognizer()
+        val resumeKey = mediaKey()
         val request = sessionRequest.incrementAndGet()
-        session = null
+        finishSession()
         stopPool()
         val handedOver = handover?.takeIf { it.key == key }
         handover = null
@@ -651,7 +675,7 @@ internal class AudioSubtitleSyncController(
                     return@execute
                 }
                 if (sessionRequest.get() != request) return@execute
-                val started = Session(key, track, dialogue)
+                val started = Session(key, track, dialogue, resumeKey)
                 session = started
                 SyncLog.i("sync session started for $key with ${track.size} dialogue cues")
                 if (!enabled) return@execute
@@ -695,7 +719,7 @@ internal class AudioSubtitleSyncController(
                 " speechActivity=${evidence.speechSeconds.toInt()}s waiting=${current.tracker.waitingReason}" +
                 " ${decoder?.diagnostics().orEmpty()}")
         }
-        session = null
+        finishSession()
         model = null
     }
 
@@ -703,7 +727,7 @@ internal class AudioSubtitleSyncController(
 
     fun release() {
         released = true
-        session = null
+        finishSession()
         stopPool()
         model = null
         decoder?.release()
@@ -799,7 +823,7 @@ internal class AudioSubtitleSyncController(
             model = winner.model
             estimated = false
             lockedAtElapsedMs = SystemClock.elapsedRealtime()
-            remember(current.key, winner.model)
+            remember(current, winner.model)
             SyncLog.i("LOCK of the chosen subtitle via ${winner.method}: ${winner.model}")
             notify(
                 AudioSyncStatus.Synced(
@@ -813,7 +837,6 @@ internal class AudioSubtitleSyncController(
         SyncLog.i("SWITCHING subtitle ${current.key} -> ${winner.key} via ${winner.method}: ${winner.model}")
         switchedAway += current.key
         stopPool()
-        remember(winner.key, winner.model)
         val notice = "Switched to a subtitle that matches the audio: $label"
         handover = Handover(winner.key, winner.model, winner.method, notice)
         requestSwitch(winner.key)
@@ -825,6 +848,7 @@ internal class AudioSubtitleSyncController(
         current.tracker.adopt(handedOver.model)
         model = handedOver.model
         estimated = false
+        remember(current, handedOver.model)
         lockedAtElapsedMs = SystemClock.elapsedRealtime()
         SyncLog.i("adopted mapping of switched-to subtitle ${handedOver.model}")
         notify(
@@ -1113,7 +1137,7 @@ internal class AudioSubtitleSyncController(
         estimated = !result.final
         if (result.final) {
             lockedAtElapsedMs = SystemClock.elapsedRealtime()
-            remember(current.key, adopted)
+            remember(current, adopted)
         }
         val offsetMs = adopted.delayUsAt(playbackPositionMs * 1_000L) / 1_000L
         SyncLog.i("RECOGNITION LOCK $adopted via ${result.referenceKey} fine=${result.fineTuned} final=${result.final}")
@@ -1126,21 +1150,52 @@ internal class AudioSubtitleSyncController(
         }
     }
 
-    /** Versioned: syncs saved by earlier builds could hold a 0.1% stretch found on too little audio. */
-    private fun rememberKey(subtitleKey: String): String =
-        "$REMEMBER_PREFIX${persistenceKey.hashCode()}:${subtitleKey.hashCode()}"
-
-    /**
-     * Stored as "savedAtMs;" followed by "fromMs,scale,shiftMs" per segment, separated by "|".
-     * Stream URLs often change between sessions, so only the most recently used are kept.
-     */
-    private fun remember(subtitleKey: String, synced: SubtitleSyncModel) {
-        val segments = synced.segments.joinToString("|") { "${it.fromMediaMs},${it.scale},${it.shiftMs}" }
-        runCatching { store(rememberKey(subtitleKey), segments) }
+    /** Flush only a deferred refinement that still belongs to the active mapping. */
+    private fun finishSession(): Session? {
+        val current = session ?: return null
+        synchronized(current) {
+            if (session !== current) return null
+            session = null
+            current.pending?.let { pending ->
+                if (model === pending.model && !estimated) runCatching { store(current, pending) }
+            }
+        }
+        return current
     }
 
-    private fun store(key: String, segments: String) {
-        val editor = preferences.edit().putString(key, "${System.currentTimeMillis()};$segments")
+    private fun remember(current: Session, synced: SubtitleSyncModel?, refinement: Boolean = false) {
+        synchronized(current) {
+            if (session !== current || model !== synced || estimated) return
+            current.pending = null
+            runCatching {
+                if (synced == null) {
+                    preferences.edit().remove(current.storageKey).apply()
+                    current.saved = null
+                    return
+                }
+                val next = RememberedSync(synced, current.tracker.liveConfirmed)
+                val saved = current.saved
+                if (refinement && saved != null && next.isMinorRefinementOf(saved)) {
+                    current.pending = next
+                    return
+                }
+                store(current, next)
+            }
+        }
+    }
+
+    private fun store(current: Session, sync: RememberedSync) {
+        val key = current.storageKey
+        val segments = sync.model.segments.joinToString("|") { "${it.fromMediaMs},${it.scale},${it.shiftMs}" }
+        val value = "${System.currentTimeMillis()};${sync.liveConfirmed};$segments"
+        val editor = preferences.edit()
+        if (!preferences.contains(key)) pruneForInsert(key, editor)
+        editor.putString(key, value)
+        editor.apply()
+        current.saved = sync
+    }
+
+    private fun pruneForInsert(key: String, editor: SharedPreferences.Editor) {
         val others = preferences.all.filterKeys { it != key }
         // Entries of earlier formats, then the least recently used beyond the limit.
         others.keys.filterNot { it.startsWith(REMEMBER_PREFIX) }.forEach(editor::remove)
@@ -1149,32 +1204,33 @@ internal class AudioSubtitleSyncController(
             .sortedByDescending { it.second }
             .drop(MAX_REMEMBERED - 1)
             .forEach { (stored, _) -> editor.remove(stored) }
-        editor.apply()
     }
 
-    private fun parseRemembered(stored: String): SubtitleSyncModel? {
-        val segments = stored.substringAfter(';').split('|').map { entry ->
+    private fun parseRemembered(stored: String): RememberedSync? {
+        val fields = stored.split(';', limit = 3)
+        val confirmed = fields.getOrNull(1)?.toBooleanStrictOrNull() ?: return null
+        val segments = fields.getOrNull(2)?.split('|')?.map { entry ->
             val parts = entry.split(',')
             SubtitleSyncSegment(
                 fromMediaMs = parts.getOrNull(0)?.toLongOrNull() ?: return null,
                 scale = parts.getOrNull(1)?.toDoubleOrNull() ?: return null,
                 shiftMs = parts.getOrNull(2)?.toDoubleOrNull() ?: return null,
             )
-        }
-        return segments.takeIf { it.isNotEmpty() }?.let(::SubtitleSyncModel)
+        } ?: return null
+        return RememberedSync(SubtitleSyncModel(segments), confirmed)
     }
 
     /** Applies the mapping found the last time this subtitle played on this stream. */
     private fun applyRemembered(current: Session): Boolean {
-        val stored = runCatching { preferences.getString(rememberKey(current.key), null) }.getOrNull() ?: return false
-        val restored = parseRemembered(stored) ?: return false
-        // Used again: keep it among the most recent.
-        runCatching { store(rememberKey(current.key), stored.substringAfter(';')) }
+        val stored = runCatching { preferences.getString(current.storageKey, null) }.getOrNull() ?: return false
+        val sync = parseRemembered(stored) ?: return false
+        val restored = sync.model
         val scale = restored.segments.first().scale
         manualDelayAtLockMs = manualDelayMs()
-        current.tracker.adopt(restored)
+        current.tracker.adopt(restored, sync.liveConfirmed)
         model = restored
         estimated = false
+        remember(current, restored)
         SyncLog.i("restored remembered sync $restored")
         notify(AudioSyncStatus.Synced(offsetMs = restored.delayUsAt(playbackPositionMs * 1_000L) / 1_000L, rateCorrected = scale != 1.0))
         return true
@@ -1261,10 +1317,9 @@ internal class AudioSubtitleSyncController(
         }.also { decoder = it }
     }
 
-    private fun scheduleAlignment() {
+    private fun scheduleAlignment(now: Long) {
         val current = session ?: return
         if (!enabled || released) return
-        val now = SystemClock.elapsedRealtime()
         val version = timeline.version
         // Check often while searching so an early estimate lands quickly; relax once confirmed.
         val interval = if (current.tracker.model == null) SEARCH_INTERVAL_MS else ALIGN_INTERVAL_MS
@@ -1295,8 +1350,9 @@ internal class AudioSubtitleSyncController(
         // Recognition maintains a confirmed mapping (including steps between parts of the film).
         if (current.maintainedByRecognition) return
         val startedAt = SystemClock.elapsedRealtime()
+        val wasConfirmed = current.tracker.liveConfirmed
         val outcome = current.tracker.update(timeline, positionMs)
-        if (session !== current) return
+        if (session !== current || current.maintainedByRecognition) return
         val elapsed = SystemClock.elapsedRealtime() - startedAt
         when (outcome) {
             is AudioSyncTracker.Outcome.Provisional -> {
@@ -1316,7 +1372,8 @@ internal class AudioSubtitleSyncController(
             is AudioSyncTracker.Outcome.Retracted -> {
                 model = null
                 estimated = false
-                SyncLog.i("early estimate withdrawn ${describe(outcome.estimate)}")
+                remember(current, null)
+                SyncLog.i("timing withdrawn ${describe(outcome.estimate)}")
                 notify(AudioSyncStatus.Withdrawn)
             }
             is AudioSyncTracker.Outcome.Locked -> {
@@ -1324,6 +1381,7 @@ internal class AudioSubtitleSyncController(
                 lockedAtElapsedMs = SystemClock.elapsedRealtime()
                 model = outcome.model
                 estimated = false
+                remember(current, outcome.model)
                 SyncLog.i("LOCKED ${outcome.model} ${describe(outcome.estimate)} in ${elapsed}ms")
                 notify(
                     AudioSyncStatus.Synced(
@@ -1334,12 +1392,19 @@ internal class AudioSubtitleSyncController(
             }
             is AudioSyncTracker.Outcome.Refined -> {
                 model = outcome.model
+                remember(current, outcome.model, refinement = true)
                 SyncLog.i("refined ${outcome.model} ${describe(outcome.estimate)}")
             }
             is AudioSyncTracker.Outcome.Jumped -> {
                 model = outcome.model
+                remember(current, outcome.model)
                 SyncLog.i("jump detected ${outcome.model} ${describe(outcome.estimate)}")
                 notify(AudioSyncStatus.Adjusted(offsetMs = outcome.model.delayUsAt(positionMs * 1_000L) / 1_000L))
+            }
+            is AudioSyncTracker.Outcome.Unchanged -> {
+                if (!wasConfirmed && current.tracker.liveConfirmed) {
+                    current.tracker.model?.let { remember(current, it) }
+                }
             }
             is AudioSyncTracker.Outcome.Searching -> SyncLog.d("searching ${outcome.estimate?.let(::describe) ?: "-"} known=${timeline.knownFrameCount()} in ${elapsed}ms",
             )
@@ -1370,7 +1435,8 @@ internal class AudioSubtitleSyncController(
         private const val RECOGNIZER_REFRESH_MS = 1_000L
         private const val DIAGNOSTICS_HEARTBEAT_MS = 15_000L
         private const val PREFERENCES = "nuvio_audio_sync"
-        private const val REMEMBER_PREFIX = "v3:"
+        private const val REMEMBER_PREFIX = "v5:"
+        private const val SAVE_SHIFT_MS = 250.0
         private const val MAX_REMEMBERED = 200
         private const val MAX_REFERENCES = 4
 
