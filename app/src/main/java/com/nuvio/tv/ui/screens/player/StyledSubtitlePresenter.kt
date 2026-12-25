@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -29,13 +30,29 @@ internal data class StyledSubtitleBlock(
     val horizontal: SubtitleHorizontalPosition = SubtitleHorizontalPosition.CENTER
 )
 
-internal data class StyledSubtitleCues(val blocks: List<StyledSubtitleBlock> = emptyList()) {
-    val isEmpty: Boolean get() = blocks.all { it.text.isEmpty() }
+internal data class StyledBitmapCue(
+    val bitmap: Bitmap,
+    val position: Float = Cue.DIMEN_UNSET,
+    val positionAnchor: Int = Cue.TYPE_UNSET,
+    val line: Float = Cue.DIMEN_UNSET,
+    val lineType: Int = Cue.TYPE_UNSET,
+    val lineAnchor: Int = Cue.TYPE_UNSET,
+    val size: Float = Cue.DIMEN_UNSET,
+    val bitmapHeight: Float = Cue.DIMEN_UNSET,
+    val bitmapWidthPx: Int = bitmap.width,
+    val bitmapHeightPx: Int = bitmap.height
+)
+
+internal data class StyledSubtitleCues(
+    val blocks: List<StyledSubtitleBlock> = emptyList(),
+    val bitmaps: List<StyledBitmapCue> = emptyList()
+) {
+    val isEmpty: Boolean get() = blocks.all { it.text.isEmpty() } && bitmaps.isEmpty()
 }
 
 internal fun styledSubtitleCues(blocks: List<StyledSubtitleBlock>): StyledSubtitleCues =
     StyledSubtitleCues(
-        blocks
+        blocks = blocks
             .filter { it.text.isNotEmpty() }
             .groupBy { it.vertical to it.horizontal }
             .map { (position, grouped) ->
@@ -72,11 +89,24 @@ internal class StyledSubtitlePresenter {
     }
 
     private fun route(styled: Boolean): List<Cue> {
-        if (!styled) {
-            mutableCues.value = StyledSubtitleCues()
-            return lastCues
+        val bitmapCues = lastCues.mapNotNull { cue ->
+            val bitmap = cue.bitmap ?: return@mapNotNull null
+            StyledBitmapCue(
+                bitmap = bitmap,
+                position = cue.position,
+                positionAnchor = cue.positionAnchor,
+                line = cue.line,
+                lineType = cue.lineType,
+                lineAnchor = cue.lineAnchor,
+                size = cue.size,
+                bitmapHeight = cue.bitmapHeight
+            )
         }
-        mutableCues.value = styledSubtitleCues(
+        if (!styled) {
+            mutableCues.value = StyledSubtitleCues(bitmaps = bitmapCues)
+            return lastCues.filter { it.bitmap == null }
+        }
+        val textBlocks = styledSubtitleCues(
             lastCues.filter { !it.text.isNullOrBlank() }.map { cue ->
                 StyledSubtitleBlock(
                     text = cue.text?.toSubtitleAnnotatedString() ?: AnnotatedString(""),
@@ -84,8 +114,9 @@ internal class StyledSubtitlePresenter {
                     horizontal = cue.horizontalPosition()
                 )
             }
-        )
-        return lastCues.filter { it.text == null }
+        ).blocks
+        mutableCues.value = StyledSubtitleCues(blocks = textBlocks, bitmaps = bitmapCues)
+        return lastCues.filter { it.text == null && it.bitmap == null }
     }
 }
 

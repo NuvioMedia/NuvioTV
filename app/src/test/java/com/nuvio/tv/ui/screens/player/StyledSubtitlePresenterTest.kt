@@ -9,6 +9,8 @@ import com.nuvio.tv.data.local.SubtitleStyleSettings
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,7 +20,7 @@ class StyledSubtitlePresenterTest {
     private val sign = Cue.Builder().setText("Sign").setLine(0.08f, Cue.LINE_TYPE_FRACTION).build()
 
     @Test
-    fun `native rendering keeps every cue on the subtitle view`() {
+    fun `native rendering keeps text cues on the subtitle view`() {
         val presenter = StyledSubtitlePresenter()
 
         assertEquals(listOf(caption), presenter.present(listOf(caption), styled = false))
@@ -26,12 +28,27 @@ class StyledSubtitlePresenterTest {
     }
 
     @Test
-    fun `styled rendering moves text cues to the overlay and keeps bitmap cues native`() {
+    fun `bitmap cues route to the overlay in both native and styled modes`() {
         val presenter = StyledSubtitlePresenter()
-        val bitmap = Cue.Builder().setBitmap(mockk<Bitmap>(relaxed = true)).build()
+        val rawBitmap = mockk<Bitmap>(relaxed = true)
+        val bitmapCue = Cue.Builder()
+            .setBitmap(rawBitmap)
+            .setPosition(0.25f)
+            .setPositionAnchor(Cue.ANCHOR_TYPE_START)
+            .setLine(0.8f, Cue.LINE_TYPE_FRACTION)
+            .setLineAnchor(Cue.ANCHOR_TYPE_START)
+            .setSize(0.5f)
+            .setBitmapHeight(0.1f)
+            .build()
 
-        assertEquals(listOf(bitmap), presenter.present(listOf(caption, bitmap), styled = true))
+        assertEquals(listOf(caption), presenter.present(listOf(caption, bitmapCue), styled = false))
+        assertEquals(1, presenter.cues.value.bitmaps.size)
+        assertEquals(rawBitmap, presenter.cues.value.bitmaps.single().bitmap)
+        assertFalse(presenter.cues.value.isEmpty)
+
+        assertTrue(presenter.present(listOf(caption, bitmapCue), styled = true).isEmpty())
         assertEquals("First caption", presenter.cues.value.bottomText.text)
+        assertEquals(1, presenter.cues.value.bitmaps.size)
     }
 
     @Test
@@ -136,5 +153,151 @@ class StyledSubtitlePresenterTest {
         assertTrue(defaults.copy(backgroundColor = Color.Black.copy(alpha = 0.5f).toArgb()).usesStyledRenderer)
         assertTrue(defaults.copy(shadowEnabled = true).usesStyledRenderer)
         assertFalse(defaults.copy(backgroundRadius = 12, outlineEnabled = false).usesStyledRenderer)
+    }
+
+    @Test
+    fun `bitmap subtitle layout scales around center and bottom without distorting aspect ratio`() {
+        val cue = StyledBitmapCue(
+            bitmap = mockk(relaxed = true),
+            position = 460f / 1920f,
+            positionAnchor = Cue.ANCHOR_TYPE_START,
+            line = 880f / 1080f,
+            lineType = Cue.LINE_TYPE_FRACTION,
+            lineAnchor = Cue.ANCHOR_TYPE_START,
+            size = 1000f / 1920f,
+            bitmapHeight = 120f / 1080f,
+            bitmapWidthPx = 1000,
+            bitmapHeightPx = 120
+        )
+
+        val nativeRect = computeBitmapSubtitleRects(
+            bitmaps = listOf(cue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 100),
+            liftPx = 0f
+        ).single()!!
+        assertEquals(460f, nativeRect.left, 0.5f)
+        assertEquals(880f, nativeRect.top, 0.5f)
+        assertEquals(1000f, nativeRect.width, 0.5f)
+        assertEquals(120f, nativeRect.height, 0.5f)
+
+        val smallRect = computeBitmapSubtitleRects(
+            bitmaps = listOf(cue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 50),
+            liftPx = 0f
+        ).single()!!
+        assertEquals(500f, smallRect.width, 0.5f)
+        assertEquals(60f, smallRect.height, 0.5f)
+        assertEquals(710f, smallRect.left, 0.5f)
+        assertEquals(1000f, smallRect.bottom, 0.5f)
+
+        val largeRect = computeBitmapSubtitleRects(
+            bitmaps = listOf(cue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 200),
+            liftPx = 0f
+        ).single()!!
+        assertTrue(largeRect.width <= 1920f * 0.96f + 0.5f)
+        assertEquals(1000f / 120f, largeRect.width / largeRect.height, 0.01f)
+    }
+
+    @Test
+    fun `multi-object bottom PGS cues scale together without overlapping`() {
+        val upperLine = StyledBitmapCue(
+            bitmap = mockk(relaxed = true),
+            position = 560f / 1920f,
+            positionAnchor = Cue.ANCHOR_TYPE_START,
+            line = 800f / 1080f,
+            lineType = Cue.LINE_TYPE_FRACTION,
+            lineAnchor = Cue.ANCHOR_TYPE_START,
+            size = 800f / 1920f,
+            bitmapHeight = 60f / 1080f,
+            bitmapWidthPx = 800,
+            bitmapHeightPx = 60
+        )
+        val lowerLine = upperLine.copy(line = 870f / 1080f)
+
+        val rects = computeBitmapSubtitleRects(
+            bitmaps = listOf(upperLine, lowerLine),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 150),
+            liftPx = 0f
+        )
+        val topRect = rects[0]!!
+        val bottomRect = rects[1]!!
+
+        assertEquals(930f, bottomRect.bottom, 0.5f)
+        assertTrue("Scaled PGS lines must not overlap", topRect.bottom < bottomRect.top)
+        assertEquals(15f, bottomRect.top - topRect.bottom, 0.5f)
+    }
+
+    @Test
+    fun `vertical offset and UI lift move bottom PGS cues while keeping top signs in place`() {
+        val bottomCue = StyledBitmapCue(
+            bitmap = mockk(relaxed = true),
+            position = 460f / 1920f,
+            positionAnchor = Cue.ANCHOR_TYPE_START,
+            line = 880f / 1080f,
+            lineType = Cue.LINE_TYPE_FRACTION,
+            lineAnchor = Cue.ANCHOR_TYPE_START,
+            size = 1000f / 1920f,
+            bitmapHeight = 100f / 1080f,
+            bitmapWidthPx = 1000,
+            bitmapHeightPx = 100
+        )
+        val topCue = bottomCue.copy(line = 60f / 1080f)
+
+        val raised = computeBitmapSubtitleRects(
+            bitmaps = listOf(bottomCue, topCue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 100, verticalOffset = 25),
+            liftPx = 0f
+        )
+        assertTrue(raised[0]!!.bottom < 980f)
+        assertEquals(60f, raised[1]!!.top, 0.5f)
+
+        val lowered = computeBitmapSubtitleRects(
+            bitmaps = listOf(bottomCue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 100, verticalOffset = -15),
+            liftPx = 0f
+        )
+        assertTrue(lowered[0]!!.bottom > 980f)
+
+        val lifted = computeBitmapSubtitleRects(
+            bitmaps = listOf(bottomCue, topCue),
+            containerWidth = 1920f,
+            containerHeight = 1080f,
+            style = SubtitleStyleSettings(size = 100),
+            liftPx = 220f
+        )
+        assertEquals(1080f - 220f, lifted[0]!!.bottom, 0.5f)
+        assertEquals(60f, lifted[1]!!.top, 0.5f)
+    }
+
+    @Test
+    fun `bitmap color matrix skips opaque white and applies tint, opacity and HDR dimming`() {
+        assertNull(bitmapSubtitleColorMatrix(Color.White.toArgb()))
+
+        val yellow = bitmapSubtitleColorMatrix(Color.Yellow.copy(alpha = 0.6f).toArgb())
+        assertNotNull(yellow)
+        assertEquals(1f, yellow!![0], 0.01f)
+        assertEquals(1f, yellow[6], 0.01f)
+        assertEquals(0f, yellow[12], 0.01f)
+        assertEquals(0.6f, yellow[18], 0.01f)
+
+        val hdrDimmed = SubtitleStyleSettings(hdrStyleEnabled = true, hdrBrightness = 0)
+            .forVideo(isHdrVideo = true)
+        val hdrMatrix = bitmapSubtitleColorMatrix(hdrDimmed.textColor)
+        assertNotNull(hdrMatrix)
+        assertTrue(hdrMatrix!![0] < 1f)
+        assertEquals(1f, hdrMatrix[18], 0.01f)
     }
 }
