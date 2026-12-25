@@ -1624,6 +1624,9 @@
     <string name="tmdb_more_like_this_subtitle">TMDB recommendation backdrops on detail and post-play screens</string>
     <string name="tmdb_collections_title">Collections</string>
     <string name="tmdb_collections_subtitle">TMDB movie collections in release order</string>
+    <string name="tmdb_bluray_title">Blu-ray Release Date</string>
+    <string name="tmdb_bluray_subtitle">Show the TMDB physical-media (Blu-ray) release date for movies on the details page</string>
+    <string name="detail_bluray_release_date">Blu-ray: %1$s</string>
 
     <string name="tmdb_language_dialog_title">TMDB Language</string>
 

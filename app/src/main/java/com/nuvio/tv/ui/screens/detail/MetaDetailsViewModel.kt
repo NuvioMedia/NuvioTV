@@ -1016,7 +1016,12 @@ class MetaDetailsViewModel @Inject constructor(
             // merge at the bottom of applyMetaWithEnrichment already gates on
             // settings.useTrailers; without the same gate here, the fallback
             // path would smuggle TMDB trailers in unconditionally.
-            trailers = if (settings.useTrailers) enrichment.trailers else emptyList()
+            trailers = if (settings.useTrailers) enrichment.trailers else emptyList(),
+            blurayReleaseDate = if (settings.useBlurayReleaseDate && !isSeriesLikeType(itemType)) {
+                enrichment.blurayReleaseDate
+            } else {
+                null
+            }
         )
         applyMetaWithEnrichment(meta)
         return true
@@ -1763,6 +1768,14 @@ class MetaDetailsViewModel @Inject constructor(
                 country = enrichment.countries?.joinToString(", ") ?: updated.country,
                 language = enrichment.language ?: updated.language
             )
+        }
+
+        // Blu-ray date has its own toggle and applies to movies only; the
+        // enrichment carries it from the release_dates payload already fetched.
+        if (enrichment != null && settings.useBlurayReleaseDate && !isSeries &&
+            !enrichment.blurayReleaseDate.isNullOrBlank()
+        ) {
+            updated = updated.copy(blurayReleaseDate = enrichment.blurayReleaseDate)
         }
 
         if (enrichment != null && settings.useCredits) {
