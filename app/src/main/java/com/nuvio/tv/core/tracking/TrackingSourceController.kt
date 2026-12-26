@@ -125,7 +125,7 @@ class TrackingSourceController @Inject constructor(
         } else if (source == WatchProgressSource.NUVIO_SYNC) {
             repopulateWatchedItemsFromNuvioSync(profileId)
             if (profileManager.activeProfileId.value == profileId) {
-                startupSyncService.requestSyncNow()
+                startupSyncService.requestWatchProgressPull(profileId)
             }
         }
     }
@@ -133,7 +133,11 @@ class TrackingSourceController @Inject constructor(
     private suspend fun applyLibrarySourceMode(mode: LibrarySourceMode, profileId: Int) {
         settingsDataStore.setLibrarySourceMode(mode, profileId)
         if (profileManager.activeProfileId.value != profileId) return
-        mode.providerId?.let(libraryProviders::provider)?.refresh(TrackingRefreshIntent.USER_INITIATED)
+        if (mode == LibrarySourceMode.LOCAL) {
+            startupSyncService.requestRealtimeSurfacePull(profileId, "library")
+        } else {
+            mode.providerId?.let(libraryProviders::provider)?.refresh(TrackingRefreshIntent.USER_INITIATED)
+        }
     }
 
     private suspend fun repopulateWatchedItemsFromNuvioSync(profileId: Int) {

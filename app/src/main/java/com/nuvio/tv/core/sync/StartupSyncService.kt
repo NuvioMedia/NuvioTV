@@ -200,6 +200,23 @@ class StartupSyncService @Inject constructor(
         }
     }
 
+    /**
+     * Pulls [profileId]'s watch progress after Nuvio Sync became its progress source. [requestSyncNow]
+     * does not fit here: it applies the cloud profile settings first, and those still name the previous
+     * source until the new one is pushed. It is also skipped shortly after another full pull, and the
+     * progress cleared for the previous source would stay missing until the next one.
+     */
+    fun requestWatchProgressPull(profileId: Int) {
+        if (authManager.authState.value !is AuthState.FullAccount) return
+        scope.launch {
+            syncWatchProgressSnapshot(
+                profileId = profileId,
+                pushUnsynced = true,
+                failureMessage = "Failed to pull watch progress after a source change"
+            )
+        }
+    }
+
     fun requestForegroundSync() {
         scheduleActivityPull(
             reason = "foreground",

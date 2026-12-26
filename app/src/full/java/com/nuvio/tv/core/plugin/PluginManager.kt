@@ -633,32 +633,35 @@ class PluginManager @Inject constructor(
      * Refresh a repository - re-download manifest and scrapers
      */
     suspend fun refreshRepository(repoId: String): Result<Unit> =
-        reconcileMutex.withLock { refreshRepositoryLocked(repoId) }
+        withContext(PluginSyncProfile(dataStore.effectiveProfileId())) {
+            reconcileMutex.withLock { refreshRepositoryLocked(repoId) }
+        }
 
     /**
      * Refresh every installed repository once per process, like addon manifests are
      * refreshed on startup. Runs sequentially because scraper writes replace the
      * whole list and concurrent repository downloads would drop each other's rows.
      */
-    suspend fun refreshAllRepositories() {
-        reconcileMutex.withLock { pruneOrphanedScrapersLocked() }
-        val now = System.currentTimeMillis()
-        val activeScrapers = scrapers.first()
-        val repos = dataStore.repositories.first()
-            .filter { repo ->
-                val due = now - repo.lastUpdated !in 0 until STARTUP_REFRESH_MIN_AGE_MS
-                // lastUpdated is written even when some code downloads fail, so retry
-                // recent repositories that are missing scraper rows.
-                val missingScrapers =
-                    activeScrapers.count { scraper -> scraper.repositoryId == repo.id } < repo.scraperCount
-                due || missingScrapers
+    suspend fun refreshAllRepositories() =
+        withContext(PluginSyncProfile(dataStore.effectiveProfileId())) {
+            reconcileMutex.withLock { pruneOrphanedScrapersLocked() }
+            val now = System.currentTimeMillis()
+            val activeScrapers = scrapers.first()
+            val repos = dataStore.repositories.first()
+                .filter { repo ->
+                    val due = now - repo.lastUpdated !in 0 until STARTUP_REFRESH_MIN_AGE_MS
+                    // lastUpdated is written even when some code downloads fail, so retry
+                    // recent repositories that are missing scraper rows.
+                    val missingScrapers =
+                        activeScrapers.count { scraper -> scraper.repositoryId == repo.id } < repo.scraperCount
+                    due || missingScrapers
+                }
+            Log.d(TAG, "Startup plugin refresh: ${repos.size} repositories")
+            repos.forEach { repo ->
+                // Lock per repository so a long sweep does not block add/remove/toggle for minutes.
+                reconcileMutex.withLock { refreshRepositoryLocked(repo.id) }
             }
-        Log.d(TAG, "Startup plugin refresh: ${repos.size} repositories")
-        repos.forEach { repo ->
-            // Lock per repository so a long sweep does not block add/remove/toggle for minutes.
-            reconcileMutex.withLock { refreshRepositoryLocked(repo.id) }
         }
-    }
 
     private suspend fun refreshRepositoryLocked(repoId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
