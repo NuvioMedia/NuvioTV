@@ -41,46 +41,50 @@ class StreamAudioDelayTest {
     // --- AudioDelayParts: what gets persisted ---
 
     @Test
-    fun `manual change without stream delay updates and persists the device delay`() {
+    fun `manual change without stream delay is a per-file adjustment, not the device delay`() {
         val parts = AudioDelayParts(deviceMs = 100).withManualTotal(325)
 
-        assertEquals(325, parts.deviceMs)
-        assertEquals(0, parts.sessionAdjustMs)
+        // The per-route calibration is untouched, so the tweak cannot reach other files.
+        assertEquals(100, parts.deviceMs)
+        assertEquals(225, parts.fileAdjustMs)
+        assertEquals(0, parts.streamAdjustMs)
         assertEquals(325, parts.totalMs)
-        assertEquals(325, parts.persistableDeviceMs)
     }
 
     @Test
-    fun `manual change on a stream with delay is a session tweak and is not persisted`() {
+    fun `manual change on a stream with delay is a per-file stream adjustment`() {
         val parts = AudioDelayParts(deviceMs = 100).withStream(5_000).withManualTotal(5_300)
 
         assertEquals(5_300, parts.totalMs)
         assertEquals(100, parts.deviceMs)
-        assertEquals(200, parts.sessionAdjustMs)
-        assertNull(parts.persistableDeviceMs)
+        assertEquals(0, parts.fileAdjustMs)
+        assertEquals(200, parts.streamAdjustMs)
     }
 
     @Test
-    fun `huge stream delay cannot produce a wild persisted device delay`() {
+    fun `huge stream delay cannot produce a wild device delay`() {
         // Old bug: stream 100000 + one press saved -39975 as the device delay.
         val parts = AudioDelayParts().withStream(100_000).withManualTotal(AUDIO_DELAY_MAX_MS - 25)
 
         assertEquals(0, parts.deviceMs)
-        assertNull(parts.persistableDeviceMs)
+        assertEquals(-25, parts.streamAdjustMs)
     }
 
     // --- AudioDelayParts: stream switch / route change / player re-init ---
 
     @Test
-    fun `tweak on a stream with delay does not leak into the next stream`() {
+    fun `per-file adjustment survives a source switch but not a snapshot reset`() {
         val onStreamA = AudioDelayParts(deviceMs = 0).withStream(5_000).withManualTotal(5_200)
 
+        // Same file, another source without a hint: only the hint component drops out.
         val onStreamB = onStreamA.withStream(0)
+        assertEquals(200, onStreamB.totalMs)
+        assertEquals(200, onStreamB.streamAdjustMs)
 
-        assertEquals(0, onStreamB.totalMs)
-        assertEquals(0, onStreamB.sessionAdjustMs)
-        // A press on stream B must persist only the user's own value, not the old 200 tweak.
-        assertEquals(25, onStreamB.withManualTotal(25).persistableDeviceMs)
+        // Another file resolves its own snapshot: no adjustment is inherited.
+        val otherFile = onStreamB.withAdjustments(fileAdjustMs = 0, streamAdjustMs = 0)
+        assertEquals(0, otherFile.totalMs)
+        assertEquals(25, otherFile.withManualTotal(25).fileAdjustMs)
     }
 
     @Test
@@ -95,12 +99,13 @@ class StreamAudioDelayTest {
     }
 
     @Test
-    fun `switching between streams with delay keeps the device delay and drops the tweak`() {
+    fun `switching streams keeps the device delay and the per-file adjustment`() {
         val parts = AudioDelayParts(deviceMs = 150).withStream(5_000).withManualTotal(5_400).withStream(-2_000)
 
         assertEquals(150, parts.deviceMs)
-        assertEquals(0, parts.sessionAdjustMs)
-        assertEquals(-1_850, parts.totalMs)
+        assertEquals(250, parts.streamAdjustMs)
+        // The total shifts by the hint difference alone.
+        assertEquals(-1_600, parts.totalMs)
     }
 
     @Test
@@ -113,7 +118,7 @@ class StreamAudioDelayTest {
 
         assertEquals(5_300, sameRoute.totalMs)
         assertEquals(5_450, bluetoothRoute.totalMs)
-        assertEquals(200, bluetoothRoute.sessionAdjustMs)
+        assertEquals(200, bluetoothRoute.streamAdjustMs)
     }
 
     // --- Hint normalization ---
@@ -192,19 +197,18 @@ class StreamAudioDelayTest {
         val original = dubbed.withStreamAudioActive(false)
 
         assertEquals(100, original.totalMs)
-        assertEquals(100, original.persistableDeviceMs)
         // Switching back restores the stream delay and the tweak.
         assertEquals(2_300, original.withStreamAudioActive(true).totalMs)
     }
 
     @Test
-    fun `audio panel on the original track changes the device delay only`() {
+    fun `audio panel on the original track changes the per-file adjustment only`() {
         val original = AudioDelayParts(deviceMs = 100).withStream(2_000, "es").withStreamAudioActive(false)
         val tweaked = original.withManualTotal(250)
 
         assertEquals(250, tweaked.totalMs)
-        assertEquals(250, tweaked.deviceMs)
-        assertEquals(250, tweaked.persistableDeviceMs)
+        assertEquals(100, tweaked.deviceMs)
+        assertEquals(150, tweaked.fileAdjustMs)
         assertEquals(2_250, tweaked.withStreamAudioActive(true).totalMs)
     }
 

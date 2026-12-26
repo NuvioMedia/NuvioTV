@@ -318,29 +318,31 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             } else {
                 runtimeInternalPlayerEngineOverride ?: resolvedAutoPlayerEngine ?: settings.internalPlayerEngine
             }
-            val resolvedAudioAmplificationDb = when {
-                !hasInitializedAudioAmplificationForSession -> {
-                    hasInitializedAudioAmplificationForSession = true
-                    if (settings.persistAudioAmplification) {
-                        settings.audioAmplificationDb
-                    } else {
-                        AUDIO_AMPLIFICATION_MIN_DB
-                    }
-                }
-                settings.persistAudioAmplification -> settings.audioAmplificationDb
-                else -> currentState.audioAmplificationDb
+            // Once this file's audio panel snapshot (or its defaults) is applied, global
+            // settings are only defaults for other files: changing them, including night mode
+            // in the general settings, must not overwrite the values of the file now playing.
+            val audioPanelActive = isAudioPanelSettingsActiveForCurrentFile()
+            val audioPanelDefaults = resolvePerFileAudioSettings(
+                snapshot = null,
+                globalNightMode = settings.nightMode,
+                globalAudioAmplificationDb = settings.audioAmplificationDb,
+                globalCenterMixLevelDb = settings.centerMixLevelDb,
+                globalPersistAudioAmplification = settings.persistAudioAmplification
+            )
+            val resolvedAudioAmplificationDb = if (audioPanelActive) {
+                currentState.audioAmplificationDb
+            } else {
+                audioPanelDefaults.audioAmplificationDb
             }
-            val resolvedCenterMixLevelDb = when {
-                !hasInitializedCenterMixForSession -> {
-                    hasInitializedCenterMixForSession = true
-                    if (settings.persistAudioAmplification) {
-                        settings.centerMixLevelDb
-                    } else {
-                        0
-                    }
-                }
-                settings.persistAudioAmplification -> settings.centerMixLevelDb
-                else -> currentState.centerMixLevelDb
+            val resolvedCenterMixLevelDb = if (audioPanelActive) {
+                currentState.centerMixLevelDb
+            } else {
+                audioPanelDefaults.centerMixLevelDb
+            }
+            val resolvedPersistAudioAmplification = if (audioPanelActive) {
+                currentState.persistAudioAmplification
+            } else {
+                audioPanelDefaults.persistAcrossSessions
             }
 
             _uiState.update { state ->
@@ -378,7 +380,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     tunnelingEnabled = settings.effectiveTunnelingEnabled &&
                             !tunnelingBlockedByUsbAudio &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
-                    persistAudioAmplification = settings.persistAudioAmplification,
+                    persistAudioAmplification = resolvedPersistAudioAmplification,
                     audioAmplificationDb = resolvedAudioAmplificationDb,
                     centerMixLevelDb = resolvedCenterMixLevelDb
                 )
@@ -400,7 +402,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             if (resolvedCenterMixLevelDb != currentState.centerMixLevelDb) {
                 applyCenterMixLevel(resolvedCenterMixLevelDb)
             }
-            if (settings.nightMode != currentState.nightMode) {
+            if (!audioPanelActive && settings.nightMode != currentState.nightMode) {
                 applyNightMode(settings.nightMode)
             }
 
