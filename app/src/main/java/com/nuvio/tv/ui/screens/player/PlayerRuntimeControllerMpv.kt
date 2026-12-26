@@ -31,7 +31,7 @@ internal fun PlayerRuntimeController.attachMpvView(view: NuvioMpvSurfaceView?) {
         currentHeaders = effectiveHeaders
         mpvLastRequestedStartPositionMs = 0L
         mpvLastRequestedStartPercent = null
-        view.setMedia(currentStreamUrl, effectiveHeaders)
+        view.setMedia(mediaSourceFactory.expiringLinkRelays.playbackUrl(currentStreamUrl, effectiveHeaders), effectiveHeaders)
         view.setPlaybackSpeed(_uiState.value.playbackSpeed)
         view.applyAudioAmplificationDb(_uiState.value.audioAmplificationDb)
         view.applyAudioLanguagePreferences(mpvPreferredAudioLanguages)
@@ -147,7 +147,12 @@ internal fun PlayerRuntimeController.initializeMpvPlayer(
             ?.progressPercent
         mpvLastRequestedStartPositionMs = initialResumePosition.coerceAtLeast(0L)
         mpvLastRequestedStartPercent = initialResumePercent
-        view.setMedia(url, effectiveHeaders, initialResumePosition, initialResumePercent)
+        view.setMedia(
+            mediaSourceFactory.expiringLinkRelays.playbackUrl(url, effectiveHeaders),
+            effectiveHeaders,
+            initialResumePosition,
+            initialResumePercent
+        )
         playbackAnalyticsDiagnostics.recordRawEventLine(
             "PLAYER_INIT: engine=MPV host=${url.safeMpvTraceHost()} " +
                 "playbackSpeed=${_uiState.value.playbackSpeed} resumePositionMs=$initialResumePosition"

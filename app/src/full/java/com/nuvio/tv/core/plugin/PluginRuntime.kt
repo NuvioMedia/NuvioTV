@@ -1411,6 +1411,11 @@ class PluginRuntime @Inject constructor() {
         """.trimIndent()
     }
 
+    /** Accepts seconds too, as signed links usually carry them. */
+    private fun Any?.toEpochMs(): Long? =
+        this?.toString()?.toDoubleOrNull()?.toLong()?.takeIf { it > 0L }
+            ?.let { if (it < 100_000_000_000L) it * 1_000L else it }
+
     private fun parseJsonResults(json: String): List<LocalScraperResult> {
         return try {
             val listType = object : com.google.gson.reflect.TypeToken<List<Map<String, Any?>>>() {}.type
@@ -1454,7 +1459,8 @@ class PluginRuntime @Inject constructor() {
                         .toStreamAudioDelayMs(),
                     audioDelayLanguage = ((item["behaviorHints"] as? Map<*, *>)?.get("audioDelayLanguage") as? String)
                         .toStreamAudioDelayLanguage(),
-                    clearKeys = (item["behaviorHints"] as? Map<*, *>)?.get("clearKeys").toStreamClearKeys()
+                    clearKeys = (item["behaviorHints"] as? Map<*, *>)?.get("clearKeys").toStreamClearKeys(),
+                    expiresAtMs = item["expiresAt"].toEpochMs()
                 )
             }?.filter { it.url.isNotBlank() } ?: emptyList()
         } catch (e: Exception) {

@@ -178,6 +178,8 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     private fun wrapBdavExtractors(factory: ExtractorsFactory, url: String): ExtractorsFactory =
         bdavExtractorsWrapper?.invoke(factory, url) ?: factory
 
+    val expiringLinkRelays = ExpiringLinkRelays()
+
     fun createMediaSource(
         context: Context,
         url: String,
@@ -225,12 +227,13 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         )
         val isHls = resolvedMimeType == MimeTypes.APPLICATION_M3U8
         val isDash = resolvedMimeType == MimeTypes.APPLICATION_MPD
+        val playbackUrl = if (isHls) expiringLinkRelays.playbackUrl(url, sanitizedHeaders) else url
         val httpDataSourceFactory = if (isHls || isDash) {
             val adaptiveFactory = DefaultDataSource.Factory(
                 context,
                 PlayerPlaybackNetworking.createHttpDataSourceFactory(
                     sanitizedHeaders,
-                    useLongReadTimeout = isLoopbackUrl(url),
+                    useLongReadTimeout = isLoopbackUrl(playbackUrl),
                 ),
             )
             if (isHls) HlsParameterSetInitDataSource.Factory(adaptiveFactory) else adaptiveFactory
@@ -238,7 +241,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             PlayerPlaybackNetworking.createDataSourceFactory(context, sanitizedHeaders)
         }
 
-        val mediaItemBuilder = MediaItem.Builder().setUri(url)
+        val mediaItemBuilder = MediaItem.Builder().setUri(playbackUrl)
         resolvedMimeType?.let(mediaItemBuilder::setMimeType)
         filename?.takeIf { it.isNotBlank() }?.let(mediaItemBuilder::setMediaId)
         // Adaptive sources index their own segments, so a custom key only applies to progressive.
@@ -459,6 +462,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     }
 
     fun shutdown() {
+        expiringLinkRelays.release()
         ParallelRangeDataSource.releaseRetainedSession()
     }
 

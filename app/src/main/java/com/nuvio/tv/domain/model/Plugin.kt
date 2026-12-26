@@ -115,7 +115,9 @@ data class LocalScraperResult(
     val subtitles: List<Subtitle> = emptyList(),
     val audioDelayMs: Int? = null,
     val audioDelayLanguage: String? = null,
-    val clearKeys: String? = null
+    val clearKeys: String? = null,
+    /** When [url] stops working, in epoch milliseconds, if the plugin said. */
+    val expiresAtMs: Long? = null
 )
 
 /**

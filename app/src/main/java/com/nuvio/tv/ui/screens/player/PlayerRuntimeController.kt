@@ -201,6 +201,14 @@ class PlayerRuntimeController(
     internal val rememberedAudioName: String? = navigationArgs.rememberedAudioName
     internal val cloudSessionToken: String? = navigationArgs.cloudSessionToken
     internal val mediaSourceFactory = PlayerMediaSourceFactory(context.applicationContext).apply {
+        // ExoPlayer reports the refused request; mpv takes it for the end of the video.
+        expiringLinkRelays.onFailed = {
+            scope.launch {
+                if (isUsingMpvEngine()) {
+                    showErrorUnlessSourceFallback(context.getString(com.nuvio.tv.R.string.player_error_stream_expired).trim())
+                }
+            }
+        }
         onStreamRedirected = { requestedUrl, resolvedUrl -> handleStreamRedirect(requestedUrl, resolvedUrl) }
     }
 
