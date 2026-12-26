@@ -1357,7 +1357,14 @@ class MetaDetailsViewModel @Inject constructor(
             } catch (error: Exception) {
                 Log.w(TAG, "Failed to load more Trakt comments for ${meta.id}: ${error.message}")
                 _uiState.update { current ->
-                    if (current.meta?.id != meta.id) current else current.copy(isCommentsLoadingMore = false)
+                    if (current.meta?.id != meta.id) {
+                        current
+                    } else {
+                        current.copy(
+                            isCommentsLoadingMore = false,
+                            commentsPageCount = current.commentsCurrentPage
+                        )
+                    }
                 }
             }
         }
