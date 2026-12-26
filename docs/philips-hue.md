@@ -8,9 +8,9 @@ NuvioTV can recall Philips Hue scenes as you start, pause, resume, and stop play
 2. Select **Connect Hue Bridge**.
 3. Pick a bridge found on the local network, or enter its IP address (for example `192.168.1.2`).
 4. Press the physical link button on the Hue Bridge when prompted. Pairing can take up to 60 seconds.
-5. Once scenes load, select a scene for any of the four triggers.
+5. Once scenes load, select an action for any of the four triggers.
 
-Scenes are the standard scenes from your Hue app, grouped by room/zone in the picker. Smart scenes are not listed.
+Scenes are the standard scenes from your Hue app. The trigger action picker is room-first: choose a room or zone (or Off), then pick one of that area's scenes or its fade-off action. This keeps the list short even on bridges with many scenes. Smart scenes are not listed.
 
 ## Triggers
 
