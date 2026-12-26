@@ -60,13 +60,60 @@ data class HueApiErrorDto(
 data class HueSceneDto(
     val id: String = "",
     val metadata: HueMetadataDto? = null,
-    val group: HueResourceRefDto? = null
+    val group: HueResourceRefDto? = null,
+    val actions: List<HueSceneActionDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class HueSceneActionDto(
+    val target: HueResourceRefDto? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class HueAreaDto(
     val id: String = "",
     val metadata: HueMetadataDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class HueLightsResponseDto(
+    val errors: List<HueApiErrorDto> = emptyList(),
+    val data: List<HueLightDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class HueLightDto(
+    val id: String = "",
+    val on: HueOnStateDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class HueGroupedLightsResponseDto(
+    val errors: List<HueApiErrorDto> = emptyList(),
+    val data: List<HueGroupedLightDto> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class HueGroupedLightDto(
+    val id: String = "",
+    val owner: HueResourceRefDto? = null,
+    val on: HueOnStateDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class HueOnStateDto(
+    val on: Boolean? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class HueTurnOffRequestDto(
+    val on: HueOnStateDto,
+    val dynamics: HueDynamicsDto
+)
+
+@JsonClass(generateAdapter = true)
+data class HueDynamicsDto(
+    val duration: Int
 )
 
 @JsonClass(generateAdapter = true)

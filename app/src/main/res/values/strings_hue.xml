@@ -36,12 +36,16 @@
 
     <string name="hue_scene_off">Off</string>
     <string name="hue_scene_unavailable">%1$s (unavailable)</string>
-    <string name="hue_scene_dialog_title">%1$s scene</string>
-    <string name="hue_scene_dialog_subtitle">Choose a scene from your Hue app. Selecting Off disables this trigger.</string>
-    <string name="hue_scene_dialog_subtitle_no_scenes">No scenes found. Create scenes in the Hue app, then refresh the bridge.</string>
+    <string name="hue_scene_dialog_title">%1$s action</string>
+    <string name="hue_scene_dialog_subtitle">Choose a scene or fade a room\'s lights off. Selecting Off disables this trigger.</string>
+    <string name="hue_scene_dialog_subtitle_no_scenes">No scenes or rooms found. Create scenes in the Hue app, then refresh the bridge.</string>
     <string name="hue_scene_dialog_subtitle_unavailable">Scenes are not loaded. Refresh the bridge and try again.</string>
     <string name="hue_scene_dialog_off_description">Do not change lights for this trigger</string>
     <string name="hue_scene_dialog_unknown_area">Other</string>
+    <string name="hue_action_turn_off_option_title">Fade lights off in %1$s</string>
+    <string name="hue_action_turn_off_option_description">Turn every light in this room or zone off slowly</string>
+    <string name="hue_action_turn_off_group_fallback">lights</string>
+    <string name="hue_action_turn_off_unavailable">Fade lights off in %1$s (unavailable)</string>
 
     <string name="hue_pair_title">Pair Hue Bridge</string>
     <string name="hue_pair_subtitle">Find your bridge, then press the link button on the bridge when prompted.</string>
@@ -68,7 +72,7 @@
     <string name="hue_unpair_confirm">Disconnect</string>
     <string name="hue_unpair_cancel">Cancel</string>
 
-    <string name="hue_section_scenes">PLAYBACK SCENES</string>
+    <string name="hue_section_scenes">PLAYBACK ACTIONS</string>
     <string name="hue_section_schedule">SCHEDULE</string>
     <string name="hue_section_media">MEDIA FILTERS</string>
 
@@ -96,6 +100,8 @@
     <string name="hue_schedule_sunset_offset_subtitle">Shift the Hue sunset start earlier or later</string>
     <string name="hue_schedule_activate_title">Activate during playback</string>
     <string name="hue_schedule_activate_subtitle">Apply the scene for the current state when the active window begins</string>
+    <string name="hue_schedule_skip_when_on_title">Skip window if a light is on</string>
+    <string name="hue_schedule_skip_when_on_subtitle">Outside the active window, apply when a light in the scene or room is already on</string>
 
     <string name="hue_media_movies_title">Movies</string>
     <string name="hue_media_movies_subtitle">Apply scenes to movies</string>

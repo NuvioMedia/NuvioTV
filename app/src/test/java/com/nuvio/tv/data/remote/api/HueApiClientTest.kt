@@ -1,6 +1,8 @@
 package com.nuvio.tv.data.remote.api
 
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueScene
+import com.nuvio.tv.domain.model.HueSnapshot
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlin.test.assertEquals
@@ -66,14 +68,14 @@ class HueApiClientTest {
     }
 
     @Test
-    fun `fetch scene snapshot groups scenes by room and zone and sorts them`() = runTest {
+    fun `fetch snapshot groups scenes and turn-off areas by room and zone and sorts them`() = runTest {
         server.enqueue(
             jsonResponse(
                 """
                 {
                   "errors": [],
                   "data": [
-                    {"id":"s2","metadata":{"name":"Movie Night"},"group":{"rid":"room-1","rtype":"room"}},
+                    {"id":"s2","metadata":{"name":"Movie Night"},"group":{"rid":"room-1","rtype":"room"},"actions":[{"target":{"rid":"light-1","rtype":"light"}}]},
                     {"id":"s1","metadata":{"name":"Bright"},"group":{"rid":"zone-1","rtype":"zone"}},
                     {"id":"s3","metadata":{"name":"No area"}}
                   ]
@@ -83,26 +85,44 @@ class HueApiClientTest {
         )
         server.enqueue(jsonResponse("""{"errors":[],"data":[{"id":"room-1","metadata":{"name":"Living Room"}}]}"""))
         server.enqueue(jsonResponse("""{"errors":[],"data":[{"id":"zone-1","metadata":{"name":"Downstairs"}}]}"""))
+        server.enqueue(
+            jsonResponse(
+                """{"errors":[],"data":[{"id":"gl-room-1","owner":{"rid":"room-1","rtype":"room"}},{"id":"gl-zone-1","owner":{"rid":"zone-1","rtype":"zone"}}]}"""
+            )
+        )
 
-        val scenes = client().fetchSceneSnapshot(baseUrl(), "app-key")
+        val snapshot = client().fetchSnapshot(baseUrl(), "app-key")
 
         assertEquals(
-            listOf(
-                HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone"),
-                HueScene(id = "s2", name = "Movie Night", areaName = "Living Room", areaType = "room"),
-                HueScene(id = "s3", name = "No area", areaName = "Other", areaType = "")
+            HueSnapshot(
+                scenes = listOf(
+                    HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone"),
+                    HueScene(
+                        id = "s2",
+                        name = "Movie Night",
+                        areaName = "Living Room",
+                        areaType = "room",
+                        targetLightIds = listOf("light-1")
+                    ),
+                    HueScene(id = "s3", name = "No area", areaName = "Other", areaType = "")
+                ),
+                areas = listOf(
+                    HueArea(id = "zone-1", name = "Downstairs", groupedLightId = "gl-zone-1", type = "zone"),
+                    HueArea(id = "room-1", name = "Living Room", groupedLightId = "gl-room-1", type = "room")
+                )
             ),
-            scenes
+            snapshot
         )
         val sceneRequest = server.takeRequest()
         assertEquals("/clip/v2/resource/scene", sceneRequest.path)
         assertEquals("app-key", sceneRequest.getHeader("hue-application-key"))
         assertEquals("/clip/v2/resource/room", server.takeRequest().path)
         assertEquals("/clip/v2/resource/zone", server.takeRequest().path)
+        assertEquals("/clip/v2/resource/grouped_light", server.takeRequest().path)
     }
 
     @Test
-    fun `fetch scene snapshot keeps scenes when area lookups fail`() = runTest {
+    fun `fetch snapshot keeps scenes when area and grouped light lookups fail`() = runTest {
         server.enqueue(
             jsonResponse(
                 """{"errors":[],"data":[{"id":"s1","metadata":{"name":"Bright"},"group":{"rid":"zone-1","rtype":"zone"}}]}"""
@@ -110,23 +130,29 @@ class HueApiClientTest {
         )
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"errors":[{"description":"boom"}]}"""))
         server.enqueue(jsonResponse("""{"errors":[],"data":[{"id":"zone-1","metadata":{"name":"Downstairs"}}]}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"errors":[{"description":"boom"}]}"""))
 
-        val scenes = client().fetchSceneSnapshot(baseUrl(), "app-key")
+        val snapshot = client().fetchSnapshot(baseUrl(), "app-key")
 
         assertEquals(
-            listOf(HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone")),
-            scenes
+            HueSnapshot(
+                scenes = listOf(
+                    HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone")
+                ),
+                areas = emptyList()
+            ),
+            snapshot
         )
     }
 
     @Test
-    fun `fetch scene snapshot surfaces an unauthorized bridge`() = runTest {
+    fun `fetch snapshot surfaces an unauthorized bridge`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(401).setBody("""{"errors":[{"description":"unauthorized"}]}""")
         )
 
         val error = assertFailsWith<HueApiException> {
-            client().fetchSceneSnapshot(baseUrl(), "wrong-key")
+            client().fetchSnapshot(baseUrl(), "wrong-key")
         }
 
         assertEquals(401, error.statusCode)
@@ -219,6 +245,54 @@ class HueApiClientTest {
             client().recallScene(baseUrl(), "app-key", "scene-1", 1000)
         }
         assertEquals(listOf("schema validation"), bodyError.errors)
+    }
+
+    @Test
+    fun `fetch light on states maps light ids to power state`() = runTest {
+        server.enqueue(
+            jsonResponse(
+                """{"errors":[],"data":[{"id":"l1","on":{"on":true}},{"id":"l2","on":{"on":false}}]}"""
+            )
+        )
+
+        val states = client().fetchLightOnStates(baseUrl(), "app-key")
+
+        assertEquals(mapOf("l1" to true, "l2" to false), states)
+        val request = server.takeRequest()
+        assertEquals("/clip/v2/resource/light", request.path)
+        assertEquals("app-key", request.getHeader("hue-application-key"))
+    }
+
+    @Test
+    fun `fetch grouped light on reads the grouped light resource`() = runTest {
+        server.enqueue(
+            jsonResponse("""{"errors":[],"data":[{"id":"gl-1","on":{"on":true}}]}""")
+        )
+
+        assertTrue(client().fetchGroupedLightOn(baseUrl(), "app-key", "gl-1"))
+        val request = server.takeRequest()
+        assertEquals("/clip/v2/resource/grouped_light/gl-1", request.path)
+        assertEquals("app-key", request.getHeader("hue-application-key"))
+    }
+
+    @Test
+    fun `turn off group sends power off with the transition duration`() = runTest {
+        server.enqueue(jsonResponse("""{"errors":[],"data":[{"rid":"gl-1","rtype":"grouped_light"}]}"""))
+
+        client().turnOffGroup(
+            baseUrl = baseUrl(),
+            appKey = "app-key",
+            groupedLightId = "gl-1",
+            durationMs = 2500
+        )
+
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/clip/v2/resource/grouped_light/gl-1", request.path)
+        assertEquals("app-key", request.getHeader("hue-application-key"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("\"on\":{\"on\":false}"))
+        assertTrue(body.contains("\"dynamics\":{\"duration\":2500}"))
     }
 
     @Test

@@ -36,6 +36,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueMediaSettings
@@ -44,6 +45,7 @@ import com.nuvio.tv.domain.model.HueScheduleMode
 import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
+import com.nuvio.tv.domain.model.HueTriggerAction
 import com.nuvio.tv.domain.model.HueTriggerSettings
 import com.nuvio.tv.data.repository.normalizeHueBridgeAddress
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -56,6 +58,8 @@ private enum class HueTimeField {
     END,
     MORNING
 }
+
+private const val HUE_TURN_OFF_PREFIX = "turn_off:"
 
 @Composable
 fun HueSettingsContent(
@@ -185,9 +189,10 @@ fun HueSettingsContent(
                                 SettingsActionRow(
                                     title = hueTriggerTitle(trigger),
                                     subtitle = hueTriggerSubtitle(trigger),
-                                    value = hueSceneValue(
+                                    value = hueTriggerActionValue(
                                         config = config,
                                         scenes = uiState.scenes,
+                                        areas = uiState.areas,
                                         bridgeStatus = bridgeStatus
                                     ),
                                     onClick = { scenePickerTrigger = trigger }
@@ -283,6 +288,18 @@ fun HueSettingsContent(
                                     }
                                 )
                             }
+                            item(key = "hue_schedule_skip_when_on") {
+                                SettingsToggleRow(
+                                    title = stringResource(R.string.hue_schedule_skip_when_on_title),
+                                    subtitle = stringResource(R.string.hue_schedule_skip_when_on_subtitle),
+                                    checked = schedule.skipWindowWhenLightOn,
+                                    onToggle = {
+                                        viewModel.setSkipWindowWhenLightOn(
+                                            !schedule.skipWindowWhenLightOn
+                                        )
+                                    }
+                                )
+                            }
                         }
 
                         val media = settings.media
@@ -345,6 +362,20 @@ fun HueSettingsContent(
         val config = settings.trigger(pickerTrigger)
         val offLabel = stringResource(R.string.hue_scene_off)
         val unknownArea = stringResource(R.string.hue_scene_dialog_unknown_area)
+        val sceneOptions = uiState.scenes.map { scene ->
+            SettingsPickerOption(
+                value = scene.id,
+                title = scene.name,
+                description = scene.areaName.ifBlank { unknownArea }
+            )
+        }
+        val turnOffOptions = uiState.areas.map { area ->
+            SettingsPickerOption(
+                value = HUE_TURN_OFF_PREFIX + area.groupedLightId,
+                title = stringResource(R.string.hue_action_turn_off_option_title, area.name),
+                description = stringResource(R.string.hue_action_turn_off_option_description)
+            )
+        }
         val options = buildList {
             add(
                 SettingsPickerOption(
@@ -353,34 +384,40 @@ fun HueSettingsContent(
                     description = stringResource(R.string.hue_scene_dialog_off_description)
                 )
             )
-            uiState.scenes.forEach { scene ->
-                add(
-                    SettingsPickerOption(
-                        value = scene.id,
-                        title = scene.name,
-                        description = scene.areaName.ifBlank { unknownArea }
-                    )
-                )
-            }
+            addAll(sceneOptions)
+            addAll(turnOffOptions)
         }
         SettingsSingleChoiceDialog(
             title = stringResource(R.string.hue_scene_dialog_title, hueTriggerTitle(pickerTrigger)),
             subtitle = when {
-                uiState.scenes.isNotEmpty() -> stringResource(R.string.hue_scene_dialog_subtitle)
+                sceneOptions.isNotEmpty() || turnOffOptions.isNotEmpty() ->
+                    stringResource(R.string.hue_scene_dialog_subtitle)
                 bridgeStatus == HueBridgeStatus.UNREACHABLE ||
                     bridgeStatus == HueBridgeStatus.UNAUTHORIZED ->
                     stringResource(R.string.hue_scene_dialog_subtitle_unavailable)
                 else -> stringResource(R.string.hue_scene_dialog_subtitle_no_scenes)
             },
             options = options,
-            selectedValue = if (config.enabled) config.sceneId.orEmpty() else "",
-            onOptionSelected = { sceneId ->
-                viewModel.selectTriggerScene(pickerTrigger, sceneId.takeIf { it.isNotBlank() })
+            selectedValue = when {
+                !config.enabled || !config.hasTarget -> ""
+                config.action == HueTriggerAction.TURN_OFF ->
+                    HUE_TURN_OFF_PREFIX + config.targetGroupId.orEmpty()
+                else -> config.sceneId.orEmpty()
+            },
+            onOptionSelected = { selection ->
+                when {
+                    selection.isBlank() -> viewModel.selectTriggerScene(pickerTrigger, null)
+                    selection.startsWith(HUE_TURN_OFF_PREFIX) -> viewModel.selectTriggerTurnOff(
+                        pickerTrigger,
+                        selection.removePrefix(HUE_TURN_OFF_PREFIX)
+                    )
+                    else -> viewModel.selectTriggerScene(pickerTrigger, selection)
+                }
                 scenePickerTrigger = null
             },
             onDismiss = { scenePickerTrigger = null },
-            width = 600.dp,
-            maxHeight = 460.dp
+            width = 640.dp,
+            maxHeight = 480.dp
         )
     }
 
@@ -731,19 +768,30 @@ private fun hueTransitionValue(transitionMs: Int): String =
     }
 
 @Composable
-private fun hueSceneValue(
+private fun hueTriggerActionValue(
     config: HueTriggerSettings,
     scenes: List<HueScene>,
+    areas: List<HueArea>,
     bridgeStatus: HueBridgeStatus
 ): String {
     val offLabel = stringResource(R.string.hue_scene_off)
-    if (!config.enabled || config.sceneId == null) return offLabel
+    if (!config.enabled || !config.hasTarget) return offLabel
+    if (config.action == HueTriggerAction.TURN_OFF) {
+        val areaName = config.targetGroupName ?: stringResource(R.string.hue_action_turn_off_group_fallback)
+        val canVerifyArea = areas.isNotEmpty() || bridgeStatus == HueBridgeStatus.CONNECTED
+        val isMissing = canVerifyArea && areas.none { it.groupedLightId == config.targetGroupId }
+        return if (isMissing) {
+            stringResource(R.string.hue_action_turn_off_unavailable, areaName)
+        } else {
+            stringResource(R.string.hue_action_turn_off_option_title, areaName)
+        }
+    }
     val canVerifyScene = scenes.isNotEmpty() || bridgeStatus == HueBridgeStatus.CONNECTED
     val isMissing = canVerifyScene && scenes.none { it.id == config.sceneId }
     return when {
         isMissing -> stringResource(
             R.string.hue_scene_unavailable,
-            config.sceneName ?: config.sceneId
+            config.sceneName ?: config.sceneId ?: offLabel
         )
         else -> config.sceneName ?: offLabel
     }

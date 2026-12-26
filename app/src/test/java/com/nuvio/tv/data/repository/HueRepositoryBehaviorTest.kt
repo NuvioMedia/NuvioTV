@@ -4,9 +4,11 @@ import com.nuvio.tv.data.local.HueSettingsDataStore
 import com.nuvio.tv.data.remote.api.HueApiClient
 import com.nuvio.tv.data.remote.api.HueApiException
 import com.nuvio.tv.data.remote.api.HuePairAttempt
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueScene
 import com.nuvio.tv.domain.model.HueSettings
+import com.nuvio.tv.domain.model.HueSnapshot
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -17,6 +19,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -88,14 +91,15 @@ class HueRepositoryBehaviorTest {
     @Test
     fun `pairing success saves the normalized bridge and loads scenes`() = runTest {
         val scene = HueScene(id = "scene-1", name = "Movie Night", areaName = "Living Room")
+        val area = HueArea(id = "room-1", name = "Living Room", groupedLightId = "gl-room-1", type = "room")
         val api = mockk<HueApiClient>()
         coEvery { api.pair("https://192.168.1.50") } returnsMany listOf(
             HuePairAttempt.LinkButtonNotPressed,
             HuePairAttempt.Paired("app-key")
         )
         coEvery {
-            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
-        } returns listOf(scene)
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
+        } returns HueSnapshot(scenes = listOf(scene), areas = listOf(area))
         val store = mockk<HueSettingsDataStore>(relaxed = true)
         every { store.settings } returns flowOf(
             HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
@@ -110,6 +114,7 @@ class HueRepositoryBehaviorTest {
         assertEquals(1_000L, testScheduler.currentTime)
         coVerify(exactly = 1) { store.saveBridge("192.168.1.50", "app-key") }
         assertEquals(listOf(scene), repository.scenes.value)
+        assertEquals(listOf(area), repository.areas.value)
         assertEquals(HueBridgeStatus.CONNECTED, repository.status.value)
     }
 
@@ -128,9 +133,12 @@ class HueRepositoryBehaviorTest {
     fun `a refresh already in flight cannot restore scenes after unpair`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val api = mockk<HueApiClient>()
-        coEvery { api.fetchSceneSnapshot(any(), any()) } coAnswers {
+        coEvery { api.fetchSnapshot(any(), any()) } coAnswers {
             gate.await()
-            listOf(HueScene(id = "stale", name = "Stale scene", areaName = "Living Room"))
+            HueSnapshot(
+                scenes = listOf(HueScene(id = "stale", name = "Stale scene", areaName = "Living Room")),
+                areas = listOf(HueArea(id = "room-1", name = "Living Room", groupedLightId = "gl-room-1"))
+            )
         }
         val store = mockk<HueSettingsDataStore>()
         every { store.settings } returns flowOf(
@@ -147,6 +155,7 @@ class HueRepositoryBehaviorTest {
         refreshJob.join()
 
         assertTrue(repository.scenes.value.isEmpty())
+        assertTrue(repository.areas.value.isEmpty())
         assertEquals(HueBridgeStatus.UNPAIRED, repository.status.value)
     }
 
@@ -163,8 +172,8 @@ class HueRepositoryBehaviorTest {
             )
         } throws HueApiException(404, listOf("not found"))
         coEvery {
-            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
-        } returns listOf(remaining)
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
+        } returns HueSnapshot(listOf(remaining))
         val store = mockk<HueSettingsDataStore>()
         every { store.settings } returns flowOf(
             HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
@@ -230,8 +239,8 @@ class HueRepositoryBehaviorTest {
             api.fetchSunsetMinutes("https://192.168.1.50", "app-key")
         } returnsMany listOf(18 * 60 + 30, null)
         coEvery {
-            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
-        } returns emptyList()
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
+        } returns HueSnapshot(emptyList())
         val store = mockk<HueSettingsDataStore>()
         every { store.settings } returns flowOf(
             HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
@@ -296,8 +305,8 @@ class HueRepositoryBehaviorTest {
             HuePairAttempt.Paired("app-key")
         }
         coEvery {
-            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
-        } returns listOf(scene)
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
+        } returns HueSnapshot(listOf(scene))
         val store = mockk<HueSettingsDataStore>(relaxed = true)
         every { store.settings } returns flowOf(
             HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
@@ -316,7 +325,7 @@ class HueRepositoryBehaviorTest {
     fun `a 403 response marks the bridge as needing re-pairing`() = runTest {
         val api = mockk<HueApiClient>()
         coEvery {
-            api.fetchSceneSnapshot("https://192.168.1.50", "app-key")
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
         } throws HueApiException(403, listOf("forbidden"))
         coEvery {
             api.recallScene(
@@ -339,6 +348,70 @@ class HueRepositoryBehaviorTest {
         repository.refreshScenes()
         assertTrue(repository.recallScene("192.168.1.50", "app-key", "scene-1", 1_000).isFailure)
         assertEquals(HueBridgeStatus.UNAUTHORIZED, repository.status.value)
+    }
+
+    @Test
+    fun `light state helpers check scene targets and grouped lights`() = runTest {
+        val scene = HueScene(
+            id = "scene-1",
+            name = "Movie Night",
+            areaName = "Living Room",
+            targetLightIds = listOf("light-1", "light-2")
+        )
+        val area = HueArea(
+            id = "room-1",
+            name = "Living Room",
+            groupedLightId = "gl-room-1",
+            type = "room"
+        )
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.fetchSnapshot("https://192.168.1.50", "app-key")
+        } returns HueSnapshot(scenes = listOf(scene), areas = listOf(area))
+        coEvery {
+            api.fetchLightOnStates("https://192.168.1.50", "app-key")
+        } returns mapOf("light-1" to false, "light-2" to true)
+        coEvery {
+            api.fetchGroupedLightOn("https://192.168.1.50", "app-key", "gl-room-1")
+        } returns true
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = repository(api = api, store = store, windowMs = 60_000L)
+        repository.refreshScenes()
+
+        assertTrue(repository.isSceneLightOn("192.168.1.50", "app-key", "scene-1"))
+        assertTrue(repository.isGroupOn("192.168.1.50", "app-key", "gl-room-1"))
+        assertFalse(repository.isSceneLightOn("192.168.1.50", "app-key", "missing"))
+    }
+
+    @Test
+    fun `turn off group clamps the fade and maps 403 to unauthorized`() = runTest {
+        var calls = 0
+        val api = mockk<HueApiClient>()
+        coEvery {
+            api.turnOffGroup("https://192.168.1.50", "app-key", "gl-living", 60_000)
+        } coAnswers {
+            calls++
+            if (calls == 2) throw HueApiException(403, listOf("forbidden"))
+        }
+        val store = mockk<HueSettingsDataStore>()
+        every { store.settings } returns flowOf(
+            HueSettings(bridgeIp = "192.168.1.50", appKey = "app-key")
+        )
+        val repository = repository(api = api, store = store, windowMs = 60_000L)
+
+        assertTrue(
+            repository.turnOffGroup("192.168.1.50", "app-key", "gl-living", 99_000).isSuccess
+        )
+        assertTrue(
+            repository.turnOffGroup("192.168.1.50", "app-key", "gl-living", 99_000).isFailure
+        )
+        assertEquals(HueBridgeStatus.UNAUTHORIZED, repository.status.value)
+        coVerify(exactly = 2) {
+            api.turnOffGroup("https://192.168.1.50", "app-key", "gl-living", 60_000)
+        }
     }
 
     @Test

@@ -3,16 +3,23 @@ package com.nuvio.tv.data.remote.api
 import com.nuvio.tv.data.remote.dto.HueAreaDto
 import com.nuvio.tv.data.remote.dto.HueAreasResponseDto
 import com.nuvio.tv.data.remote.dto.HueCommandResponseDto
+import com.nuvio.tv.data.remote.dto.HueDynamicsDto
 import com.nuvio.tv.data.remote.dto.HueDiscoveredBridgeDto
 import com.nuvio.tv.data.remote.dto.HueGeolocationResponseDto
+import com.nuvio.tv.data.remote.dto.HueGroupedLightsResponseDto
+import com.nuvio.tv.data.remote.dto.HueLightsResponseDto
+import com.nuvio.tv.data.remote.dto.HueOnStateDto
 import com.nuvio.tv.data.remote.dto.HuePairRequestDto
 import com.nuvio.tv.data.remote.dto.HuePairResultDto
 import com.nuvio.tv.data.remote.dto.HueRecallDto
 import com.nuvio.tv.data.remote.dto.HueRecallRequestDto
 import com.nuvio.tv.data.remote.dto.HueSceneDto
 import com.nuvio.tv.data.remote.dto.HueScenesResponseDto
+import com.nuvio.tv.data.remote.dto.HueTurnOffRequestDto
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueScene
+import com.nuvio.tv.domain.model.HueSnapshot
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import java.io.IOException
@@ -78,6 +85,9 @@ class HueApiClient @Inject constructor(
     private val commandResponseAdapter = moshi.adapter(HueCommandResponseDto::class.java)
     private val geolocationResponseAdapter = moshi.adapter(HueGeolocationResponseDto::class.java)
     private val recallRequestAdapter = moshi.adapter(HueRecallRequestDto::class.java)
+    private val lightsResponseAdapter = moshi.adapter(HueLightsResponseDto::class.java)
+    private val groupedLightsResponseAdapter = moshi.adapter(HueGroupedLightsResponseDto::class.java)
+    private val turnOffRequestAdapter = moshi.adapter(HueTurnOffRequestDto::class.java)
 
     suspend fun discoverBridges(): List<HueDiscoveredBridge> {
         val request = Request.Builder().url(DISCOVERY_URL).get().build()
@@ -129,14 +139,22 @@ class HueApiClient @Inject constructor(
         }
     }
 
-    suspend fun fetchSceneSnapshot(baseUrl: String, appKey: String): List<HueScene> {
+    suspend fun fetchSnapshot(baseUrl: String, appKey: String): HueSnapshot {
         val scenes = fetchScenes(baseUrl, appKey)
         val rooms = fetchAreasOrEmpty(baseUrl, appKey, "room")
         val zones = fetchAreasOrEmpty(baseUrl, appKey, "zone")
+        val groupedLights = fetchGroupedLightsOrEmpty(baseUrl, appKey)
+        val groupedLightByAreaId = groupedLights
+            .mapNotNull { grouped ->
+                val ownerId = grouped.owner?.rid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val groupedId = grouped.id.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                ownerId to groupedId
+            }
+            .toMap()
         val areaNames = (rooms + zones).associate { area ->
             area.id to (area.metadata?.name?.takeIf { it.isNotBlank() } ?: OTHER_AREA)
         }
-        return scenes
+        val mappedScenes = scenes
             .asSequence()
             .filter { it.id.isNotBlank() }
             .map { scene ->
@@ -145,7 +163,10 @@ class HueApiClient @Inject constructor(
                     id = scene.id,
                     name = scene.metadata?.name?.takeIf { it.isNotBlank() } ?: UNNAMED_SCENE,
                     areaName = group?.rid?.let { areaNames[it] } ?: OTHER_AREA,
-                    areaType = group?.rtype.orEmpty()
+                    areaType = group?.rtype.orEmpty(),
+                    targetLightIds = scene.actions
+                        .mapNotNull { action -> action.target?.rid?.takeIf { it.isNotBlank() } }
+                        .distinct()
                 )
             }
             .sortedWith(
@@ -155,6 +176,38 @@ class HueApiClient @Inject constructor(
                 )
             )
             .toList()
+        val mappedAreas = buildList {
+            rooms.forEach { room ->
+                addArea(room.id, room.metadata?.name, "room", groupedLightByAreaId)
+            }
+            zones.forEach { zone ->
+                addArea(zone.id, zone.metadata?.name, "zone", groupedLightByAreaId)
+            }
+        }.sortedWith(
+            compareBy<HueArea>(
+                { it.name.lowercase(Locale.ROOT) },
+                { it.type.lowercase(Locale.ROOT) }
+            )
+        )
+        return HueSnapshot(scenes = mappedScenes, areas = mappedAreas)
+    }
+
+    private fun MutableList<HueArea>.addArea(
+        areaId: String,
+        rawName: String?,
+        type: String,
+        groupedLightByAreaId: Map<String, String>
+    ) {
+        if (areaId.isBlank()) return
+        val groupedLightId = groupedLightByAreaId[areaId]?.takeIf { it.isNotBlank() } ?: return
+        add(
+            HueArea(
+                id = areaId,
+                name = rawName?.takeIf { it.isNotBlank() } ?: OTHER_AREA,
+                groupedLightId = groupedLightId,
+                type = type
+            )
+        )
     }
 
     /**
@@ -174,6 +227,68 @@ class HueApiClient @Inject constructor(
             .filter { it.isConfigured != false }
             .mapNotNull { parseHueClockMinutes(it.sunToday?.sunsetTime) }
             .firstOrNull()
+    }
+
+    suspend fun fetchLightOnStates(baseUrl: String, appKey: String): Map<String, Boolean> {
+        val body = getV2(
+            url = "${baseUrl.trimEnd('/')}/clip/v2/resource/light",
+            appKey = appKey
+        )
+        val parsed = runCatching { lightsResponseAdapter.fromJson(body) }.getOrNull()
+            ?: return emptyMap()
+        if (parsed.errors.isNotEmpty()) return emptyMap()
+        return parsed.data
+            .mapNotNull { light ->
+                val id = light.id.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                id to (light.on?.on == true)
+            }
+            .toMap()
+    }
+
+    suspend fun fetchGroupedLightOn(
+        baseUrl: String,
+        appKey: String,
+        groupedLightId: String
+    ): Boolean {
+        val body = getV2(
+            url = "${baseUrl.trimEnd('/')}/clip/v2/resource/grouped_light/$groupedLightId",
+            appKey = appKey
+        )
+        val parsed = runCatching { groupedLightsResponseAdapter.fromJson(body) }.getOrNull()
+            ?: return false
+        if (parsed.errors.isNotEmpty()) return false
+        val grouped = parsed.data.firstOrNull { it.id == groupedLightId }
+            ?: parsed.data.singleOrNull()
+            ?: return false
+        return grouped.on?.on == true
+    }
+
+    suspend fun turnOffGroup(
+        baseUrl: String,
+        appKey: String,
+        groupedLightId: String,
+        durationMs: Int
+    ) {
+        val bodyJson = turnOffRequestAdapter.toJson(
+            HueTurnOffRequestDto(
+                on = HueOnStateDto(on = false),
+                dynamics = HueDynamicsDto(duration = durationMs)
+            )
+        )
+        val request = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/clip/v2/resource/grouped_light/$groupedLightId")
+            .header(APP_KEY_HEADER, appKey)
+            .put(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val response = executeLocalWithRetries(request)
+        response.use { result ->
+            val body = result.body?.string().orEmpty()
+            if (!result.isSuccessful) {
+                throw HueApiException(result.code, parseApiErrors(body))
+            }
+            val errors = parseApiErrors(body)
+            if (errors.isNotEmpty()) throw HueApiException(result.code, errors)
+        }
     }
 
     suspend fun recallScene(
@@ -212,6 +327,24 @@ class HueApiClient @Inject constructor(
         if (parsed.errors.isNotEmpty()) {
             throw HueApiException(null, parsed.errors.mapNotNull { it.description })
         }
+        return parsed.data
+    }
+
+    private suspend fun fetchGroupedLightsOrEmpty(
+        baseUrl: String,
+        appKey: String
+    ): List<com.nuvio.tv.data.remote.dto.HueGroupedLightDto> {
+        val body = try {
+            getV2(
+                url = "${baseUrl.trimEnd('/')}/clip/v2/resource/grouped_light",
+                appKey = appKey
+            )
+        } catch (_: HueApiException) {
+            return emptyList()
+        }
+        val parsed = runCatching { groupedLightsResponseAdapter.fromJson(body) }.getOrNull()
+            ?: return emptyList()
+        if (parsed.errors.isNotEmpty()) return emptyList()
         return parsed.data
     }
 

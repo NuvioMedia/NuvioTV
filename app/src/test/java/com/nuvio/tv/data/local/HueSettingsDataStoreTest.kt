@@ -8,6 +8,7 @@ import com.nuvio.tv.domain.model.HueScheduleMode
 import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
+import com.nuvio.tv.domain.model.HueTriggerAction
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -28,6 +29,7 @@ class HueSettingsDataStoreTest {
         assertEquals(3_000, settings.trigger(HueTrigger.STOP).transitionMs)
         assertEquals(HueScheduleMode.OFF, settings.schedule.mode)
         assertTrue(settings.schedule.activateDuringPlayback)
+        assertFalse(settings.schedule.skipWindowWhenLightOn)
         assertEquals(HueMediaSettings(), settings.media)
     }
 
@@ -71,6 +73,31 @@ class HueSettingsDataStoreTest {
     }
 
     @Test
+    fun `turn off trigger action and skip window flag round-trip through preferences`() {
+        val preferences = testPreferences {
+            this[hueTriggerEnabledKey(HueTrigger.PAUSE)] = true
+            this[hueTriggerActionKey(HueTrigger.PAUSE)] = HueTriggerAction.TURN_OFF.storageKey
+            this[hueTriggerGroupIdKey(HueTrigger.PAUSE)] = "gl-living"
+            this[hueTriggerGroupNameKey(HueTrigger.PAUSE)] = "Living room"
+            this[hueTriggerTransitionKey(HueTrigger.PAUSE)] = 7_000
+            this[hueTriggerEnabledKey(HueTrigger.STOP)] = true
+            this[hueTriggerActionKey(HueTrigger.STOP)] = HueTriggerAction.TURN_OFF.storageKey
+            this[hueScheduleSkipWindowWhenLightOnKey] = true
+        }
+
+        val settings = hueSettingsFromPreferences(preferences)
+
+        val pause = settings.trigger(HueTrigger.PAUSE)
+        assertTrue(pause.enabled)
+        assertEquals(HueTriggerAction.TURN_OFF, pause.action)
+        assertEquals("gl-living", pause.targetGroupId)
+        assertEquals("Living room", pause.targetGroupName)
+        assertEquals(7_000, pause.transitionMs)
+        assertFalse(settings.trigger(HueTrigger.STOP).enabled)
+        assertTrue(settings.schedule.skipWindowWhenLightOn)
+    }
+
+    @Test
     fun `stored schedule and media filters round-trip through preferences`() {
         val preferences = testPreferences {
             this[hueScheduleModeKey] = "sunset"
@@ -79,6 +106,7 @@ class HueSettingsDataStoreTest {
             this[hueScheduleMorningMinutesKey] = 7 * 60 + 30
             this[hueScheduleSunsetOffsetMinutesKey] = 45
             this[hueScheduleActivateDuringPlaybackKey] = false
+            this[hueScheduleSkipWindowWhenLightOnKey] = true
             this[hueMediaMoviesEnabledKey] = false
             this[hueMediaShowsEnabledKey] = true
             this[hueMediaOtherEnabledKey] = false
@@ -94,7 +122,8 @@ class HueSettingsDataStoreTest {
                 endMinutes = 1_425,
                 morningMinutes = 450,
                 sunsetOffsetMinutes = 45,
-                activateDuringPlayback = false
+                activateDuringPlayback = false,
+                skipWindowWhenLightOn = true
             ),
             settings.schedule
         )

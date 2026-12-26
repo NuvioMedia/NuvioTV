@@ -7,7 +7,10 @@ import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HuePlaybackContext
 import com.nuvio.tv.domain.model.HueScheduleMode
 import com.nuvio.tv.domain.model.HueScheduleSettings
+import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
+import com.nuvio.tv.domain.model.HueTriggerAction
+import com.nuvio.tv.domain.model.HueTriggerSettings
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -251,6 +254,24 @@ class HuePlaybackCoordinator internal constructor(
             }
             if (!settings.isPaired) return
             if (repository.status.value == HueBridgeStatus.UNAUTHORIZED) return
+            val config = settings.trigger(request.trigger)
+            if (!config.enabled || !config.hasTarget) return
+            // When the bridge snapshot is already loaded, do not keep sending a deleted scene/group.
+            if (repository.status.value == HueBridgeStatus.CONNECTED) {
+                when (config.action) {
+                    HueTriggerAction.SCENE -> if (
+                        repository.scenes.value.none { it.id == config.sceneId }
+                    ) {
+                        return
+                    }
+                    HueTriggerAction.TURN_OFF -> if (
+                        repository.areas.value.isNotEmpty() &&
+                        repository.areas.value.none { it.groupedLightId == config.targetGroupId }
+                    ) {
+                        return
+                    }
+                }
+            }
             val schedule = settings.schedule
             if (schedule.mode == HueScheduleMode.SUNSET) {
                 try {
@@ -261,35 +282,38 @@ class HuePlaybackCoordinator internal constructor(
                     Log.w(TAG, "Could not load Hue sunset time", e)
                 }
             }
-            val nowMinutes = currentLocalMinutes()
-            if (!restoreStopAfterAppliedScene && !HueActivationPolicy.isAllowed(
+            if (!restoreStopAfterAppliedScene) {
+                if (!HueActivationPolicy.isMediaAllowed(settings.media, request.context)) {
+                    return
+                }
+                val nowMinutes = currentLocalMinutes()
+                val scheduleActive = HueActivationPolicy.isScheduleActive(
                     schedule = schedule,
-                    media = settings.media,
-                    context = request.context,
                     nowMinutes = nowMinutes,
                     sunsetMinutes = effectiveSunsetMinutes(schedule, nowMinutes)
                 )
-            ) {
-                return
+                if (!scheduleActive) {
+                    val skipWindow = schedule.skipWindowWhenLightOn &&
+                        isActionTargetOn(settings, config)
+                    if (!skipWindow) return
+                }
             }
-            val config = settings.trigger(request.trigger)
-            val sceneId = config.sceneId
-            if (!config.enabled || sceneId.isNullOrBlank()) return
-            // When the scene list for this bridge is already loaded, do not keep sending a deleted scene.
-            if (
-                repository.status.value == HueBridgeStatus.CONNECTED &&
-                repository.scenes.value.none { it.id == sceneId }
-            ) {
-                return
+            val result = when (config.action) {
+                HueTriggerAction.SCENE -> repository.recallScene(
+                    bridgeIp = settings.bridgeIp,
+                    appKey = settings.appKey,
+                    sceneId = config.sceneId.orEmpty(),
+                    transitionMs = config.transitionMs
+                )
+                HueTriggerAction.TURN_OFF -> repository.turnOffGroup(
+                    bridgeIp = settings.bridgeIp,
+                    appKey = settings.appKey,
+                    groupedLightId = config.targetGroupId.orEmpty(),
+                    transitionMs = config.transitionMs
+                )
             }
-            val result = repository.recallScene(
-                bridgeIp = settings.bridgeIp,
-                appKey = settings.appKey,
-                sceneId = sceneId,
-                transitionMs = config.transitionMs
-            )
             result.onFailure { error ->
-                Log.w(TAG, "Hue scene recall failed for ${request.trigger.storageKey}", error)
+                Log.w(TAG, "Hue action failed for ${request.trigger.storageKey}", error)
             }
             if (!isStop && result.isSuccess) {
                 sessionApplied = true
@@ -297,6 +321,19 @@ class HuePlaybackCoordinator internal constructor(
         } finally {
             if (isStop) sessionApplied = false
         }
+    }
+
+    /** Evaluates the "skip window if a light is already on" rule against the bridge's live state. */
+    private suspend fun isActionTargetOn(
+        settings: HueSettings,
+        config: HueTriggerSettings
+    ): Boolean = when (config.action) {
+        HueTriggerAction.SCENE -> config.sceneId?.let { sceneId ->
+            repository.isSceneLightOn(settings.bridgeIp, settings.appKey, sceneId)
+        } ?: false
+        HueTriggerAction.TURN_OFF -> config.targetGroupId?.let { groupedLightId ->
+            repository.isGroupOn(settings.bridgeIp, settings.appKey, groupedLightId)
+        } ?: false
     }
 
     private fun currentLocalMinutes(): Int =

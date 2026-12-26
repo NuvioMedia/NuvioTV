@@ -10,6 +10,7 @@ import com.nuvio.tv.data.repository.HuePairingTimeoutException
 import com.nuvio.tv.data.repository.HueRepository
 import com.nuvio.tv.data.repository.InvalidHueBridgeAddressException
 import com.nuvio.tv.data.repository.normalizeHueBridgeAddress
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueMediaSettings
@@ -53,6 +54,7 @@ data class HueSettingsUiState(
     val isLoaded: Boolean = false,
     val settings: HueSettings = HueSettings(),
     val scenes: List<HueScene> = emptyList(),
+    val areas: List<HueArea> = emptyList(),
     val bridgeStatus: HueBridgeStatus = HueBridgeStatus.UNPAIRED,
     val pairing: HuePairingUiState = HuePairingUiState()
 )
@@ -72,13 +74,15 @@ class HueSettingsViewModel @Inject constructor(
             emit(HueSettings())
         },
         repository.scenes,
+        repository.areas,
         repository.status,
         pairing
-    ) { settings, scenes, bridgeStatus, pairingState ->
+    ) { settings, scenes, areas, bridgeStatus, pairingState ->
         HueSettingsUiState(
             isLoaded = true,
             settings = settings,
             scenes = scenes,
+            areas = areas,
             bridgeStatus = bridgeStatus,
             pairing = pairingState
         )
@@ -210,6 +214,15 @@ class HueSettingsViewModel @Inject constructor(
         }
     }
 
+    fun selectTriggerTurnOff(trigger: HueTrigger, groupedLightId: String) {
+        viewModelScope.launch {
+            val area = repository.areas.value.firstOrNull {
+                it.groupedLightId == groupedLightId
+            } ?: return@launch
+            dataStore.selectTriggerTurnOff(trigger, area)
+        }
+    }
+
     fun setTriggerTransitionMs(trigger: HueTrigger, transitionMs: Int) {
         val snapped = snapHueTransitionMs(transitionMs)
         viewModelScope.launch {
@@ -251,6 +264,12 @@ class HueSettingsViewModel @Inject constructor(
     fun setActivateDuringPlayback(enabled: Boolean) {
         viewModelScope.launch {
             dataStore.updateSchedule { it.copy(activateDuringPlayback = enabled) }
+        }
+    }
+
+    fun setSkipWindowWhenLightOn(enabled: Boolean) {
+        viewModelScope.launch {
+            dataStore.updateSchedule { it.copy(skipWindowWhenLightOn = enabled) }
         }
     }
 

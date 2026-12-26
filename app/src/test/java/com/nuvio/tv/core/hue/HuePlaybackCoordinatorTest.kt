@@ -2,6 +2,7 @@ package com.nuvio.tv.core.hue
 
 import com.nuvio.tv.data.local.HueSettingsDataStore
 import com.nuvio.tv.data.repository.HueRepository
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueMediaSettings
 import com.nuvio.tv.domain.model.HuePlaybackContext
@@ -10,6 +11,7 @@ import com.nuvio.tv.domain.model.HueScheduleMode
 import com.nuvio.tv.domain.model.HueScheduleSettings
 import com.nuvio.tv.domain.model.HueSettings
 import com.nuvio.tv.domain.model.HueTrigger
+import com.nuvio.tv.domain.model.HueTriggerAction
 import com.nuvio.tv.domain.model.HueTriggerSettings
 import io.mockk.coEvery
 import io.mockk.every
@@ -39,6 +41,13 @@ class HuePlaybackCoordinatorTest {
         val bridgeIp: String,
         val appKey: String,
         val sceneId: String,
+        val transitionMs: Int
+    )
+
+    private data class TurnOffCall(
+        val bridgeIp: String,
+        val appKey: String,
+        val groupedLightId: String,
         val transitionMs: Int
     )
 
@@ -597,6 +606,158 @@ class HuePlaybackCoordinatorTest {
         runCurrent()
     }
 
+    @Test
+    fun `skip window when a scene light is on allows recall outside the schedule`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 17, 0))
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls, sceneLightOn = true),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(
+                    schedule = HueScheduleSettings(
+                        mode = HueScheduleMode.FIXED,
+                        startMinutes = 18 * 60,
+                        endMinutes = 22 * 60,
+                        skipWindowWhenLightOn = true
+                    )
+                )
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+
+        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+
+        coordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+    }
+
+    @Test
+    fun `skip window still respects media filters and requires a light to be on`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 17, 0))
+        val schedule = HueScheduleSettings(
+            mode = HueScheduleMode.FIXED,
+            startMinutes = 18 * 60,
+            endMinutes = 22 * 60,
+            skipWindowWhenLightOn = true
+        )
+        val filteredCoordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls, sceneLightOn = true),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(
+                    schedule = schedule,
+                    media = HueMediaSettings(moviesEnabled = false)
+                )
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+        filteredCoordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+        assertEquals(emptyList<RecallCall>(), calls)
+        filteredCoordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+
+        val darkCoordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls, sceneLightOn = false),
+            dataStore = mockDataStore(settingsWithAllTriggers().copy(schedule = schedule)),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        darkCoordinator.onPlayerStart("movie\u0000tt2", firstFrameReady = true, context = context)
+        runCurrent()
+        assertEquals(emptyList<RecallCall>(), calls)
+        darkCoordinator.onPlayerStop("movie\u0000tt2")
+        runCurrent()
+    }
+
+    @Test
+    fun `turn off room action uses the grouped light with the trigger transition`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val turnOffCalls = mutableListOf<TurnOffCall>()
+        val triggers = settingsWithAllTriggers().triggers + (
+            HueTrigger.START to HueTriggerSettings(
+                enabled = true,
+                action = HueTriggerAction.TURN_OFF,
+                targetGroupId = "gl-living",
+                targetGroupName = "Living room",
+                transitionMs = 5_000
+            )
+        )
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls, turnOffCalls = turnOffCalls),
+            dataStore = mockDataStore(settingsWithAllTriggers().copy(triggers = triggers)),
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+
+        assertEquals(
+            listOf(TurnOffCall("192.168.1.50", "app-key", "gl-living", 5_000)),
+            turnOffCalls
+        )
+        assertEquals(emptyList<RecallCall>(), calls)
+    }
+
+    @Test
+    fun `skip window for turn off checks the grouped light state`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val turnOffCalls = mutableListOf<TurnOffCall>()
+        val clock = MutableHueClock(utcMillis(2026, 12, 25, 17, 0))
+        val schedule = HueScheduleSettings(
+            mode = HueScheduleMode.FIXED,
+            startMinutes = 18 * 60,
+            endMinutes = 22 * 60,
+            skipWindowWhenLightOn = true
+        )
+        val triggers = settingsWithAllTriggers().triggers + (
+            HueTrigger.START to HueTriggerSettings(
+                enabled = true,
+                action = HueTriggerAction.TURN_OFF,
+                targetGroupId = "gl-living",
+                targetGroupName = "Living room",
+                transitionMs = 4_000
+            )
+        )
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(
+                calls,
+                turnOffCalls = turnOffCalls,
+                groupOn = true,
+                areas = listOf(HueArea("room-1", "Living room", "gl-living", "room"))
+            ),
+            dataStore = mockDataStore(
+                settingsWithAllTriggers().copy(triggers = triggers, schedule = schedule)
+            ),
+            dispatcher = StandardTestDispatcher(testScheduler),
+            clock = clock,
+            schedulePollMs = 60_000L
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        runCurrent()
+
+        assertEquals(
+            listOf(TurnOffCall("192.168.1.50", "app-key", "gl-living", 4_000)),
+            turnOffCalls
+        )
+
+        coordinator.onPlayerStop("movie\u0000tt1")
+        runCurrent()
+    }
+
     private class MutableHueClock(
         var instantMs: Long,
         private val zoneId: ZoneId = ZoneOffset.UTC
@@ -654,14 +815,19 @@ class HuePlaybackCoordinatorTest {
     private fun mockRepository(
         calls: MutableList<RecallCall>,
         connectedScenes: List<HueScene>? = null,
+        areas: List<HueArea> = emptyList(),
         sunsetMinutes: Int? = null,
-        sunsetByDay: Map<Long, Int> = emptyMap()
+        sunsetByDay: Map<Long, Int> = emptyMap(),
+        sceneLightOn: Boolean = false,
+        groupOn: Boolean = false,
+        turnOffCalls: MutableList<TurnOffCall> = mutableListOf()
     ): HueRepository =
         mockk<HueRepository>().also { repository ->
             every { repository.status } returns MutableStateFlow(
                 if (connectedScenes != null) HueBridgeStatus.CONNECTED else HueBridgeStatus.UNPAIRED
             )
             every { repository.scenes } returns MutableStateFlow(connectedScenes.orEmpty())
+            every { repository.areas } returns MutableStateFlow(areas)
             every { repository.sunsetMinutesForDay(any()) } answers {
                 sunsetByDay[firstArg()] ?: sunsetMinutes
             }
@@ -670,6 +836,8 @@ class HuePlaybackCoordinatorTest {
                 sunsetByDay.filterKeys { it <= day }.maxByOrNull { it.key }?.value ?: sunsetMinutes
             }
             coEvery { repository.ensureSunsetTime() } returns Unit
+            coEvery { repository.isSceneLightOn(any(), any(), any()) } returns sceneLightOn
+            coEvery { repository.isGroupOn(any(), any(), any()) } returns groupOn
             coEvery {
                 repository.recallScene(any(), any(), any(), any())
             } answers {
@@ -677,6 +845,17 @@ class HuePlaybackCoordinatorTest {
                     bridgeIp = arg<String>(0),
                     appKey = arg<String>(1),
                     sceneId = arg<String>(2),
+                    transitionMs = arg<Int>(3)
+                )
+                Result.success(Unit)
+            }
+            coEvery {
+                repository.turnOffGroup(any(), any(), any(), any())
+            } answers {
+                turnOffCalls += TurnOffCall(
+                    bridgeIp = arg<String>(0),
+                    appKey = arg<String>(1),
+                    groupedLightId = arg<String>(2),
                     transitionMs = arg<Int>(3)
                 )
                 Result.success(Unit)

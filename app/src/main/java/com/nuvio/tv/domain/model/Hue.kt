@@ -15,12 +15,31 @@ enum class HueTrigger(val storageKey: String) {
     STOP("stop")
 }
 
+enum class HueTriggerAction(val storageKey: String) {
+    SCENE("scene"),
+    TURN_OFF("turn_off");
+
+    companion object {
+        fun fromStorage(value: String?): HueTriggerAction =
+            entries.firstOrNull { it.storageKey == value?.trim()?.lowercase(Locale.ROOT) } ?: SCENE
+    }
+}
+
 data class HueTriggerSettings(
     val enabled: Boolean = false,
+    val action: HueTriggerAction = HueTriggerAction.SCENE,
     val sceneId: String? = null,
     val sceneName: String? = null,
+    val targetGroupId: String? = null,
+    val targetGroupName: String? = null,
     val transitionMs: Int = HueSettings.DEFAULT_TRANSITION_MS
-)
+) {
+    val hasTarget: Boolean
+        get() = when (action) {
+            HueTriggerAction.SCENE -> !sceneId.isNullOrBlank()
+            HueTriggerAction.TURN_OFF -> !targetGroupId.isNullOrBlank()
+        }
+}
 
 enum class HueScheduleMode(val storageKey: String) {
     OFF("off"),
@@ -46,7 +65,8 @@ data class HueScheduleSettings(
     val endMinutes: Int = DEFAULT_END_MINUTES,
     val morningMinutes: Int = DEFAULT_MORNING_MINUTES,
     val sunsetOffsetMinutes: Int = DEFAULT_SUNSET_OFFSET_MINUTES,
-    val activateDuringPlayback: Boolean = true
+    val activateDuringPlayback: Boolean = true,
+    val skipWindowWhenLightOn: Boolean = false
 ) {
     fun normalized(): HueScheduleSettings = copy(
         startMinutes = Math.floorMod(startMinutes, MINUTES_PER_DAY),
@@ -153,7 +173,22 @@ data class HueScene(
     val id: String,
     val name: String,
     val areaName: String,
-    val areaType: String = ""
+    val areaType: String = "",
+    val targetLightIds: List<String> = emptyList()
+)
+
+/** A Hue room or zone that can be faded off as a grouped light. */
+data class HueArea(
+    val id: String,
+    val name: String,
+    val groupedLightId: String,
+    val type: String = ""
+)
+
+/** Bridge snapshot loaded together so the settings UI can offer scenes and room/zone off actions. */
+data class HueSnapshot(
+    val scenes: List<HueScene>,
+    val areas: List<HueArea> = emptyList()
 )
 
 data class HueDiscoveredBridge(

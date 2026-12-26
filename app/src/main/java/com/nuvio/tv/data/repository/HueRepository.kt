@@ -1,9 +1,11 @@
 package com.nuvio.tv.data.repository
 
+import android.util.Log
 import com.nuvio.tv.data.local.HueSettingsDataStore
 import com.nuvio.tv.data.remote.api.HueApiClient
 import com.nuvio.tv.data.remote.api.HueApiException
 import com.nuvio.tv.data.remote.api.HuePairAttempt
+import com.nuvio.tv.domain.model.HueArea
 import com.nuvio.tv.domain.model.HueBridgeStatus
 import com.nuvio.tv.domain.model.HueDiscoveredBridge
 import com.nuvio.tv.domain.model.HueScene
@@ -78,6 +80,9 @@ class HueRepository internal constructor(
 
     private val _scenes = MutableStateFlow<List<HueScene>>(emptyList())
     val scenes: StateFlow<List<HueScene>> = _scenes.asStateFlow()
+
+    private val _areas = MutableStateFlow<List<HueArea>>(emptyList())
+    val areas: StateFlow<List<HueArea>> = _areas.asStateFlow()
 
     private val _status = MutableStateFlow(HueBridgeStatus.UNPAIRED)
     val status: StateFlow<HueBridgeStatus> = _status.asStateFlow()
@@ -186,18 +191,20 @@ class HueRepository internal constructor(
             }
             if (!settings.isPaired) {
                 _scenes.value = emptyList()
+                _areas.value = emptyList()
                 _status.value = HueBridgeStatus.UNPAIRED
                 return
             }
             invalidateSunsetForToday()
             _status.value = HueBridgeStatus.LOADING
             try {
-                val scenes = api.fetchSceneSnapshot(
+                val snapshot = api.fetchSnapshot(
                     baseUrl = bridgeBaseUrl(settings.bridgeIp),
                     appKey = settings.appKey
                 )
                 if (bridgeGeneration.get() != generation) return
-                _scenes.value = scenes
+                _scenes.value = snapshot.scenes
+                _areas.value = snapshot.areas
                 _status.value = HueBridgeStatus.CONNECTED
             } catch (e: CancellationException) {
                 throw e
@@ -337,6 +344,74 @@ class HueRepository internal constructor(
         }
     }
 
+    suspend fun turnOffGroup(
+        bridgeIp: String,
+        appKey: String,
+        groupedLightId: String,
+        transitionMs: Int
+    ): Result<Unit> {
+        if (groupedLightId.isBlank()) {
+            return Result.failure(IllegalArgumentException("Grouped light id is blank"))
+        }
+        return try {
+            api.turnOffGroup(
+                baseUrl = bridgeBaseUrl(bridgeIp),
+                appKey = appKey,
+                groupedLightId = groupedLightId,
+                durationMs = transitionMs.coerceIn(
+                    HueSettings.MIN_TRANSITION_MS,
+                    HueSettings.MAX_TRANSITION_MS
+                )
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HueApiException) {
+            when {
+                e.statusCode.isUnauthorizedHueStatus() ->
+                    _status.value = HueBridgeStatus.UNAUTHORIZED
+                e.statusCode == HTTP_NOT_FOUND -> launchSceneRefresh()
+            }
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * True when any light targeted by [sceneId] is currently on. Used to skip the active-window
+     * check for scenes that are already visible in the room. Bridge failures return false.
+     */
+    suspend fun isSceneLightOn(bridgeIp: String, appKey: String, sceneId: String): Boolean {
+        val targetIds = _scenes.value
+            .firstOrNull { it.id == sceneId }
+            ?.targetLightIds
+            .orEmpty()
+        if (targetIds.isEmpty()) return false
+        return try {
+            val states = api.fetchLightOnStates(bridgeBaseUrl(bridgeIp), appKey)
+            targetIds.any { lightId -> states[lightId] == true }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read Hue light states", e)
+            false
+        }
+    }
+
+    /** True when the grouped light for a room/zone is currently on. Bridge failures return false. */
+    suspend fun isGroupOn(bridgeIp: String, appKey: String, groupedLightId: String): Boolean {
+        if (groupedLightId.isBlank()) return false
+        return try {
+            api.fetchGroupedLightOn(bridgeBaseUrl(bridgeIp), appKey, groupedLightId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read Hue grouped light state", e)
+            false
+        }
+    }
+
     private fun launchSceneRefresh() {
         refreshScope.launch {
             try {
@@ -353,10 +428,12 @@ class HueRepository internal constructor(
         bridgeGeneration.incrementAndGet()
         clearSunsetHistory()
         _scenes.value = emptyList()
+        _areas.value = emptyList()
         _status.value = HueBridgeStatus.UNPAIRED
     }
 
     private companion object {
+        const val TAG = "HueRepository"
         const val PAIRING_WINDOW_MS = 60_000L
         const val PAIRING_RETRY_DELAY_MS = 1_000L
         const val MAX_CONSECUTIVE_PAIRING_FAILURES = 3
