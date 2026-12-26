@@ -76,4 +76,23 @@ class SubtitleChoiceAcrossRebuildTest {
             (persisted?.subtitle as? PlayerRuntimeController.RememberedSubtitleSelection.Internal)?.track?.name
         )
     }
+
+    @Test
+    fun `a rebuild keeps the audio track chosen earlier`() {
+        val english = TrackInfo(index = 0, name = "English", language = "en", trackId = "2", isSelected = true)
+        val audio = PlayerRuntimeController.RememberedTrackSelection(language = "ja", name = "Japanese")
+        val controller = controller(
+            PlayerUiState(subtitleTracks = listOf(signs, dialogue), selectedSubtitleTrackIndex = 1)
+        )
+        every { controller.rememberedTrackPreference } returns PlayerRuntimeController.TrackPreference(audio = audio)
+
+        controller.releasePlayer(flushPlaybackState = false)
+        controller.applyPersistedTrackPreference(
+            audioTracks = listOf(english, japanese),
+            subtitleTracks = listOf(signs, dialogue)
+        )
+
+        assertEquals(1, controller._uiState.value.selectedAudioTrackIndex)
+        assertEquals(1, controller._uiState.value.selectedSubtitleTrackIndex)
+    }
 }
