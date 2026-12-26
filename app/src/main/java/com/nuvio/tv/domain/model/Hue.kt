@@ -174,14 +174,15 @@ data class HueScene(
     val name: String,
     val areaName: String,
     val areaType: String = "",
+    val areaId: String = "",
     val targetLightIds: List<String> = emptyList()
 )
 
-/** A Hue room or zone that can be faded off as a grouped light. */
+/** A Hue room or zone that can be faded off when it has a grouped light. */
 data class HueArea(
     val id: String,
     val name: String,
-    val groupedLightId: String,
+    val groupedLightId: String? = null,
     val type: String = ""
 )
 

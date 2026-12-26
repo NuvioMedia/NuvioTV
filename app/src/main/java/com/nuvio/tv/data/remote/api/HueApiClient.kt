@@ -164,6 +164,7 @@ class HueApiClient @Inject constructor(
                     name = scene.metadata?.name?.takeIf { it.isNotBlank() } ?: UNNAMED_SCENE,
                     areaName = group?.rid?.let { areaNames[it] } ?: OTHER_AREA,
                     areaType = group?.rtype.orEmpty(),
+                    areaId = group?.rid.orEmpty(),
                     targetLightIds = scene.actions
                         .mapNotNull { action -> action.target?.rid?.takeIf { it.isNotBlank() } }
                         .distinct()
@@ -199,12 +200,11 @@ class HueApiClient @Inject constructor(
         groupedLightByAreaId: Map<String, String>
     ) {
         if (areaId.isBlank()) return
-        val groupedLightId = groupedLightByAreaId[areaId]?.takeIf { it.isNotBlank() } ?: return
         add(
             HueArea(
                 id = areaId,
                 name = rawName?.takeIf { it.isNotBlank() } ?: OTHER_AREA,
-                groupedLightId = groupedLightId,
+                groupedLightId = groupedLightByAreaId[areaId]?.takeIf { it.isNotBlank() },
                 type = type
             )
         )

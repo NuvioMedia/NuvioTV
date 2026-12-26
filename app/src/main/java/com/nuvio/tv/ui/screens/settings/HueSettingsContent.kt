@@ -60,6 +60,8 @@ private enum class HueTimeField {
 }
 
 private const val HUE_TURN_OFF_PREFIX = "turn_off:"
+private const val HUE_OTHER_AREA_KEY = "__other__"
+private const val HUE_NO_SELECTION = "__none__"
 
 @Composable
 fun HueSettingsContent(
@@ -72,6 +74,7 @@ fun HueSettingsContent(
     var showBridgeAddressDialog by rememberSaveable { mutableStateOf(false) }
     var scheduleModePickerVisible by rememberSaveable { mutableStateOf(false) }
     var scenePickerTrigger by rememberSaveable { mutableStateOf<HueTrigger?>(null) }
+    var scenePickerAreaId by rememberSaveable { mutableStateOf<String?>(null) }
     var timePickerField by rememberSaveable { mutableStateOf<HueTimeField?>(null) }
 
     val settings = uiState.settings
@@ -195,7 +198,10 @@ fun HueSettingsContent(
                                         areas = uiState.areas,
                                         bridgeStatus = bridgeStatus
                                     ),
-                                    onClick = { scenePickerTrigger = trigger }
+                                    onClick = {
+                                        scenePickerTrigger = trigger
+                                        scenePickerAreaId = null
+                                    }
                                 )
                             }
                             item(key = "hue_trigger_${trigger.storageKey}_transition") {
@@ -362,63 +368,154 @@ fun HueSettingsContent(
         val config = settings.trigger(pickerTrigger)
         val offLabel = stringResource(R.string.hue_scene_off)
         val unknownArea = stringResource(R.string.hue_scene_dialog_unknown_area)
-        val sceneOptions = uiState.scenes.map { scene ->
-            SettingsPickerOption(
-                value = scene.id,
-                title = scene.name,
-                description = scene.areaName.ifBlank { unknownArea }
-            )
-        }
-        val turnOffOptions = uiState.areas.map { area ->
-            SettingsPickerOption(
-                value = HUE_TURN_OFF_PREFIX + area.groupedLightId,
-                title = stringResource(R.string.hue_action_turn_off_option_title, area.name),
-                description = stringResource(R.string.hue_action_turn_off_option_description)
-            )
-        }
-        val options = buildList {
-            add(
+        val pickerAreaId = scenePickerAreaId
+        if (pickerAreaId == null) {
+            val knownAreaIds = uiState.areas.map { it.id }.toSet()
+            val hasOtherScenes = uiState.scenes.any {
+                it.areaId.isBlank() || it.areaId !in knownAreaIds
+            }
+            val roomLabel = stringResource(R.string.hue_area_type_room)
+            val zoneLabel = stringResource(R.string.hue_area_type_zone)
+            val areaOptions = uiState.areas.map { area ->
                 SettingsPickerOption(
-                    value = "",
-                    title = offLabel,
-                    description = stringResource(R.string.hue_scene_dialog_off_description)
+                    value = area.id,
+                    title = area.name,
+                    description = when (area.type.lowercase(Locale.ROOT)) {
+                        "room" -> roomLabel
+                        "zone" -> zoneLabel
+                        else -> null
+                    }
                 )
-            )
-            addAll(sceneOptions)
-            addAll(turnOffOptions)
-        }
-        SettingsSingleChoiceDialog(
-            title = stringResource(R.string.hue_scene_dialog_title, hueTriggerTitle(pickerTrigger)),
-            subtitle = when {
-                sceneOptions.isNotEmpty() || turnOffOptions.isNotEmpty() ->
-                    stringResource(R.string.hue_scene_dialog_subtitle)
-                bridgeStatus == HueBridgeStatus.UNREACHABLE ||
-                    bridgeStatus == HueBridgeStatus.UNAUTHORIZED ->
-                    stringResource(R.string.hue_scene_dialog_subtitle_unavailable)
-                else -> stringResource(R.string.hue_scene_dialog_subtitle_no_scenes)
-            },
-            options = options,
-            selectedValue = when {
+            }
+            val currentAreaId = when {
                 !config.enabled || !config.hasTarget -> ""
-                config.action == HueTriggerAction.TURN_OFF ->
-                    HUE_TURN_OFF_PREFIX + config.targetGroupId.orEmpty()
-                else -> config.sceneId.orEmpty()
-            },
-            onOptionSelected = { selection ->
-                when {
-                    selection.isBlank() -> viewModel.selectTriggerScene(pickerTrigger, null)
-                    selection.startsWith(HUE_TURN_OFF_PREFIX) -> viewModel.selectTriggerTurnOff(
-                        pickerTrigger,
-                        selection.removePrefix(HUE_TURN_OFF_PREFIX)
+                config.action == HueTriggerAction.TURN_OFF -> uiState.areas
+                    .firstOrNull { it.groupedLightId == config.targetGroupId }
+                    ?.id
+                    .orEmpty()
+                else -> uiState.scenes
+                    .firstOrNull { it.id == config.sceneId }
+                    ?.areaId
+                    ?.takeIf { it in knownAreaIds }
+                    ?: if (hasOtherScenes) HUE_OTHER_AREA_KEY else ""
+            }
+            val options = buildList {
+                add(
+                    SettingsPickerOption(
+                        value = "",
+                        title = offLabel,
+                        description = stringResource(R.string.hue_scene_dialog_off_description)
                     )
-                    else -> viewModel.selectTriggerScene(pickerTrigger, selection)
+                )
+                addAll(areaOptions)
+                if (hasOtherScenes) {
+                    add(
+                        SettingsPickerOption(
+                            value = HUE_OTHER_AREA_KEY,
+                            title = stringResource(R.string.hue_area_other_title),
+                            description = stringResource(R.string.hue_area_other_description)
+                        )
+                    )
                 }
-                scenePickerTrigger = null
-            },
-            onDismiss = { scenePickerTrigger = null },
-            width = 640.dp,
-            maxHeight = 480.dp
-        )
+            }
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.hue_area_dialog_title, hueTriggerTitle(pickerTrigger)),
+                subtitle = when {
+                    uiState.areas.isNotEmpty() || hasOtherScenes ->
+                        stringResource(R.string.hue_area_dialog_subtitle)
+                    bridgeStatus == HueBridgeStatus.UNREACHABLE ||
+                        bridgeStatus == HueBridgeStatus.UNAUTHORIZED ->
+                        stringResource(R.string.hue_scene_dialog_subtitle_unavailable)
+                    else -> stringResource(R.string.hue_scene_dialog_subtitle_no_scenes)
+                },
+                options = options,
+                selectedValue = if (
+                    config.enabled && config.hasTarget && currentAreaId.isBlank()
+                ) {
+                    HUE_NO_SELECTION
+                } else {
+                    currentAreaId
+                },
+                onOptionSelected = { selection ->
+                    if (selection.isBlank()) {
+                        viewModel.selectTriggerScene(pickerTrigger, null)
+                        scenePickerTrigger = null
+                        scenePickerAreaId = null
+                    } else {
+                        scenePickerAreaId = selection
+                    }
+                },
+                onDismiss = {
+                    scenePickerTrigger = null
+                    scenePickerAreaId = null
+                },
+                width = 560.dp,
+                maxHeight = 480.dp
+            )
+        } else {
+            val isOtherArea = pickerAreaId == HUE_OTHER_AREA_KEY
+            val area = uiState.areas.firstOrNull { it.id == pickerAreaId }
+            val knownAreaIds = uiState.areas.map { it.id }.toSet()
+            val areaScenes = if (isOtherArea) {
+                uiState.scenes.filter { it.areaId.isBlank() || it.areaId !in knownAreaIds }
+            } else {
+                uiState.scenes.filter { it.areaId == pickerAreaId }
+            }
+            val areaName = area?.name ?: stringResource(R.string.hue_area_other_title)
+            val turnOffGroupedLightId = area?.groupedLightId
+            val sceneOptions = areaScenes.map { scene ->
+                SettingsPickerOption(
+                    value = scene.id,
+                    title = scene.name,
+                    description = scene.areaName.ifBlank { unknownArea }
+                )
+            }
+            val areaOptions = buildList {
+                add(
+                    SettingsPickerOption(
+                        value = "",
+                        title = offLabel,
+                        description = stringResource(R.string.hue_scene_dialog_off_description)
+                    )
+                )
+                addAll(sceneOptions)
+                if (!isOtherArea && turnOffGroupedLightId != null) {
+                    add(
+                        SettingsPickerOption(
+                            value = HUE_TURN_OFF_PREFIX + turnOffGroupedLightId,
+                            title = stringResource(R.string.hue_action_turn_off_option_title, areaName),
+                            description = stringResource(R.string.hue_action_turn_off_option_description)
+                        )
+                    )
+                }
+            }
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.hue_scene_dialog_title, hueTriggerTitle(pickerTrigger)),
+                subtitle = stringResource(R.string.hue_scene_dialog_subtitle_for_area, areaName),
+                options = areaOptions,
+                selectedValue = when {
+                    !config.enabled || !config.hasTarget -> ""
+                    config.action == HueTriggerAction.TURN_OFF ->
+                        HUE_TURN_OFF_PREFIX + config.targetGroupId.orEmpty()
+                    else -> config.sceneId.orEmpty()
+                },
+                onOptionSelected = { selection ->
+                    when {
+                        selection.isBlank() -> viewModel.selectTriggerScene(pickerTrigger, null)
+                        selection.startsWith(HUE_TURN_OFF_PREFIX) -> viewModel.selectTriggerTurnOff(
+                            pickerTrigger,
+                            selection.removePrefix(HUE_TURN_OFF_PREFIX)
+                        )
+                        else -> viewModel.selectTriggerScene(pickerTrigger, selection)
+                    }
+                    scenePickerTrigger = null
+                    scenePickerAreaId = null
+                },
+                onDismiss = { scenePickerAreaId = null },
+                width = 640.dp,
+                maxHeight = 460.dp
+            )
+        }
     }
 
     if (scheduleModePickerVisible) {

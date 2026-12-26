@@ -96,12 +96,13 @@ class HueApiClientTest {
         assertEquals(
             HueSnapshot(
                 scenes = listOf(
-                    HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone"),
+                    HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone", areaId = "zone-1"),
                     HueScene(
                         id = "s2",
                         name = "Movie Night",
                         areaName = "Living Room",
                         areaType = "room",
+                        areaId = "room-1",
                         targetLightIds = listOf("light-1")
                     ),
                     HueScene(id = "s3", name = "No area", areaName = "Other", areaType = "")
@@ -137,9 +138,22 @@ class HueApiClientTest {
         assertEquals(
             HueSnapshot(
                 scenes = listOf(
-                    HueScene(id = "s1", name = "Bright", areaName = "Downstairs", areaType = "zone")
+                    HueScene(
+                        id = "s1",
+                        name = "Bright",
+                        areaName = "Downstairs",
+                        areaType = "zone",
+                        areaId = "zone-1"
+                    )
                 ),
-                areas = emptyList()
+                areas = listOf(
+                    HueArea(
+                        id = "zone-1",
+                        name = "Downstairs",
+                        groupedLightId = null,
+                        type = "zone"
+                    )
+                )
             ),
             snapshot
         )

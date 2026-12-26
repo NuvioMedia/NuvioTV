@@ -66,10 +66,11 @@ class HueSettingsDataStore @Inject constructor(
     }
 
     suspend fun selectTriggerTurnOff(trigger: HueTrigger, area: HueArea) {
+        val groupedLightId = area.groupedLightId?.takeIf { it.isNotBlank() } ?: return
         store.edit { preferences ->
             preferences[hueTriggerEnabledKey(trigger)] = true
             preferences[hueTriggerActionKey(trigger)] = HueTriggerAction.TURN_OFF.storageKey
-            preferences[hueTriggerGroupIdKey(trigger)] = area.groupedLightId
+            preferences[hueTriggerGroupIdKey(trigger)] = groupedLightId
             preferences[hueTriggerGroupNameKey(trigger)] = area.name
             preferences.remove(hueTriggerSceneIdKey(trigger))
             preferences.remove(hueTriggerSceneNameKey(trigger))

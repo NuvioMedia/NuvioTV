@@ -38,8 +38,15 @@
     <string name="hue_scene_unavailable">%1$s (unavailable)</string>
     <string name="hue_scene_dialog_title">%1$s action</string>
     <string name="hue_scene_dialog_subtitle">Choose a scene or fade a room\'s lights off. Selecting Off disables this trigger.</string>
+    <string name="hue_scene_dialog_subtitle_for_area">Choose an action for %1$s. Selecting Off disables this trigger.</string>
     <string name="hue_scene_dialog_subtitle_no_scenes">No scenes or rooms found. Create scenes in the Hue app, then refresh the bridge.</string>
     <string name="hue_scene_dialog_subtitle_unavailable">Scenes are not loaded. Refresh the bridge and try again.</string>
+    <string name="hue_area_dialog_title">%1$s: room or zone</string>
+    <string name="hue_area_dialog_subtitle">Choose a room or zone first. Its scenes and fade-off action are shown next.</string>
+    <string name="hue_area_type_room">Room</string>
+    <string name="hue_area_type_zone">Zone</string>
+    <string name="hue_area_other_title">Other</string>
+    <string name="hue_area_other_description">Scenes without a room or zone</string>
     <string name="hue_scene_dialog_off_description">Do not change lights for this trigger</string>
     <string name="hue_scene_dialog_unknown_area">Other</string>
     <string name="hue_action_turn_off_option_title">Fade lights off in %1$s</string>
