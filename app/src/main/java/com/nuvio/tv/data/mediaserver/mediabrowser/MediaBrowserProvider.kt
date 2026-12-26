@@ -362,8 +362,14 @@ internal abstract class MediaBrowserProvider(
         seriesItemId: String,
         season: Int,
         episode: Int
-    ): ServerEpisode? {
-        val matches = get(
+    ): ServerEpisode? = episodesInSeason(session, seriesItemId, season)[episode]
+
+    override suspend fun episodesInSeason(
+        session: ServerSession,
+        seriesItemId: String,
+        season: Int
+    ): Map<Int, ServerEpisode> {
+        val byNumber = get(
             session,
             Endpoint("/Shows/${pathSegment(seriesItemId)}/Episodes"),
             ItemsResult.serializer(),
@@ -376,11 +382,15 @@ internal abstract class MediaBrowserProvider(
             )
         ).items.filter { item ->
             item.parentIndexNumber == season &&
-                item.indexNumber == episode &&
-                (item.indexNumberEnd == null || item.indexNumberEnd == episode) &&
+                (item.indexNumberEnd == null || item.indexNumberEnd == item.indexNumber) &&
                 !item.isMissing
+        }.groupBy { it.indexNumber }
+        return buildMap {
+            byNumber.forEach { (number, matches) ->
+                val match = matches.singleOrNull()
+                if (number != null && match != null) put(number, ServerEpisode(itemId = match.id, premiereDate = match.premiereDate))
+            }
         }
-        return matches.singleOrNull()?.let { ServerEpisode(itemId = it.id, premiereDate = it.premiereDate) }
     }
 
     override suspend fun preparePlayback(

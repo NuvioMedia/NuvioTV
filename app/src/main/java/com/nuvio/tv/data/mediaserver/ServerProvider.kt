@@ -92,6 +92,9 @@ interface ServerProvider {
         query: ServerTitleQuery
     ): List<ServerIndexEntry>? = null
 
+    /** Every episode [findEpisode] can find in [season], by number; null when the server is asked for one episode at a time. */
+    suspend fun episodesInSeason(session: ServerSession, seriesItemId: String, season: Int): Map<Int, ServerEpisode>? = null
+
     suspend fun findEpisode(
         session: ServerSession,
         seriesItemId: String,

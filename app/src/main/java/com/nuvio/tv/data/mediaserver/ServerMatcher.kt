@@ -35,6 +35,8 @@ data class MatchRequest(
     val year: Int? = null
 )
 
+data class SeasonKey(val connectionId: String, val seriesItemId: String, val season: Int)
+
 class LibraryIndex(entries: List<ServerIndexEntry>) {
     private val idsByItem = entries.associate { it.itemId to it.ids }
     private val itemsByKey: Map<String, Set<String>> = entries
@@ -122,7 +124,13 @@ class ServerMatcher internal constructor(
         connection.selectedLibraries(kind).isNotEmpty() &&
             repository.provider(connection)?.supports(ServerCapability.EXTERNAL_ID_LOOKUP) == true
 
-    suspend fun match(connection: ServerConnection, request: MatchRequest, forceRefresh: Boolean): List<ServerItemRef> {
+    /** [seasons] keeps the episode lists already fetched, for a caller that matches many episodes in one go. */
+    suspend fun match(
+        connection: ServerConnection,
+        request: MatchRequest,
+        forceRefresh: Boolean,
+        seasons: MutableMap<SeasonKey, Map<Int, ServerEpisode>>? = null
+    ): List<ServerItemRef> {
         val itemIds = titleItemIds(connection, request, forceRefresh)
         if (request.kind == ServerMediaKind.MOVIE) return itemIds.map { ServerItemRef(connection.id, it) }
         val season = request.season ?: return emptyList()
@@ -133,7 +141,11 @@ class ServerMatcher internal constructor(
             ?.released
         return itemIds.mapNotNull { seriesId ->
             val match = repository.call(connection.id) { provider, session ->
-                provider.findEpisode(session, seriesId, season, episode)
+                val key = SeasonKey(connection.id, seriesId, season)
+                val listed = seasons?.let {
+                    it[key] ?: provider.episodesInSeason(session, seriesId, season)?.also { fetched -> it[key] = fetched }
+                }
+                if (listed != null) listed[episode] else provider.findEpisode(session, seriesId, season, episode)
             } ?: return@mapNotNull null
             match.takeIf { datesCompatible(catalogDate, it.premiereDate) }?.let { ServerItemRef(connection.id, it.itemId) }
         }

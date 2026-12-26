@@ -74,18 +74,21 @@ class ServerWatched internal constructor(
         if (connections.isEmpty() || catalogMarks.isEmpty()) return null
         return scope.launch {
             var lookupFailures = 0
+            val seasons = mutableMapOf<SeasonKey, Map<Int, ServerEpisode>>()
             val targets = catalogMarks.flatMap { mark ->
                 val request = matcher.request(mark.contentType, mark.videoId ?: mark.contentId, mark.season, mark.episode)
                     ?: return@flatMap emptyList()
                 connections.filter { matcher.supports(it, request.kind) }.flatMap { connection ->
                     try {
-                        matcher.match(connection, request, forceRefresh = false)
+                        matcher.match(connection, request, forceRefresh = false, seasons = seasons)
                             .also { if (it.isEmpty()) Log.i(TAG, "No ${connection.providerId} match for ${mark.label()}") }
                             .map { it to mark }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         lookupFailures++
+                        // An answer from memory would clear the connection's failure without asking the server.
+                        seasons.clear()
                         Log.w(TAG, "Looking up ${mark.label()} on ${connection.providerId} failed", error)
                         emptyList()
                     }
