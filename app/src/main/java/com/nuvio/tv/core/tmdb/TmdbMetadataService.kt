@@ -1684,7 +1684,8 @@ data class TmdbEpisodeEnrichment(
     val thumbnail: String?,
     val airDate: String?,
     val runtimeMinutes: Int?,
-    val seasonPoster: String? = null
+    val seasonPoster: String? = null,
+    val episodeType: String? = null
 )
 
 enum class TmdbEntityKind(val routeValue: String) {
@@ -1750,7 +1751,8 @@ private fun TmdbEpisode.toEnrichment(seasonPoster: String?): TmdbEpisodeEnrichme
         thumbnail = thumbnail,
         airDate = airDate,
         runtimeMinutes = runtime,
-        seasonPoster = seasonPoster
+        seasonPoster = seasonPoster,
+        episodeType = episodeType?.trim()?.takeIf { it.isNotEmpty() }
     )
 }
 

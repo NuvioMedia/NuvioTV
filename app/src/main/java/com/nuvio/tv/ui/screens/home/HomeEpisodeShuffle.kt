@@ -151,7 +151,8 @@ internal fun applyHomeShuffle(
                         episodeTitle = selected.title, episodeDescription = selected.overview,
                         thumbnail = selected.thumbnail, released = selected.released,
                         hasAired = true, airDateLabel = null, releaseTimestamp = null,
-                        isReleaseAlert = false, isNewSeasonRelease = false
+                        isReleaseAlert = false, isNewSeasonRelease = false,
+                        isSeasonFinale = false
                     ))
                 }
             }

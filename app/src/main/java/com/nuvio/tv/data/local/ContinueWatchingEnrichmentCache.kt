@@ -38,6 +38,7 @@ data class CachedNextUpItem(
     val releaseTimestamp: Long? = null,
     val isReleaseAlert: Boolean = false,
     val isNewSeasonRelease: Boolean = false,
+    val isSeasonFinale: Boolean = false,
     val seedSeason: Int? = null,
     val seedEpisode: Int? = null,
     val contentLanguage: String? = null,

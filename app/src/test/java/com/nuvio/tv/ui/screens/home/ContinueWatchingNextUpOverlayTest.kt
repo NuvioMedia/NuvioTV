@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.home
 
 import com.nuvio.tv.domain.model.WatchProgress
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -55,7 +56,8 @@ class ContinueWatchingNextUpOverlayTest {
             logo = "logo",
             backdrop = "backdrop",
             genres = listOf("Fantasy"),
-            imdbRating = 8.9f
+            imdbRating = 8.9f,
+            isSeasonFinale = true
         )
         val moved = info(episode = 6).copy(name = "Frieren: Beyond Journey's End")
 
@@ -70,6 +72,7 @@ class ContinueWatchingNextUpOverlayTest {
         assertEquals("Episode 6", shown.episodeTitle)
         assertNull(shown.episodeDescription)
         assertNull(shown.imdbRating)
+        assertFalse(shown.isSeasonFinale)
     }
 
     @Test

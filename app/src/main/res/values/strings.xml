@@ -143,6 +143,8 @@
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_episode_short">New</string>
     <string name="cw_new_season">New Season</string>
+    <string name="cw_season_finale">Season Finale</string>
+    <string name="cw_season_finale_short">Finale</string>
     <string name="cw_premiere">Premiere</string>
     <string name="cw_premiere_date">Premieres %1$s</string>
     <string name="cw_premiere_today">Premieres Today</string>

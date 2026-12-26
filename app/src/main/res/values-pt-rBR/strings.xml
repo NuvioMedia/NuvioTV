@@ -143,6 +143,8 @@
     <string name="cw_new_episode">Novo Episódio</string>
     <string name="cw_new_episode_short">Novo</string>
     <string name="cw_new_season">Nova Temporada</string>
+    <string name="cw_season_finale">Final de Temporada</string>
+    <string name="cw_season_finale_short">Final</string>
     <string name="cw_premiere">Estreia</string>
     <string name="cw_premiere_date">Estreia %1$s</string>
     <string name="cw_premiere_today">Estreia hoje</string>

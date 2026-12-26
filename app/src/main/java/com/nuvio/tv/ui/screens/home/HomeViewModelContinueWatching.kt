@@ -222,7 +222,8 @@ private data class NextUpTmdbData(
     val overview: String?,
     val showDescription: String?,
     val rating: Double?,
-    val contentLanguage: String? = null
+    val contentLanguage: String? = null,
+    val episodeType: String? = null
 )
 
 internal data class NextUpResolution(
@@ -501,6 +502,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                             releaseTimestamp = cached.releaseTimestamp,
                             isReleaseAlert = cached.isReleaseAlert,
                             isNewSeasonRelease = cached.isNewSeasonRelease,
+                            isSeasonFinale = cached.isSeasonFinale,
                             seedSeason = cached.seedSeason,
                             seedEpisode = cached.seedEpisode,
                             contentLanguage = cached.contentLanguage
@@ -649,6 +651,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                             releaseTimestamp = cached.releaseTimestamp,
                             isReleaseAlert = freshIsReleaseAlert,
                             isNewSeasonRelease = freshIsNewSeasonRelease,
+                            isSeasonFinale = cached.isSeasonFinale,
                             seedSeason = cached.seedSeason,
                             seedEpisode = cached.seedEpisode,
                             contentLanguage = cached.contentLanguage
@@ -1162,6 +1165,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                 releaseTimestamp = cached.releaseTimestamp,
                                 isReleaseAlert = freshIsReleaseAlert,
                                 isNewSeasonRelease = freshIsNewSeasonRelease,
+                                isSeasonFinale = cached.isSeasonFinale,
                                 seedSeason = cached.seedSeason,
                                 seedEpisode = cached.seedEpisode,
                                 contentLanguage = cached.contentLanguage
@@ -1226,6 +1230,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                     imdbRating = nextUp.info.imdbRating ?: cached.imdbRating,
                                     genres = nextUp.info.genres.ifEmpty { cached.genres },
                                     releaseInfo = nextUp.info.releaseInfo ?: cached.releaseInfo,
+                                    isSeasonFinale = nextUp.info.isSeasonFinale || cached.isSeasonFinale,
                                     contentLanguage = nextUp.info.contentLanguage ?: cached.contentLanguage
                                 ))
                             } else nextUp
@@ -1314,7 +1319,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                 lastWatched = info.lastWatched, imdbRating = info.imdbRating, genres = info.genres,
                                 releaseInfo = info.releaseInfo, sortTimestamp = info.sortTimestamp,
                                 releaseTimestamp = info.releaseTimestamp, isReleaseAlert = info.isReleaseAlert,
-                                isNewSeasonRelease = info.isNewSeasonRelease, seedSeason = info.seedSeason,
+                                isNewSeasonRelease = info.isNewSeasonRelease, isSeasonFinale = info.isSeasonFinale,
+                                seedSeason = info.seedSeason,
                                 seedEpisode = info.seedEpisode, contentLanguage = info.contentLanguage,
                                 ratingVisible = ratingVisibility.showEpisodeRating(isWatched = false)
                             )
@@ -2337,6 +2343,8 @@ private suspend fun HomeViewModel.enrichNextUpItem(
         externalRating ?: addonRating
     }
 
+    val isSeasonFinale = resolveIsSeasonFinale(tmdbData?.episodeType)
+
     val settings = currentTmdbSettings
     val enrichedInfo = item.info.copy(
         name = if (settings.useBasicInfo) tmdbData?.name ?: meta.name else meta.name,
@@ -2364,6 +2372,7 @@ private suspend fun HomeViewModel.enrichNextUpItem(
         releaseTimestamp = releaseState.releaseTimestamp,
         isReleaseAlert = releaseState.isReleaseAlert,
         isNewSeasonRelease = releaseState.isNewSeasonRelease,
+        isSeasonFinale = isSeasonFinale,
         contentLanguage = tmdbData?.contentLanguage
             ?: normalizeLanguageCode(meta.language)
             ?: countryToLanguageCode(meta.country)
@@ -2893,6 +2902,7 @@ private fun HomeViewModel.persistLocalContinueWatchingMetadata(
                 releaseTimestamp = info.releaseTimestamp,
                 isReleaseAlert = info.isReleaseAlert,
                 isNewSeasonRelease = info.isNewSeasonRelease,
+                isSeasonFinale = info.isSeasonFinale,
                 seedSeason = info.seedSeason,
                 seedEpisode = info.seedEpisode,
                 contentLanguage = info.contentLanguage,
@@ -3050,6 +3060,11 @@ private suspend fun HomeViewModel.applyContinueWatchingEnrichmentOverlay(
                         sortTimestamp = effectiveOverlay.sortTimestamp,
                         isReleaseAlert = effectiveOverlay.isReleaseAlert,
                         isNewSeasonRelease = effectiveOverlay.isNewSeasonRelease,
+                        isSeasonFinale = if (item.info.contentId in cwDiskSeededNextUpOverlayIds) {
+                            effectiveOverlay.isSeasonFinale || item.info.isSeasonFinale
+                        } else {
+                            effectiveOverlay.isSeasonFinale
+                        },
                         hasAired = effectiveOverlay.hasAired,
                         airDateLabel = effectiveOverlay.airDateLabel ?: item.info.airDateLabel,
                         releaseTimestamp = effectiveOverlay.releaseTimestamp ?: item.info.releaseTimestamp,
@@ -3308,7 +3323,8 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
         overview = episodeMeta?.overview?.trim()?.takeIf { it.isNotEmpty() },
         showDescription = showMeta?.description?.trim()?.takeIf { it.isNotEmpty() },
         rating = showMeta?.rating,
-        contentLanguage = showMeta?.language
+        contentLanguage = showMeta?.language,
+        episodeType = episodeMeta?.episodeType
     )
 
     return if (
@@ -3316,7 +3332,8 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
         fallback.backdrop == null &&
         fallback.poster == null &&
         fallback.airDate == null &&
-        fallback.overview == null
+        fallback.overview == null &&
+        fallback.episodeType == null
     ) {
         null
     } else {
@@ -3413,6 +3430,10 @@ private fun resolveNextUpReleaseState(
         isReleaseAlert = isReleaseAlert,
         isNewSeasonRelease = isReleaseAlert && seedProgress.season != null && nextSeason != seedProgress.season
     )
+}
+
+internal fun resolveIsSeasonFinale(tmdbEpisodeType: String?): Boolean {
+    return tmdbEpisodeType?.trim()?.equals("finale", ignoreCase = true) == true
 }
 
 /**

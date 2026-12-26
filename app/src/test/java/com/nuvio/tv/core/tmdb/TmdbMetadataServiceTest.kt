@@ -209,7 +209,8 @@ class TmdbMetadataServiceTest {
                         episodes = listOf(
                             TmdbEpisode(
                                 episodeNumber = 1,
-                                name = "Season $season premiere"
+                                name = "Season $season premiere",
+                                episodeType = if (season == 6) "finale" else "standard"
                             )
                         )
                     )
@@ -238,6 +239,8 @@ class TmdbMetadataServiceTest {
         assertEquals(6, callCount.get())
         assertEquals(6, result.size)
         assertEquals("Season 6 premiere", result[6 to 1]?.title)
+        assertEquals("finale", result[6 to 1]?.episodeType)
+        assertEquals("standard", result[1 to 1]?.episodeType)
     }
 
     @Test
