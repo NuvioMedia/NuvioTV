@@ -294,6 +294,7 @@ public class MatroskaExtractor implements Extractor {
   // Bounds for the early DTS mime scan that peeks ahead right after the Tracks element.
   private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
+  private static final int MAX_EARLY_DTS_BLOCKS = 8;
   private static final int MAX_EBML_HEADER_SIZE = 12; // 4-byte id + 8-byte data size.
   private static final int MAX_SEEK_HEAD_FOLLOWS = 4;
   // Cues up to this size are read in one go and walked in memory (see readWholeCues), which holds
@@ -3007,7 +3008,7 @@ public class MatroskaExtractor implements Extractor {
   private boolean needsEarlyScan(int cursor) {
     for (int i = 0; i < tracks.size(); i++) {
       Track track = tracks.valueAt(i);
-      if (track.pendingDtsPeek
+      if (track.dtsBlocksToPeek > 0
           || (cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)) {
         return true;
       }
@@ -3094,7 +3095,7 @@ public class MatroskaExtractor implements Extractor {
     }
     int trackNumber = (int) readEbmlVintValue(dataStart, trackNumberLength);
     Track track = tracks.get(trackNumber);
-    if (track == null || (!track.pendingDtsPeek && track.primer == null)) {
+    if (track == null || (track.dtsBlocksToPeek == 0 && track.primer == null)) {
       return;
     }
     int pos = dataStart + trackNumberLength;
@@ -3115,12 +3116,13 @@ public class MatroskaExtractor implements Extractor {
       }
       return;
     }
-    track.pendingDtsPeek = false;
     String mimeType = peekDtsMimeType(input, track, (flags & 0x06) >> 1, pos, dataEnd);
     if (mimeType == null) {
-      // Retry on the first demuxed sample in writeSampleData, without scanning more blocks.
+      // Try a few more blocks, then the first demuxed sample in writeSampleData.
+      track.dtsBlocksToPeek--;
       return;
     }
+    track.dtsBlocksToPeek = 0;
     if (!mimeType.equals(track.format.sampleMimeType)) {
       track.format = track.format.buildUpon().setSampleMimeType(mimeType).build();
     }
@@ -3508,7 +3510,7 @@ public class MatroskaExtractor implements Extractor {
     public long seekPreRollNs = 0;
     public @MonotonicNonNull TrueHdSampleRechunker trueHdSampleRechunker;
     public boolean waitingForDtsAnalysis = false;
-    private boolean pendingDtsPeek;
+    private int dtsBlocksToPeek;
 
     // Text elements.
     public boolean flagForced;
@@ -3633,8 +3635,10 @@ public class MatroskaExtractor implements Extractor {
         case CODEC_ID_DTS_EXPRESS:
           mimeType = MimeTypes.AUDIO_DTS; // temporary
           waitingForDtsAnalysis = true;
-          pendingDtsPeek =
-              !hasContentEncryption && contentCompressionAlgorithm != CONTENT_COMPRESSION_ZLIB;
+          dtsBlocksToPeek =
+              hasContentEncryption || contentCompressionAlgorithm == CONTENT_COMPRESSION_ZLIB
+                  ? 0
+                  : MAX_EARLY_DTS_BLOCKS;
           break;
         case CODEC_ID_DTS_LOSSLESS:
           mimeType = MimeTypes.AUDIO_DTS_HD;

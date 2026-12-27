@@ -65,6 +65,11 @@ class MatroskaDolbyVisionRpuPeekTest {
     }
 
     @Test
+    fun `a cut first frame does not hide DTS-HD in the next block`() {
+        checkDtsBlock(0x80, byteArrayOf(), listOf(hd), cutFrame = hd.copyOf(8))
+    }
+
+    @Test
     fun `DTS-HD accepts only zero padding up to the next 32-bit boundary`() {
         for (padding in 1..3) {
             val shorter = core.copyOf(core.size - padding)
@@ -101,6 +106,7 @@ class MatroskaDolbyVisionRpuPeekTest {
         audioFirst: Boolean = false,
         expectedMime: String = MimeTypes.AUDIO_DTS_HD,
         strippedBytes: Int = 0,
+        cutFrame: ByteArray? = null,
     ) {
         val idr = byteArrayOf(0x28, 1, -128, 42)
         val block = ByteArrayOutputStream().apply {
@@ -108,13 +114,15 @@ class MatroskaDolbyVisionRpuPeekTest {
             write(laceHeader)
             samples.forEach { write(it, strippedBytes, it.size - strippedBytes) }
         }
+        val cutBlock = cutFrame?.let { ebmlBinary(0xA3, byteArrayOf(0x82.toByte(), 0, 0, 0x80.toByte()) + it) }
+        val expectedSamples = listOfNotNull(cutFrame) + samples
         val audioEncoding = if (strippedBytes == 0) byteArrayOf() else {
             val compression = ebmlUInt(0x4254, 3) + ebmlBinary(0x4255, samples.first().copyOf(strippedBytes))
             ebmlElement(0x6D80, ebmlElement(0x6240, ebmlElement(0x5034, compression)))
         }
         val mkv = buildMinimalHevcDvMkv(
             byteArrayOf(1, 0, 0x10, 0x1e, 0x10), lengthDelimited(idr),
-            dtsBlock = ebmlBinary(0xA3, block.toByteArray()), audioFirst = audioFirst,
+            dtsBlock = (cutBlock ?: byteArrayOf()) + ebmlBinary(0xA3, block.toByteArray()), audioFirst = audioFirst,
             audioEncoding = audioEncoding,
         )
         val video = CapturingTrackOutput()
@@ -137,8 +145,8 @@ class MatroskaDolbyVisionRpuPeekTest {
         assertEquals(expectedMime, audio.trackFormat.sampleMimeType)
         assertArrayEquals(byteArrayOf(0, 0, 0, 1) + idr, primerAtEndTracks)
         assertArrayEquals(primerAtEndTracks, video.emittedSamples.single())
-        assertEquals(samples.size, audio.emittedSamples.size)
-        samples.forEachIndexed { i, sample -> assertArrayEquals(sample, audio.emittedSamples[i]) }
+        assertEquals(expectedSamples.size, audio.emittedSamples.size)
+        expectedSamples.forEachIndexed { i, sample -> assertArrayEquals(sample, audio.emittedSamples[i]) }
     }
 
     private val idrTransformer = object : MatroskaExtractor.DolbyVisionSampleTransformer {
