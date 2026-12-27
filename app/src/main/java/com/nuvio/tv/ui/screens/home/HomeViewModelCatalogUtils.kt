@@ -120,23 +120,94 @@ internal fun HomeViewModel.readCatalogRow(key: String): CatalogRow? = synchroniz
     catalogsMap[key]
 }
 
+internal fun MetaPreview.fillMissingMetadataFrom(other: MetaPreview): MetaPreview {
+    val resolvedMdbRatings = mdbListRatings ?: other.mdbListRatings
+    val resolvedMdbOrder = if (mdbListRatings != null) mdbListRatingOrder else other.mdbListRatingOrder
+    val resolvedImdbRating = imdbRating ?: other.mdbListRatings?.imdb?.toFloat() ?: other.imdbRating
+    return copy(
+        background = background?.takeIf { it.isNotBlank() } ?: other.background,
+        logo = logo?.takeIf { it.isNotBlank() } ?: other.logo,
+        description = description?.takeIf { it.isNotBlank() } ?: other.description,
+        imdbRating = resolvedImdbRating,
+        genres = genres.ifEmpty { other.genres },
+        runtime = runtime?.takeIf { it.isNotBlank() } ?: other.runtime,
+        status = status?.takeIf { it.isNotBlank() } ?: other.status,
+        ageRating = ageRating?.takeIf { it.isNotBlank() } ?: other.ageRating,
+        language = language?.takeIf { it.isNotBlank() } ?: other.language,
+        country = country?.takeIf { it.isNotBlank() } ?: other.country,
+        seasonCount = seasonCount ?: other.seasonCount,
+        trailerYtIds = trailerYtIds.ifEmpty { other.trailerYtIds },
+        trailerUrls = trailerUrls.ifEmpty { other.trailerUrls },
+        mdbListRatings = resolvedMdbRatings,
+        mdbListRatingOrder = resolvedMdbOrder
+    )
+}
+
+internal fun MetaPreview.preserveEnrichedFieldsFrom(
+    source: MetaPreview,
+    includeContentEnrichment: Boolean
+): MetaPreview {
+    val withRatings = if (mdbListRatings == null && source.mdbListRatings != null) {
+        copy(
+            mdbListRatings = source.mdbListRatings,
+            mdbListRatingOrder = source.mdbListRatingOrder,
+            imdbRating = source.mdbListRatings.imdb?.toFloat() ?: imdbRating
+        )
+    } else {
+        this
+    }
+    if (!includeContentEnrichment) {
+        return withRatings.copy(
+            ageRating = withRatings.ageRating?.takeIf { it.isNotBlank() } ?: source.ageRating,
+            language = withRatings.language?.takeIf { it.isNotBlank() } ?: source.language,
+            country = withRatings.country?.takeIf { it.isNotBlank() } ?: source.country,
+            status = withRatings.status?.takeIf { it.isNotBlank() } ?: source.status,
+            runtime = withRatings.runtime?.takeIf { it.isNotBlank() } ?: source.runtime,
+            seasonCount = withRatings.seasonCount ?: source.seasonCount
+        )
+    }
+    return withRatings.copy(
+        background = source.background?.takeIf { it.isNotBlank() } ?: withRatings.background,
+        logo = source.logo?.takeIf { it.isNotBlank() } ?: withRatings.logo,
+        description = source.description?.takeIf { it.isNotBlank() } ?: withRatings.description,
+        imdbRating = withRatings.imdbRating ?: source.imdbRating,
+        genres = source.genres.ifEmpty { withRatings.genres },
+        runtime = source.runtime?.takeIf { it.isNotBlank() } ?: withRatings.runtime,
+        status = source.status?.takeIf { it.isNotBlank() } ?: withRatings.status,
+        ageRating = source.ageRating?.takeIf { it.isNotBlank() } ?: withRatings.ageRating,
+        language = source.language?.takeIf { it.isNotBlank() } ?: withRatings.language,
+        country = source.country?.takeIf { it.isNotBlank() } ?: withRatings.country,
+        seasonCount = source.seasonCount ?: withRatings.seasonCount,
+        trailerYtIds = source.trailerYtIds.ifEmpty { withRatings.trailerYtIds },
+        trailerUrls = source.trailerUrls.ifEmpty { withRatings.trailerUrls }
+    )
+}
+
 internal fun HomeViewModel.replaceCatalogRow(key: String, row: CatalogRow) {
+    val enrichedSnapshot = _enrichedPreviews.value
     synchronized(catalogStateLock) {
         val previousRow = catalogsMap[key]
         val previousById = previousRow?.items?.associateBy { it.id }
-        val mergedItems = if (previousById != null) {
-            row.items.map { newItem ->
-                val prev = previousById[newItem.id]
-                if (prev?.mdbListRatings != null && newItem.mdbListRatings == null) {
-                    newItem.copy(
-                        mdbListRatings = prev.mdbListRatings,
-                        mdbListRatingOrder = prev.mdbListRatingOrder,
-                        imdbRating = prev.mdbListRatings.imdb?.toFloat() ?: newItem.imdbRating
-                    )
-                } else newItem
+        val mergedItems = row.items.map { newItem ->
+            val prev = previousById?.get(newItem.id)
+            val enriched = enrichedSnapshot[newItem.id]
+            val hasMergedEnrichment = newItem.id in enrichmentMergedIds
+            var merged = newItem
+            if (enriched != null) {
+                merged = merged.preserveEnrichedFieldsFrom(
+                    source = enriched,
+                    includeContentEnrichment = hasMergedEnrichment
+                )
             }
-        } else row.items
-        val mergedRow = if (mergedItems !== row.items) row.copy(items = mergedItems) else row
+            if (prev != null) {
+                merged = merged.preserveEnrichedFieldsFrom(
+                    source = prev,
+                    includeContentEnrichment = hasMergedEnrichment
+                )
+            }
+            merged
+        }
+        val mergedRow = if (mergedItems != row.items) row.copy(items = mergedItems) else row
         catalogsMap.put(key, mergedRow)
         reindexCatalogRow(key, previousRow, mergedRow)
     }
@@ -176,13 +247,16 @@ internal fun HomeViewModel.snapshotCatalogState(): Pair<List<String>, Map<String
     catalogOrder.toList() to catalogsMap.toMap()
 }
 
-// A title can be in several rows with different data: prefer the row the user is on.
+// A title can be in several rows with different data: prefer the row the user is on,
+// while carrying forward any missing metadata or ratings already present on sibling rows.
 internal fun HomeViewModel.findCatalogItemById(itemId: String): MetaPreview? = synchronized(catalogStateLock) {
     val rows = catalogItemKeyIndex[itemId]?.toList().orEmpty().mapNotNull { catalogsMap[it] }
     val focusedRow = liveFocusedRowKey?.let { key -> rows.firstOrNull { it.stableKey() == key } }
-    (listOfNotNull(focusedRow) + rows).firstNotNullOfOrNull { row ->
-        row.items.firstOrNull { it.id == itemId }
-    }
+    val candidates = (listOfNotNull(focusedRow) + rows)
+        .distinct()
+        .mapNotNull { row -> row.items.firstOrNull { it.id == itemId } }
+    val primary = candidates.firstOrNull() ?: return@synchronized null
+    candidates.drop(1).fold(primary) { acc, sibling -> acc.fillMissingMetadataFrom(sibling) }
 }
 
 internal inline fun HomeViewModel.updateIndexedCatalogItem(

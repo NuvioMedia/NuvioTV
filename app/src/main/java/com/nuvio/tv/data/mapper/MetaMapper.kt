@@ -49,13 +49,14 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         networks = emptyList(),
         ageRating = listOf(
             appExtras?.certificationLocal,
-            appExtras?.certification
+            appExtras?.certification,
+            ageRating
         ).firstNotNullOfOrNull { value ->
             value?.trim()?.takeIf(String::isNotBlank)
         },
         country = country,
         awards = awards,
-        language = language,
+        language = language?.trim()?.takeIf { it.isNotBlank() },
         links = links?.mapNotNull { it.toDomain() } ?: emptyList(),
         trailerYtIds = trailersList.mapNotNull { it.ytId }.distinct(),
         trailerUrls = trailersList.mapNotNull { it.url }.distinct(),

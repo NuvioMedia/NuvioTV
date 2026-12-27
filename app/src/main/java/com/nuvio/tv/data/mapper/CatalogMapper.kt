@@ -24,6 +24,14 @@ fun MetaPreviewDto.toDomainOrNull(catalogType: String, sourceAddonBaseUrl: Strin
         genres = genres ?: emptyList(),
         runtime = runtime,
         status = status?.trim()?.takeIf { it.isNotBlank() },
+        ageRating = listOf(
+            appExtras?.certificationLocal,
+            appExtras?.certification,
+            ageRating
+        ).firstNotNullOfOrNull { value ->
+            value?.trim()?.takeIf(String::isNotBlank)
+        },
+        language = language?.trim()?.takeIf { it.isNotBlank() },
         released = released,
         country = country,
         imdbId = imdbId,

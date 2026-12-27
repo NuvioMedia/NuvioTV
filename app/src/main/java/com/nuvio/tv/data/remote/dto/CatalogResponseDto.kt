@@ -23,6 +23,8 @@ data class MetaPreviewDto(
     @Json(name = "genres") val genres: List<String>? = null,
     @Json(name = "runtime") val runtime: String? = null,
     @Json(name = "status") val status: String? = null,
+    @Json(name = "ageRating") val ageRating: String? = null,
+    @Json(name = "language") val language: String? = null,
     @Json(name = "released") val released: String? = null,
     @Json(name = "country") val country: String? = null,
     @Json(name = "imdb_id") val imdbId: String? = null,
@@ -35,5 +37,12 @@ data class MetaPreviewDto(
     @Json(name = "links") val links: List<MetaLinkDto>? = null,
     @Json(name = "trailers") val trailers: List<MetaTrailerDto>? = null,
     @Json(name = "behaviorHints") val behaviorHints: MetaBehaviorHintsDto? = null,
-    @Json(name = "trailerStreams") val trailerStreams: List<TrailerStreamDto>? = null
+    @Json(name = "trailerStreams") val trailerStreams: List<TrailerStreamDto>? = null,
+    @Json(name = "app_extras") val appExtras: MetaPreviewAppExtrasDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class MetaPreviewAppExtrasDto(
+    @Json(name = "certificationLocal") val certificationLocal: String? = null,
+    @Json(name = "certification") val certification: String? = null
 )

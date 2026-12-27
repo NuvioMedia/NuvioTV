@@ -780,17 +780,27 @@ fun ModernHomeContent(
                             runtimeText = formatHeroRuntime(enrichedItem.runtime)
                                 ?: activeCarouselItem?.heroPreview?.runtimeText,
                             imdbText = enrichedItem.imdbRating
-                                ?.let { String.format(java.util.Locale.US, "%.1f", it) },
-                            ageRatingText = enrichedItem.ageRating,
-                            statusText = enrichedItem.status,
-                            countryText = enrichedItem.country,
-                            languageText = enrichedItem.language?.uppercase(),
+                                ?.let { String.format(java.util.Locale.US, "%.1f", it) }
+                                ?: activeCarouselItem?.heroPreview?.imdbText,
+                            ageRatingText = enrichedItem.ageRating?.trim()?.takeIf { it.isNotBlank() }
+                                ?: activeCarouselItem?.heroPreview?.ageRatingText,
+                            statusText = enrichedItem.status?.trim()?.takeIf { it.isNotBlank() }
+                                ?: activeCarouselItem?.heroPreview?.statusText,
+                            countryText = enrichedItem.country?.trim()?.takeIf { it.isNotBlank() }
+                                ?: activeCarouselItem?.heroPreview?.countryText,
+                            languageText = enrichedItem.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
+                                ?: activeCarouselItem?.heroPreview?.languageText,
                             genres = enrichedItem.genres.take(3).asStable(),
                             poster = enrichedItem.poster,
                             backdrop = enrichedItem.backdropUrl,
                             imageUrl = activeCarouselItem?.heroPreview?.imageUrl,
-                            mdbListRatings = enrichedItem.mdbListRatings,
-                            mdbListRatingOrder = enrichedItem.mdbListRatingOrder,
+                            mdbListRatings = enrichedItem.mdbListRatings ?: activeCarouselItem?.heroPreview?.mdbListRatings,
+                            mdbListRatingOrder = if (enrichedItem.mdbListRatings != null) {
+                                enrichedItem.mdbListRatingOrder
+                            } else {
+                                activeCarouselItem?.heroPreview?.mdbListRatingOrder
+                                    ?: com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER
+                            },
                             frozenBackdropUrl = activeCarouselItem?.heroPreview?.frozenBackdropUrl,
                             frozenLogoUrl = activeCarouselItem?.heroPreview?.frozenLogoUrl
                         )

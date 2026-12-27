@@ -22,6 +22,7 @@ data class MetaDto(
     @Json(name = "releaseInfo") val releaseInfo: String? = null,
     @Json(name = "released") val released: String? = null,
     @Json(name = "status") val status: String? = null,
+    @Json(name = "ageRating") val ageRating: String? = null,
     @Json(name = "imdbRating") val imdbRating: String? = null,
     @Json(name = "imdb_id") val imdbId: String? = null,
     @Json(name = "slug") val slug: String? = null,

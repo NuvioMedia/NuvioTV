@@ -619,10 +619,52 @@ private suspend fun HomeViewModel.fetchExternalMetaOutcome(item: MetaPreview): E
 private fun HomeViewModel.prefetchDetailMeta(item: MetaPreview) {
     if (!backgroundMetaPrefetchedIds.add(item.id)) return
     viewModelScope.launch(Dispatchers.IO) {
-        metaRepository.getMetaFromAllAddons(
+        val result = metaRepository.getMetaFromAllAddons(
             type = item.apiType,
             id = item.id
         ).first { it !is NetworkResult.Loading }
+        if (result is NetworkResult.Success && externalMetaPrefetchEnabled) {
+            mergeMissingCatalogMetaFields(item.id, result.data)
+        }
+    }
+}
+
+internal fun putEnrichedPreviewBounded(
+    current: Map<String, MetaPreview>,
+    id: String,
+    preview: MetaPreview
+): Map<String, MetaPreview> {
+    val updated = LinkedHashMap<String, MetaPreview>(
+        minOf(current.size + 1, HomeViewModel.MAX_ENRICHMENT_CACHE_SIZE + 1)
+    )
+    current.forEach { (key, value) ->
+        if (key != id) updated[key] = value
+    }
+    updated[id] = preview
+    while (updated.size > HomeViewModel.MAX_ENRICHMENT_CACHE_SIZE) {
+        updated.remove(updated.keys.first())
+    }
+    return updated
+}
+
+private fun HomeViewModel.publishFallbackPreviewIfUnmerged(
+    item: MetaPreview,
+    seedIfEvictedAndFinal: Boolean = false
+) {
+    val alreadyMerged = item.id in enrichmentMergedIds
+    if (alreadyMerged && !seedIfEvictedAndFinal) return
+    val catalogCandidate = findCatalogItemById(item.id) ?: item
+    _enrichedPreviews.update { current ->
+        val existing = current[item.id]
+        if (existing != null) {
+            if (item.id in enrichmentMergedIds) return@update current
+            val merged = existing.fillMissingMetadataFrom(catalogCandidate)
+            if (merged == existing) return@update current
+            return@update putEnrichedPreviewBounded(current, item.id, merged)
+        }
+        if (item.id in enrichmentMergedIds && !seedIfEvictedAndFinal) return@update current
+        val preview = catalogCandidate.fillMissingMetadataFrom(item)
+        putEnrichedPreviewBounded(current, item.id, preview)
     }
 }
 
@@ -631,6 +673,10 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
         deferredEnrichItem = item
         return
     }
+    val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled &&
+        (_uiState.value.homeLayout != HomeLayout.MODERN || currentTmdbSettings.modernHomeEnabled)
+    val willEnrich = tmdbEnabledForCurrentLayout || externalMetaPrefetchEnabled
+
     if (item.id in prefetchedTmdbIds || item.id in prefetchedExternalMetaIds) {
         // Only external enrichment re-opens this gate, so a cached external result still shuts out
         // an unresolved TMDB fetch. That is unchanged from before and deliberate: TMDB is never
@@ -639,29 +685,40 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
         // first. The fetches below are gated per source, so re-entering issues only the external
         // request.
         if (!externalEnrichmentOutstanding(item.id)) {
-            // Ensure enrichedPreviews contains this item so the UI can display
-            // hero data immediately (e.g. when adjacent prefetch resolved it
-            // before the user focused on it).
-            if (item.id !in _enrichedPreviews.value) {
-                var enriched = findCatalogItemById(item.id) ?: item
-                // Preserve MDBList ratings from batch prefetch if the catalog
-                // snapshot lost them (e.g. row rebuild between batch and focus).
-                if (enriched.mdbListRatings == null) {
-                    val existing = _enrichedPreviews.value[item.id]
-                    if (existing?.mdbListRatings != null) {
-                        enriched = enriched.copy(
-                            mdbListRatings = existing.mdbListRatings,
-                            mdbListRatingOrder = existing.mdbListRatingOrder,
-                            imdbRating = existing.mdbListRatings.imdb?.toFloat() ?: enriched.imdbRating
-                        )
+            val cachedPreview = _enrichedPreviews.value[item.id]
+            if (cachedPreview != null) {
+                val catalogSnapshot = findCatalogItemById(item.id)
+                if (catalogSnapshot != null) {
+                    val refreshed = cachedPreview.fillMissingMetadataFrom(catalogSnapshot)
+                    if (refreshed != cachedPreview) {
+                        addEnrichedPreview(item.id, refreshed)
                     }
                 }
-                addEnrichedPreview(item.id, enriched)
+                if (_enrichingItemId.value == item.id) setEnrichingItemId(null)
+                // Still prefetch full meta in background for instant detail screen.
+                prefetchDetailMeta(item)
+                return
             }
-            if (_enrichingItemId.value == item.id) setEnrichingItemId(null)
-            // Still prefetch full meta in background for instant detail screen.
-            prefetchDetailMeta(item)
-            return
+
+            // If a previously merged preview was evicted from _enrichedPreviews, allow a bounded
+            // retry so cached meta / TMDB can restore it instead of caching a raw catalog snapshot.
+            // Legitimately unrated or unmerged titles are not in enrichmentMergedIds and skip retry.
+            if (item.id in enrichmentMergedIds && willEnrich) {
+                if (externalMetaPrefetchEnabled) {
+                    prefetchedExternalMetaIds.remove(item.id)
+                    backgroundMetaPrefetchedIds.remove(item.id)
+                }
+                if (tmdbEnabledForCurrentLayout) {
+                    prefetchedTmdbIds.remove(item.id)
+                }
+            } else {
+                val enriched = (findCatalogItemById(item.id) ?: item).fillMissingMetadataFrom(item)
+                addEnrichedPreview(item.id, enriched)
+                if (_enrichingItemId.value == item.id) setEnrichingItemId(null)
+                // Still prefetch full meta in background for instant detail screen.
+                prefetchDetailMeta(item)
+                return
+            }
         }
     }
     if (pendingTmdbEnrichItemId == item.id) return
@@ -670,10 +727,6 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
     if (_enrichingItemId.value != null && _enrichingItemId.value != item.id) {
         setEnrichingItemId(null)
     }
-
-    val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled &&
-        (_uiState.value.homeLayout != HomeLayout.MODERN || currentTmdbSettings.modernHomeEnabled)
-    val willEnrich = tmdbEnabledForCurrentLayout || externalMetaPrefetchEnabled
 
     pendingTmdbEnrichItemId = item.id
     tmdbEnrichFocusJob?.cancel()
@@ -752,20 +805,12 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
             // If neither source produced anything, mark enrichment in previews
             // so UI doesn't keep showing spinner. Skip titles a merge already reached: a row
             // loaded after that merge carries raw data, and publishing it would downgrade them.
-            if (tmdbEnrichment == null && externalMeta == null && item.id !in enrichmentMergedIds) {
-                var preview = findCatalogItemById(item.id) ?: item
-                // Preserve MDBList ratings from batch prefetch.
-                if (preview.mdbListRatings == null) {
-                    val existing = _enrichedPreviews.value[item.id]
-                    if (existing?.mdbListRatings != null) {
-                        preview = preview.copy(
-                            mdbListRatings = existing.mdbListRatings,
-                            mdbListRatingOrder = existing.mdbListRatingOrder,
-                            imdbRating = existing.mdbListRatings.imdb?.toFloat() ?: preview.imdbRating
-                        )
-                    }
-                }
-                if (_enrichedPreviews.value[item.id] != preview) addEnrichedPreview(item.id, preview)
+            if (tmdbEnrichment == null && externalMeta == null) {
+                val finalizedWithoutData = item.id in prefetchedExternalMetaIds || item.id in prefetchedTmdbIds
+                publishFallbackPreviewIfUnmerged(
+                    item = item,
+                    seedIfEvictedAndFinal = finalizedWithoutData
+                )
             }
 
             // Warm up watch progress pipeline so detail screen reads are fast.
@@ -859,7 +904,7 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
             // (see HomeViewModelMdbListBatchPrefetch.kt).
 
             if (tmdbEnrichment == null && externalMeta == null) {
-                addEnrichedPreview(item.id, item)
+                publishFallbackPreviewIfUnmerged(item)
             }
 
         } finally {
@@ -949,8 +994,10 @@ private fun HomeViewModel.updateCatalogItemWithTmdb(itemId: String, enrichment: 
         if (currentTmdbSettings.useDetails) {
             merged = merged.copy(
                 runtime = enrichment.runtimeMinutes?.toString() ?: merged.runtime,
-                ageRating = enrichment.ageRating ?: merged.ageRating,
-                status = enrichment.status ?: merged.status
+                ageRating = enrichment.ageRating?.trim()?.takeIf { it.isNotBlank() } ?: merged.ageRating,
+                status = enrichment.status?.trim()?.takeIf { it.isNotBlank() } ?: merged.status,
+                country = enrichment.countries?.joinToString(", ")?.takeIf { it.isNotBlank() } ?: merged.country,
+                language = enrichment.language?.trim()?.takeIf { it.isNotBlank() } ?: merged.language
             )
         }
         return merged
@@ -961,10 +1008,20 @@ private fun HomeViewModel.updateCatalogItemWithTmdb(itemId: String, enrichment: 
 
     applyEnrichmentToDisplayedRows(itemId, ::mergeItem)
 
-    findCatalogItemById(itemId)?.let { enriched ->
-        _lastEnrichedPreview.value = enriched
-        addEnrichedPreview(itemId, enriched)
+    val base = findCatalogItemById(itemId)
+    var published: MetaPreview? = null
+    _enrichedPreviews.update { current ->
+        val existing = current[itemId]
+        val target = when {
+            existing != null && base != null -> mergeItem(existing.fillMissingMetadataFrom(base))
+            existing != null -> mergeItem(existing)
+            base != null -> base
+            else -> return@update current
+        }
+        published = target
+        putEnrichedPreviewBounded(current, itemId, target)
     }
+    published?.let { _lastEnrichedPreview.value = it }
 }
 
 internal fun HomeViewModel.updateCatalogItemsMdbListRatingsBatch(
@@ -1010,19 +1067,29 @@ internal fun HomeViewModel.updateCatalogItemsMdbListRatingsBatch(
         if (changed) state.copy(catalogRows = updatedRows) else state
     }
 
-    val existingEnriched = _enrichedPreviews.value
-    val enrichedUpdates = buildMap<String, MetaPreview> {
-        ratingsByItemId.keys.forEach { itemId ->
-            val existing = existingEnriched[itemId] ?: return@forEach
-            val updated = findCatalogItemById(itemId)
-            if (updated != null && updated != existing) {
-                put(itemId, updated)
+    var lastUpdatedPreview: MetaPreview? = null
+    _enrichedPreviews.update { current ->
+        var updatedMap: LinkedHashMap<String, MetaPreview>? = null
+        ratingsByItemId.forEach { (itemId, ratings) ->
+            val existing = current[itemId] ?: return@forEach
+            val merged = mergeItem(existing, ratings)
+            if (merged != existing) {
+                if (updatedMap == null) {
+                    updatedMap = LinkedHashMap(current)
+                }
+                updatedMap!![itemId] = merged
+                lastUpdatedPreview = merged
             }
         }
+        updatedMap ?: current
     }
-    if (enrichedUpdates.isNotEmpty()) {
-        _lastEnrichedPreview.value = enrichedUpdates.values.last()
-        _enrichedPreviews.update { current -> current + enrichedUpdates }
+    _lastEnrichedPreview.update { current ->
+        when {
+            current != null && current.id in ratingsByItemId ->
+                mergeItem(current, ratingsByItemId.getValue(current.id))
+            lastUpdatedPreview != null -> lastUpdatedPreview
+            else -> current
+        }
     }
 }
 
@@ -1069,10 +1136,10 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
         imdbRating = meta.imdbRating ?: currentItem.imdbRating,
         genres = if (meta.genres.isNotEmpty()) meta.genres else currentItem.genres,
         runtime = meta.runtime ?: currentItem.runtime,
-        status = meta.status ?: currentItem.status,
-        ageRating = meta.ageRating ?: currentItem.ageRating,
-        language = meta.language ?: currentItem.language,
-        country = meta.country ?: currentItem.country,
+        status = meta.status?.trim()?.takeIf { it.isNotBlank() } ?: currentItem.status,
+        ageRating = meta.ageRating?.trim()?.takeIf { it.isNotBlank() } ?: currentItem.ageRating,
+        language = meta.language?.trim()?.takeIf { it.isNotBlank() } ?: currentItem.language,
+        country = meta.country?.trim()?.takeIf { it.isNotBlank() } ?: currentItem.country,
         seasonCount = seasonCount ?: currentItem.seasonCount,
         trailerYtIds = if (incomingTrailerYtIds.isNotEmpty()) incomingTrailerYtIds else currentItem.trailerYtIds,
         trailerUrls = if (incomingTrailerUrls.isNotEmpty()) incomingTrailerUrls else currentItem.trailerUrls
@@ -1082,10 +1149,20 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
     clearEnrichmentFailure(itemId)
 
     applyEnrichmentToDisplayedRows(itemId, ::mergeItem)
-    findCatalogItemById(itemId)?.let { enriched ->
-        _lastEnrichedPreview.value = enriched
-        addEnrichedPreview(itemId, enriched)
+    val base = findCatalogItemById(itemId)
+    var published: MetaPreview? = null
+    _enrichedPreviews.update { current ->
+        val existing = current[itemId]
+        val target = when {
+            existing != null && base != null -> mergeItem(existing.fillMissingMetadataFrom(base))
+            existing != null -> mergeItem(existing)
+            base != null -> base
+            else -> return@update current
+        }
+        published = target
+        putEnrichedPreviewBounded(current, itemId, target)
     }
+    published?.let { _lastEnrichedPreview.value = it }
 
     // If external meta brought new trailerYtIds and the item has no trailer resolved yet, retry.
     // Only retry if this item is currently focused — avoid prefetching trailers for adjacent items.
@@ -1097,6 +1174,65 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
         trailerPreviewRequestVersion++
         val currentItem = findCatalogItemById(itemId) ?: return
         requestTrailerPreviewPipeline(currentItem)
+    }
+}
+
+/**
+ * Fills only missing metadata fields on an item from a background detail-meta fetch without
+ * overriding values already supplied by TMDB or an earlier enrichment merge.
+ */
+private fun HomeViewModel.mergeMissingCatalogMetaFields(itemId: String, meta: Meta) {
+    val incomingTrailerYtIds = meta.trailerYtIds
+    val incomingTrailerUrls = meta.trailerUrls
+    val seasonCount = meta.videos
+        .asSequence()
+        .mapNotNull { it.season }
+        .filter { it > 0 }
+        .distinct()
+        .count()
+        .takeIf { it > 0 }
+
+    fun mergeMissing(currentItem: MetaPreview): MetaPreview = currentItem.copy(
+        background = currentItem.background?.takeIf { it.isNotBlank() } ?: meta.backdropUrl,
+        logo = currentItem.logo?.takeIf { it.isNotBlank() } ?: meta.logo,
+        description = currentItem.description?.takeIf { it.isNotBlank() } ?: meta.description,
+        imdbRating = currentItem.imdbRating ?: meta.imdbRating,
+        genres = currentItem.genres.ifEmpty { meta.genres },
+        runtime = currentItem.runtime?.takeIf { it.isNotBlank() } ?: meta.runtime,
+        status = currentItem.status?.takeIf { it.isNotBlank() } ?: meta.status?.trim()?.takeIf { it.isNotBlank() },
+        ageRating = currentItem.ageRating?.takeIf { it.isNotBlank() } ?: meta.ageRating?.trim()?.takeIf { it.isNotBlank() },
+        language = currentItem.language?.takeIf { it.isNotBlank() } ?: meta.language?.trim()?.takeIf { it.isNotBlank() },
+        country = currentItem.country?.takeIf { it.isNotBlank() } ?: meta.country?.trim()?.takeIf { it.isNotBlank() },
+        seasonCount = currentItem.seasonCount ?: seasonCount,
+        trailerYtIds = currentItem.trailerYtIds.ifEmpty { incomingTrailerYtIds },
+        trailerUrls = currentItem.trailerUrls.ifEmpty { incomingTrailerUrls }
+    )
+
+    val indexedChanged = updateIndexedCatalogItem(itemId, ::mergeMissing)
+    applyEnrichmentToDisplayedRows(itemId, ::mergeMissing)
+
+    var previewChanged = false
+    var published: MetaPreview? = null
+    val base = findCatalogItemById(itemId)
+    _enrichedPreviews.update { current ->
+        val existing = current[itemId]
+        val target = when {
+            existing != null -> {
+                val merged = mergeMissing(existing)
+                if (merged == existing) return@update current
+                merged
+            }
+            base != null && indexedChanged -> mergeMissing(base)
+            else -> return@update current
+        }
+        previewChanged = true
+        published = target
+        putEnrichedPreviewBounded(current, itemId, target)
+    }
+    if (indexedChanged || previewChanged) {
+        enrichmentMergedIds.add(itemId)
+        clearEnrichmentFailure(itemId)
+        published?.let { _lastEnrichedPreview.value = it }
     }
 }
 

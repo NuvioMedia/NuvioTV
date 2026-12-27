@@ -52,6 +52,28 @@ class MetaMapperTest {
     }
 
     @Test
+    fun `top-level ageRating and trimmed language are mapped when app_extras certification is absent`() {
+        val result = parse(
+            """
+            {
+              "meta": {
+                "id": "tt0926084",
+                "type": "movie",
+                "name": "Harry Potter",
+                "status": "Released",
+                "ageRating": " +10 ",
+                "language": " en "
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertEquals("+10", result.ageRating)
+        assertEquals("en", result.language)
+        assertEquals("Released", result.status)
+    }
+
+    @Test
     fun `keyed season posters map by season number`() {
         val result = parse(
             """

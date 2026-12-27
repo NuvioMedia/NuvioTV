@@ -127,7 +127,7 @@ class HomeViewModel @Inject constructor(
         private const val HOME_CATALOG_REFRESH_TTL_MS = 15L * 60L * 1000L
         internal const val EXTERNAL_META_PREFETCH_FOCUS_DEBOUNCE_MS = 220L
         internal const val EXTERNAL_META_PREFETCH_ADJACENT_DEBOUNCE_MS = 120L
-        private const val MAX_ENRICHMENT_CACHE_SIZE = 64
+        internal const val MAX_ENRICHMENT_CACHE_SIZE = 64
         private const val MAX_PREFETCH_CACHE_SIZE = 64
         private const val MAX_CW_CACHE_SIZE = 64
 
@@ -211,9 +211,8 @@ class HomeViewModel @Inject constructor(
 
     internal fun addEnrichedPreview(id: String, preview: MetaPreview) {
         _enrichedPreviews.update { current ->
-            val updated = current + (id to preview)
-            if (updated.size <= MAX_ENRICHMENT_CACHE_SIZE) updated
-            else LinkedHashMap(updated).apply { while (size > MAX_ENRICHMENT_CACHE_SIZE) remove(keys.first()) }
+            if (current[id] == preview) return@update current
+            putEnrichedPreviewBounded(current, id, preview)
         }
     }
 
