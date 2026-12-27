@@ -1587,12 +1587,13 @@ class FolderDetailViewModel @Inject constructor(
         val audioUrl = _trailerPreviewAudioUrls.value[itemId]
         val youtubeKey = trailerPreviewYoutubeKeys[itemId]
         if (backgroundTrailerController.beginTransfer(itemId, videoUrl, audioUrl, youtubeKey)) return
-        trailerPlayerPool.beginHandoff(
+        val handedOff = trailerPlayerPool.beginHandoff(
             itemId = itemId,
             videoUrl = videoUrl,
             audioUrl = audioUrl,
             youtubeKey = youtubeKey
         )
+        if (handedOff) trailerPlayerPool.peekHandoff(itemId)?.let(backgroundTrailerController::beginCardTransfer)
     }
 
     private fun extractYear(releaseInfo: String?): String? {

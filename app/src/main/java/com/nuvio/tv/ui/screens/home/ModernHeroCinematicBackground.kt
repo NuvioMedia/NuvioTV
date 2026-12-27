@@ -27,12 +27,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.util.lerp
 import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.memory.MemoryCache
@@ -42,6 +45,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size
 import coil3.toBitmap
+import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.core.player.TrailerSurround
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,11 +175,20 @@ internal fun ModernHeroCinematicBackground(
         }
     }
 
+    val trailerController = LocalBackgroundTrailerController.current
+    if (trailerController != null) {
+        DisposableEffect(trailerController, painter) {
+            trailerController.registerSurround(painter)
+            onDispose { trailerController.unregisterSurround(painter) }
+        }
+    }
+
     Spacer(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer()
             .drawBehind {
+                if (trailerController?.isDrawing(painter) == true) return@drawBehind
                 val inset = startInset.toPx()
                 val left = if (geometry.isRtl) 0f else -inset
                 val unitX = (size.width + inset) / geometry.screenWidth
@@ -187,7 +201,7 @@ internal fun ModernHeroCinematicBackground(
 private class HeroCinematicPainter(
     private val geometry: HeroCinematicGeometry,
     initialPalette: HeroCinematicPalette
-) {
+) : TrailerSurround {
     var palette: HeroCinematicPalette = initialPalette
         private set
     private var textures by mutableStateOf(createTextures(initialPalette))
@@ -209,22 +223,50 @@ private class HeroCinematicPainter(
         textures = createTextures(palette)
     }
 
-    fun draw(canvas: Canvas, left: Float, width: Float, height: Float, unitX: Float, unitY: Float) {
-        val (solid, edge) = textures
+    override fun DrawScope.drawAround(closed: Rect, media: Rect, openFraction: Float) {
+        val unitX = size.width / geometry.screenWidth
+        val unitY = size.height / geometry.screenHeight
+        drawIntoCanvas { draw(it.nativeCanvas, 0f, size.width, size.height, unitX, unitY, openFraction) }
+    }
+
+    override fun DrawScope.drawUnder() {
+        solidPaint.shader = textures.first.shaderOver(0f, 0f, size.width, size.height)
+        drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, solidPaint) }
+    }
+
+    fun draw(
+        canvas: Canvas,
+        left: Float,
+        width: Float,
+        height: Float,
+        unitX: Float,
+        unitY: Float,
+        openFraction: Float = 0f
+    ) {
+        val (solid, closedEdge) = textures
+        val media = HeroCinematicOpening(geometry, openFraction)
+        val edge = if (openFraction > 0f) createEdgeTexture(renderOpenEdge(media)) else closedEdge
         val right = left + width
-        val mediaBottom = (geometry.mediaHeight * unitY).roundToInt().toFloat()
+        val mediaBottom = (media.height * unitY).roundToInt().toFloat()
         solidPaint.shader = solid.shaderOver(left, 0f, right, height)
         canvas.drawRect(left, mediaBottom, right, height, solidPaint)
         if (geometry.isRtl) {
-            val mediaRight = left + ((geometry.mediaLeft + geometry.mediaWidth) * unitX).roundToInt()
+            val mediaRight = left + (media.right * unitX).roundToInt()
             canvas.drawRect(mediaRight, 0f, right, mediaBottom, solidPaint)
             edgePaint.shader = edge.shaderOver(left, 0f, mediaRight, mediaBottom)
             canvas.drawRect(left, 0f, mediaRight, mediaBottom, edgePaint)
         } else {
-            val mediaLeft = left + (geometry.mediaLeft * unitX).roundToInt()
+            val mediaLeft = left + (media.left * unitX).roundToInt()
             canvas.drawRect(left, 0f, mediaLeft, mediaBottom, solidPaint)
             edgePaint.shader = edge.shaderOver(mediaLeft, 0f, right, mediaBottom)
             canvas.drawRect(mediaLeft, 0f, right, mediaBottom, edgePaint)
+        }
+    }
+
+    private fun renderOpenEdge(media: HeroCinematicOpening): IntArray {
+        val solid = palette.solid
+        return renderEdge(geometry, media) { cell, channel ->
+            (solid[cell] shr (16 - channel * 8) and 0xFF) / 255f
         }
     }
 
@@ -235,10 +277,54 @@ private class HeroCinematicPainter(
     }
 }
 
+private class HeroCinematicOpening(geometry: HeroCinematicGeometry, openFraction: Float) {
+    val left = if (geometry.isRtl) max(0f, geometry.mediaLeft) else lerp(geometry.mediaLeft, 0f, openFraction)
+    val right = if (geometry.isRtl) {
+        lerp(geometry.mediaLeft + geometry.mediaWidth, geometry.screenWidth, openFraction)
+    } else {
+        geometry.screenWidth
+    }
+    val height = lerp(geometry.mediaHeight, geometry.screenHeight, openFraction)
+    val sideFade = geometry.mediaWidth * SIDE_FADE_FRACTION * (1f - openFraction)
+    val bottomFade = BOTTOM_FADE_FRACTION * (1f - openFraction) * (geometry.mediaHeight / height)
+}
+
+private inline fun renderEdge(
+    geometry: HeroCinematicGeometry,
+    media: HeroCinematicOpening,
+    gridColor: (cell: Int, channel: Int) -> Float
+): IntArray {
+    val left = max(0f, media.left)
+    val width = media.right - left
+    val color = FloatArray(3)
+    return IntArray(EDGE_WIDTH * EDGE_HEIGHT) { index ->
+        val across = (index % EDGE_WIDTH + 0.5f) / EDGE_WIDTH
+        val down = (index / EDGE_WIDTH + 0.5f) / EDGE_HEIGHT
+        val gridX = ((left + across * width) / geometry.screenWidth * GRID_WIDTH - 0.5f)
+            .coerceIn(0f, GRID_WIDTH - 1f)
+        val gridY = (down * media.height / geometry.screenHeight * GRID_HEIGHT - 0.5f)
+            .coerceIn(0f, GRID_HEIGHT - 1f)
+        val column = gridX.toInt().coerceAtMost(GRID_WIDTH - 2)
+        val row = gridY.toInt().coerceAtMost(GRID_HEIGHT - 2)
+        val top = row * GRID_WIDTH + column
+        val bottom = top + GRID_WIDTH
+        for (channel in 0 until 3) {
+            val upper = lerp(gridColor(top, channel), gridColor(top + 1, channel), gridX - column)
+            val lower = lerp(gridColor(bottom, channel), gridColor(bottom + 1, channel), gridX - column)
+            color[channel] = lerp(upper, lower, gridY - row)
+        }
+        val fromEdge = if (geometry.isRtl) 1f - across else across
+        val clear = smoothStep(fromEdge * width / media.sideFade) * smoothStep((1f - down) / media.bottomFade)
+        (toByte(1f - clear) shl 24) or packColor(color[0], color[1], color[2])
+    }
+}
+
+private fun createEdgeTexture(colors: IntArray): Bitmap =
+    Bitmap.createBitmap(colors, EDGE_WIDTH, EDGE_HEIGHT, Bitmap.Config.ARGB_8888)
+
 private fun createTextures(palette: HeroCinematicPalette): Pair<Bitmap, Bitmap> =
     Bitmap.createBitmap(palette.solid, GRID_WIDTH, GRID_HEIGHT, Bitmap.Config.ARGB_8888)
-        .apply { setHasAlpha(false) } to
-        Bitmap.createBitmap(palette.edge, EDGE_WIDTH, EDGE_HEIGHT, Bitmap.Config.ARGB_8888)
+        .apply { setHasAlpha(false) } to createEdgeTexture(palette.edge)
 
 private fun mixColors(from: IntArray, to: IntArray, progress: Float): IntArray {
     val share = (progress * 256f).roundToInt()
@@ -308,25 +394,15 @@ internal class HeroCinematicRenderer(
     )
 
     private val backgroundColor = packColor(background.red, background.green, background.blue)
-    private val visibleMediaLeft = max(0f, geometry.mediaLeft)
-    private val visibleMediaWidth = if (geometry.isRtl) {
-        geometry.mediaLeft + geometry.mediaWidth
-    } else {
-        geometry.screenWidth - geometry.mediaLeft
-    }
-    private val edgeAlpha = IntArray(EDGE_WIDTH * EDGE_HEIGHT) { index ->
-        val across = (index % EDGE_WIDTH + 0.5f) / EDGE_WIDTH
-        val fromEdge = if (geometry.isRtl) 1f - across else across
-        val side = smoothStep(fromEdge * visibleMediaWidth / (geometry.mediaWidth * SIDE_FADE_FRACTION))
-        val bottom = smoothStep((1f - (index / EDGE_WIDTH + 0.5f) / EDGE_HEIGHT) / BOTTOM_FADE_FRACTION)
-        toByte(1f - side * bottom)
-    }
+    private val closed = HeroCinematicOpening(geometry, 0f)
 
     fun render(picture: HeroCinematicPicture?): HeroCinematicPalette {
         if (picture == null) {
             return HeroCinematicPalette(
                 solid = IntArray(GRID_WIDTH * GRID_HEIGHT) { OPAQUE or backgroundColor },
-                edge = IntArray(EDGE_WIDTH * EDGE_HEIGHT) { (edgeAlpha[it] shl 24) or backgroundColor }
+                edge = renderEdge(geometry, closed) { _, channel ->
+                    (backgroundColor shr (16 - channel * 8) and 0xFF) / 255f
+                }
             )
         }
         val grid = sampleGrid(picture)
@@ -336,30 +412,8 @@ internal class HeroCinematicRenderer(
             solid = IntArray(GRID_WIDTH * GRID_HEIGHT) { cell ->
                 OPAQUE or packColor(grid[cell * 3], grid[cell * 3 + 1], grid[cell * 3 + 2])
             },
-            edge = renderEdge(grid)
+            edge = renderEdge(geometry, closed) { cell, channel -> grid[cell * 3 + channel] }
         )
-    }
-
-    private fun renderEdge(grid: FloatArray): IntArray {
-        val color = FloatArray(3)
-        return IntArray(EDGE_WIDTH * EDGE_HEIGHT) { index ->
-            val x = visibleMediaLeft + (index % EDGE_WIDTH + 0.5f) / EDGE_WIDTH * visibleMediaWidth
-            val y = (index / EDGE_WIDTH + 0.5f) / EDGE_HEIGHT * geometry.mediaHeight
-            val gridX = (x / geometry.screenWidth * GRID_WIDTH - 0.5f).coerceIn(0f, GRID_WIDTH - 1f)
-            val gridY = (y / geometry.screenHeight * GRID_HEIGHT - 0.5f).coerceIn(0f, GRID_HEIGHT - 1f)
-            val column = gridX.toInt().coerceAtMost(GRID_WIDTH - 2)
-            val row = gridY.toInt().coerceAtMost(GRID_HEIGHT - 2)
-            val across = gridX - column
-            val down = gridY - row
-            val top = (row * GRID_WIDTH + column) * 3
-            val bottom = top + GRID_WIDTH * 3
-            for (channel in 0 until 3) {
-                val upper = grid[top + channel] + (grid[top + channel + 3] - grid[top + channel]) * across
-                val lower = grid[bottom + channel] + (grid[bottom + channel + 3] - grid[bottom + channel]) * across
-                color[channel] = upper + (lower - upper) * down
-            }
-            (edgeAlpha[index] shl 24) or packColor(color[0], color[1], color[2])
-        }
     }
 
     private fun sampleGrid(picture: HeroCinematicPicture): FloatArray {

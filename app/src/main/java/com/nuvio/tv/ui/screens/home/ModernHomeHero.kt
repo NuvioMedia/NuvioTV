@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -40,6 +41,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -74,6 +77,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.toSize
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.core.player.TrailerSurround
 import com.nuvio.tv.ui.components.BackgroundTrailerRequestEffect
 import com.nuvio.tv.ui.components.AutoScrollingText
 import com.nuvio.tv.ui.components.HeroAgeRatingStatusBadges
@@ -603,84 +607,108 @@ internal fun ModernHeroGradientLayer(
     modifier: Modifier
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val trailerController = LocalBackgroundTrailerController.current
+    val surround = remember(bgColor, isRtl) { HeroGradientSurround(bgColor, isRtl) }
+    if (trailerController != null) {
+        DisposableEffect(trailerController, surround) {
+            trailerController.registerSurround(surround)
+            onDispose { trailerController.unregisterSurround(surround) }
+        }
+    }
     Box(
         modifier = modifier
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }
             .drawWithCache {
-                val fullScreen = isFullScreen()
-                val horizontalFadeEndX = size.width * if (fullScreen) 0.65f else 0.45f
-                val colorStops = if (fullScreen) {
-                    arrayOf(
-                        0.0f to bgColor,
-                        0.22f to bgColor.copy(alpha = 0.90f),
-                        0.46f to bgColor.copy(alpha = 0.80f),
-                        0.76f to bgColor.copy(alpha = 0.42f),
-                        1.0f to Color.Transparent
-                    )
-                } else {
-                    arrayOf(
-                        0.0f to bgColor,
-                        0.22f to bgColor.copy(alpha = 0.86f),
-                        0.46f to bgColor.copy(alpha = 0.56f),
-                        0.76f to bgColor.copy(alpha = 0.16f),
-                        1.0f to Color.Transparent
-                    )
-                }
-                val horizontalGradient = if (isRtl) {
-                    Brush.horizontalGradient(
-                        colorStops = colorStops,
-                        startX = size.width,
-                        endX = size.width - horizontalFadeEndX
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        colorStops = colorStops,
-                        startX = 0f,
-                        endX = horizontalFadeEndX
-                    )
-                }
-
-                val bottomStripStartY = size.height * if (fullScreen) 0.64f else 0.82f
-                val verticalGradient = Brush.verticalGradient(
-                    colorStops = if (fullScreen) {
-                        arrayOf(
-                            0.0f to Color.Transparent,
-                            0.30f to bgColor.copy(alpha = 0.35f),
-                            0.60f to bgColor.copy(alpha = 0.75f),
-                            1.0f to bgColor
-                        )
-                    } else {
-                        arrayOf(
-                            0.0f to Color.Transparent,
-                            0.40f to bgColor.copy(alpha = 0.25f),
-                            0.75f to bgColor.copy(alpha = 0.65f),
-                            1.0f to bgColor
-                        )
-                    },
-                    startY = bottomStripStartY,
-                    endY = size.height
-                )
-
+                val gradient = HeroGradient(size, bgColor, isRtl, isFullScreen())
                 onDrawBehind {
-                    // 1. Horizontal fade (reversed in RTL)
-                    val rectLeft = if (isRtl) size.width - horizontalFadeEndX else 0f
-                    drawRect(
-                        brush = horizontalGradient,
-                        topLeft = Offset(rectLeft, 0f),
-                        size = Size(horizontalFadeEndX, size.height)
-                    )
-                    
-                    // 2. Bottom vertical strip
-                    drawRect(
-                        brush = verticalGradient,
-                        topLeft = Offset(0f, bottomStripStartY),
-                        size = Size(size.width, size.height - bottomStripStartY)
-                    )
+                    if (trailerController?.isDrawing(surround) != true) gradient.draw(this)
                 }
             }
     )
+}
+
+private class HeroGradientSurround(private val bgColor: Color, private val isRtl: Boolean) : TrailerSurround {
+    override fun DrawScope.drawAround(closed: Rect, media: Rect, openFraction: Float) {
+        val overlap = if (openFraction > 0f) 1f else 0f
+        val gradient = HeroGradient(
+            size = Size(media.width + overlap, media.height + overlap),
+            bgColor = bgColor,
+            isRtl = isRtl,
+            fullScreen = false,
+            fadeSize = closed.size * (1f - openFraction)
+        )
+        translate(if (isRtl) media.left else media.left - overlap, media.top) { gradient.draw(this) }
+    }
+}
+
+private class HeroGradient(
+    private val size: Size,
+    bgColor: Color,
+    isRtl: Boolean,
+    fullScreen: Boolean,
+    fadeSize: Size = size
+) {
+    private val horizontalFadeWidth = fadeSize.width * if (fullScreen) 0.65f else 0.45f
+    private val horizontalFadeLeft = if (isRtl) size.width - horizontalFadeWidth else 0f
+    private val horizontalStops = if (fullScreen) {
+        arrayOf(
+            0.0f to bgColor,
+            0.22f to bgColor.copy(alpha = 0.90f),
+            0.46f to bgColor.copy(alpha = 0.80f),
+            0.76f to bgColor.copy(alpha = 0.42f),
+            1.0f to Color.Transparent
+        )
+    } else {
+        arrayOf(
+            0.0f to bgColor,
+            0.22f to bgColor.copy(alpha = 0.86f),
+            0.46f to bgColor.copy(alpha = 0.56f),
+            0.76f to bgColor.copy(alpha = 0.16f),
+            1.0f to Color.Transparent
+        )
+    }
+    private val horizontalGradient = Brush.horizontalGradient(
+        colorStops = horizontalStops,
+        startX = if (isRtl) size.width else 0f,
+        endX = if (isRtl) horizontalFadeLeft else horizontalFadeWidth
+    )
+    private val bottomFadeTop = size.height - fadeSize.height * if (fullScreen) 0.36f else 0.18f
+    private val verticalGradient = Brush.verticalGradient(
+        colorStops = if (fullScreen) {
+            arrayOf(
+                0.0f to Color.Transparent,
+                0.30f to bgColor.copy(alpha = 0.35f),
+                0.60f to bgColor.copy(alpha = 0.75f),
+                1.0f to bgColor
+            )
+        } else {
+            arrayOf(
+                0.0f to Color.Transparent,
+                0.40f to bgColor.copy(alpha = 0.25f),
+                0.75f to bgColor.copy(alpha = 0.65f),
+                1.0f to bgColor
+            )
+        },
+        startY = bottomFadeTop,
+        endY = size.height
+    )
+
+    fun draw(scope: DrawScope) = with(scope) {
+        // 1. Horizontal fade (reversed in RTL)
+        drawRect(
+            brush = horizontalGradient,
+            topLeft = Offset(horizontalFadeLeft, 0f),
+            size = Size(horizontalFadeWidth, this@HeroGradient.size.height)
+        )
+        // 2. Bottom vertical strip
+        drawRect(
+            brush = verticalGradient,
+            topLeft = Offset(0f, bottomFadeTop),
+            size = Size(this@HeroGradient.size.width, this@HeroGradient.size.height - bottomFadeTop)
+        )
+    }
 }
 
 @Composable
