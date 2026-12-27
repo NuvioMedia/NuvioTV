@@ -427,8 +427,7 @@ internal fun ModernHeroMediaLayer(
             cinematicSource.url = displayedBackdrop
         }
         LaunchedEffect(cinematicSource, slotController) {
-            snapshotFlow { slotController.loadedImageModel?.data as? String }
-                .collect { cinematicSource.loadedUrl = it }
+            cinematicSource.slots = slotController
         }
     }
     // Keep HeroBackdropState in sync for navigation transitions.

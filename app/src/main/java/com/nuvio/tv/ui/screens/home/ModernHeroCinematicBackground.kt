@@ -10,6 +10,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -97,7 +98,8 @@ internal object HeroCinematicState {
 @Stable
 internal class HeroCinematicSource {
     var url by mutableStateOf<String?>(null)
-    var loadedUrl by mutableStateOf<String?>(null)
+    var slots by mutableStateOf<HeroBackdropSlotController<ImageRequest>?>(null)
+    val loadedUrl: String? get() = slots?.loadedImageModel?.data as? String
 }
 
 internal class HeroCinematicPicture(val pixels: IntArray, val width: Int, val height: Int)
@@ -110,7 +112,8 @@ internal fun ModernHeroCinematicBackground(
     bgColor: Color
 ) {
     val context = LocalContext.current
-    val fadeDuration = NuvioTheme.motion.durations.overlay
+    val durations = NuvioTheme.motion.durations
+    val easings = NuvioTheme.motion.easings
     val renderer = remember(geometry, bgColor) { HeroCinematicRenderer(geometry, bgColor) }
     val painter = remember(renderer) {
         val seed = HeroBackdropState.lastDisplayedUrl
@@ -122,18 +125,23 @@ internal fun ModernHeroCinematicBackground(
         snapshotFlow { source.url }
             .filterNotNull()
             .collectLatest { url ->
+                val requestedAt = SystemClock.uptimeMillis()
                 val key = HeroCinematicKey(url, geometry, bgColor)
                 val palette = HeroCinematicState.palettes.get(key) ?: run {
-                    val picture = cachedHeroCinematicPicture(context, url) ?: run {
+                    val rendered = renderCachedPicture(context, url, renderer) ?: run {
                         snapshotFlow { source.loadedUrl }.first { it == url }
-                        cachedHeroCinematicPicture(context, url) ?: loadHeroCinematicPicture(context, url)
+                        renderCachedPicture(context, url, renderer)
+                            ?: loadHeroCinematicPicture(context, url)
+                                ?.let { withContext(Dispatchers.Default) { renderer.render(it) } }
                     }
-                    withContext(Dispatchers.Default) { renderer.render(picture) }
-                        .also { if (picture != null) HeroCinematicState.palettes.put(key, it) }
+                    rendered?.also { HeroCinematicState.palettes.put(key, it) } ?: renderer.render(null)
                 }
                 val from = painter.palette
                 if (from === palette) return@collectLatest
-                animate(0f, 1f, animationSpec = tween(durationMillis = fadeDuration)) { progress, _ ->
+                val heroFadeLeft = durations.overlay - (SystemClock.uptimeMillis() - requestedAt).toInt()
+                val duration = max(heroFadeLeft, durations.quick)
+                val easing = if (heroFadeLeft < durations.quick) easings.decelerate else easings.standard
+                animate(0f, 1f, animationSpec = tween(durationMillis = duration, easing = easing)) { progress, _ ->
                     painter.show(from, palette, progress)
                 }
             }
@@ -230,11 +238,15 @@ private fun mixColors(from: IntArray, to: IntArray, progress: Float): IntArray {
     }
 }
 
-private suspend fun cachedHeroCinematicPicture(context: Context, url: String): HeroCinematicPicture? {
+private suspend fun renderCachedPicture(
+    context: Context,
+    url: String,
+    renderer: HeroCinematicRenderer
+): HeroCinematicPalette? {
     val image = context.imageLoader.memoryCache?.get(MemoryCache.Key(url))?.image
     val bitmap = (image as? BitmapImage)?.bitmap ?: return null
     if (Build.VERSION.SDK_INT >= 26 && bitmap.config == Bitmap.Config.HARDWARE) return null
-    return withContext(Dispatchers.Default) { readPicture(bitmap) }
+    return withContext(Dispatchers.Default) { readPicture(bitmap)?.let(renderer::render) }
 }
 
 private fun readPicture(bitmap: Bitmap): HeroCinematicPicture? = try {
