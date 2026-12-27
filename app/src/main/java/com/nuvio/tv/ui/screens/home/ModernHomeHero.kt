@@ -4,6 +4,7 @@ import com.nuvio.tv.ui.theme.NuvioMotion
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -194,6 +195,8 @@ internal class HeroBackdropSlotController<T : Any>(
         private set
     var loadedImageModel by mutableStateOf<T?>(null)
         private set
+    val activeModel: T? get() = if (activeSlot == 0) slotAModel else slotBModel
+    val isTopSlotLoaded: Boolean get() = slotBModel?.let { loadState.isLoaded(1, it) } == true
     private val loadState = HeroBackdropSlotLoadState<T>()
 
     fun planTransition(newModel: T, blend: Float): HeroBackdropSlotPlan {
@@ -321,7 +324,7 @@ internal fun ModernHeroScene(
         },
         requestWidthPx = requestWidthPx,
         requestHeightPx = requestHeightPx,
-        cinematicSource = cinematicSource
+        cinematicSource = cinematicSource.takeIf { cinematicGeometry != null }
     )
     if (cinematicGeometry != null) {
         ModernHeroCinematicBackground(
@@ -409,6 +412,8 @@ internal fun ModernHeroMediaLayer(
     val backdropBlend = remember { Animatable(0f) }
     LaunchedEffect(imageModel) {
         if (imageModel == null) return@LaunchedEffect
+        val requestedAt = SystemClock.uptimeMillis()
+        cinematicSource?.onHeroChanging()
         slotController.applyTransition(
             newModel = imageModel,
             currentBlend = { backdropBlend.value },
@@ -417,10 +422,12 @@ internal fun ModernHeroMediaLayer(
             animateBlend = { target ->
                 backdropBlend.animateTo(
                     targetValue = target,
-                    animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay)
+                    animationSpec = cinematicSource?.startHeroFade(imageModel, slotController, requestedAt)
+                        ?: tween(durationMillis = NuvioMotion.tokens.durations.overlay)
                 )
             }
         )
+        cinematicSource?.onHeroChanged(imageModel)
     }
     if (cinematicSource != null) {
         LaunchedEffect(cinematicSource, displayedBackdrop) {
@@ -482,7 +489,9 @@ internal fun ModernHeroMediaLayer(
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = (1f - backdropBlend.value) * (1f - transitionProgressState.value)
+                            val blend = backdropBlend.value
+                            val keepBelow = cinematicSource != null && blend < 1f && slotController.isTopSlotLoaded
+                            alpha = (if (keepBelow) 1f else 1f - blend) * (1f - transitionProgressState.value)
                         },
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopEnd

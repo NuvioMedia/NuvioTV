@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
 import android.util.LruCache
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
@@ -42,13 +43,15 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size
 import coil3.toBitmap
-import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.theme.NuvioMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -71,6 +74,7 @@ private const val SATURATION = 1.35f
 private const val SIDE_FADE_FRACTION = 0.45f
 private const val BOTTOM_FADE_FRACTION = 0.3f
 private const val REFLECTION_DEPTH = 0.4f
+private const val HERO_HOLD_MS = 1000L
 
 internal data class HeroCinematicGeometry(
     val screenWidth: Float,
@@ -99,7 +103,45 @@ internal object HeroCinematicState {
 internal class HeroCinematicSource {
     var url by mutableStateOf<String?>(null)
     var slots by mutableStateOf<HeroBackdropSlotController<ImageRequest>?>(null)
+    var readyUrl by mutableStateOf<String?>(null)
     val loadedUrl: String? get() = slots?.loadedImageModel?.data as? String
+    private val heroFade = MutableStateFlow<HeroCinematicFade?>(null)
+
+    fun onHeroChanging() {
+        heroFade.value = null
+    }
+
+    suspend fun startHeroFade(
+        model: ImageRequest,
+        slots: HeroBackdropSlotController<ImageRequest>,
+        requestedAt: Long
+    ): TweenSpec<Float> {
+        withTimeoutOrNull(HERO_HOLD_MS) {
+            snapshotFlow {
+                slots.activeModel == null || (slots.loadedImageModel == model && readyUrl == model.data)
+            }.first { it }
+        }
+        return heroCinematicFadeSpec(requestedAt).also { heroFade.value = HeroCinematicFade(model.data, it) }
+    }
+
+    fun onHeroChanged(model: ImageRequest) {
+        heroFade.compareAndSet(null, HeroCinematicFade(model.data, null))
+    }
+
+    suspend fun awaitHeroFade(url: String): TweenSpec<Float>? =
+        heroFade.filterNotNull().first { it.url == url }.spec
+}
+
+private class HeroCinematicFade(val url: Any, val spec: TweenSpec<Float>?)
+
+private fun heroCinematicFadeSpec(requestedAt: Long): TweenSpec<Float> {
+    val motion = NuvioMotion.tokens
+    val timeLeft = motion.durations.overlay - (SystemClock.uptimeMillis() - requestedAt).toInt()
+    return if (timeLeft < motion.durations.quick) {
+        tween(motion.durations.quick, easing = motion.easings.decelerate)
+    } else {
+        tween(timeLeft, easing = motion.easings.standard)
+    }
 }
 
 internal class HeroCinematicPicture(val pixels: IntArray, val width: Int, val height: Int)
@@ -112,8 +154,6 @@ internal fun ModernHeroCinematicBackground(
     bgColor: Color
 ) {
     val context = LocalContext.current
-    val durations = NuvioTheme.motion.durations
-    val easings = NuvioTheme.motion.easings
     val renderer = remember(geometry, bgColor) { HeroCinematicRenderer(geometry, bgColor) }
     val painter = remember(renderer) {
         val seed = HeroBackdropState.lastDisplayedUrl
@@ -136,12 +176,11 @@ internal fun ModernHeroCinematicBackground(
                     }
                     rendered?.also { HeroCinematicState.palettes.put(key, it) } ?: renderer.render(null)
                 }
+                source.readyUrl = url
                 val from = painter.palette
                 if (from === palette) return@collectLatest
-                val heroFadeLeft = durations.overlay - (SystemClock.uptimeMillis() - requestedAt).toInt()
-                val duration = max(heroFadeLeft, durations.quick)
-                val easing = if (heroFadeLeft < durations.quick) easings.decelerate else easings.standard
-                animate(0f, 1f, animationSpec = tween(durationMillis = duration, easing = easing)) { progress, _ ->
+                val fade = source.awaitHeroFade(url) ?: heroCinematicFadeSpec(requestedAt)
+                animate(0f, 1f, animationSpec = fade) { progress, _ ->
                     painter.show(from, palette, progress)
                 }
             }
