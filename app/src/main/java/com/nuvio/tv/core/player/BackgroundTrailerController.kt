@@ -95,6 +95,8 @@ class BackgroundTrailerController @Inject constructor() {
     private var surround: TrailerSurround? = null
     var opening by mutableStateOf<BackgroundTrailerOpening?>(null)
         private set
+    var isGrowing by mutableStateOf(false)
+        private set
     private var transferTimeoutJob: Job? = null
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -168,6 +170,7 @@ class BackgroundTrailerController @Inject constructor() {
 
     fun finishOpening() {
         opening = null
+        isGrowing = false
     }
 
     fun beginTransfer(itemId: String, videoUrl: String, audioUrl: String?, youtubeKey: String?): Boolean {
@@ -192,6 +195,7 @@ class BackgroundTrailerController @Inject constructor() {
         )
         pinnedOwner = owner
         opening = active.bounds?.let { bounds -> surround?.let { BackgroundTrailerOpening(it, bounds) } }
+        isGrowing = active.bounds != null
         startTransferTimeout()
         return true
     }
@@ -216,6 +220,7 @@ class BackgroundTrailerController @Inject constructor() {
         pinnedOwner = CARD_TRANSFER_OWNER
         renderedUrl = handoff.videoUrl
         opening = surround?.let { BackgroundTrailerOpening(it, heroBounds = null) }
+        isGrowing = handoff.sourceBounds != null
         startTransferTimeout()
     }
 

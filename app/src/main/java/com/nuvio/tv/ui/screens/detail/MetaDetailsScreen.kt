@@ -653,6 +653,10 @@ fun MetaDetailsScreen(
 
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
+    val trailerGrowing = !playOnLoad &&
+        (uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying) &&
+        rootBackgroundTrailerController?.isGrowing == true &&
+        rootBackgroundTrailerController.isRendering(uiState.trailerUrl)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -744,7 +748,7 @@ fun MetaDetailsScreen(
             }
     ) {
         when {
-            uiState.isLoading -> {
+            uiState.isLoading || (trailerGrowing && uiState.meta != null) -> {
                 val loadingTrailerUrl = uiState.trailerUrl?.takeIf {
                     uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying
                 }
@@ -766,7 +770,8 @@ fun MetaDetailsScreen(
                     )
                 }
                 var showLoadingSkeleton by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) {
+                LaunchedEffect(trailerGrowing) {
+                    if (trailerGrowing) return@LaunchedEffect
                     delay(LOADING_SKELETON_DELAY_MS)
                     showLoadingSkeleton = true
                 }
