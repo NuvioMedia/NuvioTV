@@ -494,6 +494,7 @@ internal fun ModernHeroMediaLayer(
                         autoCropLetterbox = fullScreenVal,
                         bounds = if (fullScreenVal) null else mediaRect,
                         overscanZoom = if (fullScreenVal) 1f else MODERN_TRAILER_OVERSCAN_ZOOM,
+                        subtitleScale = MODERN_HERO_TRAILER_SUBTITLE_SCALE,
                         alpha = { if (releasingTrailer) 1f else transitionProgressState.value },
                         onEnded = { latestOnTrailerEnded() },
                         onFirstFrameRendered = { latestOnFirstFrameRendered() }
@@ -528,6 +529,7 @@ internal fun ModernHeroMediaLayer(
                     muted = mutedVal,
                     cropToFill = true,
                     overscanZoom = MODERN_TRAILER_OVERSCAN_ZOOM,
+                    subtitleScale = MODERN_HERO_TRAILER_SUBTITLE_SCALE,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
