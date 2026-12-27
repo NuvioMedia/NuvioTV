@@ -49,6 +49,7 @@ import com.nuvio.tv.ui.components.shouldShowHomeStartupLoader
 import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.LocalRootContentInset
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.posteroptions.PosterListPickerDialog
 import com.nuvio.tv.ui.components.posteroptions.PosterOptionsDialog
@@ -676,6 +677,7 @@ private fun ModernHomeRoute(
         uiState.modernLandscapePostersEnabled,
         uiState.alwaysShowLandscapeClearlogo,
         uiState.modernHeroFullScreenBackdropEnabled,
+        uiState.modernHeroCinematicBackgroundEnabled,
         uiState.focusedPosterBackdropTrailerPlaybackTarget,
         uiState.focusedPosterBackdropTrailerEnabled,
         uiState.focusedPosterBackdropExpandEnabled,
@@ -706,6 +708,7 @@ private fun ModernHomeRoute(
             modernLandscapePostersEnabled = uiState.modernLandscapePostersEnabled,
             alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo,
             modernHeroFullScreenBackdropEnabled = uiState.modernHeroFullScreenBackdropEnabled,
+            modernHeroCinematicBackgroundEnabled = uiState.modernHeroCinematicBackgroundEnabled,
             focusedPosterBackdropTrailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget,
             focusedPosterBackdropTrailerEnabled = uiState.focusedPosterBackdropTrailerEnabled,
             focusedPosterBackdropExpandEnabled = uiState.focusedPosterBackdropExpandEnabled,
@@ -768,6 +771,7 @@ private fun ModernHomeRoute(
         },
         onRequestLazyCatalogLoad = remember(viewModel) {
             { catalogKey: String -> viewModel.requestLazyCatalogLoad(catalogKey) }
-        }
+        },
+        cinematicStartInset = LocalRootContentInset.current
     )
 }

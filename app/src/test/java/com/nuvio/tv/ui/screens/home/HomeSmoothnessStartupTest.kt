@@ -383,6 +383,7 @@ class HomeSmoothnessStartupTest {
             every { posterCardCornerRadiusDp } returns MutableStateFlow(12)
             every { modernLandscapePostersEnabled } returns MutableStateFlow(false)
             every { modernHeroFullScreenBackdropEnabled } returns MutableStateFlow(false)
+            every { modernHeroCinematicBackgroundEnabled } returns MutableStateFlow(false)
             every { homeImdbRatingsVisibility } returns MutableStateFlow(HomeImdbRatingsVisibility.SHOW_ALL)
             every { alwaysShowLandscapeClearlogo } returns MutableStateFlow(false)
             every { detailImdbRatingsVisibility } returns MutableStateFlow(DetailImdbRatingsVisibility.SHOW_ALL)

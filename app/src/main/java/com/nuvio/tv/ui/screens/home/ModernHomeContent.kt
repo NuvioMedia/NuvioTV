@@ -58,7 +58,9 @@ import kotlin.math.abs
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.tv.R
@@ -147,7 +149,8 @@ fun ModernHomeContent(
     scrollToTopTrigger: Int = 0,
     onRequestLazyCatalogLoad: (String) -> Unit = {},
     onRowItemFocusedCallback: (String, Int, Boolean) -> Unit = { _, _, _ -> },
-    blockLeftOnFirstExpandedItem: Boolean = false
+    blockLeftOnFirstExpandedItem: Boolean = false,
+    cinematicStartInset: Dp = 0.dp
 ) {
     val onRowItemFocusedPassedDown = rememberUpdatedState(onRowItemFocusedCallback)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
@@ -157,6 +160,7 @@ fun ModernHomeContent(
     val useLandscapePosters = uiState.modernLandscapePostersEnabled
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
     val fullScreenBackdrop = uiState.modernHeroFullScreenBackdropEnabled
+    val cinematicBackground = uiState.modernHeroCinematicBackgroundEnabled && !fullScreenBackdrop
     val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
     val effectiveAutoplayEnabled =
         uiState.focusedPosterBackdropTrailerEnabled &&
@@ -740,7 +744,7 @@ fun ModernHomeContent(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                if (backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(rootBackgroundColor)
+                if (!cinematicBackground && backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(rootBackgroundColor)
             }
     ) {
             val posterCardCornerRadius = remember(uiState.posterCardCornerRadiusDp) { uiState.posterCardCornerRadiusDp.dp }
@@ -1027,6 +1031,24 @@ fun ModernHomeContent(
                 }
             }
 
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val heroOverhang = NuvioTheme.spacing.huge
+            val cinematicGeometry = remember(cinematicBackground, screenWidth, screenHeight, heroBackdropHeight, heroOverhang, cinematicStartInset, isRtl) {
+                if (!cinematicBackground) {
+                    null
+                } else {
+                    val mediaWidth = (screenWidth - cinematicStartInset) * MODERN_HERO_MEDIA_WIDTH_FRACTION
+                    HeroCinematicGeometry(
+                        screenWidth = screenWidth.value,
+                        screenHeight = screenHeight.value,
+                        mediaLeft = if (isRtl) -heroOverhang.value else (screenWidth + heroOverhang - mediaWidth).value,
+                        mediaWidth = mediaWidth.value,
+                        mediaHeight = heroBackdropHeight.value,
+                        isRtl = isRtl
+                    )
+                }
+            }
+
             val onTrailerEndedLambda = remember(shouldPlayCollectionHeroVideoState, collectionHeroVideoPlaybackKeyState) {
                 {
                     val playbackKey = collectionHeroVideoPlaybackKeyState.value
@@ -1065,7 +1087,9 @@ fun ModernHomeContent(
                 heroMediaHeightPx = heroMediaHeightPx,
                 modifier = heroMediaModifier,
                 onTrailerEnded = onTrailerEndedLambda,
-                onFirstFrameRendered = onFirstFrameRenderedLambda
+                onFirstFrameRendered = onFirstFrameRenderedLambda,
+                cinematicGeometry = cinematicGeometry,
+                cinematicStartInset = cinematicStartInset
             )
 
             val heroMetadataModifier = remember(rowHorizontalPadding, rowsViewportHeight) {
@@ -1267,7 +1291,9 @@ private fun ModernHeroSection(
     heroMediaHeightPx: Int,
     modifier: Modifier,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    cinematicGeometry: HeroCinematicGeometry?,
+    cinematicStartInset: Dp
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val bgColor = NuvioTheme.colors.Background
@@ -1280,6 +1306,8 @@ private fun ModernHeroSection(
         requestHeightPx = heroMediaHeightPx,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
+        cinematicGeometry = cinematicGeometry,
+        cinematicStartInset = cinematicStartInset
     )
 }
 

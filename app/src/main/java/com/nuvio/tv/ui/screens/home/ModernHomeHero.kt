@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.font.FontWeight
@@ -292,8 +294,12 @@ internal fun ModernHeroScene(
     requestWidthPx: Int,
     requestHeightPx: Int,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    cinematicGeometry: HeroCinematicGeometry? = null,
+    cinematicStartInset: Dp = 0.dp
 ) {
+    val cinematicSource = remember { HeroCinematicSource() }
+    val backgroundTrailerController = LocalBackgroundTrailerController.current
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
         enrichmentActive = { state().enrichmentActive },
@@ -306,15 +312,31 @@ internal fun ModernHeroScene(
         isFullScreen = isFullScreen,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
-        modifier = modifier,
+        modifier = if (cinematicGeometry == null) {
+            modifier
+        } else {
+            modifier.drawBehind {
+                if (backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(bgColor)
+            }
+        },
         requestWidthPx = requestWidthPx,
-        requestHeightPx = requestHeightPx
+        requestHeightPx = requestHeightPx,
+        cinematicSource = cinematicSource
     )
-    ModernHeroGradientLayer(
-        bgColor = bgColor,
-        isFullScreen = isFullScreen,
-        modifier = modifier
-    )
+    if (cinematicGeometry != null) {
+        ModernHeroCinematicBackground(
+            source = cinematicSource,
+            geometry = cinematicGeometry,
+            startInset = cinematicStartInset,
+            bgColor = bgColor
+        )
+    } else {
+        ModernHeroGradientLayer(
+            bgColor = bgColor,
+            isFullScreen = isFullScreen,
+            modifier = modifier
+        )
+    }
 }
 
 @Composable
@@ -332,7 +354,8 @@ internal fun ModernHeroMediaLayer(
     onFirstFrameRendered: () -> Unit,
     modifier: Modifier,
     requestWidthPx: Int,
-    requestHeightPx: Int
+    requestHeightPx: Int,
+    cinematicSource: HeroCinematicSource? = null
 ) {
     val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
     val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
@@ -398,6 +421,15 @@ internal fun ModernHeroMediaLayer(
                 )
             }
         )
+    }
+    if (cinematicSource != null) {
+        LaunchedEffect(cinematicSource, displayedBackdrop) {
+            cinematicSource.url = displayedBackdrop
+        }
+        LaunchedEffect(cinematicSource, slotController) {
+            snapshotFlow { slotController.loadedImageModel?.data as? String }
+                .collect { cinematicSource.loadedUrl = it }
+        }
     }
     // Keep HeroBackdropState in sync for navigation transitions.
     LaunchedEffect(displayedBackdrop) {
