@@ -372,10 +372,10 @@ fun ClassicHomeContent(
     val stableTrailerPreviewAudioUrls = remember { androidx.compose.runtime.mutableStateOf(trailerPreviewAudioUrls) }
         .apply { value = trailerPreviewAudioUrls }
     var focusedArtwork by remember { mutableStateOf<ClassicFocusArtwork?>(null) }
-    var activeHeroItem by remember(uiState.heroItems.firstOrNull()?.id) {
-        mutableStateOf(uiState.heroItems.firstOrNull())
-    }
     val savedHeroIndex = rememberSaveable { mutableIntStateOf(0) }
+    var activeHeroItem by remember(uiState.heroItems.firstOrNull()?.id) {
+        mutableStateOf(uiState.heroItems.getOrNull(savedHeroIndex.intValue) ?: uiState.heroItems.firstOrNull())
+    }
     val latestOnItemFocus by rememberUpdatedState(onItemFocus)
     val latestOnRequestTrailerPreview by rememberUpdatedState(onRequestTrailerPreview)
 

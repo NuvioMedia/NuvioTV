@@ -364,6 +364,33 @@ internal fun heroBackdropFadeSpec(requestedAt: Long): TweenSpec<Float> {
 }
 
 @Composable
+internal fun HeroBackdropSlots(
+    controller: HeroBackdropSlotController<ImageRequest>,
+    alignment: Alignment,
+    slotAlpha: (Int) -> Float
+) {
+    for (slot in 0..1) {
+        val model = (if (slot == 0) controller.slotAModel else controller.slotBModel) ?: continue
+        key(slot, if (slot == 0) controller.slotAGeneration else controller.slotBGeneration, model) {
+            AsyncImage(
+                model = model,
+                contentDescription = null,
+                onSuccess = { controller.onSuccess(slot, model) },
+                onError = { controller.onError(slot, model) },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        alpha = slotAlpha(slot)
+                    },
+                contentScale = ContentScale.Crop,
+                alignment = alignment
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ModernHeroMediaLayer(
     heroBackdrop: () -> String?,
     enrichmentActive: () -> Boolean,
@@ -504,43 +531,8 @@ internal fun ModernHeroMediaLayer(
             if (heroMediaRect != rect) heroMediaRect = rect
         }
     ) {
-        val currentSlotAModel = slotController.slotAModel
-        if (currentSlotAModel != null) {
-            key(slotController.slotAGeneration, currentSlotAModel) {
-                AsyncImage(
-                    model = currentSlotAModel,
-                    contentDescription = null,
-                    onSuccess = { slotController.onSuccess(0, currentSlotAModel) },
-                    onError = { slotController.onError(0, currentSlotAModel) },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = slotController.slotAlpha(0, backdropBlend.value) * (1f - transitionProgressState.value)
-                        },
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopEnd
-                )
-            }
-        }
-        val currentSlotBModel = slotController.slotBModel
-        if (currentSlotBModel != null) {
-            key(slotController.slotBGeneration, currentSlotBModel) {
-                AsyncImage(
-                    model = currentSlotBModel,
-                    contentDescription = null,
-                    onSuccess = { slotController.onSuccess(1, currentSlotBModel) },
-                    onError = { slotController.onError(1, currentSlotBModel) },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = slotController.slotAlpha(1, backdropBlend.value) * (1f - transitionProgressState.value)
-                        },
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopEnd
-                )
-            }
+        HeroBackdropSlots(slotController, Alignment.TopEnd) { slot ->
+            slotController.slotAlpha(slot, backdropBlend.value) * (1f - transitionProgressState.value)
         }
         if (backgroundTrailerController != null) {
             val fullScreenVal = isFullScreen()
@@ -1084,6 +1076,6 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
-private const val HERO_BACKDROP_HOLD_MS = 1000L
+internal const val HERO_BACKDROP_HOLD_MS = 1000L
 private const val HERO_TRAILER_HOLD_MS = 700L
 private const val HERO_TRAILER_RELEASE_DELAY_MS = 1000L
