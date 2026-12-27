@@ -2,6 +2,9 @@ package com.nuvio.tv.core.tmdb
 
 import android.util.Log
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.util.normalizeForMatching
+import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
+import com.nuvio.tv.core.util.selectEpisodeReleaseValue
 import com.nuvio.tv.data.remote.api.TmdbAggregateCreditsResponse
 import com.nuvio.tv.data.remote.api.TmdbApi
 import com.nuvio.tv.data.remote.api.TmdbCastMember
@@ -23,11 +26,14 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.PersonDetail
 import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.Video
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -43,6 +49,10 @@ private const val TAG = "TmdbMetadataService"
 private val TMDB_API_KEY = BuildConfig.TMDB_API_KEY
 private const val TMDB_TRAILER_FALLBACK_LANGUAGE = "en-US"
 private const val TMDB_SEASON_REQUEST_CONCURRENCY = 4
+private const val MATCHING_EPISODE_TITLE_MAX_DATE_GAP_DAYS = 30L
+private val PLACEHOLDER_EPISODE_TITLE = Regex(
+    "(?:episode|ep|e|chapter|part)(?: ?\\p{N}+)?|s\\p{N}+ ?e\\p{N}+|\\p{N}+|tba|tbd|untitled|to be announced"
+)
 private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
 private const val TMDB_TALK_GENRE_ID = 10767
 private val TALK_SHOW_HOST_CHARACTER_REGEX = Regex("\\b(co-?)?host(s|ess)?\\b", RegexOption.IGNORE_CASE)
@@ -1685,7 +1695,40 @@ data class TmdbEpisodeEnrichment(
     val airDate: String?,
     val runtimeMinutes: Int?,
     val seasonPoster: String? = null
-)
+) {
+    internal fun matchingAddonEpisode(addonReleased: String?, addonTitle: String?): TmdbEpisodeEnrichment? {
+        val addonDate = parseEpisodeReleaseLocalDate(addonReleased, ZoneOffset.UTC) ?: return this
+        val tmdbDate = parseEpisodeReleaseLocalDate(airDate, ZoneOffset.UTC) ?: return this
+        val daysApart = abs(addonDate.toEpochDay() - tmdbDate.toEpochDay())
+        // Date-only listings and broadcast timestamps can land on adjacent calendar dates.
+        if (daysApart <= 1) return this
+        if (daysApart > MATCHING_EPISODE_TITLE_MAX_DATE_GAP_DAYS) return null
+
+        // Digital and broadcast releases can be weeks apart. Require title evidence beyond a day.
+        val episodeTitle = title?.normalizeForMatching().orEmpty()
+        return takeIf {
+            episodeTitle.isNotEmpty() &&
+                !PLACEHOLDER_EPISODE_TITLE.matches(episodeTitle) &&
+                episodeTitle == addonTitle?.normalizeForMatching()
+        }
+    }
+}
+
+internal fun Video.withTmdbEpisodeMetadata(
+    tmdbEpisode: TmdbEpisodeEnrichment?,
+    useEpisodes: Boolean,
+    useSeasonPosters: Boolean,
+): Video {
+    val episode = if (useEpisodes) tmdbEpisode?.matchingAddonEpisode(released, title) else null
+    return copy(
+        title = episode?.title ?: title,
+        overview = episode?.overview ?: overview,
+        released = selectEpisodeReleaseValue(released, episode?.airDate, useTmdbReleaseDates = false),
+        thumbnail = episode?.thumbnail ?: thumbnail,
+        runtime = episode?.runtimeMinutes ?: runtime,
+        seasonPoster = if (useSeasonPosters) tmdbEpisode?.seasonPoster ?: seasonPoster else seasonPoster
+    )
+}
 
 enum class TmdbEntityKind(val routeValue: String) {
     COMPANY("company"),
