@@ -957,7 +957,8 @@ internal fun MetaPreview.toClassicFocusArtwork(useBackdrop: Boolean, useLandscap
         } else {
             poster ?: landscapePoster ?: background
         },
-        seed = "$id|$name|$apiType"
+        seed = "$id|$name|$apiType",
+        fallbackImageUrl = poster
     )
 }
 
@@ -969,7 +970,8 @@ private fun ContinueWatchingItem.toClassicFocusArtwork(useBackdrop: Boolean): Cl
             } else {
                 progress.poster ?: episodeThumbnail ?: progress.backdrop
             },
-            seed = "${progress.contentId}|${progress.name}|${progress.contentType}"
+            seed = "${progress.contentId}|${progress.name}|${progress.contentType}",
+            fallbackImageUrl = progress.poster
         )
         is ContinueWatchingItem.NextUp -> ClassicFocusArtwork(
             imageUrl = if (useBackdrop) {
@@ -977,7 +979,8 @@ private fun ContinueWatchingItem.toClassicFocusArtwork(useBackdrop: Boolean): Cl
             } else {
                 info.poster ?: info.thumbnail ?: info.backdrop
             },
-            seed = "${info.contentId}|${info.name}|${info.contentType}"
+            seed = "${info.contentId}|${info.name}|${info.contentType}",
+            fallbackImageUrl = info.poster
         )
     }
 }
@@ -989,6 +992,7 @@ private fun CollectionFolder.toClassicFocusArtwork(useBackdrop: Boolean): Classi
         } else {
             coverImageUrl ?: heroBackdropUrl
         },
-        seed = "$id|$title"
+        seed = "$id|$title",
+        fallbackImageUrl = coverImageUrl
     )
 }

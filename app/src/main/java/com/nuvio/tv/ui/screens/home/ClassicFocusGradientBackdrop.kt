@@ -4,6 +4,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -51,7 +52,8 @@ private const val CLASSIC_FOCUS_GRADIENT_COLOR_CACHE_SIZE = 256
 
 internal data class ClassicFocusArtwork(
     val imageUrl: String?,
-    val seed: String
+    val seed: String,
+    val fallbackImageUrl: String? = null
 )
 
 @Composable
@@ -67,24 +69,28 @@ internal fun ClassicFocusGradientBackdrop(
     val context = LocalContext.current
     val fallbackColor = NuvioTheme.colors.FocusBackground
     val colorCache = remember(fallbackColor) { classicFocusGradientColorCache() }
-    val overlayDuration = NuvioTheme.motion.durations.overlay
+    val durations = NuvioTheme.motion.durations
 
     // Two-slot crossfade: slot 0 and slot 1 alternate as "incoming" layer.
     var slotColors by remember { mutableStateOf(Color.Transparent to Color.Transparent) }
     var activeSlot by remember { mutableIntStateOf(0) }
     // crossfadeProgress: 0 = slot 0 fully visible, 1 = slot 1 fully visible
     var crossfadeTarget by remember { mutableFloatStateOf(0f) }
+    var crossfadeDuration by remember { mutableIntStateOf(durations.overlay) }
     val crossfadeProgress = animateFloatAsState(
         targetValue = crossfadeTarget,
-        animationSpec = tween(durationMillis = overlayDuration),
+        animationSpec = tween(durationMillis = crossfadeDuration),
         label = "classicFocusGradientCrossfade"
     )
 
     LaunchedEffect(context, fallbackColor) {
+        var changedAt = 0L
         androidx.compose.runtime.snapshotFlow {
             Triple(artworkProvider(), visibleProvider(), updatesPausedProvider())
         }.collectLatest { (artwork, visible, updatesPaused) ->
             if (!visible || updatesPaused) return@collectLatest
+            val previousChangeAt = changedAt
+            changedAt = SystemClock.uptimeMillis()
             val currentActiveColor = if (activeSlot == 0) slotColors.first else slotColors.second
             if (artwork == null) {
                 if (currentActiveColor == Color.Transparent) return@collectLatest
@@ -96,11 +102,14 @@ internal fun ClassicFocusGradientBackdrop(
                     slotColors.first to Color.Transparent
                 }
                 activeSlot = nextSlot
+                crossfadeDuration = durations.overlay
                 crossfadeTarget = if (nextSlot == 1) 1f else 0f
                 return@collectLatest
             }
 
-            delay(CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS)
+            if (changedAt - previousChangeAt < CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS) {
+                delay(CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS)
+            }
 
             val color = colorCache[artwork] ?: run {
                 var resolved = resolveArtworkColor(context, artwork, fallbackColor)
@@ -122,6 +131,10 @@ internal fun ClassicFocusGradientBackdrop(
                 slotColors.first to color
             }
             activeSlot = nextSlot
+            crossfadeDuration = max(
+                durations.overlay - (SystemClock.uptimeMillis() - changedAt).toInt(),
+                durations.quick
+            )
             crossfadeTarget = if (nextSlot == 1) 1f else 0f
         }
     }
@@ -211,33 +224,37 @@ private suspend fun resolveArtworkColor(
     fallbackColor: Color
 ): ResolvedArtworkColor {
     val fallback = deriveSeedColor(artwork.seed, fallbackColor)
-    val imageUrl = artwork.imageUrl?.takeIf { it.isNotBlank() }
-        ?: return ResolvedArtworkColor(fallback, cacheable = true)
+    val imageUrls = listOfNotNull(artwork.imageUrl, artwork.fallbackImageUrl)
+        .filter { it.isNotBlank() }
+        .distinct()
+    if (imageUrls.isEmpty()) return ResolvedArtworkColor(fallback, cacheable = true)
     return withContext(Dispatchers.IO) {
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl)
-            .allowHardware(false)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .networkCachePolicy(CachePolicy.DISABLED)
-            .size(Size(72, 72))
-            .build()
-        val result = try {
-            context.imageLoader.execute(request)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            null
-        }
-        val image = (result as? SuccessResult)?.image
-            ?: return@withContext ResolvedArtworkColor(fallback, cacheable = false)
-        val bitmap = (image as? BitmapImage)?.bitmap
+        val bitmap = imageUrls.firstNotNullOfOrNull { cachedArtworkBitmap(context, it) }
             ?: return@withContext ResolvedArtworkColor(fallback, cacheable = false)
         ResolvedArtworkColor(
             color = sampledProminentColor(bitmap) ?: fallback,
             cacheable = true
         )
     }
+}
+
+private suspend fun cachedArtworkBitmap(context: Context, imageUrl: String): Bitmap? {
+    val request = ImageRequest.Builder(context)
+        .data(imageUrl)
+        .allowHardware(false)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .networkCachePolicy(CachePolicy.DISABLED)
+        .size(Size(72, 72))
+        .build()
+    val result = try {
+        context.imageLoader.execute(request)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    }
+    return ((result as? SuccessResult)?.image as? BitmapImage)?.bitmap
 }
 
 private fun sampledProminentColor(bitmap: Bitmap): Color? {
