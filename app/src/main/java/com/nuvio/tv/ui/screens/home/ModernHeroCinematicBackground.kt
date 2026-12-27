@@ -14,7 +14,6 @@ import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -43,7 +42,6 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size
 import coil3.toBitmap
-import com.nuvio.tv.ui.theme.NuvioMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +49,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -74,7 +71,6 @@ private const val SATURATION = 1.35f
 private const val SIDE_FADE_FRACTION = 0.45f
 private const val BOTTOM_FADE_FRACTION = 0.3f
 private const val REFLECTION_DEPTH = 0.4f
-private const val HERO_HOLD_MS = 1000L
 
 internal data class HeroCinematicGeometry(
     val screenWidth: Float,
@@ -111,17 +107,8 @@ internal class HeroCinematicSource {
         heroFade.value = null
     }
 
-    suspend fun startHeroFade(
-        model: ImageRequest,
-        slots: HeroBackdropSlotController<ImageRequest>,
-        requestedAt: Long
-    ): TweenSpec<Float> {
-        withTimeoutOrNull(HERO_HOLD_MS) {
-            snapshotFlow {
-                slots.activeModel == null || (slots.loadedImageModel == model && readyUrl == model.data)
-            }.first { it }
-        }
-        return heroCinematicFadeSpec(requestedAt).also { heroFade.value = HeroCinematicFade(model.data, it) }
+    fun onHeroFading(model: ImageRequest, spec: TweenSpec<Float>) {
+        heroFade.value = HeroCinematicFade(model.data, spec)
     }
 
     fun onHeroChanged(model: ImageRequest) {
@@ -133,16 +120,6 @@ internal class HeroCinematicSource {
 }
 
 private class HeroCinematicFade(val url: Any, val spec: TweenSpec<Float>?)
-
-private fun heroCinematicFadeSpec(requestedAt: Long): TweenSpec<Float> {
-    val motion = NuvioMotion.tokens
-    val timeLeft = motion.durations.overlay - (SystemClock.uptimeMillis() - requestedAt).toInt()
-    return if (timeLeft < motion.durations.quick) {
-        tween(motion.durations.quick, easing = motion.easings.decelerate)
-    } else {
-        tween(timeLeft, easing = motion.easings.standard)
-    }
-}
 
 internal class HeroCinematicPicture(val pixels: IntArray, val width: Int, val height: Int)
 
@@ -179,7 +156,7 @@ internal fun ModernHeroCinematicBackground(
                 source.readyUrl = url
                 val from = painter.palette
                 if (from === palette) return@collectLatest
-                val fade = source.awaitHeroFade(url) ?: heroCinematicFadeSpec(requestedAt)
+                val fade = source.awaitHeroFade(url) ?: heroBackdropFadeSpec(requestedAt)
                 animate(0f, 1f, animationSpec = fade) { progress, _ ->
                     painter.show(from, palette, progress)
                 }

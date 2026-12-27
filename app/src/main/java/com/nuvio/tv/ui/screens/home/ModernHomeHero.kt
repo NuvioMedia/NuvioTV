@@ -6,6 +6,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -151,7 +153,7 @@ internal fun <T : Any> planHeroBackdropSlotTransition(
 }
 
 internal class HeroBackdropSlotLoadState<T : Any> {
-    private val lastLoaded = arrayOfNulls<Any?>(2)
+    private val lastLoaded = mutableStateListOf<Any?>(null, null)
     private val hasError = booleanArrayOf(false, false)
 
     fun onSlotAssigned(slot: Int) {
@@ -196,8 +198,17 @@ internal class HeroBackdropSlotController<T : Any>(
     var loadedImageModel by mutableStateOf<T?>(null)
         private set
     val activeModel: T? get() = if (activeSlot == 0) slotAModel else slotBModel
-    val isTopSlotLoaded: Boolean get() = slotBModel?.let { loadState.isLoaded(1, it) } == true
     private val loadState = HeroBackdropSlotLoadState<T>()
+
+    fun isSlotLoaded(slot: Int): Boolean =
+        (if (slot == 0) slotAModel else slotBModel)?.let { loadState.isLoaded(slot, it) } == true
+
+    fun slotAlpha(slot: Int, blend: Float): Float = when {
+        !isSlotLoaded(slot) -> 0f
+        slot == 1 -> blend
+        blend < 1f && isSlotLoaded(1) -> 1f
+        else -> 1f - blend
+    }
 
     fun planTransition(newModel: T, blend: Float): HeroBackdropSlotPlan {
         val currentA = slotAModel
@@ -342,6 +353,16 @@ internal fun ModernHeroScene(
     }
 }
 
+internal fun heroBackdropFadeSpec(requestedAt: Long): TweenSpec<Float> {
+    val motion = NuvioMotion.tokens
+    val timeLeft = motion.durations.overlay - (SystemClock.uptimeMillis() - requestedAt).toInt()
+    return if (timeLeft < motion.durations.quick) {
+        tween(motion.durations.quick, easing = motion.easings.decelerate)
+    } else {
+        tween(timeLeft, easing = motion.easings.standard)
+    }
+}
+
 @Composable
 internal fun ModernHeroMediaLayer(
     heroBackdrop: () -> String?,
@@ -406,7 +427,7 @@ internal fun ModernHeroMediaLayer(
     }
     val currentImageModel by rememberUpdatedState(imageModel)
     val currentDisplayedBackdrop by rememberUpdatedState(displayedBackdrop)
-    // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
+    // 2-slot A/B ping-pong layers keep the visible AsyncImagePainter alive until the next one has loaded
     // and crossfade strictly inside graphicsLayer draw phase (0 painter teardowns, 0 black flashes).
     val slotController = remember { HeroBackdropSlotController<ImageRequest>(initialModel = imageModel) }
     val backdropBlend = remember { Animatable(0f) }
@@ -420,11 +441,17 @@ internal fun ModernHeroMediaLayer(
             isTrailerOverlayVisible = { transitionProgressState.value > 0f },
             snapBlend = { target -> backdropBlend.snapTo(target) },
             animateBlend = { target ->
-                backdropBlend.animateTo(
-                    targetValue = target,
-                    animationSpec = cinematicSource?.startHeroFade(imageModel, slotController, requestedAt)
-                        ?: tween(durationMillis = NuvioMotion.tokens.durations.overlay)
-                )
+                withTimeoutOrNull(HERO_BACKDROP_HOLD_MS) {
+                    snapshotFlow {
+                        slotController.activeModel == null || (
+                            slotController.loadedImageModel == imageModel &&
+                                (cinematicSource == null || cinematicSource.readyUrl == imageModel.data)
+                            )
+                    }.first { it }
+                }
+                val fade = heroBackdropFadeSpec(requestedAt)
+                cinematicSource?.onHeroFading(imageModel, fade)
+                backdropBlend.animateTo(targetValue = target, animationSpec = fade)
             }
         )
         cinematicSource?.onHeroChanged(imageModel)
@@ -479,7 +506,7 @@ internal fun ModernHeroMediaLayer(
     ) {
         val currentSlotAModel = slotController.slotAModel
         if (currentSlotAModel != null) {
-            key(slotController.slotAGeneration) {
+            key(slotController.slotAGeneration, currentSlotAModel) {
                 AsyncImage(
                     model = currentSlotAModel,
                     contentDescription = null,
@@ -489,9 +516,7 @@ internal fun ModernHeroMediaLayer(
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.ModulateAlpha
-                            val blend = backdropBlend.value
-                            val keepBelow = cinematicSource != null && blend < 1f && slotController.isTopSlotLoaded
-                            alpha = (if (keepBelow) 1f else 1f - blend) * (1f - transitionProgressState.value)
+                            alpha = slotController.slotAlpha(0, backdropBlend.value) * (1f - transitionProgressState.value)
                         },
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopEnd
@@ -500,7 +525,7 @@ internal fun ModernHeroMediaLayer(
         }
         val currentSlotBModel = slotController.slotBModel
         if (currentSlotBModel != null) {
-            key(slotController.slotBGeneration) {
+            key(slotController.slotBGeneration, currentSlotBModel) {
                 AsyncImage(
                     model = currentSlotBModel,
                     contentDescription = null,
@@ -510,7 +535,7 @@ internal fun ModernHeroMediaLayer(
                         .fillMaxSize()
                         .graphicsLayer {
                             compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = backdropBlend.value * (1f - transitionProgressState.value)
+                            alpha = slotController.slotAlpha(1, backdropBlend.value) * (1f - transitionProgressState.value)
                         },
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopEnd
@@ -1059,5 +1084,6 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+private const val HERO_BACKDROP_HOLD_MS = 1000L
 private const val HERO_TRAILER_HOLD_MS = 700L
 private const val HERO_TRAILER_RELEASE_DELAY_MS = 1000L
