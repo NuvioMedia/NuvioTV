@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.util.TypedValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,14 @@ internal const val SUBTITLE_BASE_TEXT_SP = 24f
 private const val STYLED_SUBTITLE_PADDING_X = 10f
 private const val STYLED_SUBTITLE_PADDING_Y = 5f
 private const val LINE_HEIGHT_SAMPLE_TEXT_SIZE = 100f
+
+@Composable
+internal fun subtitleTextSizePx(sizePercent: Int): Float {
+    val metrics = LocalContext.current.resources.displayMetrics
+    val textSizeSp = SUBTITLE_BASE_TEXT_SP * (sizePercent / 100f)
+    return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics) *
+        (LocalDensity.current.density / metrics.density)
+}
 
 internal val SubtitleStyleSettings.usesStyledRenderer: Boolean
     get() = fontId != SubtitleFonts.DEFAULT ||
