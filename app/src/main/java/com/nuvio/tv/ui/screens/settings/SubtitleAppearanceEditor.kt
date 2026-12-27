@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -125,6 +127,7 @@ private fun SubtitleAppearanceControls(
     Box(modifier = modifier) {
         LazyColumn(
             state = listState,
+            modifier = Modifier.pointerVerticalDragScroll(listState),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
             contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
         ) {
@@ -318,10 +321,13 @@ private fun SubtitleColorSwatchRow(
             color = NuvioTheme.colors.TextPrimary,
             modifier = Modifier.padding(horizontal = SettingsRowContentInset)
         )
+        val swatchRowState = rememberLazyListState()
         LazyRow(
+            state = swatchRowState,
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRestorer(firstSwatchFocusRequester),
+                .focusRestorer(firstSwatchFocusRequester)
+                .pointerHorizontalDragScroll(swatchRowState),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
             contentPadding = PaddingValues(horizontal = SettingsRowContentInset, vertical = NuvioTheme.spacing.sm)
         ) {

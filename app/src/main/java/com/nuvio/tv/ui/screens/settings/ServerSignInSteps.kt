@@ -35,6 +35,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.qr.QrCodeGenerator
 import com.nuvio.tv.ui.components.LoadingIndicator
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.screens.account.InputField
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -92,10 +93,12 @@ internal fun <T> ColumnScope.ServerSignInPicker(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusIndex) { if (focusIndex >= 0) focus.requestFocusAfterFrames() }
+    val scrollState = rememberScrollState()
     Column(
         modifier = Modifier
             .weight(1f, fill = false)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scrollState)
+            .pointerVerticalDragScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)
     ) {
         items.forEachIndexed { index, item ->

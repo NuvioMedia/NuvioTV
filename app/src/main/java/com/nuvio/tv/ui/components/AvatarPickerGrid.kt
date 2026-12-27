@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.components
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -175,12 +178,14 @@ fun AvatarPickerGrid(
             )
 
             key(filteredAvatars) {
+                val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = minCellWidth),
+                    state = gridState,
                     contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().pointerVerticalDragScroll(gridState)
                 ) {
                     itemsIndexed(filteredAvatars, key = { _, avatar -> avatar.id }) { index, avatar ->
                         AvatarGridItem(
@@ -271,6 +276,7 @@ private fun CategoryTab(
                 shape = RoundedCornerShape(20.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .pointerHoverHighlight(shape = RoundedCornerShape(20.dp), surfaceColor = bgColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -338,6 +344,7 @@ private fun AvatarGridItem(
                 onFocused(it.isFocused)
             }
             .clip(CircleShape)
+            .pointerHoverHighlight(shape = CircleShape)
             .border(
                 border = if (isSelected || isFocused) {
                     NuvioTheme.focusRing.border(borderWidth)

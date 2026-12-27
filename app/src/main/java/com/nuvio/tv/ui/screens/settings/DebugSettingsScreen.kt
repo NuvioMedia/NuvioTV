@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import com.nuvio.tv.R
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -79,7 +80,7 @@ fun DebugSettingsContent(
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = debugListState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(debugListState),
             contentPadding = PaddingValues(top = NuvioTheme.spacing.md, bottom = NuvioTheme.spacing.xxl),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
         ) {

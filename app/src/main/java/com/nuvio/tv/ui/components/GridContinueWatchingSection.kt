@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import com.nuvio.tv.ui.screens.home.continueWatchingItemKey
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -132,6 +133,7 @@ fun GridContinueWatchingSection(
                     idx?.let { focusRequesters[it] }
                         ?: FocusRequester.Default
                 }
+                .pointerHorizontalDragScroll(listState)
                 .focusGroup(),
             contentPadding = PaddingValues(horizontal = 36.dp, vertical = NuvioTheme.spacing.none),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)

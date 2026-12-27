@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.profile
 
 import com.nuvio.tv.ui.util.towardEnd
 import com.nuvio.tv.ui.util.isRtlLayout
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.util.contentTextDirection
@@ -43,6 +44,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +71,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -111,7 +116,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
@@ -1107,6 +1112,7 @@ private fun ProfileCard(
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
     val interactionSource = remember { MutableInteractionSource() }
     val focusProgress by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
@@ -1181,6 +1187,27 @@ private fun ProfileCard(
                 }
                 false
             }
+            // Right-click opens the options dialog only. Consume the secondary down before
+            // clickable's tap gesture can claim it, otherwise the dialog opens and the same
+            // click enters the profile. Consume the matching up so the dialog scrim cannot
+            // act on it either.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                        if (down == null || !event.buttons.isSecondaryPressed) continue
+                        down.consume()
+                        currentOnLongPress()
+                        while (true) {
+                            val upEvent = awaitPointerEvent(PointerEventPass.Initial)
+                            val up = upEvent.changes.firstOrNull { it.id == down.id } ?: break
+                            up.consume()
+                            if (!up.pressed) break
+                        }
+                    }
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1205,6 +1232,7 @@ private fun ProfileCard(
                 modifier = Modifier
                     .size(outerAvatarSize)
                     .clip(CircleShape)
+                    .pointerHoverHighlight(shape = CircleShape)
                     .border(
                         width = NuvioTheme.spacing.hairline,
                         color = NuvioTheme.colors.Border.copy(alpha = 0.75f),
@@ -1372,6 +1400,7 @@ private fun AddProfileCard(
                 modifier = Modifier
                     .size(outerAvatarSize)
                     .clip(CircleShape)
+                    .pointerHoverHighlight(shape = CircleShape)
                     .border(
                         width = NuvioTheme.spacing.hairline,
                         color = NuvioTheme.colors.Border.copy(alpha = 0.5f),
@@ -2697,6 +2726,7 @@ private fun OverlayButton(
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .pointerHoverHighlight(shape = RoundedCornerShape(NuvioTheme.radii.md))
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent

@@ -60,7 +60,8 @@ import androidx.compose.ui.text.style.TextDirection
 import com.nuvio.tv.R
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -386,6 +387,7 @@ fun CatalogRowSection(
                         FocusRequester.Default
                     }
                 }
+                .pointerHorizontalDragScroll(listState)
                 .focusGroup(),
             contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = 200.dp),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)

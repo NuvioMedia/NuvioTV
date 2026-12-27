@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.PointerInputMode
+import com.nuvio.tv.ui.pointer.pointerTapFallback
 import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.Animatable
@@ -18,6 +20,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -37,6 +41,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -81,17 +88,20 @@ fun LightweightCard(
     shape: Shape,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    onPointerLongClick: (() -> Unit)? = null,
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
     suppressFocusChrome: State<Boolean>? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onPointerLongClick)
     val cardModifier = buildLightweightCardModifier(
         onClick = onClick,
         shape = shape,
         containerColor = containerColor,
-        modifier = modifier,
+        modifier = modifier.pointerTapFallback(onLongPress = currentOnLongClick, onTap = { currentOnClick() }),
         focusedBorder = focusedBorder,
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,
@@ -108,6 +118,7 @@ fun LightweightBoxCard(
     shape: Shape,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    onPointerLongClick: (() -> Unit)? = null,
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
@@ -115,11 +126,13 @@ fun LightweightBoxCard(
     contentModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onPointerLongClick)
     val cardModifier = buildLightweightCardModifier(
         onClick = onClick,
         shape = shape,
         containerColor = containerColor,
-        modifier = modifier,
+        modifier = modifier.pointerTapFallback(onLongPress = currentOnLongClick, onTap = { currentOnClick() }),
         focusedBorder = focusedBorder,
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,
@@ -163,6 +176,22 @@ private fun buildLightweightCardModifier(
     val bridge = remember { LightweightCardFocusBridge() }
 
     return modifier
+        .pointerInput(bridge) {
+            // Hover only drives the visual chrome; it never moves focus.
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Enter -> {
+                            PointerInputMode.onPointerEvent()
+                            bridge.updateHovered(true)
+                        }
+                        PointerEventType.Exit -> bridge.updateHovered(false)
+                        else -> Unit
+                    }
+                }
+            }
+        }
         .then(
             LightweightCardFocusElement(
                 bridge = bridge,
@@ -233,7 +262,15 @@ private class LightweightCardFocusBridge {
         private set
     var pressed: Boolean = false
         private set
+    var hovered: Boolean = false
+        private set
     var visualNode: LightweightCardVisualNode? = null
+
+    fun updateHovered(nowHovered: Boolean) {
+        if (hovered == nowHovered) return
+        hovered = nowHovered
+        visualNode?.onHoverChanged(nowHovered)
+    }
 
     fun updateFocused(nowFocused: Boolean) {
         if (focused == nowFocused) return
@@ -253,6 +290,7 @@ private class LightweightCardFocusBridge {
     fun clearInteractionState() {
         focused = false
         pressed = false
+        hovered = false
     }
 }
 
@@ -391,6 +429,7 @@ private class LightweightCardVisualNode(
 
     private var focused: Boolean = false
     private var pressed: Boolean = false
+    private var hovered: Boolean = false
     private var chromeEpoch: Int = 0
     private val chromeVersion = mutableIntStateOf(0)
     private var directZIndex: Float = NON_FOCUSED_Z_INDEX
@@ -522,9 +561,12 @@ private class LightweightCardVisualNode(
     private fun reconcileFromBridge(invalidateChromeAlways: Boolean) {
         val targetFocused = bridge.focused
         val targetPressed = bridge.pressed
+        val targetHovered = bridge.hovered
         val stateChanged = focused != targetFocused || pressed != targetPressed
+        val hoverChanged = hovered != targetHovered
         focused = targetFocused
         pressed = targetPressed
+        hovered = targetHovered
         if (stateChanged || targetFocused || targetPressed) {
             applyZIndexTarget(targetFocused)
             if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
@@ -533,7 +575,7 @@ private class LightweightCardVisualNode(
                 animateScaleTo(scaleTarget, durationMs)
             }
         }
-        if (invalidateChromeAlways || stateChanged || targetFocused || targetPressed) {
+        if (invalidateChromeAlways || stateChanged || hoverChanged || targetFocused || targetPressed || targetHovered) {
             invalidateChrome()
         }
     }
@@ -545,6 +587,7 @@ private class LightweightCardVisualNode(
         scaleJob = null
         focused = false
         pressed = false
+        hovered = false
         bridge.clearInteractionState()
         directZIndex = NON_FOCUSED_Z_INDEX
         zIndexAnimatable = null
@@ -553,7 +596,7 @@ private class LightweightCardVisualNode(
 
     override fun onAttach() {
         bridge.visualNode = this
-        if (bridge.focused || bridge.pressed) {
+        if (bridge.focused || bridge.pressed || bridge.hovered) {
             reconcileFromBridge(invalidateChromeAlways = true)
         }
     }
@@ -564,7 +607,7 @@ private class LightweightCardVisualNode(
     }
 
     override fun onReset() {
-        val hadChrome = focused || pressed
+        val hadChrome = focused || pressed || hovered
         clearTransientState()
         if (isAttached) {
             invalidatePlacement()
@@ -589,6 +632,12 @@ private class LightweightCardVisualNode(
             animateScaleTo(scaleTarget, durationMs)
         }
 
+        invalidateChrome()
+    }
+
+    fun onHoverChanged(nowHovered: Boolean) {
+        if (hovered == nowHovered) return
+        hovered = nowHovered
         invalidateChrome()
     }
 
@@ -625,10 +674,15 @@ private class LightweightCardVisualNode(
         // placeWithLayer, which invalidateDraw() cannot reach; reading this state
         // subscribes that layer so chrome/focus changes re-record it.
         chromeVersion.intValue
-        val hasFocusOrPress = focused || pressed
-        val suppressed = hasFocusOrPress && suppressFocusChrome?.value == true
-        val showGlow = focused && !pressed && !suppressed && hasEligibleGlow
-        val showBorder = hasFocusOrPress && !suppressed && focusedBorder != Border.None
+        // Focus chrome only while navigating with keys, like NuvioDesktop; the pointer
+        // gets its own hover layer instead.
+        val keyNav = PointerInputMode.keyNavigationActive.value
+        val hasChrome = focused || pressed
+        val suppressed = hasChrome && suppressFocusChrome?.value == true
+        val showGlow = focused && keyNav && !pressed && !suppressed && hasEligibleGlow
+        val showBorder = hasChrome && keyNav && !suppressed && focusedBorder != Border.None
+        // Hover is only a hint: a faint state layer, never the focus border/glow/scale.
+        val showHoverLayer = hovered && !keyNav && !pressed && !suppressed
 
         if (showGlow) {
             glowPaint?.let { drawGlowOutline(it) }
@@ -636,9 +690,17 @@ private class LightweightCardVisualNode(
 
         drawContent()
 
+        if (showHoverLayer) {
+            drawHoverStateLayer()
+        }
         if (showBorder) {
             drawBorderOutline()
         }
+    }
+
+    private fun DrawScope.drawHoverStateLayer() {
+        val outline = borderOutlineCache.get(shape, size, layoutDirection, this)
+        drawOutline(outline, color = Color(0xFF808080).copy(alpha = 0.20f))
     }
 
     private fun DrawScope.drawGlowOutline(paint: Paint) {

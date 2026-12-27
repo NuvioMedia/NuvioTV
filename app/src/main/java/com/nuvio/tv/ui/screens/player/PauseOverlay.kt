@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.tv.material3.Card
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -266,7 +269,10 @@ private fun PauseMetadataView(
 
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
 
+                val castRowState = rememberLazyListState()
                 LazyRow(
+                    state = castRowState,
+                    modifier = Modifier.pointerHorizontalDragScroll(castRowState),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     content = {
                         items(mergePauseCast(cast).take(8)) { member ->
@@ -315,6 +321,8 @@ private fun CastDetailView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(NuvioTheme.radii.md))
+                .pointerHoverHighlight(shape = RoundedCornerShape(NuvioTheme.radii.md))
                 .clickable(onClick = onBack)
                 .semantics { role = Role.Button }
                 .padding(bottom = 28.dp),

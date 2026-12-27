@@ -33,6 +33,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +89,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.nuvio.tv.ui.pointer.EdgeMarginBringIntoViewSpec
+import com.nuvio.tv.ui.pointer.HeroEdgeGate
+import com.nuvio.tv.ui.pointer.PointerHoverFocusScope
+import com.nuvio.tv.ui.pointer.pointerDwellHover
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -135,7 +146,7 @@ import androidx.metrics.performance.PerformanceMetricsState
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.DrawerValue
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -178,6 +189,7 @@ import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CosmeticEntitlement
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.model.ExperienceMode
+import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.domain.model.MemberAccess
 import com.nuvio.tv.domain.model.ProfileBackgroundSelection
 import com.nuvio.tv.domain.model.resolveProfileBackgroundSelection
@@ -671,6 +683,12 @@ open class MainActivity : ComponentActivity() {
             }
             val mainUiPrefs by key(activeProfileId, startupSession) {
                 mainUiPrefsFlow.collectAsState(initial = MainUiPrefs(hasChosenLayout = null))
+            }
+            val selectedHomeLayout by layoutPreferenceDataStore.selectedLayout
+                .collectAsState(initial = HomeLayout.MODERN)
+            LaunchedEffect(selectedHomeLayout) {
+                HeroEdgeGate.zoneLayoutActive = selectedHomeLayout == HomeLayout.CLASSIC ||
+                    selectedHomeLayout == HomeLayout.GRID
             }
             val installedAddons by key(activeProfileId, startupSession) {
                 remember(addonRepository) {
@@ -1521,6 +1539,17 @@ open class MainActivity : ComponentActivity() {
     // and then immediately exiting the app).
     val longPressBackHeld = mutableStateOf(false)
 
+    private var lastMiddleClickBackMs = 0L
+
+    private fun onMiddleClickBack() {
+        val now = android.os.SystemClock.uptimeMillis()
+        // A middle click is delivered through both the generic-motion and touch paths on
+        // some input stacks. One physical click must produce exactly one Back.
+        if (now - lastMiddleClickBackMs < 350L) return
+        lastMiddleClickBackMs = now
+        onBackPressedDispatcher.onBackPressed()
+    }
+
     private val ambientIdleController = AmbientIdleController()
 
     override fun onUserInteraction() {
@@ -1528,7 +1557,35 @@ open class MainActivity : ComponentActivity() {
         ambientIdleController.onInteraction()
     }
 
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        // Middle mouse button acts as Back, like most TV apps with pointer support.
+        // Consume the whole press/release pair so it cannot also reach the content as a click.
+        if (event.actionButton == android.view.MotionEvent.BUTTON_TERTIARY) {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_BUTTON_PRESS -> {
+                    onMiddleClickBack()
+                    return true
+                }
+                android.view.MotionEvent.ACTION_BUTTON_RELEASE -> return true
+            }
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // Some input stacks deliver the middle button as a touch gesture carrying the
+        // tertiary button state; consume it too so Back is not followed by a click.
+        if (event.buttonState and android.view.MotionEvent.BUTTON_TERTIARY != 0) {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                onMiddleClickBack()
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        com.nuvio.tv.ui.pointer.PointerInputMode.onKeyEvent()
         if (ambientIdleController.consumeKeyEvent(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
@@ -1544,6 +1601,24 @@ open class MainActivity : ComponentActivity() {
                 externalPlaybackTracker.dismissAutoNextOverlay()
             }
             return true
+        }
+        // Meta Quest / gamepads: el boton A llega como BUTTON_A, que TV Material no trata como "seleccionar".
+        // Lo convertimos en DPAD_CENTER para que active el elemento enfocado.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            return super.dispatchKeyEvent(
+                KeyEvent(
+                    event.downTime,
+                    event.eventTime,
+                    event.action,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    event.repeatCount,
+                    event.metaState,
+                    event.deviceId,
+                    event.scanCode,
+                    event.flags,
+                    event.source
+                )
+            )
         }
         return super.dispatchKeyEvent(event)
     }
@@ -1595,7 +1670,7 @@ private fun SidebarFocusRecoveryEffect(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LegacySidebarScaffold(
     longPressBackHeld: MutableState<Boolean>,
@@ -1732,6 +1807,7 @@ private fun LegacySidebarScaffold(
                     )
 
                     if (isExpanded) {
+                        PointerHoverFocusScope {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -1756,6 +1832,7 @@ private fun LegacySidebarScaffold(
                                             .width(itemWidth)
                                             .height(sidebarTokens.itemHeight)
                                             .background(color = profileBgColor, shape = profileItemShape)
+                                            .pointerHoverHighlight(shape = profileItemShape)
                                             .onFocusChanged { isProfileFocused = it.isFocused }
                                             .clickable {
                                                 onSwitchProfile()
@@ -1792,8 +1869,10 @@ private fun LegacySidebarScaffold(
                                 )
                             }
                         }
+                        }
                     }
 
+                    PointerHoverFocusScope {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -1829,6 +1908,7 @@ private fun LegacySidebarScaffold(
                                 )
                         }
                     }
+                    }
                 }
             }
         }
@@ -1848,6 +1928,7 @@ private fun LegacySidebarScaffold(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { HeroEdgeGate.rootTopPx = it.boundsInRoot().top }
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -1892,17 +1973,57 @@ private fun LegacySidebarScaffold(
                         false
                     }
                 }
+                .pointerInput(Unit) {
+                    // A click outside the open legacy drawer closes it, matching ModernSidebarScaffold.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = true)
+                        val up = waitForUpOrCancellation()
+                        if (up != null && drawerState.currentValue == DrawerValue.Open) {
+                            drawerState.setValue(DrawerValue.Closed)
+                        }
+                    }
+                }
         ) {
+            val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+            val edgeMarginPx = with(LocalDensity.current) { 48.dp.toPx() }
+            val edgeMarginSpec = remember(defaultBringIntoViewSpec, edgeMarginPx) {
+                EdgeMarginBringIntoViewSpec(edgeMarginPx, defaultBringIntoViewSpec)
+            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
                 LocalRootContentInset provides rootContentInset,
-                LocalContentFocusRequester provides contentFocusRequester
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalBringIntoViewSpec provides edgeMarginSpec
             ) {
                 NuvioNavHost(
                     navController = navController,
                     startDestination = startDestination,
                     hideBuiltInHeaders = hideBuiltInHeaders,
                     discoverIsRoot = Screen.Discover.route in rootRoutes
+                )
+            }
+            if (showSidebar && drawerState.currentValue == DrawerValue.Closed) {
+                // Invisible 16dp edge trigger for the closed drawer; the 500ms dwell is
+                // long enough to require intent. Sits above the content so it gets hover.
+                // On Classic/Grid hero-at-top, the hero's start-edge Prev zone owns the
+                // edge once the slide advances past the first one. Move the strip below the
+                // hero so the Prev zone has the full edge hit target, and disable the dwell
+                // immediately while that gate is active.
+                val heroBlocksStartEdge = HeroEdgeGate.heroOwnsStartEdge
+                val density = LocalDensity.current
+                val heroGateTopPad = if (heroBlocksStartEdge) {
+                    with(density) { (HeroEdgeGate.heroBottomPx - HeroEdgeGate.rootTopPx).coerceAtLeast(0f).toDp() }
+                } else 0.dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(top = heroGateTopPad)
+                        .fillMaxHeight()
+                        .width(16.dp)
+                        .pointerDwellHover(enabled = !heroBlocksStartEdge) {
+                            pendingSidebarFocusRequest = true
+                            drawerState.setValue(DrawerValue.Open)
+                        }
                 )
             }
         }
@@ -2039,6 +2160,7 @@ private fun FloatingPillAutoCollapseEffect(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ModernSidebarScaffold(
     longPressBackHeld: MutableState<Boolean>,
@@ -2259,6 +2381,7 @@ private fun ModernSidebarScaffold(
                     if (shouldApplySidebarHaze) Modifier.hazeSource(state = sidebarHazeState)
                     else Modifier
                 )
+                .onGloballyPositioned { HeroEdgeGate.rootTopPx = it.boundsInRoot().top }
                 .onPreviewKeyEvent { keyEvent ->
                     // Long-press Back on a root route directly opens the sidebar,
                     // bypassing the "scroll row to start" BackHandler in home content.
@@ -2325,10 +2448,26 @@ private fun ModernSidebarScaffold(
                         false
                     }
                 }
+                .pointerInput(Unit) {
+                    // A click outside the open sidebar closes it, like tapping outside a menu.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = true)
+                        val up = waitForUpOrCancellation()
+                        if (up != null && isSidebarExpanded && !sidebarCollapsePending) {
+                            sidebarCollapsePending = true
+                        }
+                    }
+                }
         ) {
+            val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+            val edgeMarginPx = with(LocalDensity.current) { 48.dp.toPx() }
+            val edgeMarginSpec = remember(defaultBringIntoViewSpec, edgeMarginPx) {
+                EdgeMarginBringIntoViewSpec(edgeMarginPx, defaultBringIntoViewSpec)
+            }
             CompositionLocalProvider(
                 LocalSidebarExpanded provides isSidebarExpanded,
-                LocalContentFocusRequester provides contentFocusRequester
+                LocalContentFocusRequester provides contentFocusRequester,
+                LocalBringIntoViewSpec provides edgeMarginSpec
             ) {
                 NuvioNavHost(
                     navController = navController,
@@ -2408,8 +2547,18 @@ private fun ModernSidebarScaffold(
                             else -> false
                         }
                     }
+                    .pointerInput(Unit) {
+                        // Claim pointer input over the whole panel so hover/focus never
+                        // reaches the content behind the open sidebar.
+                        awaitPointerEventScope {
+                            while (true) { awaitPointerEvent() }
+                        }
+                    }
             ) {
                 if (showExpandedPanel) {
+                    // Pointer hover moves focus inside the open sidebar so the focused
+                    // item is visible; nothing is selected by focus alone.
+                    PointerHoverFocusScope {
                     ModernSidebarBlurPanel(
                         drawerItems = drawerItems,
                         selectedDrawerRoute = selectedDrawerRoute,
@@ -2441,7 +2590,34 @@ private fun ModernSidebarScaffold(
                         showProfileSelector = showProfileSelector,
                         onSwitchProfile = onSwitchProfile
                     )
+                    }
                 }
+            }
+
+            if (showSidebar && !isSidebarExpanded && !sidebarCollapsePending) {
+                // Start-edge hover strip (left in LTR, right in RTL) opens the sidebar after a short dwell.
+                // Does not consume pointer events so controls near the edge keep working normally.
+                // On Classic/Grid hero-at-top, the hero's start-edge Prev zone owns the
+                // edge once the slide advances past the first one. Move the strip below the
+                // hero so the Prev zone has the full edge hit target, and disable the dwell
+                // immediately while that gate is active.
+                val heroBlocksStartEdge = HeroEdgeGate.heroOwnsStartEdge
+                val density = LocalDensity.current
+                val heroGateTopPad = if (heroBlocksStartEdge) {
+                    with(density) { (HeroEdgeGate.heroBottomPx - HeroEdgeGate.rootTopPx).coerceAtLeast(0f).toDp() }
+                } else 0.dp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(top = heroGateTopPad)
+                        .fillMaxHeight()
+                        .width(16.dp)
+                        .pointerDwellHover(enabled = !heroBlocksStartEdge) {
+                            isSidebarExpanded = true
+                            sidebarCollapsePending = false
+                            pendingSidebarFocusRequest = true
+                        }
+                )
             }
 
             if (
@@ -2536,6 +2712,7 @@ private fun CollapsedSidebarPill(
                     }
                 )
                 .background(brush = pillBackgroundBrush, shape = pillShape)
+                .pointerHoverHighlight(shape = pillShape)
         ) {
             Row(
                 modifier = Modifier

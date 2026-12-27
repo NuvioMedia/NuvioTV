@@ -63,7 +63,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
@@ -246,6 +247,7 @@ fun ContinueWatchingSection(
                     idx?.let { focusRequesters[it] }
                         ?: FocusRequester.Default
                 }
+                .pointerHorizontalDragScroll(listState)
                 .focusGroup(),
             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg),
@@ -655,6 +657,7 @@ fun ContinueWatchingCard(
     val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
     LightweightCard(
+        onPointerLongClick = onLongPress,
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false

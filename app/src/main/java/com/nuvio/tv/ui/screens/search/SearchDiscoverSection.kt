@@ -67,7 +67,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -608,6 +609,7 @@ internal fun DiscoverGrid(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier.fillMaxSize()
+            .pointerVerticalDragScroll(gridState)
             .restoreGridFocus { itemFocusRequesters[focusedItemIndexProvider()] }
             .dpadVerticalFastScroll(
                 scrollableState = gridState,

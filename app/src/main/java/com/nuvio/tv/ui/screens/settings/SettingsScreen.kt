@@ -3,6 +3,8 @@
 package com.nuvio.tv.ui.screens.settings
 
 import com.nuvio.tv.ui.util.isRtlLayout
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import com.nuvio.tv.ui.screens.party.PartySettingsContent
 import com.nuvio.tv.ui.screens.party.PartyViewModel
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -565,7 +567,8 @@ fun SettingsScreen(
                                         allowDetailAutofocus = true
                                     }
                                     false
-                                },
+                                }
+                                .pointerHorizontalDragScroll(railListState),
                             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm, Alignment.CenterHorizontally),
                             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.md, vertical = NuvioTheme.spacing.xs)
                         ) {
@@ -705,6 +708,7 @@ fun SettingsScreen(
                             // both name the item the rail was left on. It cannot restore an item that is
                             // no longer composed, which is what the retry there is for.
                             .focusRestorer()
+                            .pointerVerticalDragScroll(railListState)
                             .fillMaxSize()
                             .onFocusChanged { state ->
                                 val justGainedFocus = !railHadFocus && state.hasFocus
@@ -1147,6 +1151,7 @@ private fun IntegrationSettingsContent(
                     Box(modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = integrationHubState,
+                            modifier = Modifier.pointerVerticalDragScroll(integrationHubState),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "integration_hub_debrid") {

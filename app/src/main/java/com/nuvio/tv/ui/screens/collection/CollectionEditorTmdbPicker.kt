@@ -63,9 +63,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -139,7 +141,7 @@ fun TmdbSourcePickerContent(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = tmdbPickerListState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().pointerVerticalDragScroll(tmdbPickerListState),
             contentPadding = PaddingValues(
                 top = NuvioTheme.spacing.xxxl,
                 start = NuvioTheme.spacing.xxxl,
@@ -176,7 +178,8 @@ fun TmdbSourcePickerContent(
                     state = modeRowState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusEntryTarget(modeFocusRequesters[lastFocusedMode] ?: FocusRequester.Default),
+                        .focusEntryTarget(modeFocusRequesters[lastFocusedMode] ?: FocusRequester.Default)
+                        .pointerHorizontalDragScroll(modeRowState),
                     horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = PaddingValues(end = NuvioTheme.spacing.lg, top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.xs)
                 ) {
@@ -831,12 +834,15 @@ private fun TmdbQuickChips(
     onSelect: (String) -> Unit
 ) {
     val firstChipFocusRequester = remember { FocusRequester() }
+    val rowState = rememberLazyListState()
     Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = NuvioTheme.colors.TextSecondary)
         LazyRow(
+            state = rowState,
             modifier = Modifier
                 .fillMaxWidth()
-                .focusEntryTarget(firstChipFocusRequester),
+                .focusEntryTarget(firstChipFocusRequester)
+                .pointerHorizontalDragScroll(rowState),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xs)
         ) {

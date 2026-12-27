@@ -32,12 +32,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.nuvio.tv.R
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -113,12 +116,13 @@ private fun SidebarNavItem(
     onNavigate: (String) -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    var isHovered by remember { mutableStateOf(false) }
     val backgroundColor by animateColorAsState(
-        targetValue = if (isFocused || isSelected) NuvioTheme.colors.FocusBackground else Color.Transparent,
+        targetValue = if (isFocused || isSelected || isHovered) NuvioTheme.colors.FocusBackground else Color.Transparent,
         label = "navItemBackground"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isFocused) NuvioTheme.colors.FocusRing else Color.Transparent,
+        targetValue = if (isFocused || isHovered) NuvioTheme.colors.FocusRing else Color.Transparent,
         label = "navItemBorder"
     )
 
@@ -130,13 +134,29 @@ private fun SidebarNavItem(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { state ->
                 isFocused = state.hasFocus
+            }
+            .pointerInput(Unit) {
+                // Hover only lights the item up; focus stays where the D-pad put it.
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        when (event.type) {
+                            PointerEventType.Enter -> isHovered = true
+                            PointerEventType.Exit -> isHovered = false
+                            else -> Unit
+                        }
+                    }
+                }
             },
         colors = CardDefaults.colors(
             containerColor = backgroundColor,
             focusedContainerColor = backgroundColor,
         ),
         border = CardDefaults.border(
-            border = androidx.tv.material3.Border.None,
+            border = if (isHovered) androidx.tv.material3.Border(
+                border = androidx.compose.foundation.BorderStroke(NuvioStrokes.tokens.focus, borderColor),
+                shape = NavItemShape
+            ) else androidx.tv.material3.Border.None,
             focusedBorder = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(NuvioStrokes.tokens.focus, borderColor),
                 shape = NavItemShape

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,9 +64,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -386,6 +387,7 @@ private fun SupportersTabContent(
                     state = supportersListState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerVerticalDragScroll(supportersListState)
                         .padding(14.dp)
                         .focusRestorer(firstRequester),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -457,6 +459,7 @@ private fun SponsorsTabContent(
                     state = sponsorsListState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerVerticalDragScroll(sponsorsListState)
                         .padding(14.dp)
                         .focusRestorer(firstRequester),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -528,6 +531,7 @@ private fun ContributorsTabContent(
                     state = contributorsListState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerVerticalDragScroll(contributorsListState)
                         .padding(14.dp)
                         .focusRestorer(firstRequester),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),

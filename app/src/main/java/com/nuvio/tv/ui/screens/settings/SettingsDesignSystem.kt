@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -79,9 +80,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardBorder
 import androidx.tv.material3.CardColors
 import androidx.tv.material3.CardDefaults
@@ -976,6 +977,7 @@ internal fun <T> SettingsSingleChoiceDialog(
         ) {
             LazyColumn(
                 state = listState,
+                modifier = Modifier.pointerVerticalDragScroll(listState),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                 contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
             ) {
@@ -1090,6 +1092,7 @@ internal fun <T> SettingsMultiChoiceDialog(
             ) {
                 LazyColumn(
                     state = listState,
+                    modifier = Modifier.pointerVerticalDragScroll(listState),
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                     contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs)
                 ) {

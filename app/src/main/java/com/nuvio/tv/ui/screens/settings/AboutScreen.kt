@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.OpenInNew
@@ -113,7 +114,8 @@ fun AboutSettingsContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(aboutScrollState),
+                            .verticalScroll(aboutScrollState)
+                            .pointerVerticalDragScroll(aboutScrollState),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

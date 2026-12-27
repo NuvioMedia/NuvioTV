@@ -87,7 +87,8 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -1280,6 +1281,7 @@ private fun StreamsList(
     LazyColumn(
         state = streamListState,
         modifier = Modifier
+            .pointerVerticalDragScroll(streamListState)
             .fillMaxSize()
             .onFocusChanged { onFocusChanged(it.hasFocus) }
             .onKeyEvent { event ->

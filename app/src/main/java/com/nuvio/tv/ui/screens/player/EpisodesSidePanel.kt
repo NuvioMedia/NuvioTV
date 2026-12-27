@@ -63,12 +63,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.components.FocusScrollingText
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.SourceChipStatus
@@ -429,6 +431,7 @@ private fun EpisodeStreamsView(
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
                 contentPadding = PaddingValues(top = NuvioTheme.spacing.xs),
                 modifier = Modifier
+                    .pointerVerticalDragScroll(streamListState)
                     .fillMaxHeight()
                     .onFocusChanged { listHasFocus = it.hasFocus }
                     .onKeyEvent { event ->
@@ -617,6 +620,7 @@ private fun EpisodesListView(
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.xs),
                     modifier = Modifier
+                        .pointerVerticalDragScroll(episodesListState)
                         .fillMaxHeight()
                         .focusProperties { up = seasonTabFocusRequester }
                 ) {
@@ -719,6 +723,7 @@ private fun EpisodesSeasonTabs(
     LazyRow(
         state = seasonTabsListState,
         modifier = Modifier
+            .pointerHorizontalDragScroll(seasonTabsListState)
             .fillMaxWidth()
             .focusRestorer(selectedTabFocusRequester),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -727,6 +732,7 @@ private fun EpisodesSeasonTabs(
         itemsIndexed(seasons, key = { _, season -> season }) { index, season ->
             val isSelected = selectedSeason == season
             var isFocused by remember { mutableStateOf(false) }
+            var wasFocused by remember { mutableStateOf(false) }
 
             Card(
                 onClick = { onSeasonSelected(season) },
@@ -738,7 +744,11 @@ private fun EpisodesSeasonTabs(
                     }
                     .onFocusChanged {
                         isFocused = it.isFocused
-                        if (it.isFocused && season != selectedSeason) pendingSeason = season
+                        // Only a real focus transition arms the debounced switch; re-emitted
+                        // focus states while already focused used to revert a mouse click
+                        // back to the focused tab.
+                        if (it.isFocused && !wasFocused && season != selectedSeason) pendingSeason = season
+                        wasFocused = it.isFocused
                     }
                     .semantics {
                         role = Role.Tab

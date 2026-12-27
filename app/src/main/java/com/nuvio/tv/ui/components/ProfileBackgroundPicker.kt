@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -152,6 +154,7 @@ private fun ProfileBackgroundItem(
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
+            .pointerHoverHighlight(shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

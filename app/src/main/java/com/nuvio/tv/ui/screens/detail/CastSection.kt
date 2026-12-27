@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
@@ -67,7 +68,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -256,6 +258,7 @@ fun CastSection(
                         else -> lastFocusedRequester()
                     }
                 }
+                .pointerHorizontalDragScroll(listState)
                 .focusGroup(),
             state = listState,
             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
@@ -465,7 +468,9 @@ private fun CastMemberItem(
     }
 
     Column(
-        modifier = Modifier.width(itemWidth),
+        modifier = Modifier
+            .width(itemWidth)
+            .pointerHoverHighlight(),
         horizontalAlignment = Alignment.Start
     ) {
         // The visible name/character live in the sibling Column below and the portrait carries the

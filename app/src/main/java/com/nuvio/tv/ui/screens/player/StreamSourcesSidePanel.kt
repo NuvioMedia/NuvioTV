@@ -57,6 +57,7 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
@@ -429,6 +430,7 @@ internal fun StreamSourcesSidePanel(
                             bottom = NuvioTheme.spacing.sm
                         ),
                         modifier = Modifier
+                            .pointerVerticalDragScroll(streamListState)
                             .fillMaxHeight()
                             .onFocusChanged { listHasFocus = it.hasFocus }
                             .onKeyEvent { event ->

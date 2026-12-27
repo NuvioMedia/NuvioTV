@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -245,7 +246,7 @@ fun CatalogSeeAllScreen(
                     columns = GridCells.Adaptive(
                         minSize = if (com.nuvio.tv.ui.components.LocalLandscapePosterMode.current) posterCardStyle.height else posterCardStyle.width
                     ),
-                    modifier = Modifier.dpadRepeatThrottle(),
+                    modifier = Modifier.dpadRepeatThrottle().pointerVerticalDragScroll(gridState),
                     contentPadding = PaddingValues(
                         start = NuvioTheme.spacing.xxxl,
                         end = NuvioTheme.spacing.xl,

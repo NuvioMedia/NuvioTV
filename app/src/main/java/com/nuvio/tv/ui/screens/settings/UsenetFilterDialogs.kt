@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.core.usenet.options
 import com.nuvio.tv.core.usenet.titleRes
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 
 private enum class FilterField(val title: Int, val hint: Int) {
     REQUIRED(R.string.usenet_filter_required, R.string.usenet_filter_required_hint),
@@ -46,6 +47,7 @@ private enum class FilterField(val title: Int, val hint: Int) {
 internal fun UsenetFiltersDialog(config: UsenetSourceConfiguration, update: (UsenetSourceConfiguration) -> Unit,
     onDismiss: () -> Unit, limits: @Composable () -> Unit) {
     var category by remember { mutableStateOf<UsenetCriterion?>(null) }
+    val scrollState = rememberScrollState()
     val key = category
     if (key != null) {
         val context = LocalContext.current
@@ -54,7 +56,7 @@ internal fun UsenetFiltersDialog(config: UsenetSourceConfiguration, update: (Use
         return
     }
     NuvioDialog(title = stringResource(R.string.usenet_filters), onDismiss = onDismiss) {
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+        Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState)) {
             for (item in UsenetCriterion.entries.filter { it.categorical }) {
                 when (item) {
                     UsenetCriterion.RESOLUTION -> SettingsSectionLabel(stringResource(R.string.usenet_filter_quality))
@@ -77,6 +79,7 @@ internal fun UsenetFiltersDialog(config: UsenetSourceConfiguration, update: (Use
 @Composable
 private fun FilterCategoryDialog(key: UsenetCriterion, options: List<SettingsPickerOption<String>>,
     rules: UsenetFilterRules, onUpdate: (UsenetFilterRules) -> Unit, onDismiss: () -> Unit) {
+    val scrollState = rememberScrollState()
     val title = stringResource(key.titleRes)
     val names = options.associate { it.value to it.title }
     var editing by remember { mutableStateOf<FilterField?>(null) }
@@ -106,7 +109,7 @@ private fun FilterCategoryDialog(key: UsenetCriterion, options: List<SettingsPic
             onOptionSelected = { moving = it }, onDismiss = { ordering = false }
         )
         else -> NuvioDialog(title = title, onDismiss = onDismiss) {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState)) {
                 for (entry in FilterField.entries) {
                     val values = entry.values(rules)
                     SettingsActionRow(title = stringResource(entry.title), subtitle = stringResource(hint(entry)),
@@ -136,6 +139,7 @@ private fun PositionDialog(name: String, labels: List<String>, current: Int, onM
 @Composable
 internal fun UsenetSortPriorityDialog(config: UsenetSourceConfiguration, update: (UsenetSourceConfiguration) -> Unit,
     onDismiss: () -> Unit, fallback: @Composable () -> Unit) {
+    val scrollState = rememberScrollState()
     val order = config.effectivePriority
     var choosing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<UsenetCriterion?>(null) }
@@ -150,7 +154,7 @@ internal fun UsenetSortPriorityDialog(config: UsenetSourceConfiguration, update:
         key != null -> PositionDialog(stringResource(key.titleRes), order.map { stringResource(it.titleRes) }, order.indexOf(key),
             { position -> update(config.copy(sortPriority = move(order, key, position))); moving = null }, { moving = null })
         else -> NuvioDialog(title = stringResource(R.string.usenet_sort_priority), onDismiss = onDismiss) {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState)) {
                 SettingsActionRow(title = stringResource(R.string.usenet_sort_criteria),
                     subtitle = stringResource(R.string.usenet_sort_criteria_hint), onClick = { choosing = true })
                 for ((index, item) in order.withIndex()) {

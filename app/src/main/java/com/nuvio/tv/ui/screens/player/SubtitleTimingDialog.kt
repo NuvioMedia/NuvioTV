@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -42,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.Border
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -300,11 +301,13 @@ private fun CueSelectionPanel(
         }
 
         LazyColumn(
-            modifier = Modifier.height(
-                (CUE_ROW_HEIGHT * VISIBLE_CUE_ROWS) +
-                    (CUE_ROW_SPACING * (VISIBLE_CUE_ROWS - 1)) +
-                    NuvioTheme.spacing.sm
-            ),
+            modifier = Modifier
+                .pointerVerticalDragScroll(cueListState)
+                .height(
+                    (CUE_ROW_HEIGHT * VISIBLE_CUE_ROWS) +
+                        (CUE_ROW_SPACING * (VISIBLE_CUE_ROWS - 1)) +
+                        NuvioTheme.spacing.sm
+                ),
             state = cueListState,
             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xs),
             verticalArrangement = Arrangement.spacedBy(CUE_ROW_SPACING)

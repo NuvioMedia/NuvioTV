@@ -23,7 +23,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -71,7 +72,8 @@ internal fun ProfileSettingsSourceDialog(
                 .heightIn(
                     max = NuvioTheme.sizes.buttons.defaultHeight * 2 +
                         NuvioTheme.spacing.sm
-                ),
+                )
+                .pointerVerticalDragScroll(listState),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
         ) {
@@ -182,13 +184,16 @@ internal fun CopyProfileSettingsDialog(
             color = NuvioTheme.colors.TextSecondary,
             fontWeight = FontWeight.SemiBold
         )
+        val sourceListState = rememberLazyListState()
         LazyColumn(
+            state = sourceListState,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(
                     max = NuvioTheme.sizes.buttons.defaultHeight * 2 +
                         NuvioTheme.spacing.sm
-                ),
+                )
+                .pointerVerticalDragScroll(sourceListState),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
         ) {
             items(sourceProfiles, key = UserProfile::id) { profile ->

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Divider
@@ -41,7 +42,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -252,8 +254,10 @@ private fun ListOptions(
     startRequester: FocusRequester = FocusRequester.Default,
     endRequester: FocusRequester = FocusRequester.Default
 ) {
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier,
+        state = listState,
+        modifier = modifier.pointerVerticalDragScroll(listState),
         contentPadding = PaddingValues(vertical = NuvioTheme.spacing.xs),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

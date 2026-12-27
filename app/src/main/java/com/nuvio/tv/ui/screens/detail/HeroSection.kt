@@ -57,11 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.pointer.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -446,6 +446,7 @@ internal fun PlayButton(
     val playPainter = rememberRawSvgPainter(rawIconRes = com.nuvio.tv.R.raw.ic_player_play)
 
     Button(
+        onPointerLongClick = onLongPress,
         enabled = enabled,
         onClick = {
             if (longPressTriggered) {
@@ -611,6 +612,7 @@ private fun ActionIconButton(
     val longPressKeyTracker = rememberLongPressKeyTracker()
 
     IconButton(
+        onPointerLongClick = onLongPress,
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false

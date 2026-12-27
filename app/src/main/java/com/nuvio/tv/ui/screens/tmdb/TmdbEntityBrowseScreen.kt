@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -272,7 +274,8 @@ private fun TmdbEntityBrowseContent(
                         state = railsListState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .pointerVerticalDragScroll(railsListState),
                         contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = railsTailPadding),
                         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xl)
                     ) {
@@ -579,7 +582,8 @@ private fun EntityRailRow(
                                 ?: firstItemFocusRequester
                         }
                     }
-                    .focusGroup(),
+                    .focusGroup()
+                    .pointerHorizontalDragScroll(rowListState),
                 state = rowListState,
                 contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)

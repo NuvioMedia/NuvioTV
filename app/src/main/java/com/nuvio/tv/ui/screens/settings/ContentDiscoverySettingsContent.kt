@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
@@ -134,7 +135,8 @@ private fun ContentDiscoveryHub(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(hubScrollState),
+                .verticalScroll(hubScrollState)
+                .pointerVerticalDragScroll(hubScrollState),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             SettingsDetailHeader(

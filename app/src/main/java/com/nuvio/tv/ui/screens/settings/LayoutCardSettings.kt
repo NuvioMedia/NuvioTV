@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,9 +50,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -616,8 +618,12 @@ private fun ModernTrailerPlaybackTargetRow(
         color = NuvioTheme.colors.TextTertiary
     )
     val firstTrailerTargetFocusRequester = remember { FocusRequester() }
+    val trailerRowState = rememberLazyListState()
     LazyRow(
-        modifier = Modifier.settingsOptionRow(firstTrailerTargetFocusRequester),
+        state = trailerRowState,
+        modifier = Modifier
+            .settingsOptionRow(firstTrailerTargetFocusRequester)
+            .pointerHorizontalDragScroll(trailerRowState),
         contentPadding = PaddingValues(end = NuvioTheme.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {
@@ -893,8 +899,12 @@ private fun OptionRow(
     )
 
     val firstOptionFocusRequester = remember { FocusRequester() }
+    val optionRowState = rememberLazyListState()
     LazyRow(
-        modifier = Modifier.settingsOptionRow(firstOptionFocusRequester),
+        state = optionRowState,
+        modifier = Modifier
+            .settingsOptionRow(firstOptionFocusRequester)
+            .pointerHorizontalDragScroll(optionRowState),
         contentPadding = PaddingValues(end = NuvioTheme.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {

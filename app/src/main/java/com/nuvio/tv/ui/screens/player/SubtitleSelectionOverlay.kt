@@ -13,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,12 +75,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import kotlin.math.roundToInt
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.Border
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.pointer.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -425,6 +430,7 @@ internal fun SubtitleSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
+        dismissOnBackgroundClick = true,
         contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 36.dp, bottom = 76.dp)
     ) {
         LaunchedEffect(visible) {
@@ -497,7 +503,10 @@ internal fun SubtitleSelectionOverlay(
             pendingStyleFocusKey = null
         }
 
-        Column(verticalArrangement = Arrangement.Bottom) {
+        Column(
+            modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+            verticalArrangement = Arrangement.Bottom
+        ) {
             Text(
                 text = stringResource(R.string.subtitle_dialog_title),
                 style = MaterialTheme.typography.headlineMedium,
@@ -711,6 +720,7 @@ private fun SubtitleLanguageRail(
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
             contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
             modifier = Modifier
+                .pointerVerticalDragScroll(listState)
                 .heightIn(max = 720.dp)
                 .dpadRepeatThrottle()
         ) {
@@ -807,6 +817,7 @@ private fun SubtitleOptionsRail(
                     verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
                     contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
                     modifier = Modifier
+                        .pointerVerticalDragScroll(listState)
                         .heightIn(max = 720.dp)
                         // A held key repeats faster than a slow box moves focus here over playback, which
                         // starves frames: the list freezes, then jumps on release.
@@ -883,6 +894,7 @@ private fun SubtitleStyleRail(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = NuvioTheme.spacing.sm),
             modifier = Modifier
+                .pointerVerticalDragScroll(listState)
                 .heightIn(max = 720.dp)
         ) {
             item {
@@ -1757,7 +1769,12 @@ internal fun ColorChipRow(
     onFocused: ((String) -> Unit)? = null,
     onColorSelected: (Int) -> Unit
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val colorRowState = rememberLazyListState()
+    LazyRow(
+        state = colorRowState,
+        modifier = Modifier.pointerHorizontalDragScroll(colorRowState),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         items(colors) { color ->
             val focusKey = "$focusKeyPrefix:${color.toArgb()}"
             ColorChip(

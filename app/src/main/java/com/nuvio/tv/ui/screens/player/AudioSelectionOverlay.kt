@@ -3,9 +3,12 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,7 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -173,13 +176,15 @@ internal fun AudioSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
+        dismissOnBackgroundClick = true,
         contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 28.dp, bottom = 64.dp)
     ) {
         Column(
             modifier = Modifier
                 .width(724.dp)
                 .align(Alignment.BottomStart)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .pointerInput(Unit) { detectTapGestures { } },
             verticalArrangement = Arrangement.Bottom
         ) {
             Text(
@@ -272,6 +277,7 @@ private fun AudioTracksContent(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm),
         modifier = Modifier
+            .pointerVerticalDragScroll(listState)
             .heightIn(max = 620.dp)
             .fillMaxWidth()
             // A held key repeats faster than a slow box moves focus here over playback, which
@@ -503,10 +509,12 @@ private fun AudioControlsContent(
     }
 
     // Scrolls when the controls are taller than the overlay; focus brings the focused control into view.
+    val controlsScrollState = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(controlsScrollState)
+            .pointerVerticalDragScroll(controlsScrollState)
             .padding(top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

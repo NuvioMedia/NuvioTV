@@ -28,6 +28,7 @@ import com.nuvio.tv.core.usenet.TuneReading
 import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.messageRes
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.theme.NuvioTheme
 import java.util.Locale
 
@@ -36,6 +37,7 @@ import java.util.Locale
 internal fun ProviderTuneDialog(state: ProviderTuneUi, provider: UsenetProvider?, onStart: () -> Unit, onStop: () -> Unit,
     onApply: () -> Unit, onDismiss: () -> Unit) {
     val outcome = state.outcome
+    val scrollState = rememberScrollState()
     val notStarted = !state.running && !state.stopped && outcome == null
     val canApply = outcome is TuneOutcome.Success && provider != null && changes(outcome, provider)
     // The buttons change with the phase; the new main button takes the focus, or the remote has none.
@@ -48,7 +50,7 @@ internal fun ProviderTuneDialog(state: ProviderTuneUi, provider: UsenetProvider?
         subtitle = if (notStarted) stringResource(R.string.usenet_provider_tune_intro) else null,
         onDismiss = { if (state.running) onStop() else onDismiss() }) {
         val readings = (outcome as? TuneOutcome.Success)?.result?.readings ?: state.progress?.readings.orEmpty()
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(scrollState).pointerVerticalDragScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (state.running) Text(progressText(state.progress), color = NuvioTheme.colors.TextPrimary)
             if (outcome is TuneOutcome.Success && provider != null) TuneSummary(outcome, provider)
             if (outcome is TuneOutcome.Failed) Text(stringResource(failureRes(outcome)), color = NuvioTheme.colors.TextPrimary)

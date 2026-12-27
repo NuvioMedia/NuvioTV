@@ -70,7 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -430,6 +431,7 @@ internal fun EpisodeOptionsOverlay(
                                 Modifier
                                     .fillMaxHeight()
                                     .verticalScroll(detailsScrollState)
+                                    .pointerVerticalDragScroll(detailsScrollState)
                                     .focusRequester(detailsFocusRequester)
                                     .focusProperties {
                                         if (!ratingPageVisible) {

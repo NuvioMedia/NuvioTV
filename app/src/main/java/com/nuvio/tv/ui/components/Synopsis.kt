@@ -5,6 +5,9 @@
 
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.pointer.pointerHoverHighlight
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -149,6 +152,7 @@ fun SynopsisDescription(
                                 Modifier
                             }
                         )
+                        .pointerHoverHighlight(shape = RoundedCornerShape(8.dp))
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
@@ -321,6 +325,7 @@ fun SynopsisOverlay(
                         .focusable()
                         .semantics { contentDescription = title }
                         .verticalScroll(scrollState)
+                .pointerVerticalDragScroll(scrollState)
                 ) {
                     Text(
                         text = description,

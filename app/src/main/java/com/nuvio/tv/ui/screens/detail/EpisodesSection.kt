@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.pointer.pointerHorizontalDragScroll
 import com.nuvio.tv.core.util.formatRuntimeMinutes
 import com.nuvio.tv.ui.util.RtlKeyUtils
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -83,9 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.pointer.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -259,6 +260,7 @@ fun SeasonTabs(
                         }
                     }
                 }
+                .pointerHorizontalDragScroll(lazyListState)
                 .focusGroup(),
             state = lazyListState,
             contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xl),
@@ -353,6 +355,7 @@ private fun SeasonTab(
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Card(
+            onPointerLongClick = { onLongPress(season) },
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false
@@ -645,6 +648,7 @@ fun EpisodesRow(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
+            .pointerHorizontalDragScroll(lazyListState)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 val isHorizontalKey = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
@@ -1005,6 +1009,7 @@ private fun EpisodeCard(
     val focusRingBorder = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
 
     LightweightCard(
+        onPointerLongClick = onLongPress,
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false

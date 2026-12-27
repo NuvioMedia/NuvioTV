@@ -62,6 +62,7 @@ import com.nuvio.tv.ui.util.StableList
 import com.nuvio.tv.ui.util.StableMap
 import com.nuvio.tv.ui.util.StableRef
 import com.nuvio.tv.ui.util.dpadVerticalFastScroll
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -295,6 +296,7 @@ internal fun ModernHomeRowsList(
                 .padding(bottom = catalogBottomPadding)
                 .clipToBounds()
                 .focusRequester(contentFocusRequester)
+                .pointerVerticalDragScroll(verticalRowListState)
                 .focusProperties {
                     onEnter = {
                         focusRestorerRequester().takeIf { it != FocusRequester.Default }?.requestFocus()

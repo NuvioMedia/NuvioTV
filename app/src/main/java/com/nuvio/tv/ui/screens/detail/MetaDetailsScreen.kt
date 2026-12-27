@@ -128,7 +128,10 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.pointer.Card
+import com.nuvio.tv.ui.pointer.pointerTapFallback
+import com.nuvio.tv.ui.pointer.pointerVerticalDragScroll
+import com.nuvio.tv.ui.pointer.videoPointerControls
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -1336,14 +1339,43 @@ fun MetaDetailsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(trailerControllerFocusRequester)
+                    // Pointer: tap to pause or resume, move to show the seek bar, thumbstick to seek.
+                    .videoPointerControls(
+                        onTap = {
+                            isTrailerPaused = !isTrailerPaused
+                            trailerSeekOverlayVisible = true
+                        },
+                        onPointerMove = { trailerSeekOverlayVisible = true },
+                        onScrollStep = { direction ->
+                            trailerSeekDeltaMs = direction * TRAILER_POINTER_SEEK_STEP_MS
+                            trailerSeekToken += 1
+                            trailerSeekOverlayVisible = true
+                        }
+                    )
                     .focusable()
                     .semantics { contentDescription = trailerControlsDescription }
+            )
+        } else if (uiState.isTrailerPlaying) {
+            // The auto-played trailer hides the buttons, so a pointer tap brings them back like Back does.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerTapFallback {
+                        restorePlayFocusAfterTrailerBackToken += 1
+                        isTrailerPaused = false
+                        viewModel.onEvent(MetaDetailsEvent.OnTrailerBackPress)
+                    }
             )
         }
 
         TrailerSeekOverlayHost(
             visible = uiState.isTrailerPlaying && uiState.showTrailerControls && trailerSeekOverlayVisible,
             overlayState = trailerSeekOverlayState,
+            onSeekTo = { targetMs ->
+                trailerSeekDeltaMs = targetMs - trailerSeekOverlayState.positionMs
+                trailerSeekToken += 1
+                trailerSeekOverlayVisible = true
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
@@ -2652,6 +2684,7 @@ private fun MetaDetailsContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerVerticalDragScroll(listState)
                 .recompositionHighlighter()
                 .fadeBelowHero(listState, belowHeroAlpha)
                 .drawWithContent {
@@ -3942,6 +3975,7 @@ private fun PeopleSectionTabs(
         }
 
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             renderTabs(tabs)
