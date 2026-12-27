@@ -1,0 +1,56 @@
+name: Build mpv with mpvNova libass
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake pkg-config libtool ninja-build gperf nasm unzip wget
+          pipx install meson
+
+      - name: Get sources
+        run: |
+          git clone --branch v0.2.2 https://github.com/abdallahmehiz/mpv-android.git
+          cd mpv-android/buildscripts
+          mkdir -p deps
+          git clone --recurse-submodules --branch 2026-12-20 https://github.com/Laskco/mpvNova-libass.git deps/libass
+          sed -i '/include\/path.sh/a export CPPFLAGS="$CPPFLAGS -DASS_EVENT_THREADS"' scripts/libass.sh
+          pin() {
+            git clone "$2" "deps/$1"
+            git -C "deps/$1" checkout "$(git -C "deps/$1" rev-list -1 --before=2026-11-23 HEAD)"
+            git -C "deps/$1" submodule update --init --recursive
+          }
+          pin mpv https://github.com/mpv-player/mpv.git
+          pin dav1d https://github.com/videolan/dav1d.git
+          pin libplacebo https://github.com/haasn/libplacebo.git
+          for p in patches/000{1,2}-*.patch; do git -C deps/mpv apply "../../$p"; done
+
+      - name: Build
+        run: |
+          cd mpv-android/buildscripts
+          IN_CI=1 ./download.sh
+          for a in armv7l arm64 x86 x86_64; do ./buildall.sh --arch $a mpv; done
+          ./buildall.sh -n
+
+      - name: Swap libmpv.so into the official AAR
+        run: |
+          cd mpv-android
+          mkdir -p swap/mine swap/out && cd swap
+          wget https://repo.maven.apache.org/maven2/io/github/abdallahmehiz/mpv-android-lib/0.2.2/mpv-android-lib-0.2.2.aar
+          cp mpv-android-lib-0.2.2.aar out/mpv-nuvio.aar
+          unzip -q ../lib/build/outputs/aar/*.aar 'jni/*/libmpv.so' -d mine
+          (cd mine && zip -r ../out/mpv-nuvio.aar jni)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpv-nuvio
+          path: mpv-android/swap/out/mpv-nuvio.aar
+          if-no-files-found: error
