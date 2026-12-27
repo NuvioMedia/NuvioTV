@@ -69,17 +69,16 @@ internal fun ClassicFocusGradientBackdrop(
     val context = LocalContext.current
     val fallbackColor = NuvioTheme.colors.FocusBackground
     val colorCache = remember(fallbackColor) { classicFocusGradientColorCache() }
-    val durations = NuvioTheme.motion.durations
+    val overlayDuration = NuvioTheme.motion.durations.overlay
 
     // Two-slot crossfade: slot 0 and slot 1 alternate as "incoming" layer.
     var slotColors by remember { mutableStateOf(Color.Transparent to Color.Transparent) }
     var activeSlot by remember { mutableIntStateOf(0) }
     // crossfadeProgress: 0 = slot 0 fully visible, 1 = slot 1 fully visible
     var crossfadeTarget by remember { mutableFloatStateOf(0f) }
-    var crossfadeDuration by remember { mutableIntStateOf(durations.overlay) }
     val crossfadeProgress = animateFloatAsState(
         targetValue = crossfadeTarget,
-        animationSpec = tween(durationMillis = crossfadeDuration),
+        animationSpec = tween(durationMillis = overlayDuration),
         label = "classicFocusGradientCrossfade"
     )
 
@@ -102,7 +101,6 @@ internal fun ClassicFocusGradientBackdrop(
                     slotColors.first to Color.Transparent
                 }
                 activeSlot = nextSlot
-                crossfadeDuration = durations.overlay
                 crossfadeTarget = if (nextSlot == 1) 1f else 0f
                 return@collectLatest
             }
@@ -131,10 +129,6 @@ internal fun ClassicFocusGradientBackdrop(
                 slotColors.first to color
             }
             activeSlot = nextSlot
-            crossfadeDuration = max(
-                durations.overlay - (SystemClock.uptimeMillis() - changedAt).toInt(),
-                durations.quick
-            )
             crossfadeTarget = if (nextSlot == 1) 1f else 0f
         }
     }
