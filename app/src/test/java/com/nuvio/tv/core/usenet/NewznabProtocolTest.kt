@@ -278,6 +278,26 @@ class NewznabProtocolTest {
             NewznabProtocol.withoutDuplicates(listOf(preferred.copy(passworded = true), repeat, other), config))
     }
 
+    @Test fun `passworded releases are hidden by default and shown only when chosen`() {
+        val gb = 1L shl 30
+        val locked = UsenetRelease("Movie.2020.2160p", "https://test/locked", size = 6 * gb,
+            indexerId = indexer.id, passworded = true)
+        val open = UsenetRelease("Movie.2020.1080p", "https://test/open", size = 4 * gb, indexerId = indexer.id)
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer))
+        assertFalse(config.showPasswordedNzbs)
+        assertEquals(listOf(open), NewznabProtocol.arrange(listOf(locked, open), config))
+        val showing = config.copy(showPasswordedNzbs = true)
+        assertEquals(listOf(locked, open), NewznabProtocol.arrange(listOf(locked, open), showing))
+        // Showing them does not exempt them from the other filters.
+        assertEquals(emptyList<UsenetRelease>(),
+            NewznabProtocol.arrange(listOf(locked), showing.copy(maxSizeGb = 5)))
+        // A repeated release keeps its passworded copy once those are shown.
+        val repeat = locked.copy(nzbUrl = "https://test/repeat", passworded = false)
+        assertEquals(listOf(locked), NewznabProtocol.withoutDuplicates(listOf(repeat, locked), showing))
+        // Settings saved before the option existed keep hiding them.
+        assertFalse(Json.decodeFromString<UsenetSourceConfiguration>("""{"sort":"LARGEST"}""").showPasswordedNzbs)
+    }
+
     @Test fun `direct indexer variables use advertised metadata and strip credentials from the website`() {
         val caps = NewznabProtocol.capabilities("""
             <caps><server title="altHUB" url="https://user:password@althub.example/site?apikey=secret#account"
