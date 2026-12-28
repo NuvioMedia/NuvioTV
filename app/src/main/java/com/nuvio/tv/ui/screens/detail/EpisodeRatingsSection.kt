@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.artwork.artworkTabColor
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.focusGroup
@@ -196,11 +197,7 @@ fun EpisodeRatingsSection(
                                 },
                             shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
                             colors = CardDefaults.colors(
-                                containerColor = if (isSelected) {
-                                    NuvioTheme.colors.FocusBackground
-                                } else {
-                                    NuvioTheme.colors.BackgroundCard
-                                },
+                                containerColor = artworkTabColor(isSelected, NuvioTheme.colors.FocusBackground),
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground
                             ),
                             border = CardDefaults.border(

@@ -796,12 +796,13 @@ class HomeViewModel @Inject constructor(
         val audioUrl = trailerPreviewAudioUrlsState[itemId]
         val youtubeKey = trailerPreviewYoutubeKeys[itemId]
         if (backgroundTrailerController.beginTransfer(itemId, videoUrl, audioUrl, youtubeKey)) return
-        trailerPlayerPool.beginHandoff(
+        val handedOff = trailerPlayerPool.beginHandoff(
             itemId = itemId,
             videoUrl = videoUrl,
             audioUrl = audioUrl,
             youtubeKey = youtubeKey
         )
+        if (handedOff) trailerPlayerPool.peekHandoff(itemId)?.let(backgroundTrailerController::beginCardTransfer)
     }
 
     fun requestTrailerPreview(

@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -201,6 +202,7 @@ import com.nuvio.tv.ui.screens.party.PartyEffects
 import com.nuvio.tv.ui.membership.LocalMemberAccess
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.addon.EssentialAddonSetupScreen
+import com.nuvio.tv.ui.screens.home.HeroArtworkState
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.theme.NuvioComponents
 import com.nuvio.tv.ui.theme.NuvioLayout
@@ -1613,6 +1615,8 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
+    var sidebarRoute by remember { mutableStateOf(currentRoute) }
+    if (showSidebar) sidebarRoute = currentRoute
     val legacySidebarPresence by animateFloatAsState(
         targetValue = if (showSidebar) 1f else 0f,
         animationSpec = tween(
@@ -1692,6 +1696,16 @@ private fun LegacySidebarScaffold(
         drawerContent = { drawerValue ->
             if (showSidebar || legacySidebarPresence > 0.01f) {
                 val drawerWidth = if (drawerValue == DrawerValue.Open) openDrawerWidth else closedDrawerWidth
+                val drawerBackground = NuvioTheme.colors.Background
+                val drawerBackgroundAlpha = animateFloatAsState(
+                    targetValue = if (
+                        drawerValue == DrawerValue.Closed &&
+                        sidebarRoute == Screen.Home.route &&
+                        HeroArtworkState.reachesUnderSidebar
+                    ) 0f else 1f,
+                    animationSpec = tween(NuvioMotion.tokens.durations.medium),
+                    label = "legacySidebarBackground"
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
@@ -1700,7 +1714,7 @@ private fun LegacySidebarScaffold(
                             alpha = legacySidebarPresence
                             translationX = -(1f - legacySidebarPresence) * 80.dp.toPx()
                         }
-                        .background(NuvioTheme.colors.Background)
+                        .drawBehind { drawRect(drawerBackground, alpha = drawerBackgroundAlpha.value) }
                         .padding(NuvioTheme.spacing.card.outer)
                         .selectableGroup()
                         .onFocusChanged { drawerHasFocus = it.hasFocus }
