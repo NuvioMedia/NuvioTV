@@ -81,17 +81,11 @@ internal fun LayoutHomeLayoutSection(
             checked = uiState.modernHeroFullScreenBackdropEnabled,
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetModernHeroFullScreenBackdropEnabled(!uiState.modernHeroFullScreenBackdropEnabled))
-            },
-            enabled = uiState.modernHeroFullScreenBackdropEnabled || !uiState.modernHeroCinematicBackgroundEnabled
+            }
         )
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_hero_cinematic_background),
-            subtitle = stringResource(R.string.layout_hero_cinematic_background_sub),
-            checked = uiState.modernHeroCinematicBackgroundEnabled,
-            onToggle = {
-                onEvent(LayoutSettingsEvent.SetModernHeroCinematicBackgroundEnabled(!uiState.modernHeroCinematicBackgroundEnabled))
-            },
-            enabled = !uiState.modernHeroFullScreenBackdropEnabled
+        BackgroundModeRow(
+            mode = uiState.homeBackgroundMode,
+            onModeSelected = { onEvent(LayoutSettingsEvent.SetHomeBackgroundMode(it)) }
         )
     }
 
