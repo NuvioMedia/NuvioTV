@@ -65,32 +65,34 @@ internal class ArtworkBackgroundPainter(
         if (spec.isRtl) {
             val mediaRight = left + (media.right * unitX).roundToInt()
             canvas.drawRect(mediaRight, 0f, right, mediaBottom, solidPaint)
-            edgePaint.shader = edge.shaderOver(left, 0f, mediaRight, mediaBottom)
+            edgePaint.shader = edge.shaderOver(matrix, left, 0f, mediaRight, mediaBottom)
             canvas.drawRect(left, 0f, mediaRight, mediaBottom, edgePaint)
         } else {
             val mediaLeft = left + (media.left * unitX).roundToInt()
             canvas.drawRect(left, 0f, mediaLeft, mediaBottom, solidPaint)
-            edgePaint.shader = edge.shaderOver(mediaLeft, 0f, right, mediaBottom)
+            edgePaint.shader = edge.shaderOver(matrix, mediaLeft, 0f, right, mediaBottom)
             canvas.drawRect(mediaLeft, 0f, right, mediaBottom, edgePaint)
         }
     }
 
     private fun prepareSolid(left: Float, top: Float, right: Float, bottom: Float, alpha: Float = 1f) {
-        solidPaint.shader = textures.first.shaderOver(left, top, right, bottom)
+        solidPaint.shader = textures.first.shaderOver(matrix, left, top, right, bottom)
         solidPaint.alpha = toByte(alpha)
         solidPaint.xfermode = replaceMode.takeIf { alpha >= 1f }
     }
-
-    private fun Bitmap.shaderOver(left: Float, top: Float, right: Float, bottom: Float): Shader {
-        matrix.setScale((right - left) / this.width, (bottom - top) / this.height)
-        matrix.postTranslate(left, top)
-        return BitmapShader(this, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
-    }
 }
 
-private fun createEdgeTexture(colors: IntArray): Bitmap =
-    Bitmap.createBitmap(colors, EDGE_WIDTH, EDGE_HEIGHT, Bitmap.Config.ARGB_8888)
+internal fun Bitmap.shaderOver(matrix: Matrix, left: Float, top: Float, right: Float, bottom: Float): Shader {
+    matrix.setScale((right - left) / width, (bottom - top) / height)
+    matrix.postTranslate(left, top)
+    return BitmapShader(this, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
+}
+
+internal fun createEdgeTexture(colors: IntArray): Bitmap = createTexture(colors, EDGE_WIDTH, EDGE_HEIGHT)
+
+private fun createTexture(colors: IntArray, width: Int, height: Int): Bitmap =
+    Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888)
 
 private fun createTextures(palette: ArtworkPalette): Pair<Bitmap, Bitmap> =
-    Bitmap.createBitmap(palette.solid, GRID_WIDTH, GRID_HEIGHT, Bitmap.Config.ARGB_8888)
-        .apply { setHasAlpha(false) } to createEdgeTexture(palette.edge)
+    createTexture(palette.solid, GRID_WIDTH, GRID_HEIGHT).apply { setHasAlpha(false) } to
+        createEdgeTexture(palette.edge)

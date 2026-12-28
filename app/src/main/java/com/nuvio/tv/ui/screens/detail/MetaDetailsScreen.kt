@@ -113,6 +113,7 @@ import com.nuvio.tv.ui.util.dpadVerticalFastScroll
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -161,6 +162,7 @@ import com.nuvio.tv.ui.components.MetaDetailsSkeleton
 import com.nuvio.tv.ui.components.PlayManualOverrideDialog
 import com.nuvio.tv.ui.components.SynopsisOverlay
 import com.nuvio.tv.ui.components.TrailerPlayer
+import com.nuvio.tv.ui.components.artwork.LocalArtworkGlass
 import com.nuvio.tv.ui.components.posteroptions.TrackingRemovalConfirmationDialog
 import com.nuvio.tv.core.tracking.supportsMembershipFor
 import kotlinx.coroutines.Job
@@ -2642,7 +2644,8 @@ private fun MetaDetailsContent(
                 restoreNoScrollBringIntoViewSpec
             } else {
                 detailPageBringIntoViewSpec
-            }
+            },
+            LocalArtworkGlass provides background.glass
         ) {
         LazyColumn(
             modifier = Modifier
@@ -3715,6 +3718,7 @@ private fun BackdropLayer(
         animationSpec = tween(durationMillis = if (isScrolledPastHero) 300 else 800),
         label = "backdropFade"
     )
+    SideEffect { background.glass?.artworkAlpha = backdropAlphaState }
     val trailerAlphaState = animateFloatAsState(
         targetValue = when {
             isTrailerPlaying -> 1f

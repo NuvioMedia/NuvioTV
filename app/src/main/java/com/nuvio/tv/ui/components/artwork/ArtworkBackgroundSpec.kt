@@ -11,5 +11,6 @@ internal data class ArtworkBackgroundSpec(
     val mediaHeight: Float,
     val sideFade: Float,
     val bottomFade: Float,
-    val isRtl: Boolean
+    val isRtl: Boolean,
+    val hasGlass: Boolean = false
 )

@@ -29,20 +29,25 @@ import coil3.request.ImageRequest
 import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.ui.components.artwork.ArtworkBackgroundPainter
 import com.nuvio.tv.ui.components.artwork.ArtworkBackgroundSpec
+import com.nuvio.tv.ui.components.artwork.ArtworkGlass
 import com.nuvio.tv.ui.components.artwork.ArtworkPaletteLoader
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.isRtlLayout
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private const val LEFT_GRADIENT_FADE_FRACTION = 0.78f
 private const val SCROLLED_ARTWORK_ALPHA = 0.15f
+
+private class DetailArtwork(val painter: ArtworkBackgroundPainter, val glass: ArtworkGlass)
 
 @Stable
 internal class DetailBackground(
     private val color: Color,
     private val loadedUrl: MutableState<String?>,
     val painter: ArtworkBackgroundPainter?,
+    val glass: ArtworkGlass?,
     val scrolledArtworkAlpha: Float
 ) {
     fun onArtworkLoaded(request: ImageRequest) {
@@ -58,28 +63,29 @@ internal class DetailBackground(
 internal fun rememberDetailBackground(mode: BackgroundMode, artworkUrl: String?): DetailBackground {
     val color = NuvioTheme.colors.Background
     val loadedUrl = remember { mutableStateOf<String?>(null) }
-    val painter = if (mode == BackgroundMode.NORMAL) {
+    val artwork = if (mode == BackgroundMode.NORMAL) {
         null
     } else {
-        rememberDetailArtworkPainter(mode, color, artworkUrl, loadedUrl)
+        rememberDetailArtwork(mode, color, artworkUrl, loadedUrl)
     }
-    return remember(mode, color, painter) {
+    return remember(mode, color, artwork) {
         DetailBackground(
             color = color,
             loadedUrl = loadedUrl,
-            painter = painter,
+            painter = artwork?.painter,
+            glass = artwork?.glass,
             scrolledArtworkAlpha = if (mode == BackgroundMode.CINEMATIC) 0f else SCROLLED_ARTWORK_ALPHA
         )
     }
 }
 
 @Composable
-private fun rememberDetailArtworkPainter(
+private fun rememberDetailArtwork(
     mode: BackgroundMode,
     color: Color,
     artworkUrl: String?,
     loadedUrl: State<String?>
-): ArtworkBackgroundPainter {
+): DetailArtwork {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isRtl = isRtlLayout()
@@ -95,17 +101,23 @@ private fun rememberDetailArtworkPainter(
             mediaHeight = height,
             sideFade = LEFT_GRADIENT_FADE_FRACTION,
             bottomFade = 0f,
-            isRtl = isRtl
+            isRtl = isRtl,
+            hasGlass = true
         )
     }
     val loader = remember(context, spec, color) { ArtworkPaletteLoader(context, spec, color) }
-    val painter = remember(loader) { ArtworkBackgroundPainter(spec, loader.cachedOrEmpty(artworkUrl)) }
-    LaunchedEffect(painter, artworkUrl) {
+    val artwork = remember(loader) {
+        val palette = loader.cachedOrEmpty(artworkUrl)
+        DetailArtwork(ArtworkBackgroundPainter(spec, palette), ArtworkGlass(spec, palette))
+    }
+    LaunchedEffect(artwork, artworkUrl) {
         if (artworkUrl.isNullOrBlank()) return@LaunchedEffect
         val palette = loader.load(artworkUrl) { snapshotFlow { loadedUrl.value }.first { it == artworkUrl } }
-        painter.fadeTo(palette, tween(NuvioMotion.tokens.durations.overlay))
+        val fade = tween<Float>(NuvioMotion.tokens.durations.overlay)
+        launch { artwork.glass.fadeTo(palette, fade) }
+        artwork.painter.fadeTo(palette, fade)
     }
-    return painter
+    return artwork
 }
 
 @Composable
