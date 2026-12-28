@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PluginBinaryFetchTest {
@@ -25,10 +26,7 @@ class PluginBinaryFetchTest {
             )
 
             assertArrayEquals(bytes, server.takeRequest().body.readByteArray())
-            assertArrayEquals(
-                bytes,
-                Base64.getDecoder().decode(response.get("bodyBase64").asString)
-            )
+            assertArrayEquals(bytes, response[2] as ByteArray)
         }
     }
 
@@ -47,7 +45,48 @@ class PluginBinaryFetchTest {
                 "café".toByteArray(Charsets.UTF_8),
                 server.takeRequest().body.readByteArray()
             )
-            assertEquals("ok", response.get("body").asString)
+            assertEquals("ok", response[1])
+            assertNull(response[2])
+        }
+    }
+
+    @Test
+    fun largeUtf8HtmlIsNotCopiedIntoJsonOrBinaryPayload() {
+        val html = "<div>İstanbul 🌐 \"&\"</div>\n".repeat(12_000)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setChunkedBody(html, 4096))
+            val response = fetch(server.url("/page").toString(), "none", "")
+            val meta = JsonParser.parseString(response[0] as String).asJsonObject
+            assertEquals(setOf("ok", "status", "statusText", "url", "headers", "truncated"), meta.keySet())
+            assertEquals(false, meta.get("truncated").asBoolean)
+            assertEquals(html, response[1])
+            assertNull(response[2])
+        }
+    }
+
+    @Test
+    fun nonUtf8BodyKeepsTheOriginalBytesAlongsideItsDecodedText() {
+        val bytes = byteArrayOf(0x63, 0x61, 0x66, 0xe9.toByte())
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/plain; charset=iso-8859-1")
+                .setBody(Buffer().write(bytes)))
+            val response = fetch(server.url("/latin-1").toString(), "none", "")
+            assertEquals("café", response[1])
+            assertArrayEquals(bytes, response[2] as ByteArray)
+        }
+    }
+
+    @Test
+    fun responseLimitDistinguishesExactFitFromTruncation() {
+        val text = "a".repeat(1024 * 1024)
+        MockWebServer().use { server ->
+            for (suffix in listOf("", "b")) {
+                server.enqueue(MockResponse().setBody(text + suffix))
+                val response = fetch(server.url("/limit").toString(), "none", "")
+                val meta = JsonParser.parseString(response[0] as String).asJsonObject
+                assertEquals(suffix.isNotEmpty(), meta.get("truncated").asBoolean)
+                assertEquals(text, response[1])
+            }
         }
     }
 
@@ -57,8 +96,9 @@ class PluginBinaryFetchTest {
             server.enqueue(MockResponse().setBody("unexpected"))
             val response = fetch(server.url("/expired").toString(), "none", "", System.nanoTime())
             assertEquals(0, server.requestCount)
-            assertEquals(0, response.get("status").asInt)
-            assertEquals("Plugin request deadline exceeded", response.get("statusText").asString)
+            val meta = JsonParser.parseString(response[0] as String).asJsonObject
+            assertEquals(0, meta.get("status").asInt)
+            assertEquals("Plugin request deadline exceeded", meta.get("statusText").asString)
         }
     }
 
@@ -90,5 +130,5 @@ class PluginBinaryFetchTest {
                 mutableSetOf<Call>(),
                 deadline
             )
-            .let { JsonParser.parseString(it as String).asJsonObject }
+            .let { it as List<*> }
 }

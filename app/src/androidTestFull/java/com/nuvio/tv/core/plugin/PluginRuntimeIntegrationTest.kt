@@ -4,7 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PluginRuntimeIntegrationTest {
@@ -88,5 +95,62 @@ class PluginRuntimeIntegrationTest {
         """.trimIndent()
         assertEquals("TnV2aW8=", execute(code))
         assertEquals("TnV2aW8=", execute(code))
+    }
+
+    private fun useClient(client: OkHttpClient) {
+        PluginRuntime::class.java.getDeclaredField("httpClient").apply {
+            isAccessible = true
+            set(runtime, client)
+        }
+    }
+
+    @Test
+    fun fetchDeadlineLeavesTimeToReturnPartialResults() = runBlocking {
+        var remaining = Long.MAX_VALUE
+        useClient(OkHttpClient.Builder().addInterceptor { chain ->
+            remaining = chain.call().timeout().deadlineNanoTime() - System.nanoTime()
+            throw SocketTimeoutException("provider deadline")
+        }.build())
+        val code = """
+            exports.getStreams = async function() {
+                const found = [{title: 'partial', url: 'https://example.invalid/first'}];
+                const response = await fetch('https://example.invalid/slow');
+                if (response.ok || response.status !== 0 || await response.text() !== '') return [];
+                return found;
+            };
+        """.trimIndent()
+        assertEquals("partial", execute(code))
+        assertTrue(remaining in 1L..TimeUnit.SECONDS.toNanos(59))
+    }
+
+    @Test
+    fun fetchBodiesRemainIndependentAcrossRepeatedReads() = runBlocking {
+        val json = """{"a":"ç🌐"}"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val bytes = when (request.url.encodedPath) {
+                "/binary" -> byteArrayOf(0, 127, -128, -1)
+                else -> json.toByteArray()
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(bytes.toResponseBody()).build()
+        }.build()
+        useClient(client)
+        val code = """
+            exports.getStreams = async function() {
+                const text = await fetch('https://example.invalid/text');
+                const binary = await fetch('https://example.invalid/binary');
+                const json = await text.json();
+                json.a = 'mutated';
+                const first = new Uint8Array(await binary.arrayBuffer());
+                first[0] = 42;
+                const again = new Uint8Array(await binary.arrayBuffer());
+                const utf8 = new Uint8Array(await text.arrayBuffer());
+                const tag = [(await text.json()).a, await text.text(), again.join(','), utf8.join(',')].join('/');
+                return [{title: tag, url: 'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        val utf8 = json.toByteArray().joinToString(",") { (it.toInt() and 255).toString() }
+        assertEquals("ç🌐/$json/0,127,128,255/$utf8", execute(code))
     }
 }

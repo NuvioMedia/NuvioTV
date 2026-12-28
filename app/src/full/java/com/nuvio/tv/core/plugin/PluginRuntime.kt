@@ -27,7 +27,6 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.select.Elements
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URL
 import java.util.Base64
@@ -42,6 +41,8 @@ import javax.inject.Singleton
 
 private const val TAG = "PluginRuntime"
 private const val PLUGIN_TIMEOUT_MS = 60_000L
+// Allow pending JS jobs to return partial results before the coroutine is cancelled.
+private const val RESULT_DRAIN_MS = 1_000L
 private const val MAX_FETCH_RESPONSE_BYTES = 1024 * 1024
 private const val MAX_FETCH_BODY_CHARS = 1024 * 1024
 @Singleton
@@ -207,10 +208,6 @@ class PluginRuntime @Inject constructor() {
         return Base64.getDecoder().decode(normalizeBase64(input))
     }
 
-    private fun base64Encode(bytes: ByteArray): String {
-        return Base64.getEncoder().encodeToString(bytes)
-    }
-
     private fun bytesToHex(bytes: ByteArray): String {
         val sb = StringBuilder(bytes.size * 2)
         for (b in bytes) {
@@ -255,7 +252,7 @@ class PluginRuntime @Inject constructor() {
         val elementCache = ConcurrentHashMap<String, Element>()
         val inFlightCalls = ConcurrentHashMap.newKeySet<Call>()
         // A blocking fetch can outlive the coroutine's timeout.
-        val fetchDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLUGIN_TIMEOUT_MS)
+        val fetchDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLUGIN_TIMEOUT_MS - RESULT_DRAIN_MS)
 
         val job = coroutineContext[kotlinx.coroutines.Job]
         val cancellationRegistration = job?.invokeOnCompletion { cause ->
@@ -303,6 +300,10 @@ class PluginRuntime @Inject constructor() {
                         }
                     }
 
+                    function("__utf8_bytes") { args ->
+                        (args[0] as String).toByteArray(Charsets.UTF_8)
+                    }
+
                     function("__native_fetch") { args ->
                         val url = args.getOrNull(0)?.toString() ?: ""
                         val method = args.getOrNull(1)?.toString() ?: "GET"
@@ -318,17 +319,7 @@ class PluginRuntime @Inject constructor() {
                             )
                         } catch (t: Throwable) {
                             Log.e(TAG, "Async fetch bridge error for $method $url: ${t.message}")
-                            gson.toJson(
-                                mapOf(
-                                    "ok" to false,
-                                    "status" to 0,
-                                    "statusText" to (t.message ?: "Fetch failed"),
-                                    "url" to url,
-                                    "body" to "",
-                                    "bodyBase64" to "",
-                                    "headers" to emptyMap<String, String>()
-                                )
-                            )
+                            fetchFailure(url, t)
                         }
                     }
 
@@ -539,6 +530,17 @@ class PluginRuntime @Inject constructor() {
         }
     }
 
+    private fun fetchFailure(url: String, cause: Throwable): List<Any?> {
+        val metadata = mapOf(
+            "ok" to false,
+            "status" to 0,
+            "statusText" to (cause.message ?: "Fetch failed"),
+            "url" to url,
+            "headers" to emptyMap<String, String>()
+        )
+        return listOf(gson.toJson(metadata), "", null)
+    }
+
     private fun performNativeFetch(
         url: String,
         method: String,
@@ -548,7 +550,7 @@ class PluginRuntime @Inject constructor() {
         followRedirects: Boolean,
         inFlightCalls: MutableSet<Call>,
         fetchDeadline: Long
-    ): String {
+    ): List<Any?> {
         Log.d(TAG, "Fetch: $method $url bodyKind=$bodyKind")
         return try {
             val requestBytes = when (bodyKind) {
@@ -638,7 +640,8 @@ class PluginRuntime @Inject constructor() {
                                 else -> stream
                             }
                             decodeStream.use {
-                                readAtMostBytes(it, MAX_FETCH_RESPONSE_BYTES)
+                                val length = if (decodeStream === stream) httpResponse.body?.contentLength() else null
+                                readAtMostBytes(it, MAX_FETCH_RESPONSE_BYTES, length ?: -1L)
                             }
                         }
                     } catch (e: Exception) {
@@ -655,29 +658,24 @@ class PluginRuntime @Inject constructor() {
                         "status" to httpResponse.code,
                         "statusText" to httpResponse.message,
                         "url" to httpResponse.request.url.toString(),
-                        "body" to responseBody,
-                        "bodyBase64" to base64Encode(decodedRead.bytes),
                         "headers" to responseHeaders,
                         "truncated" to decodedRead.truncated
                     )
 
-                    Log.d(TAG, "Fetch result: ${httpResponse.code} ${httpResponse.message} url=$url bodyLen=${responseBody.length} bodyPreview=${responseBody.take(300)}")
-                    gson.toJson(result)
+                    // Pass text outside JSON. Only retain raw bytes when UTF-8 cannot round-trip.
+                    val original = if (charset == Charsets.UTF_8 && '\uFFFD' !in responseBody) {
+                        null
+                    } else {
+                        decodedRead.bytes
+                    }
+                    listOf(gson.toJson(result), responseBody, original)
                 }
             } finally {
                 inFlightCalls.remove(call)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Fetch error: ${e.message}")
-            gson.toJson(mapOf(
-                "ok" to false,
-                "status" to 0,
-                "statusText" to (e.message ?: "Fetch failed"),
-                "url" to url,
-                "body" to "",
-                "bodyBase64" to "",
-                "headers" to emptyMap<String, String>()
-            ))
+            fetchFailure(url, e)
         }
     }
 
@@ -695,22 +693,25 @@ class PluginRuntime @Inject constructor() {
         return truncateString(decoded, MAX_FETCH_BODY_CHARS)
     }
 
-    private fun readAtMostBytes(stream: InputStream, maxBytes: Int): BoundedReadResult {
-        val out = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
-        val buffer = ByteArray(8 * 1024)
-        var remaining = maxBytes
-        var truncated = false
-
-        while (remaining > 0) {
-            val read = stream.read(buffer, 0, minOf(buffer.size, remaining))
-            if (read <= 0) break
-            out.write(buffer, 0, read)
-            remaining -= read
+    private fun readAtMostBytes(stream: InputStream, maxBytes: Int, length: Long): BoundedReadResult {
+        // Read straight into the final array when the size is known. Never trust a larger length.
+        val initial = if (length > 0) minOf(length, maxBytes.toLong()).toInt() else minOf(maxBytes, 16 * 1024)
+        var buffer = ByteArray(initial)
+        var size = 0
+        while (size < maxBytes) {
+            if (size == buffer.size) {
+                val next = stream.read()
+                if (next == -1) break
+                buffer = buffer.copyOf(minOf(maxBytes, maxOf(8192, size * 2)))
+                buffer[size++] = next.toByte()
+            } else {
+                val count = stream.read(buffer, size, buffer.size - size)
+                if (count <= 0) break
+                size += count
+            }
         }
-        if (remaining == 0) {
-            truncated = stream.read() != -1
-        }
-        return BoundedReadResult(out.toByteArray(), truncated)
+        val truncated = size == maxBytes && stream.read() != -1
+        return BoundedReadResult(if (size == buffer.size) buffer else buffer.copyOf(size), truncated)
     }
 
     private fun parseUrl(urlString: String): String {
@@ -776,13 +777,6 @@ class PluginRuntime @Inject constructor() {
                 return out;
             }
 
-            function __fetch_base64_to_bytes(value) {
-                var binary = atob(value || '');
-                var bytes = new Uint8Array(binary.length);
-                for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-                return bytes;
-            }
-
             function __normalize_fetch_body(body) {
                 if (body === undefined || body === null) return { kind: 'none', value: '' };
                 if (typeof body === 'string') return { kind: 'text', value: body };
@@ -820,8 +814,9 @@ class PluginRuntime @Inject constructor() {
                 }
 
                 var result = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
-                var parsed = JSON.parse(result);
-                var responseBytes = null;
+                var parsed = JSON.parse(result[0]);
+                var responseText = result[1];
+                var responseBytes = result[2];
 
                 if (signal && signal.aborted) {
                     var postErr = new Error('The operation was aborted.');
@@ -840,23 +835,18 @@ class PluginRuntime @Inject constructor() {
                         }
                     },
                     arrayBuffer: function() {
-                        if (responseBytes === null) {
-                            responseBytes = __fetch_base64_to_bytes(parsed.bodyBase64);
+                        if (responseBytes == null) {
+                            responseBytes = __utf8_bytes(responseText);
                         }
-                        var copy = new Uint8Array(responseBytes.length);
-                        copy.set(responseBytes);
-                        return Promise.resolve(copy.buffer);
+                        var start = responseBytes.byteOffset;
+                        return Promise.resolve(responseBytes.buffer.slice(start, start + responseBytes.byteLength));
                     },
                     text: function() {
-                        return Promise.resolve(parsed.body);
+                        return Promise.resolve(responseText);
                     },
                     json: function() {
-                        
                         try {
-                            if (parsed.body === null || parsed.body === undefined || parsed.body === '') {
-                                return Promise.resolve(null);
-                            }
-                            return Promise.resolve(JSON.parse(parsed.body));
+                            return Promise.resolve(responseText ? JSON.parse(responseText) : null);
                         } catch (e) {
                             console.error('fetch.json parse error:', e && e.message ? e.message : e);
                             return Promise.resolve(null);
