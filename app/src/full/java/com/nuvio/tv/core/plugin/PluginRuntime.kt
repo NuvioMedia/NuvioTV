@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.plugin
 
 import android.util.Log
+import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.define
 import com.dokar.quickjs.binding.function
 import com.dokar.quickjs.quickJs
@@ -12,32 +13,42 @@ import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.domain.model.toStreamAudioDelayLanguage
 import com.nuvio.tv.domain.model.toStreamAudioDelayMs
 import com.nuvio.tv.domain.model.toStreamClearKeys
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withTimeout
+import java.io.IOException
+import java.io.InputStream
+import java.net.URL
+import java.util.Base64
+import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.text.Charsets
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import org.jsoup.select.Elements
-import java.io.InputStream
-import java.net.URL
-import java.util.Base64
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPInputStream
-import java.util.zip.InflaterInputStream
-import kotlin.text.Charsets
-import javax.inject.Inject
-import javax.inject.Singleton
+import org.jsoup.select.QueryParser
 
 private const val TAG = "PluginRuntime"
 private const val PLUGIN_TIMEOUT_MS = 60_000L
@@ -67,11 +78,65 @@ class PluginRuntime @Inject constructor() {
                     isDaemon = true
                 }
             }
-        ))
+        ).apply { maxRequests = 16 })
         .build()
 
     // Pre-compiled regex for :contains() selector conversion
     private val containsRegex = Regex(""":contains\(["']([^"']+)["']\)""")
+
+    // JavaScript only reads these documents. Reuse one handle per DOM node.
+    private inner class CheerioDocument(private val root: Document) {
+        private val handles = IdentityHashMap<Element, String>()
+        private val nodes = HashMap<String, Element>()
+
+        private fun handle(element: Element): String = handles.getOrPut(element) {
+            val id = nodes.size.toString()
+            nodes[id] = element
+            id
+        }
+
+        fun select(selector: String, parents: String? = null): String {
+            if (selector.isBlank()) return "[]"
+            return try {
+                val query = if (":contains(" in selector) {
+                    selector.replace(containsRegex, ":contains($1)")
+                } else selector
+                val evaluator = QueryParser.parse(query)
+                buildString {
+                    append('[')
+                    fun collect(parent: Element) {
+                        for (element in parent.select(evaluator)) {
+                            if (length > 1) append(',')
+                            append('"').append(handle(element)).append('"')
+                        }
+                    }
+                    // Preserve parent order and duplicates for overlapping selections.
+                    if (parents == null) collect(root)
+                    else if (',' !in parents) nodes[parents]?.let(::collect)
+                    else for (id in parents.split(',')) nodes[id]?.let(::collect)
+                    append(']')
+                }
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        fun text(ids: String): String {
+            if (',' !in ids) return nodes[ids]?.text().orEmpty()
+            return ids.split(',').mapNotNull { nodes[it]?.text() }.joinToString(" ")
+        }
+
+        fun html(id: String): String =
+            if (id.isEmpty()) root.html() else nodes[id]?.html().orEmpty()
+
+        fun attr(id: String, name: String): String? = nodes[id]?.attr(name)
+
+        fun sibling(id: String, next: Boolean): String? {
+            val node = nodes[id] ?: return null
+            val sibling = if (next) node.nextElementSibling() else node.previousElementSibling()
+            return sibling?.let(::handle)
+        }
+    }
 
     @Volatile
     private var cachedCryptoJsSource: String? = null
@@ -157,12 +222,27 @@ class PluginRuntime @Inject constructor() {
                     }
                     var args = JSON.parse(__get_call_args());
                     console.log("Calling getStreams with tmdbId=" + args.tmdbId + " type=" + args.mediaType + " s=" + args.season + " e=" + args.episode);
-                    var result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode);
+                    var result;
+                    if (args.progress) {
+                        var publish = function(event) {
+                            if (!event || event.done) return;
+                            var snapshot = Array.isArray(event.allStreams);
+                            var streams = snapshot ? event.allStreams : (Array.isArray(event) ? event : event.streams);
+                            if (Array.isArray(streams) && streams.length) {
+                                __capture_partial(JSON.stringify(streams), snapshot);
+                            }
+                        };
+                        globalThis.onStreamsProgress = publish;
+                        result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode,
+                            {onProgress: publish, onBatch: publish});
+                    } else {
+                        result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode);
+                    }
                     console.log("getStreams returned: " + (result ? result.length : 0) + " streams");
                     __capture_result(JSON.stringify(result || []));
                 } catch (e) {
                     console.error("getStreams error:", e.message || e, e.stack || "");
-                    __capture_result(JSON.stringify([]));
+                    // Keep the last published snapshot if the provider fails before returning.
                 }
             })();
         """.trimIndent()
@@ -218,7 +298,9 @@ class PluginRuntime @Inject constructor() {
     }
 
     /**
-     * Execute a plugin and return streams.
+     * Execute a plugin and return its authoritative final list. [onPartial] receives
+     * cumulative snapshots from providers supporting progress options. Do not block
+     * the plugin thread in this callback.
      *
      * Note: this function intentionally does **not** wrap with
      * `withContext(Dispatchers.IO)`. The caller (`PluginManager`) supplies a
@@ -233,9 +315,10 @@ class PluginRuntime @Inject constructor() {
         season: Int?,
         episode: Int?,
         scraperId: String,
-        scraperSettings: Map<String, Any> = emptyMap()
+        scraperSettings: Map<String, Any> = emptyMap(),
+        onPartial: ((List<LocalScraperResult>) -> Unit)? = null
     ): List<LocalScraperResult> = withTimeout(PLUGIN_TIMEOUT_MS) {
-        executePluginInternal(code, tmdbId, mediaType, season, episode, scraperId, scraperSettings)
+        executePluginInternal(code, tmdbId, mediaType, season, episode, scraperId, scraperSettings, onPartial)
     }
 
     private suspend fun executePluginInternal(
@@ -245,13 +328,15 @@ class PluginRuntime @Inject constructor() {
         season: Int?,
         episode: Int?,
         scraperId: String,
-        scraperSettings: Map<String, Any>
+        scraperSettings: Map<String, Any>,
+        onPartial: ((List<LocalScraperResult>) -> Unit)?
     ): List<LocalScraperResult> {
-        val documentCache = ConcurrentHashMap<String, Document>()
-        val loadedDocIds = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val elementCache = ConcurrentHashMap<String, Element>()
+        val documents = LinkedHashMap<String, CheerioDocument>()
+        var nextDocumentId = 0
+        fun document(id: Any?) = documents[id?.toString().orEmpty()]
         val inFlightCalls = ConcurrentHashMap.newKeySet<Call>()
-        // A blocking fetch can outlive the coroutine's timeout.
+        // Limit fan-out per provider as well as globally in the OkHttp dispatcher.
+        val fetchSlots = Semaphore(4)
         val fetchDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLUGIN_TIMEOUT_MS - RESULT_DRAIN_MS)
 
         val job = coroutineContext[kotlinx.coroutines.Job]
@@ -262,8 +347,9 @@ class PluginRuntime @Inject constructor() {
             }
         }
 
-        var resultJson = "[]"
-        var qjsInstance: Any? = null
+        var resultJson: String? = null
+        var lastPartial = emptyList<LocalScraperResult>()
+        val progress = onPartial != null && ("onProgress" in code || "onBatch" in code || "onStreamsProgress" in code)
 
         // Inherit the caller's dispatcher (the low-priority
         // pluginDispatcher set up by PluginManager) instead of hard-coding
@@ -275,7 +361,6 @@ class PluginRuntime @Inject constructor() {
 
         try {
             quickJs(parentDispatcher) {
-                qjsInstance = this
                 // Define console object - must return null to avoid quickjs conversion issues
                 define("console") {
                         function("log") { args ->
@@ -304,7 +389,7 @@ class PluginRuntime @Inject constructor() {
                         (args[0] as String).toByteArray(Charsets.UTF_8)
                     }
 
-                    function("__native_fetch") { args ->
+                    asyncFunction("__native_fetch") { args ->
                         val url = args.getOrNull(0)?.toString() ?: ""
                         val method = args.getOrNull(1)?.toString() ?: "GET"
                         val headersJson = args.getOrNull(2)?.toString() ?: "{}"
@@ -313,14 +398,15 @@ class PluginRuntime @Inject constructor() {
                         val followRedirects = args.getOrNull(5)?.toString()?.let {
                             !it.equals("false", ignoreCase = true)
                         } ?: true
-                        try {
-                            performNativeFetch(
-                                url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
-                            )
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Async fetch bridge error for $method $url: ${t.message}")
-                            fetchFailure(url, t)
-                        }
+                        // The deadline includes waiting for a permit and the OkHttp queue.
+                        val remaining = TimeUnit.NANOSECONDS.toMillis(fetchDeadline - System.nanoTime())
+                        withTimeoutOrNull(remaining) {
+                            fetchSlots.withPermit {
+                                performNativeFetch(
+                                    url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
+                                )
+                            }
+                        } ?: fetchFailure(url, java.net.SocketTimeoutException("Plugin request deadline exceeded"))
                     }
 
                     // Define URL parser
@@ -329,130 +415,78 @@ class PluginRuntime @Inject constructor() {
                         parseUrl(urlString)
                     }
 
-                    // Define cheerio load function
-                    function("__cheerio_load") { args ->
-                        val html = args.getOrNull(0)?.toString() ?: ""
-                        val docId = UUID.randomUUID().toString()
-                        val doc = Jsoup.parse(html)
-                        documentCache[docId] = doc
-                        loadedDocIds.add(docId)
-                        
-                        // Limit size to 8 active documents to reduce memory footprint while safely supporting parallel scraper requests
-                        if (loadedDocIds.size > 8) {
-                            val evictedId = try { loadedDocIds.removeAt(0) } catch (_: Exception) { null }
-                            if (evictedId != null) {
-                                documentCache.remove(evictedId)
-                                // Evict associated elements
-                                elementCache.keys.filter { it.startsWith("$evictedId:") }.forEach { key ->
-                                    elementCache.remove(key)
-                                }
-                            }
-                        }
-                        docId
+                function("__cheerio_load") { args ->
+                    val document = CheerioDocument(Jsoup.parse(args.getOrNull(0)?.toString().orEmpty()))
+                    synchronized(documents) {
+                        val id = (++nextDocumentId).toString()
+                        documents[id] = document
+                        if (documents.size > 8) documents.remove(documents.keys.first())
+                        id
                     }
+                }
 
-                    // Define cheerio select function
-                    function("__cheerio_select") { args ->
-                        val docId = args.getOrNull(0)?.toString() ?: ""
-                        var selector = args.getOrNull(1)?.toString() ?: ""
-                        val doc = documentCache[docId] ?: return@function "[]"
-                        try {
-                            // Convert cheerio :contains("text") to jsoup :contains(text)
-                            selector = selector.replace(containsRegex, ":contains($1)")
-                            val elements = if (selector.isEmpty()) {
-                                Elements()
-                            } else {
-                                doc.select(selector)
-                            }
-                            val ids = elements.mapIndexed { index, el ->
-                                val elId = "$docId:$index:${el.hashCode()}"
-                                elementCache[elId] = el
-                                elId
-                            }
-                            // Use simple JSON array construction to avoid Gson issues
-                            "[" + ids.joinToString(",") { "\"${it.replace("\"", "\\\"")}\"" } + "]"
-                        } catch (e: Exception) {
-                            "[]"
-                        }
+                function("__cheerio_select") { args ->
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.select(args.getOrNull(1)?.toString().orEmpty()) ?: "[]"
                     }
+                }
 
-                // Define cheerio find function
                 function("__cheerio_find") { args ->
-                    val docId = args.getOrNull(0)?.toString() ?: ""
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    var selector = args.getOrNull(2)?.toString() ?: ""
-                    val element = elementCache[elementId] ?: return@function "[]"
-                    try {
-                        // Convert cheerio :contains("text") to jsoup :contains(text)
-                        selector = selector.replace(containsRegex, ":contains($1)")
-                        val elements = element.select(selector)
-                        val ids = elements.mapIndexed { index, el ->
-                            val elId = "$docId:find:$index:${el.hashCode()}"
-                            elementCache[elId] = el
-                            elId
-                        }
-                        // Use simple JSON array construction to avoid Gson issues
-                        "[" + ids.joinToString(",") { "\"${it.replace("\"", "\\\"")}\"" } + "]"
-                    } catch (e: Exception) {
-                        "[]"
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.select(
+                            args.getOrNull(2)?.toString().orEmpty(),
+                            args.getOrNull(1)?.toString().orEmpty()
+                        ) ?: "[]"
                     }
                 }
 
-                // Define cheerio text function
                 function("__cheerio_text") { args ->
-                    val elementIds = args.getOrNull(1)?.toString() ?: ""
-                    val ids = elementIds.split(",").filter { it.isNotEmpty() }
-                    val texts = ids.mapNotNull { id ->
-                        elementCache[id]?.text()
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.text(args.getOrNull(1)?.toString().orEmpty()).orEmpty()
                     }
-                    texts.joinToString(" ")
                 }
 
-                // Define cheerio html function
                 function("__cheerio_html") { args ->
-                    val docId = args.getOrNull(0)?.toString() ?: ""
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    if (elementId.isEmpty()) {
-                        documentCache[docId]?.html() ?: ""
-                    } else {
-                        elementCache[elementId]?.html() ?: ""
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.html(args.getOrNull(1)?.toString().orEmpty()).orEmpty()
                     }
                 }
 
-                // Define cheerio inner html function
-                function("__cheerio_inner_html") { args ->
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    elementCache[elementId]?.html() ?: ""
-                }
-
-                // Define cheerio attr function
                 function("__cheerio_attr") { args ->
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    val attrName = args.getOrNull(2)?.toString() ?: ""
-                    val value = elementCache[elementId]?.attr(attrName)
-                    if (value.isNullOrEmpty()) "__UNDEFINED__" else value
+                    synchronized(documents) {
+                        val value = document(args.getOrNull(0))?.attr(
+                            args.getOrNull(1)?.toString().orEmpty(),
+                            args.getOrNull(2)?.toString().orEmpty()
+                        )
+                        if (value.isNullOrEmpty()) "__UNDEFINED__" else value
+                    }
                 }
 
-                // Define cheerio next function
                 function("__cheerio_next") { args ->
-                    val docId = args.getOrNull(0)?.toString() ?: ""
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    val el = elementCache[elementId] ?: return@function "__NONE__"
-                    val next = el.nextElementSibling() ?: return@function "__NONE__"
-                    val nextId = "$docId:next:${next.hashCode()}"
-                    elementCache[nextId] = next
-                    nextId
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.sibling(args.getOrNull(1)?.toString().orEmpty(), true) ?: "__NONE__"
+                    }
                 }
 
-                // Define cheerio prev function
                 function("__cheerio_prev") { args ->
-                    val docId = args.getOrNull(0)?.toString() ?: ""
-                    val elementId = args.getOrNull(1)?.toString() ?: ""
-                    val el = elementCache[elementId] ?: return@function "__NONE__"
-                    val prev = el.previousElementSibling() ?: return@function "__NONE__"
-                    val prevId = "$docId:prev:${prev.hashCode()}"
-                    elementCache[prevId] = prev
-                    prevId
+                    synchronized(documents) {
+                        document(args.getOrNull(0))?.sibling(args.getOrNull(1)?.toString().orEmpty(), false) ?: "__NONE__"
+                    }
+                }
+
+                if (progress) {
+                    function("__capture_partial") { args ->
+                        val batch = parseJsonResults(args.getOrNull(0) as? String ?: "[]")
+                        if (batch.isNotEmpty() && job?.isActive != false) {
+                            val snapshot = if (args.getOrNull(1) == true) batch else lastPartial + batch
+                            val next = snapshot.distinctBy { it.url }
+                            if (next != lastPartial) {
+                                lastPartial = next
+                                onPartial(next)
+                            }
+                        }
+                        null
+                    }
                 }
 
                 // Function to capture results - must return null to avoid quickjs conversion issues
@@ -504,7 +538,8 @@ class PluginRuntime @Inject constructor() {
                             "tmdbId" to tmdbId,
                             "mediaType" to mediaType,
                             "season" to season,
-                            "episode" to episode
+                            "episode" to episode,
+                            "progress" to progress
                         )
                     )
                 }
@@ -513,20 +548,17 @@ class PluginRuntime @Inject constructor() {
                 evaluate<Any?>(callBytecode)
             }
 
-            return parseJsonResults(resultJson)
+            return resultJson?.let(::parseJsonResults) ?: lastPartial
 
         } catch (e: Exception) {
             Log.e(TAG, "Plugin execution failed: ${e.message}", e)
             throw e
         } finally {
             cancellationRegistration?.dispose()
-            // Clean up caches
-            documentCache.clear()
-            elementCache.clear()
+            synchronized(documents) { documents.clear() }
             // Cancel any network calls still in progress when plugin execution exits.
             inFlightCalls.forEach { call -> call.cancel() }
             inFlightCalls.clear()
-            // qjsInstance is cleared automatically when block finishes
         }
     }
 
@@ -541,7 +573,7 @@ class PluginRuntime @Inject constructor() {
         return listOf(gson.toJson(metadata), "", null)
     }
 
-    private fun performNativeFetch(
+    internal suspend fun performNativeFetch(
         url: String,
         method: String,
         headersJson: String,
@@ -624,59 +656,79 @@ class PluginRuntime @Inject constructor() {
             inFlightCalls.add(call)
 
             try {
-                val response = call.execute()
-
-                response.use { httpResponse ->
-                    val bodyContentType = httpResponse.body?.contentType()
-                    val contentEncoding = httpResponse.header("Content-Encoding")?.lowercase()?.trim()
-                    val decodedRead = try {
-                        val stream = httpResponse.body?.byteStream()
-                        if (stream == null) {
-                            BoundedReadResult(ByteArray(0), false)
-                        } else {
-                            val decodeStream: InputStream = when (contentEncoding) {
-                                "gzip" -> GZIPInputStream(stream)
-                                "deflate" -> InflaterInputStream(stream)
-                                else -> stream
-                            }
-                            decodeStream.use {
-                                val length = if (decodeStream === stream) httpResponse.body?.contentLength() else null
-                                readAtMostBytes(it, MAX_FETCH_RESPONSE_BYTES, length ?: -1L)
-                            }
+                suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { call.cancel() }
+                    call.enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            continuation.resumeWithException(e)
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to read/decode response body for $url: ${e.message}")
-                        BoundedReadResult(ByteArray(0), false)
-                    }
 
-                    val charset = bodyContentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-                    val responseBody = decodeBodyToSafeString(decodedRead.bytes, charset)
-                    val responseHeaders = httpResponse.headers.toPluginResponseHeaders()
-
-                    val result = mapOf(
-                        "ok" to httpResponse.isSuccessful,
-                        "status" to httpResponse.code,
-                        "statusText" to httpResponse.message,
-                        "url" to httpResponse.request.url.toString(),
-                        "headers" to responseHeaders,
-                        "truncated" to decodedRead.truncated
-                    )
-
-                    // Pass text outside JSON. Only retain raw bytes when UTF-8 cannot round-trip.
-                    val original = if (charset == Charsets.UTF_8 && '\uFFFD' !in responseBody) {
-                        null
-                    } else {
-                        decodedRead.bytes
-                    }
-                    listOf(gson.toJson(result), responseBody, original)
+                        override fun onResponse(call: Call, response: Response) {
+                            // Consume and close the stream on OkHttp's worker, outside the JS dispatcher.
+                            val result = try {
+                                response.use { readFetchResponse(it, url) }
+                            } catch (e: Exception) {
+                                continuation.resumeWithException(e)
+                                return
+                            }
+                            continuation.resume(result)
+                        }
+                    })
                 }
             } finally {
                 inFlightCalls.remove(call)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Fetch error: ${e.message}")
             fetchFailure(url, e)
         }
+    }
+
+    private fun readFetchResponse(httpResponse: Response, url: String): List<Any?> {
+        val bodyContentType = httpResponse.body?.contentType()
+        val contentEncoding = httpResponse.header("Content-Encoding")?.lowercase()?.trim()
+        val decodedRead = try {
+            val stream = httpResponse.body?.byteStream()
+            if (stream == null) {
+                BoundedReadResult(ByteArray(0), false)
+            } else {
+                val decodeStream: InputStream = when (contentEncoding) {
+                    "gzip" -> GZIPInputStream(stream)
+                    "deflate" -> InflaterInputStream(stream)
+                    else -> stream
+                }
+                decodeStream.use {
+                    val length = if (decodeStream === stream) httpResponse.body?.contentLength() else null
+                    readAtMostBytes(it, MAX_FETCH_RESPONSE_BYTES, length ?: -1L)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read/decode response body for $url: ${e.message}")
+            BoundedReadResult(ByteArray(0), false)
+        }
+
+        val charset = bodyContentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        val responseBody = decodeBodyToSafeString(decodedRead.bytes, charset)
+        val responseHeaders = httpResponse.headers.toPluginResponseHeaders()
+
+        val result = mapOf(
+            "ok" to httpResponse.isSuccessful,
+            "status" to httpResponse.code,
+            "statusText" to httpResponse.message,
+            "url" to httpResponse.request.url.toString(),
+            "headers" to responseHeaders,
+            "truncated" to decodedRead.truncated
+        )
+
+        // Pass text outside JSON. Only retain raw bytes when UTF-8 cannot round-trip.
+        val original = if (charset == Charsets.UTF_8 && '\uFFFD' !in responseBody) {
+            null
+        } else {
+            decodedRead.bytes
+        }
+        return listOf(gson.toJson(result), responseBody, original)
     }
 
     private data class BoundedReadResult(
@@ -813,7 +865,7 @@ class PluginRuntime @Inject constructor() {
                     headers['User-Agent'] = '$runtimeUserAgent';
                 }
 
-                var result = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
+                var result = await __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
                 var parsed = JSON.parse(result[0]);
                 var responseText = result[1];
                 var responseBytes = result[2];
@@ -1039,14 +1091,7 @@ class PluginRuntime @Inject constructor() {
                         }
                         // Handle $(selector, context) pattern
                         if (context && context._elementIds && context._elementIds.length > 0) {
-                            // Search within context element
-                            var allIds = [];
-                            for (var i = 0; i < context._elementIds.length; i++) {
-                                var childIdsJson = __cheerio_find(docId, context._elementIds[i], selector);
-                                var childIds = JSON.parse(childIdsJson);
-                                allIds = allIds.concat(childIds);
-                            }
-                            return createCheerioWrapperFromIds(docId, allIds);
+                            return context.find(selector);
                         }
                         // Standard $(selector) call
                         return createCheerioWrapper(docId, selector);
@@ -1054,7 +1099,7 @@ class PluginRuntime @Inject constructor() {
 
                     $.html = function(el) {
                         if (el && el._elementIds && el._elementIds.length > 0) {
-                            return __cheerio_html(docId, el._elementIds[0]);
+                            return __cheerio_html(el._docId || docId, el._elementIds[0]);
                         }
                         return __cheerio_html(docId, '');
                     };
@@ -1064,157 +1109,8 @@ class PluginRuntime @Inject constructor() {
             };
 
             function createCheerioWrapper(docId, selector) {
-                var elementIds;
-                if (typeof selector === 'string') {
-                    var idsJson = __cheerio_select(docId, selector);
-                    elementIds = JSON.parse(idsJson);
-                } else {
-                    elementIds = [];
-                }
-
-                var wrapper = {
-                    _docId: docId,
-                    _elementIds: elementIds,
-                    length: elementIds.length,
-
-                    each: function(callback) {
-                        for (var i = 0; i < elementIds.length; i++) {
-                            var elWrapper = createCheerioWrapperFromIds(docId, [elementIds[i]]);
-                            callback.call(elWrapper, i, elWrapper);
-                        }
-                        return wrapper;
-                    },
-
-                    find: function(sel) {
-                        var allIds = [];
-                        for (var i = 0; i < elementIds.length; i++) {
-                            var childIdsJson = __cheerio_find(docId, elementIds[i], sel);
-                            var childIds = JSON.parse(childIdsJson);
-                            allIds = allIds.concat(childIds);
-                        }
-                        return createCheerioWrapperFromIds(docId, allIds);
-                    },
-
-                    text: function() {
-                        if (elementIds.length === 0) return '';
-                        return __cheerio_text(docId, elementIds.join(','));
-                    },
-
-                    html: function() {
-                        if (elementIds.length === 0) return '';
-                        return __cheerio_inner_html(docId, elementIds[0]);
-                    },
-
-                    attr: function(name) {
-                        if (elementIds.length === 0) return undefined;
-                        var val = __cheerio_attr(docId, elementIds[0], name);
-                        return val === '__UNDEFINED__' ? undefined : val;
-                    },
-
-                    first: function() {
-                        return createCheerioWrapperFromIds(docId, elementIds.length > 0 ? [elementIds[0]] : []);
-                    },
-
-                    last: function() {
-                        return createCheerioWrapperFromIds(docId, elementIds.length > 0 ? [elementIds[elementIds.length - 1]] : []);
-                    },
-
-                    next: function() {
-                        var nextIds = [];
-                        for (var i = 0; i < elementIds.length; i++) {
-                            var nextId = __cheerio_next(docId, elementIds[i]);
-                            if (nextId && nextId !== '__NONE__') {
-                                nextIds.push(nextId);
-                            }
-                        }
-                        return createCheerioWrapperFromIds(docId, nextIds);
-                    },
-
-                    prev: function() {
-                        var prevIds = [];
-                        for (var i = 0; i < elementIds.length; i++) {
-                            var prevId = __cheerio_prev(docId, elementIds[i]);
-                            if (prevId && prevId !== '__NONE__') {
-                                prevIds.push(prevId);
-                            }
-                        }
-                        return createCheerioWrapperFromIds(docId, prevIds);
-                    },
-
-                    eq: function(index) {
-                        if (index >= 0 && index < elementIds.length) {
-                            return createCheerioWrapperFromIds(docId, [elementIds[index]]);
-                        }
-                        return createCheerioWrapperFromIds(docId, []);
-                    },
-
-                    get: function(index) {
-                        if (typeof index === 'number') {
-                            if (index >= 0 && index < elementIds.length) {
-                                return createCheerioWrapperFromIds(docId, [elementIds[index]]);
-                            }
-                            return undefined;
-                        }
-                        return elementIds.map(function(id) {
-                            return createCheerioWrapperFromIds(docId, [id]);
-                        });
-                    },
-
-                    map: function(callback) {
-                        var results = [];
-                        for (var i = 0; i < elementIds.length; i++) {
-                            var elWrapper = createCheerioWrapperFromIds(docId, [elementIds[i]]);
-                            var result = callback.call(elWrapper, i, elWrapper);
-                            if (result !== undefined && result !== null) {
-                                results.push(result);
-                            }
-                        }
-                        // Return object with get() for cheerio compatibility
-                        return {
-                            length: results.length,
-                            get: function(index) {
-                                if (typeof index === 'number') {
-                                    return results[index];
-                                }
-                                return results;
-                            },
-                            toArray: function() {
-                                return results;
-                            }
-                        };
-                    },
-
-                    filter: function(selectorOrCallback) {
-                        if (typeof selectorOrCallback === 'function') {
-                            var filteredIds = [];
-                            for (var i = 0; i < elementIds.length; i++) {
-                                var elWrapper = createCheerioWrapperFromIds(docId, [elementIds[i]]);
-                                var result = selectorOrCallback.call(elWrapper, i, elWrapper);
-                                if (result) {
-                                    filteredIds.push(elementIds[i]);
-                                }
-                            }
-                            return createCheerioWrapperFromIds(docId, filteredIds);
-                        }
-                        return wrapper;
-                    },
-
-                    children: function(sel) {
-                        return this.find(sel || '*');
-                    },
-
-                    parent: function() {
-                        return createCheerioWrapperFromIds(docId, []);
-                    },
-
-                    toArray: function() {
-                        return elementIds.map(function(id) {
-                            return createCheerioWrapperFromIds(docId, [id]);
-                        });
-                    }
-                };
-
-                return wrapper;
+                var ids = typeof selector === 'string' ? JSON.parse(__cheerio_select(docId, selector)) : [];
+                return createCheerioWrapperFromIds(docId, ids);
             }
 
             function createCheerioWrapperFromIds(docId, ids) {
@@ -1232,13 +1128,8 @@ class PluginRuntime @Inject constructor() {
                     },
 
                     find: function(sel) {
-                        var allIds = [];
-                        for (var i = 0; i < ids.length; i++) {
-                            var childIdsJson = __cheerio_find(docId, ids[i], sel);
-                            var childIds = JSON.parse(childIdsJson);
-                            allIds = allIds.concat(childIds);
-                        }
-                        return createCheerioWrapperFromIds(docId, allIds);
+                        var found = ids.length ? JSON.parse(__cheerio_find(docId, ids.join(','), sel)) : [];
+                        return createCheerioWrapperFromIds(docId, found);
                     },
 
                     text: function() {
@@ -1248,7 +1139,7 @@ class PluginRuntime @Inject constructor() {
 
                     html: function() {
                         if (ids.length === 0) return '';
-                        return __cheerio_inner_html(docId, ids[0]);
+                        return __cheerio_html(docId, ids[0]);
                     },
 
                     attr: function(name) {

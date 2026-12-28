@@ -323,6 +323,35 @@ class StreamRepositoryPluginIsolationTest {
     }
 
     @Test
+    fun `cumulative plugin updates replace stale entries and an empty final clears only its provider`() = runTest {
+        val first = compatibleScraper()
+        val second = first.copy(id = "other", name = "Other")
+        val harness = newHarness(listOf(first, second), addons = emptyList())
+        every { harness.pluginManager.groupStreamsByRepository } returns flowOf(true)
+        every { harness.pluginManager.repositories } returns flowOf(
+            listOf(PluginRepository(id = "repo", name = "Repository", url = "https://repo.example"))
+        )
+        coEvery { harness.tmdbService.ensureTmdbId("tt1341338", "movie") } returns "123"
+        val early = LocalScraperResult(title = "Early", url = "https://stream.example/one")
+        val revised = early.copy(title = "Revised")
+        val removed = LocalScraperResult(title = "Removed", url = "https://stream.example/two")
+        every {
+            harness.pluginManager.executeScrapersStreaming("123", "movie", null, null, null, false)
+        } returns flowOf(
+            first to listOf(early),
+            second to listOf(removed),
+            first to listOf(revised),
+            second to emptyList()
+        )
+
+        val results = harness.repository.getStreamsFromAllAddons("movie", "tt1341338", null, null).toList()
+        val group = (results.last() as NetworkResult.Success).data.single()
+        assertEquals("Repository", group.addonName)
+        assertEquals(listOf("Revised"), group.streams.map { it.title })
+        assertEquals(listOf(first.name), group.streams.map { it.pluginSourceName })
+    }
+
+    @Test
     fun `repository grouping preserves each plugin provider name`() = runTest {
         assertPluginProviderNames(groupByRepository = true)
     }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -152,5 +153,60 @@ class PluginRuntimeIntegrationTest {
         """.trimIndent()
         val utf8 = json.toByteArray().joinToString(",") { (it.toInt() and 255).toString() }
         assertEquals("ç🌐/$json/0,127,128,255/$utf8", execute(code))
+    }
+
+    @Test
+    fun parallelFetchStartsBothRequestsBeforeEitherFinishes() = runBlocking {
+        val started = CountDownLatch(2)
+        useClient(OkHttpClient.Builder().addInterceptor { chain ->
+            started.countDown()
+            val concurrent = started.await(3, TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(concurrent.toString().toResponseBody()).build()
+        }.build())
+        val code = """
+            exports.getStreams = async function() {
+                const texts = await Promise.all(['one', 'two'].map(async path =>
+                    (await fetch('https://example.invalid/' + path)).text()));
+                return [{title: texts.join('/'), url:'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("true/true", execute(code))
+    }
+
+    @Test
+    fun partialBatchesAreCumulativeAndFinalListWins() = runBlocking {
+        val code = """
+            exports.getStreams = async function(id, type, s, e, options) {
+                const a = {title:'A', url:'https://example.invalid/a'};
+                const b = {title:'B', url:'https://example.invalid/b'};
+                options.onProgress({streams:[a],done:false});
+                await Promise.resolve();
+                options.onBatch({streams:[a,b]});
+                options.onBatch({streams:[b],allStreams:[a,b]});
+                options.onProgress({streams:[],allStreams:[b],done:true});
+                return [b];
+            };
+        """.trimIndent()
+        val partials = mutableListOf<List<String>>()
+        val result = runtime.executePlugin(code, "42", "movie", null, null, "demo") { list ->
+            partials.add(list.map { it.title })
+        }
+        assertEquals(listOf(listOf("A"), listOf("A", "B")), partials)
+        assertEquals("B", result.single().title)
+    }
+
+    @Test
+    fun partialsSurviveProviderFailureButNotAnExplicitEmptyFinal() = runBlocking {
+        suspend fun runWithEnding(ending: String) = runtime.executePlugin(
+            """
+                exports.getStreams = async function(id, type, s, e, options) {
+                    options.onProgress({streams:[{title:'A', url:'https://example.invalid/a'}]});
+                    $ending
+                };
+            """.trimIndent(), "42", "movie", null, null, "demo", onPartial = {}
+        )
+        assertEquals("A", runWithEnding("throw Error('failed');").single().title)
+        assertTrue(runWithEnding("return [];").isEmpty())
     }
 }

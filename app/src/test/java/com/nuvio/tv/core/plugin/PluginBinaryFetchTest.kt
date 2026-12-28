@@ -3,7 +3,12 @@ package com.nuvio.tv.core.plugin
 import com.google.gson.JsonParser
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.Call
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -102,33 +107,35 @@ class PluginBinaryFetchTest {
         }
     }
 
+    @Test
+    fun cancellingSuspendedFetchCancelsTheCallAndReleasesTracking() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val url = server.url("/slow").toString()
+            val calls = java.util.concurrent.ConcurrentHashMap.newKeySet<Call>()
+            val waiter = launch(Dispatchers.IO) {
+                PluginRuntime().performNativeFetch(
+                    url, "GET", "{}", "none", "", true, calls,
+                    System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+                )
+            }
+            org.junit.Assert.assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            val call = calls.single()
+            waiter.cancelAndJoin()
+            org.junit.Assert.assertTrue(call.isCanceled())
+            org.junit.Assert.assertTrue(calls.isEmpty())
+        }
+    }
+
     private fun fetch(
         url: String,
         bodyKind: String,
         body: String,
         deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-    ) =
-        PluginRuntime::class.java.getDeclaredMethod(
-            "performNativeFetch",
-            String::class.java,
-            String::class.java,
-            String::class.java,
-            String::class.java,
-            String::class.java,
-            Boolean::class.javaPrimitiveType,
-            MutableSet::class.java,
-            Long::class.javaPrimitiveType
-        ).apply { isAccessible = true }
-            .invoke(
-                PluginRuntime(),
-                url,
-                "POST",
-                """{"Content-Type":"application/octet-stream"}""",
-                bodyKind,
-                body,
-                true,
-                mutableSetOf<Call>(),
-                deadline
-            )
-            .let { it as List<*> }
+    ) = runBlocking {
+        PluginRuntime().performNativeFetch(
+            url, "POST", """{"Content-Type":"application/octet-stream"}""",
+            bodyKind, body, true, mutableSetOf(), deadline
+        )
+    }
 }
