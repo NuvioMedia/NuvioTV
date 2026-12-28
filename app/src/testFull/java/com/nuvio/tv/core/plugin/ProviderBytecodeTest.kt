@@ -15,6 +15,17 @@ class ProviderBytecodeTest {
     }
 
     @Test
+    fun boundedCompressionNeverExposesAPartialStream() {
+        val script = ByteArray(512 * 1024) { (it % 197).toByte() }
+        val tooSmall = ProviderBytecode(script, maxStoredSize = 512)
+        assertEquals(script.size, tooSmall.storedSize)
+        assertArrayEquals(script, tooSmall.read())
+        val fits = ProviderBytecode(script, maxStoredSize = 16 * 1024)
+        assertTrue(fits.storedSize <= 16 * 1024)
+        assertArrayEquals(script, fits.read())
+    }
+
+    @Test
     fun tinyAndIncompressibleScriptsStayRaw() {
         for (size in listOf(0, 130, 100000)) {
             val script = kotlin.random.Random(10).nextBytes(size)

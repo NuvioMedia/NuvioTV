@@ -3,6 +3,7 @@ package com.nuvio.tv.core.plugin
 import com.google.gson.JsonParser
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.zip.DeflaterOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -65,6 +66,46 @@ class PluginBinaryFetchTest {
             assertEquals(setOf("ok", "status", "statusText", "url", "headers", "truncated"), meta.keySet())
             assertEquals(false, meta.get("truncated").asBoolean)
             assertEquals(html, response[1])
+            assertNull(response[2])
+        }
+    }
+
+    @Test
+    fun htmlKeepsUtf8ContentAcrossTheUsualResponseBoundary() {
+        val html = "a".repeat(1024 * 1024 - 1) + "🌐</body></html>"
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html; charset=UTF-8").setBody(html))
+            val response = fetch(server.url("/page").toString(), "none", "")
+            assertEquals(false, JsonParser.parseString(response[0] as String).asJsonObject["truncated"].asBoolean)
+            assertEquals(html, response[1])
+            assertNull(response[2])
+        }
+    }
+
+    @Test
+    fun chunkedHtmlStillHasAHardLimitAndPreservesIncompleteUtf8Bytes() {
+        val text = "a".repeat(1536 * 1024 - 1)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html")
+                .setChunkedBody(text + "🌐", 8192))
+            val response = fetch(server.url("/page").toString(), "none", "")
+            assertEquals(true, JsonParser.parseString(response[0] as String).asJsonObject["truncated"].asBoolean)
+            assertEquals(text + '\uFFFD', response[1])
+            assertArrayEquals(text.toByteArray() + 0xf0.toByte(), response[2] as ByteArray)
+        }
+    }
+
+    @Test
+    fun compressedHtmlLimitAppliesAfterDecompression() {
+        val text = "a".repeat(1536 * 1024)
+        val compressed = Buffer()
+        DeflaterOutputStream(compressed.outputStream()).use { it.write((text + "extra").toByteArray()) }
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html")
+                .setHeader("Content-Encoding", "deflate").setBody(compressed))
+            val response = fetch(server.url("/page").toString(), "none", "")
+            assertEquals(true, JsonParser.parseString(response[0] as String).asJsonObject["truncated"].asBoolean)
+            assertEquals(text, response[1])
             assertNull(response[2])
         }
     }

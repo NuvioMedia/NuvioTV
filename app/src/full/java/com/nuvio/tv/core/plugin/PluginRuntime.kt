@@ -48,6 +48,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSource
 import okio.buffer
 import okio.source
 import org.jsoup.Jsoup
@@ -60,48 +61,43 @@ private const val PLUGIN_TIMEOUT_MS = 60_000L
 // Allow pending JS jobs to return partial results before the coroutine is cancelled.
 private const val RESULT_DRAIN_MS = 1_000L
 private const val MAX_FETCH_RESPONSE_BYTES = 1024 * 1024
-private const val MAX_FETCH_BODY_CHARS = 1024 * 1024
+private const val MAX_HTML_RESPONSE_BYTES = 1536 * 1024
 private const val MAX_PLUGIN_REQUESTS = 16
 
 @Singleton
 class PluginRuntime @Inject constructor() {
 
-    // Register synchronously: abort() or clearTimeout() can run before the
-    // corresponding async JNI binding has even been dispatched.
+    // Only abortable requests and timers need a registration before async JNI dispatch.
     private class PluginTasks {
-        private val pending = HashMap<Int, Job?>()
+        private var pending: HashMap<Int, Job?>? = HashMap()
         private var nextId = 0
-        private var closed = false
 
         @Synchronized
         fun open(): Int {
-            if (closed) return 0
+            val tasks = pending ?: return 0
             val id = ++nextId
-            pending[id] = null
+            tasks[id] = null
             return id
         }
 
         @Synchronized
         fun start(id: Int, job: Job) {
-            if (!pending.containsKey(id)) throw CancellationException("Plugin task cancelled")
-            pending[id] = job
+            val tasks = pending
+            if (tasks == null || !tasks.containsKey(id)) throw CancellationException("Plugin task cancelled")
+            tasks[id] = job
             job.ensureActive()
         }
 
         fun cancel(id: Int) {
-            synchronized(this) { pending.remove(id) }?.cancel()
+            synchronized(this) { pending?.remove(id) }?.cancel()
         }
 
         fun close() {
-            val active = synchronized(this) {
-                closed = true
-                if (pending.isEmpty()) return
-                pending.values.filterNotNull().also { pending.clear() }
-            }
-            active.forEach { it.cancel() }
+            val active = synchronized(this) { pending.also { pending = null } } ?: return
+            active.values.forEach { it?.cancel() }
         }
 
-        suspend fun waitForTimer(id: Int, millis: Long): Boolean = runTask(id) {
+        suspend fun waitForTimer(id: Int, millis: Long, repeat: Boolean): Boolean = runTask(id, repeat) {
             coroutineScope {
                 start(id, coroutineContext.job)
                 delay(millis.coerceAtLeast(1))
@@ -109,16 +105,19 @@ class PluginRuntime @Inject constructor() {
             }
         } ?: false
 
-        suspend inline fun <T> runTask(id: Int, block: () -> T): T? {
-            if (synchronized(this) { !pending.containsKey(id) }) return null
+        suspend inline fun <T> runTask(id: Int, repeat: Boolean = false, block: () -> T): T? {
+            if (synchronized(this) { pending?.containsKey(id) != true }) return null
             try {
                 return block()
             } catch (e: CancellationException) {
                 coroutineContext.ensureActive()
-                if (synchronized(this) { pending.containsKey(id) }) throw e
+                if (synchronized(this) { pending?.containsKey(id) == true }) throw e
                 return null
             } finally {
-                synchronized(this) { pending.remove(id) }
+                synchronized(this) {
+                    // A cleared interval must not be re-registered between ticks.
+                    if (repeat) pending?.replace(id, null) else pending?.remove(id)
+                }
             }
         }
     }
@@ -130,9 +129,8 @@ class PluginRuntime @Inject constructor() {
     private val httpClient = OkHttpClient.Builder()
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .eventListenerFactory { connectBudget.listener() }
-        // Share recently used origins across the next provider batch. A short
-        // idle lifetime bounds socket retention when browsing stops.
-        .connectionPool(okhttp3.ConnectionPool(10, 65, TimeUnit.SECONDS))
+        // Share idle connections across batches, including manual redirects.
+        .connectionPool(okhttp3.ConnectionPool(12, 65, TimeUnit.SECONDS))
         .addInterceptor { chain ->
             val callTimeout = chain.call().timeout()
             val remaining = if (callTimeout.hasDeadline()) callTimeout.deadlineNanoTime() - System.nanoTime() else Long.MAX_VALUE
@@ -144,7 +142,12 @@ class PluginRuntime @Inject constructor() {
         .followSslRedirects(true)
         .proxy(java.net.Proxy.NO_PROXY)
         .dispatcher(okhttp3.Dispatcher(
-            java.util.concurrent.Executors.newCachedThreadPool { runnable ->
+            // Retire idle workers after a burst while keeping sockets reusable.
+            // The dispatcher still controls the number of active requests.
+            java.util.concurrent.ThreadPoolExecutor(
+                0, Int.MAX_VALUE, 20L, TimeUnit.SECONDS,
+                java.util.concurrent.SynchronousQueue<Runnable>()
+            ) { runnable ->
                 Thread({
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                     runnable.run()
@@ -276,9 +279,14 @@ class PluginRuntime @Inject constructor() {
             java.security.MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
     }
 
-    private val providerBytecode = object : android.util.LruCache<Long, CompiledProvider>(4 * 1024 * 1024) {
-        override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.storedSize
-    }
+    private fun bytecodeCache(capacity: Int) =
+        object : android.util.LruCache<Long, CompiledProvider>(capacity) {
+            override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.storedSize
+        }
+
+    // Keep large bundles from evicting the small scripts on every scan.
+    private val providerBytecode = bytecodeCache(4 * 1024 * 1024)
+    private val largeProviderBytecode = bytecodeCache(3584 * 1024)
 
     private fun wrapProvider(code: String): String =
         "var module = { exports: {} };\nvar exports = module.exports;\n(function() {\n" + code + "\n})();"
@@ -339,9 +347,9 @@ class PluginRuntime @Inject constructor() {
                         __capture_result(JSON.stringify([]));
                         return;
                     }
-                    var args = JSON.parse(__get_call_args());
+                    var args = __get_call_args();
                     var result;
-                    if (args.progress) {
+                    if (args[4]) {
                         var publish = function(event) {
                             if (!event || event.done) return;
                             var snapshot = Array.isArray(event.allStreams);
@@ -351,10 +359,10 @@ class PluginRuntime @Inject constructor() {
                             }
                         };
                         globalThis.onStreamsProgress = publish;
-                        result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode,
+                        result = await getStreams(args[0], args[1], args[2] ?? undefined, args[3] ?? undefined,
                             {onProgress: publish, onBatch: publish});
                     } else {
-                        result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode);
+                        result = await getStreams(args[0], args[1], args[2] ?? undefined, args[3] ?? undefined);
                     }
                     __capture_result(JSON.stringify(result || []));
                 } catch (e) {
@@ -469,7 +477,8 @@ class PluginRuntime @Inject constructor() {
         var resultJson: String? = null
         var lastPartial = emptyList<LocalScraperResult>()
         val cacheKey = providerKey(code)
-        val cached = providerBytecode[cacheKey]?.takeIf { it.matches(code) }
+        val cache = if (code.length > 128 * 1024) largeProviderBytecode else providerBytecode
+        val cached = cache[cacheKey]?.takeIf { it.matches(code) }
         val supportsProgress = cached?.progress ?: ("onProgress" in code || "onBatch" in code || "onStreamsProgress" in code)
         val needsCrypto = cached?.crypto ?: ("CryptoJS" in code || "crypto-js" in code)
         val progress = onPartial != null && supportsProgress
@@ -519,7 +528,7 @@ class PluginRuntime @Inject constructor() {
                         null
                     }
                     asyncFunction("__timer_wait") { args ->
-                        tasks.waitForTimer((args[0] as Number).toInt(), (args[1] as Number).toLong())
+                        tasks.waitForTimer((args[0] as Number).toInt(), (args[1] as Number).toLong(), args[2] == true)
                     }
 
                     asyncFunction("__native_fetch") { args ->
@@ -531,7 +540,8 @@ class PluginRuntime @Inject constructor() {
                         val followRedirects = args.getOrNull(5)?.toString()?.let {
                             !it.equals("false", ignoreCase = true)
                         } ?: true
-                        val id = (args[6] as Number).toInt()
+                        val registered = (args[6] as Number).toInt()
+                        val id = if (registered == 0) tasks.open() else registered
                         tasks.runTask(id) {
                             // The deadline includes waiting for a permit and the OkHttp queue.
                             val remaining = TimeUnit.NANOSECONDS.toMillis(fetchDeadline - System.nanoTime())
@@ -634,10 +644,8 @@ class PluginRuntime @Inject constructor() {
                 }
 
                 // Inject JavaScript polyfills
-                val settingsJson = gson.toJson(scraperSettings)
-                function("__get_scraper_id") { scraperId }
-                function("__get_scraper_settings") { settingsJson }
-                function("__get_tmdb_api_key") { BuildConfig.TMDB_API_KEY }
+                val settingsJson = if (scraperSettings.isEmpty()) "{}" else gson.toJson(scraperSettings)
+                function("__provider_env") { listOf(scraperId, settingsJson, BuildConfig.TMDB_API_KEY) }
 
                 function("__crypto_source") { loadCryptoJsSourceOrNull() }
 
@@ -656,35 +664,21 @@ class PluginRuntime @Inject constructor() {
                     evaluate<Any?>(cachedBytes)
                 } else {
                     val wrappedCode = wrapProvider(code)
-                    // Avoid serializing large scripts that would displace many smaller providers.
-                    val bytecode = if (code.length > 128 * 1024) null else try {
-                        compile(wrappedCode, "main.js", false)
-                    } catch (_: com.dokar.quickjs.QuickJsException) {
-                        null
-                    }
-                    if (bytecode == null) {
+                    if (code.length > 1280 * 1024) {
                         evaluate<Any?>(wrappedCode)
                     } else {
-                        evaluate<Any?>(bytecode)
-                        if (bytecode.size <= 1024 * 1024) {
-                            val stored = ProviderBytecode(bytecode)
-                            providerBytecode.put(cacheKey, CompiledProvider(code, stored, supportsProgress, needsCrypto))
+                        val bytecode = evaluateAndCompile(wrappedCode, "main.js")
+                        if (bytecode != null && bytecode.size <= 5 * 1024 * 1024) {
+                            val maxEntrySize = cache.maxSize() / 2
+                            val stored = ProviderBytecode(bytecode, maxEntrySize)
+                            if (stored.storedSize <= maxEntrySize) {
+                                cache.put(cacheKey, CompiledProvider(code, stored, supportsProgress, needsCrypto))
+                            }
                         }
                     }
                 }
 
-                // Call getStreams and capture result
-                function("__get_call_args") {
-                    gson.toJson(
-                        mapOf(
-                            "tmdbId" to tmdbId,
-                            "mediaType" to mediaType,
-                            "season" to season,
-                            "episode" to episode,
-                            "progress" to progress
-                        )
-                    )
-                }
+                function("__get_call_args") { listOf(tmdbId, mediaType, season, episode, progress) }
 
                 val callBytecode = getCompiledCallBytecode(this)
                 evaluate<Any?>(callBytecode)
@@ -825,6 +819,9 @@ class PluginRuntime @Inject constructor() {
 
     private fun readFetchResponse(httpResponse: Response, url: String): List<Any?> {
         val bodyContentType = httpResponse.body?.contentType()
+        val limit = if (httpResponse.isSuccessful && bodyContentType?.type == "text" && bodyContentType.subtype == "html") {
+            MAX_HTML_RESPONSE_BYTES
+        } else MAX_FETCH_RESPONSE_BYTES
         val contentEncoding = httpResponse.header("Content-Encoding")?.lowercase()?.trim()
         val decodedRead = try {
             val body = httpResponse.body
@@ -832,17 +829,13 @@ class PluginRuntime @Inject constructor() {
                 BoundedReadResult(ByteArray(0), false)
             } else {
                 val source = when (contentEncoding) {
-                    "gzip" -> GZIPInputStream(body.byteStream()).source().buffer()
+                    "gzip" -> GZIPInputStream(body.byteStream(), 8192).source().buffer()
                     "deflate" -> InflaterInputStream(body.byteStream()).source().buffer()
                     else -> body.source()
                 }
-                // Okio already buffers the response in segments. Probe one byte
-                // beyond the limit and allocate a single exact array, even for gzip.
-                source.use {
-                    val limit = MAX_FETCH_RESPONSE_BYTES.toLong()
-                    val truncated = it.request(limit + 1)
-                    BoundedReadResult(it.readByteArray(minOf(it.buffer.size, limit)), truncated)
-                }
+                // A compressed Content-Length cannot size the decoded payload.
+                val length = if (contentEncoding == null) body.contentLength() else -1L
+                source.use { it.readBoundedBody(length, limit) }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read/decode response body for $url: ${e.message}")
@@ -850,7 +843,7 @@ class PluginRuntime @Inject constructor() {
         }
 
         val charset = bodyContentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-        val responseBody = decodeBodyToSafeString(decodedRead.bytes, charset)
+        val responseBody = decodeBodyToSafeString(decodedRead.bytes, charset, limit)
         val responseHeaders = httpResponse.headers.toPluginResponseHeaders()
 
         // Emit metadata directly. Avoid a second map and reflective adapters
@@ -883,13 +876,30 @@ class PluginRuntime @Inject constructor() {
         val truncated: Boolean
     )
 
-    private fun decodeBodyToSafeString(bytes: ByteArray, charset: java.nio.charset.Charset): String {
+    private fun BufferedSource.readBoundedBody(length: Long, limit: Int): BoundedReadResult {
+        // Stream large fixed-length responses into their final array instead of
+        // retaining a second full copy in Okio segments until the read finishes.
+        if (length >= 64 * 1024) {
+            val bytes = ByteArray(minOf(length, limit.toLong()).toInt())
+            var offset = 0
+            while (offset < bytes.size) {
+                val count = read(bytes, offset, bytes.size - offset)
+                if (count < 0) return BoundedReadResult(bytes.copyOf(offset), false)
+                offset += count
+            }
+            return BoundedReadResult(bytes, length > limit && request(1))
+        }
+        val truncated = request(limit + 1L)
+        return BoundedReadResult(readByteArray(minOf(buffer.size, limit.toLong())), truncated)
+    }
+
+    private fun decodeBodyToSafeString(bytes: ByteArray, charset: java.nio.charset.Charset, limit: Int): String {
         val decoded = try {
             String(bytes, charset)
         } catch (e: Exception) {
             String(bytes, Charsets.UTF_8)
         }
-        return truncateString(decoded, MAX_FETCH_BODY_CHARS)
+        return truncateString(decoded, limit)
     }
 
     private fun parseUrl(urlString: String): String {
@@ -930,11 +940,11 @@ class PluginRuntime @Inject constructor() {
                 error: function(...args) { return __pluginConsole.error(...args); }
             };
             // Global constants (using globalThis to avoid redeclaration errors)
-            globalThis.SCRAPER_ID = __get_scraper_id();
-            globalThis.SCRAPER_SETTINGS = JSON.parse(__get_scraper_settings());
-            if (typeof TMDB_API_KEY === 'undefined') {
-                globalThis.TMDB_API_KEY = __get_tmdb_api_key();
-            }
+            (function(env) {
+                globalThis.SCRAPER_ID = env[0];
+                globalThis.SCRAPER_SETTINGS = JSON.parse(env[1]);
+                if (typeof TMDB_API_KEY === 'undefined') globalThis.TMDB_API_KEY = env[2];
+            })(__provider_env());
             if (typeof globalThis.global === 'undefined') {
                 globalThis.global = globalThis;
             }
@@ -980,6 +990,8 @@ class PluginRuntime @Inject constructor() {
                 return { kind: 'text', value: String(body) };
             }
 
+            // A single retry budget is shared by all requests in this provider invocation.
+            var __retryGetUntil = Date.now() + 48000;
             var fetch = async function(url, options) {
                 options = options || {};
                 var method = (options.method || 'GET').toUpperCase();
@@ -991,8 +1003,8 @@ class PluginRuntime @Inject constructor() {
                 if (signal && signal.aborted) throw signal.reason === undefined ? __abortError() : signal.reason;
                 if (headers && !headers['User-Agent']) headers['User-Agent'] = '$runtimeUserAgent';
                 var encodedHeaders = headers ? JSON.stringify(headers) : '{}';
-                var id = __open_task();
-                if (!id) throw __abortError();
+                var id = signal ? __open_task() : 0;
+                if (signal && !id) throw __abortError();
                 var cancel = signal ? function() { __cancel_task(id); } : null;
                 var result;
                 try {
@@ -1004,6 +1016,30 @@ class PluginRuntime @Inject constructor() {
                 if (signal && signal.aborted) throw signal.reason === undefined ? __abortError() : signal.reason;
                 if (result == null) throw __abortError();
                 var parsed = JSON.parse(result[0]);
+                if (parsed.status === 429 && method === 'GET' && !signal && body.kind === 'none' &&
+                    followRedirects && Date.now() < __retryGetUntil) {
+                    var retryAfter = parsed.headers['retry-after'];
+                    // Unknown formats and long server delays must not trigger an early retry.
+                    var waitMs = retryAfter == null ? 5000 :
+                        (/^[0-9]+$/.test(retryAfter) ? Number(retryAfter) * 1000 :
+                            Date.parse(retryAfter) - Date.now());
+                    waitMs = Math.max(1000, waitMs);
+                    // Leave time for the HTTP exchange and the final result before the plugin deadline.
+                    if (Date.now() + waitMs <= __retryGetUntil) {
+                        __retryGetUntil = 0;
+                        var handle = __open_task();
+                        if (handle && await __timer_wait(handle, waitMs, false)) {
+                            var next = await __native_fetch(url, method, encodedHeaders, body.kind, body.value, true, 0);
+                            if (next) {
+                                var nextMeta = JSON.parse(next[0]);
+                                if (nextMeta.ok) {
+                                    result = next;
+                                    parsed = nextMeta;
+                                }
+                            }
+                        }
+                    }
+                }
                 var responseText = result[1];
                 var responseBytes = result[2];
 
@@ -1040,41 +1076,34 @@ class PluginRuntime @Inject constructor() {
 
             // Only the JS event loop touches callback objects. Kotlin owns the cancellable waits.
             (function(root) {
-                var timers = new Map();
+                var timers;
                 function schedule(fn, ms, args, repeat) {
                     if (typeof fn !== 'function') throw new TypeError('Expected timer callback');
                     var delay = Math.max(1, Math.min(2147483647, Math.trunc(Number(ms)) || 0));
                     var handle = __open_task();
                     if (!handle) return 0;
-                    var tick = function(id) {
-                        timers.set(handle, id);
-                        __timer_wait(id, delay).then(function(fire) {
-                            if (!fire || timers.get(handle) !== id) {
-                                timers.delete(handle);
-                                return;
-                            }
-                            if (!repeat) timers.delete(handle);
-                            try { fn.apply(root, args); }
-                            catch (error) { console.error('Timer callback failed', error); }
-                            if (repeat && timers.has(handle)) {
-                                var next = __open_task();
-                                if (next) tick(next);
-                                else timers.delete(handle);
-                            }
-                        });
-                    };
-                    tick(handle);
+                    if (!timers) timers = new Set();
+                    timers.add(handle);
+                    function tick(fire) {
+                        if (!fire || !timers.has(handle)) {
+                            timers.delete(handle);
+                            return;
+                        }
+                        if (!repeat) timers.delete(handle);
+                        try { fn.apply(root, args); }
+                        catch (error) { console.error('Timer callback failed', error); }
+                        if (repeat && timers.has(handle)) {
+                            __timer_wait(handle, delay, true).then(tick);
+                        }
+                    }
+                    __timer_wait(handle, delay, repeat).then(tick);
                     return handle;
                 }
                 root.setTimeout = function(fn, ms, ...args) { return schedule(fn, ms, args, false); };
                 root.setInterval = function(fn, ms, ...args) { return schedule(fn, ms, args, true); };
                 root.clearTimeout = root.clearInterval = function(handle) {
                     handle = Number(handle);
-                    var id = timers.get(handle);
-                    if (id !== undefined) {
-                        timers.delete(handle);
-                        __cancel_task(id);
-                    }
+                    if (timers && timers.delete(handle)) __cancel_task(handle);
                 };
             })(globalThis);
 
@@ -1087,13 +1116,15 @@ class PluginRuntime @Inject constructor() {
                 this.aborted = false;
                 this.reason = undefined;
                 this.onabort = null;
-                this._listeners = new Set();
+                this._listeners = null;
             }
             AbortSignal.prototype.addEventListener = function(type, fn) {
-                if (type === 'abort' && typeof fn === 'function') this._listeners.add(fn);
+                if (type !== 'abort' || typeof fn !== 'function') return;
+                if (!this._listeners) this._listeners = new Set();
+                this._listeners.add(fn);
             };
             AbortSignal.prototype.removeEventListener = function(type, fn) {
-                if (type === 'abort') this._listeners.delete(fn);
+                if (type === 'abort' && this._listeners) this._listeners.delete(fn);
             };
             AbortSignal.prototype.dispatchEvent = function(event) {
                 if (!event || event.type !== 'abort') return true;
@@ -1102,6 +1133,7 @@ class PluginRuntime @Inject constructor() {
                     try { fn.call(signal, event); } catch (e) { console.error('Abort listener failed', e); }
                 }
                 if (typeof signal.onabort === 'function') notify(signal.onabort);
+                if (!signal._listeners) return true;
                 Array.from(signal._listeners).forEach(function(fn) {
                     if (signal._listeners.has(fn)) notify(fn);
                 });
@@ -1120,7 +1152,7 @@ class PluginRuntime @Inject constructor() {
                 signal.reason = reason === undefined ? __abortError() : reason;
                 var event = {type: 'abort', target: signal, currentTarget: signal};
                 signal.dispatchEvent(event);
-                signal._listeners.clear();
+                if (signal._listeners) signal._listeners.clear();
             };
             AbortSignal.abort = function(reason) {
                 var controller = new AbortController();
@@ -1815,4 +1847,17 @@ internal class PluginFetchLimiter(private val pressure: Pressure = Pressure()) {
             }
         }
     }
+}
+
+// Older bundled QuickJS AARs lack the fused JNI method. Never retry after execution starts.
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+private suspend fun com.dokar.quickjs.QuickJs.evaluateAndCompile(code: String, filename: String): ByteArray? {
+    val bytes = try {
+        compile(code, filename, false)
+    } catch (_: com.dokar.quickjs.QuickJsException) {
+        evaluate<Any?>(code)
+        return null
+    }
+    evaluate<Any?>(bytes)
+    return bytes
 }

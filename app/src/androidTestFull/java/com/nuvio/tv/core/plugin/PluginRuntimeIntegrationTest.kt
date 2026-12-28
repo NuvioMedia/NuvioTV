@@ -67,6 +67,24 @@ class PluginRuntimeIntegrationTest {
     }
 
     @Test
+    fun largeScriptUsesSeparateCacheAndKeepsMovieArgumentsUndefined() = runBlocking {
+        val script = "/*" + "x".repeat(140000) + """*/
+            exports.getStreams = (id, type, s, e) => [{
+                title: [id, type, typeof s, typeof e].join('/'), url: 'https://example.invalid/test'
+            }];
+        """
+        fun entries(name: String) = (PluginRuntime::class.java.getDeclaredField(name).apply {
+            isAccessible = true
+        }.get(runtime) as android.util.LruCache<*, *>).snapshot().values
+        for (id in listOf("10", "11")) {
+            val title = runtime.executePlugin(script, id, "movie", null, null, "bundle").single().title
+            assertEquals("$id/movie/undefined/undefined", title)
+        }
+        assertEquals(1, entries("largeProviderBytecode").size)
+        assertEquals(0, entries("providerBytecode").size)
+    }
+
+    @Test
     fun cachedCodeUsesIndependentGlobalsAndCurrentArgumentsInParallel() = runBlocking {
         val code = """
             globalThis.launches = (globalThis.launches || 0) + 1;
@@ -168,6 +186,27 @@ class PluginRuntimeIntegrationTest {
     }
 
     @Test
+    fun clearingAnIntervalBetweenTicksPreservesIndependentTimeouts() = runBlocking {
+        val code = """
+            exports.getStreams = async () => {
+                const events = [];
+                const done = await new Promise(resolve => {
+                    const handle = setInterval((label, number) => {
+                        events.push(label + number);
+                        if (events.length === 3) Promise.resolve().then(() => {
+                            clearTimeout(handle);
+                            clearInterval(handle);
+                            setTimeout(resolve, 25, 'done');
+                        });
+                    }, 5, 'tick', 7);
+                });
+                return [{title: events.concat(done).join('/'), url: 'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("tick7/tick7/tick7/done", withTimeout(3000) { execute(code) })
+    }
+
+    @Test
     fun returningEarlyCancelsUnfinishedFetchWithoutAnAbortSignal() = runBlocking {
         val started = CountDownLatch(1)
         val cancelled = CountDownLatch(1)
@@ -243,6 +282,60 @@ class PluginRuntimeIntegrationTest {
         """.trimIndent()
         assertEquals("partial", execute(code))
         assertTrue(remaining in 1L..TimeUnit.SECONDS.toNanos(59))
+    }
+
+    @Test
+    fun onlyOneShortRateLimitedGetCanRetryPerExecution() = runBlocking {
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        useClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val ok = attempts.incrementAndGet() == 4
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(if (ok) 200 else 429).message("rate")
+                .header("Retry-After", if (request.url.encodedPath == "/long") "120" else "0")
+                .body("body".toResponseBody()).build()
+        }.build())
+        val code = """
+            exports.getStreams = async () => {
+                const url = 'https://example.invalid/';
+                const codes = [];
+                codes.push((await fetch(url, {method: 'POST'})).status);
+                codes.push((await fetch(url + 'long')).status);
+                codes.push((await fetch(url)).status);
+                codes.push((await fetch(url)).status);
+                return [{title: codes.join('/'), url}];
+            };
+        """.trimIndent()
+        assertEquals("429/429/200/429", execute(code))
+        assertEquals(5, attempts.get())
+    }
+
+    @Test
+    fun headKeepsHeadersAndSkipsTheBodyWithEitherRedirectPolicy() = runBlocking {
+        useClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .header("X-Method", request.method)
+                .header("Content-Length", "5")
+                .body("hello".toResponseBody())
+                .build()
+        }.build())
+        val code = """
+            exports.getStreams = async function() {
+                const url = 'https://example.invalid/test';
+                const probes = [];
+                for (const redirect of ['follow', 'manual']) {
+                    const response = await fetch(url, {method: 'head', redirect});
+                    probes.push(response.headers.get('X-Method'), response.headers.get('Content-Length'),
+                        (await response.text()).length, (await response.arrayBuffer()).byteLength);
+                }
+                const get = await fetch(url);
+                probes.push(get.headers.get('X-Method'), await get.text());
+                return [{title: probes.join('/'), url}];
+            };
+        """.trimIndent()
+        assertEquals("HEAD/5/0/0/HEAD/5/0/0/GET/hello", execute(code))
     }
 
     @Test
