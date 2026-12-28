@@ -32,6 +32,23 @@ class PluginRuntimeCheerioTest {
     }
 
     @Test
+    fun siblingBatchesPreserveOrderAcrossMissingAndMultiDigitHandles() {
+        val result = execute("""
+            const q = cheerio.load(Array.from({length: 12}, (_, n) =>
+                '<div><b>' + n + '</b>' + (n % 2 ? '<i>' + n + '</i>' : '') + '</div>'
+            ).join(''));
+            const labels = q('b');
+            const siblings = labels.next();
+            const values = [
+                labels.first().text(), labels.last().text(), labels.prev().length,
+                siblings.text(), siblings.prev().text(), siblings.next().length,
+                siblings.filter((i) => i % 2 === 0).text()
+            ];
+        """.trimIndent())
+        assertEquals("0|11|0|1 3 5 7 9 11|1 3 5 7 9 11|0|1 5 9", result)
+    }
+
+    @Test
     fun evictionReleasesOnlyTheOldestDocumentAndItsHandles() {
         val result = execute("""
             const oldest = cheerio.load('<b>oldest</b>');

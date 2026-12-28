@@ -96,6 +96,23 @@ class PluginBinaryFetchTest {
     }
 
     @Test
+    fun headReturnsMetadataWithoutDownloadingTheResource() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Length", "524288"))
+            val url = server.url("/metadata").toString()
+            val response = PluginRuntime().performNativeFetch(
+                url, "HEAD", "{}", "none", "", true, mutableSetOf(),
+                System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            )
+            assertEquals("HEAD", server.takeRequest(5, TimeUnit.SECONDS)?.method)
+            val meta = JsonParser.parseString(response[0] as String).asJsonObject
+            assertEquals(200, meta.get("status").asInt)
+            assertEquals("524288", meta.getAsJsonObject("headers").get("content-length").asString)
+            assertEquals("", response[1])
+        }
+    }
+
+    @Test
     fun expiredProviderCannotStartAnotherRequest() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("unexpected"))

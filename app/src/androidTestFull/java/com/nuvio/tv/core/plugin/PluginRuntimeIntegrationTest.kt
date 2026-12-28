@@ -45,6 +45,28 @@ class PluginRuntimeIntegrationTest {
     }
 
     @Test
+    fun reclaimedSourceReusesBytecodeOnlyForMatchingContents() = runBlocking {
+        val cache = PluginRuntime::class.java.getDeclaredField("providerBytecode").apply {
+            isAccessible = true
+        }.get(runtime) as android.util.LruCache<*, *>
+        fun entry() = requireNotNull(cache.snapshot().values.single())
+        fun forgetSource(item: Any) {
+            val source = item.javaClass.getDeclaredField("source").apply { isAccessible = true }
+            (source.get(item) as java.lang.ref.WeakReference<*>).clear()
+        }
+
+        // Both variants share the sampled prefix, length, and Java String hash.
+        val code = "exports.getStreams = () => [{ url: 'https://example.invalid/test', title: 'Aa' }];"
+        assertEquals("Aa", execute(code))
+        val compiled = entry()
+        forgetSource(compiled)
+        assertEquals("Aa", execute(String(code.toCharArray())))
+        org.junit.Assert.assertSame(compiled, entry())
+        forgetSource(compiled)
+        assertEquals("BB", execute(code.replace("Aa", "BB")))
+    }
+
+    @Test
     fun cachedCodeUsesIndependentGlobalsAndCurrentArgumentsInParallel() = runBlocking {
         val code = """
             globalThis.launches = (globalThis.launches || 0) + 1;

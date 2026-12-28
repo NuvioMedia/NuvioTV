@@ -130,6 +130,9 @@ class PluginRuntime @Inject constructor() {
     private val httpClient = OkHttpClient.Builder()
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .eventListenerFactory { connectBudget.listener() }
+        // Share recently used origins across the next provider batch. A short
+        // idle lifetime bounds socket retention when browsing stops.
+        .connectionPool(okhttp3.ConnectionPool(10, 65, TimeUnit.SECONDS))
         .addInterceptor { chain ->
             val callTimeout = chain.call().timeout()
             val remaining = if (callTimeout.hasDeadline()) callTimeout.deadlineNanoTime() - System.nanoTime() else Long.MAX_VALUE
@@ -149,7 +152,11 @@ class PluginRuntime @Inject constructor() {
                     isDaemon = true
                 }
             }
-        ).apply { maxRequests = MAX_PLUGIN_REQUESTS })
+        ).apply {
+            maxRequests = MAX_PLUGIN_REQUESTS
+            // Avoid opening several TLS sessions before a multiplexed socket is ready.
+            maxRequestsPerHost = 3
+        })
         .build()
 
     private val manualRedirectClient by lazy {
@@ -161,55 +168,74 @@ class PluginRuntime @Inject constructor() {
 
     // JavaScript only reads these documents. Reuse one handle per DOM node.
     private inner class CheerioDocument(private val root: Document) {
-        private val handles = IdentityHashMap<Element, String>()
-        private val nodes = HashMap<String, Element>()
+        private val handles = IdentityHashMap<Element, Int>()
+        private val nodes = ArrayList<Element>()
 
-        private fun handle(element: Element): String = handles.getOrPut(element) {
-            val id = nodes.size.toString()
-            nodes[id] = element
-            id
+        private fun StringBuilder.appendHandle(element: Element) {
+            if (isNotEmpty()) append(',')
+            append(handles.getOrPut(element) {
+                nodes.add(element)
+                nodes.lastIndex
+            })
+        }
+
+        private fun node(id: String): Element? = id.toIntOrNull()?.let(nodes::getOrNull)
+
+        private inline fun forEachNode(ids: String, visit: (Element) -> Unit) {
+            var start = 0
+            while (start < ids.length) {
+                val end = ids.indexOf(',', start)
+                if (end < 0) {
+                    node(if (start == 0) ids else ids.substring(start))?.let(visit)
+                    break
+                }
+                node(ids.substring(start, end))?.let(visit)
+                start = end + 1
+            }
         }
 
         fun select(selector: String, parents: String? = null): String {
-            if (selector.isBlank()) return "[]"
+            if (selector.isBlank()) return ""
             return try {
                 val query = if (":contains(" in selector) {
                     selector.replace(containsRegex, ":contains($1)")
                 } else selector
                 val evaluator = QueryParser.parse(query)
                 buildString {
-                    append('[')
                     fun collect(parent: Element) {
-                        for (element in parent.select(evaluator)) {
-                            if (length > 1) append(',')
-                            append('"').append(handle(element)).append('"')
-                        }
+                        for (element in parent.select(evaluator)) appendHandle(element)
                     }
                     // Preserve parent order and duplicates for overlapping selections.
                     if (parents == null) collect(root)
-                    else if (',' !in parents) nodes[parents]?.let(::collect)
-                    else for (id in parents.split(',')) nodes[id]?.let(::collect)
-                    append(']')
+                    else forEachNode(parents) { collect(it) }
                 }
             } catch (_: Exception) {
-                "[]"
+                ""
             }
         }
 
         fun text(ids: String): String {
-            if (',' !in ids) return nodes[ids]?.text().orEmpty()
-            return ids.split(',').mapNotNull { nodes[it]?.text() }.joinToString(" ")
+            if (',' !in ids) return node(ids)?.text().orEmpty()
+            return buildString {
+                var first = true
+                forEachNode(ids) {
+                    if (!first) append(' ')
+                    append(it.text())
+                    first = false
+                }
+            }
         }
 
         fun html(id: String): String =
-            if (id.isEmpty()) root.html() else nodes[id]?.html().orEmpty()
+            if (id.isEmpty()) root.html() else node(id)?.html().orEmpty()
 
-        fun attr(id: String, name: String): String? = nodes[id]?.attr(name)
+        fun attr(id: String, name: String): String? = node(id)?.attr(name)
 
-        fun sibling(id: String, next: Boolean): String? {
-            val node = nodes[id] ?: return null
-            val sibling = if (next) node.nextElementSibling() else node.previousElementSibling()
-            return sibling?.let(::handle)
+        fun siblings(ids: String, next: Boolean): String = buildString {
+            forEachNode(ids) { element ->
+                val sibling = if (next) element.nextElementSibling() else element.previousElementSibling()
+                if (sibling != null) appendHandle(sibling)
+            }
         }
     }
 
@@ -225,12 +251,33 @@ class PluginRuntime @Inject constructor() {
     @Volatile
     private var compiledCallBytecode: ByteArray? = null
 
-    // Cache feature detection alongside the exact source that was compiled.
-    private class CompiledProvider(val bytes: ByteArray, val progress: Boolean, val crypto: Boolean)
+    // The sampled key only locates a candidate. Never execute it before validating the full source.
+    private fun providerKey(code: String): Long {
+        val step = code.length / 8
+        if (step == 0) return code.hashCode().toLong()
+        var key = code.length.toLong()
+        repeat(8) { key = key * 31 + code[it * step].code }
+        return key
+    }
 
-    private val providerBytecode = object : android.util.LruCache<String, CompiledProvider>(4 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: CompiledProvider): Int =
-            160 + 2 * key.length + value.bytes.size
+    private class CompiledProvider(code: String, val bytes: ByteArray, val progress: Boolean, val crypto: Boolean) {
+        private val digest = fingerprint(code)
+        @Volatile private var source = java.lang.ref.WeakReference(code)
+
+        fun matches(code: String): Boolean {
+            source.get()?.let { return it == code }
+            // GC can reclaim the provider text without forcing another JS compilation.
+            if (!digest.contentEquals(fingerprint(code))) return false
+            source = java.lang.ref.WeakReference(code)
+            return true
+        }
+
+        private fun fingerprint(code: String): ByteArray =
+            java.security.MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
+    }
+
+    private val providerBytecode = object : android.util.LruCache<Long, CompiledProvider>(4 * 1024 * 1024) {
+        override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.size
     }
 
     private fun wrapProvider(code: String): String =
@@ -421,7 +468,8 @@ class PluginRuntime @Inject constructor() {
 
         var resultJson: String? = null
         var lastPartial = emptyList<LocalScraperResult>()
-        val cached = providerBytecode[code]
+        val cacheKey = providerKey(code)
+        val cached = providerBytecode[cacheKey]?.takeIf { it.matches(code) }
         val supportsProgress = cached?.progress ?: ("onProgress" in code || "onBatch" in code || "onStreamsProgress" in code)
         val needsCrypto = cached?.crypto ?: ("CryptoJS" in code || "crypto-js" in code)
         val progress = onPartial != null && supportsProgress
@@ -517,7 +565,7 @@ class PluginRuntime @Inject constructor() {
 
                 function("__cheerio_select") { args ->
                     synchronized(documents) {
-                        document(args.getOrNull(0))?.select(args.getOrNull(1)?.toString().orEmpty()) ?: "[]"
+                        document(args.getOrNull(0))?.select(args.getOrNull(1)?.toString().orEmpty()).orEmpty()
                     }
                 }
 
@@ -526,7 +574,7 @@ class PluginRuntime @Inject constructor() {
                         document(args.getOrNull(0))?.select(
                             args.getOrNull(2)?.toString().orEmpty(),
                             args.getOrNull(1)?.toString().orEmpty()
-                        ) ?: "[]"
+                        ).orEmpty()
                     }
                 }
 
@@ -554,13 +602,13 @@ class PluginRuntime @Inject constructor() {
 
                 function("__cheerio_next") { args ->
                     synchronized(documents) {
-                        document(args.getOrNull(0))?.sibling(args.getOrNull(1)?.toString().orEmpty(), true) ?: "__NONE__"
+                        document(args.getOrNull(0))?.siblings(args.getOrNull(1)?.toString().orEmpty(), true).orEmpty()
                     }
                 }
 
                 function("__cheerio_prev") { args ->
                     synchronized(documents) {
-                        document(args.getOrNull(0))?.sibling(args.getOrNull(1)?.toString().orEmpty(), false) ?: "__NONE__"
+                        document(args.getOrNull(0))?.siblings(args.getOrNull(1)?.toString().orEmpty(), false).orEmpty()
                     }
                 }
 
@@ -617,7 +665,7 @@ class PluginRuntime @Inject constructor() {
                     } else {
                         evaluate<Any?>(bytecode)
                         if (bytecode.size <= 1024 * 1024) {
-                            providerBytecode.put(code, CompiledProvider(bytecode, supportsProgress, needsCrypto))
+                            providerBytecode.put(cacheKey, CompiledProvider(code, bytecode, supportsProgress, needsCrypto))
                         }
                     }
                 }
@@ -685,7 +733,7 @@ class PluginRuntime @Inject constructor() {
             }
             val headers = Headers.Builder()
             try {
-                val headersMap = gson.fromJson(headersJson, Map::class.java)
+                val headersMap = if (headersJson == "{}") null else gson.fromJson(headersJson, Map::class.java)
                 headersMap?.forEach { (k, v) ->
                     if (k != null && v != null) {
                         val key = k.toString()
@@ -711,6 +759,7 @@ class PluginRuntime @Inject constructor() {
                 .headers(headers.build())
 
             when (method.uppercase()) {
+                "HEAD" -> requestBuilder.head()
                 "POST" -> {
                     val contentType = headers["Content-Type"] ?: "application/x-www-form-urlencoded"
                     // Use ByteArray.toRequestBody to prevent OkHttp from appending '; charset=utf-8'
@@ -776,7 +825,7 @@ class PluginRuntime @Inject constructor() {
         val contentEncoding = httpResponse.header("Content-Encoding")?.lowercase()?.trim()
         val decodedRead = try {
             val body = httpResponse.body
-            if (body == null) {
+            if (httpResponse.request.method == "HEAD" || body == null) {
                 BoundedReadResult(ByteArray(0), false)
             } else {
                 val source = when (contentEncoding) {
@@ -801,14 +850,21 @@ class PluginRuntime @Inject constructor() {
         val responseBody = decodeBodyToSafeString(decodedRead.bytes, charset)
         val responseHeaders = httpResponse.headers.toPluginResponseHeaders()
 
-        val result = mapOf(
-            "ok" to httpResponse.isSuccessful,
-            "status" to httpResponse.code,
-            "statusText" to httpResponse.message,
-            "url" to httpResponse.request.url.toString(),
-            "headers" to responseHeaders,
-            "truncated" to decodedRead.truncated
-        )
+        // Emit metadata directly. Avoid a second map and reflective adapters
+        // for the individual header values on each response.
+        val metadata = java.io.StringWriter(512)
+        gson.newJsonWriter(metadata).apply {
+            beginObject()
+            name("ok").value(httpResponse.isSuccessful)
+            name("status").value(httpResponse.code.toLong())
+            name("statusText").value(httpResponse.message)
+            name("url").value(httpResponse.request.url.toString())
+            name("headers").beginObject()
+            responseHeaders.forEach { (key, value) -> name(key).value(value) }
+            endObject()
+            name("truncated").value(decodedRead.truncated)
+            endObject()
+        }
 
         // Pass text outside JSON. Only retain raw bytes when UTF-8 cannot round-trip.
         val original = if (charset == Charsets.UTF_8 && '\uFFFD' !in responseBody) {
@@ -816,7 +872,7 @@ class PluginRuntime @Inject constructor() {
         } else {
             decodedRead.bytes
         }
-        return listOf(gson.toJson(result), responseBody, original)
+        return listOf(metadata.toString(), responseBody, original)
     }
 
     private data class BoundedReadResult(
@@ -924,17 +980,17 @@ class PluginRuntime @Inject constructor() {
             var fetch = async function(url, options) {
                 options = options || {};
                 var method = (options.method || 'GET').toUpperCase();
-                var headers = options.headers || {};
+                var headers = options.headers;
                 var body = __normalize_fetch_body(options.body);
                 var signal = options.signal || null;
                 var followRedirects = options.redirect !== 'manual';
 
                 if (signal && signal.aborted) throw signal.reason === undefined ? __abortError() : signal.reason;
-                if (!headers['User-Agent']) headers['User-Agent'] = '$runtimeUserAgent';
-                var encodedHeaders = JSON.stringify(headers);
+                if (headers && !headers['User-Agent']) headers['User-Agent'] = '$runtimeUserAgent';
+                var encodedHeaders = headers ? JSON.stringify(headers) : '{}';
                 var id = __open_task();
                 if (!id) throw __abortError();
-                var cancel = function() { __cancel_task(id); };
+                var cancel = signal ? function() { __cancel_task(id); } : null;
                 var result;
                 try {
                     if (signal && signal.addEventListener) signal.addEventListener('abort', cancel);
@@ -1243,8 +1299,18 @@ class PluginRuntime @Inject constructor() {
             };
 
             function createCheerioWrapper(docId, selector) {
-                var ids = typeof selector === 'string' ? JSON.parse(__cheerio_select(docId, selector)) : [];
+                var ids = typeof selector === 'string' ? __cheerio_select(docId, selector) : '';
+                return cheerioSelection(docId, ids);
+            }
+
+            // Handles are decimal indices, so no quoting or JSON parsing is needed.
+            function cheerioSelection(docId, encoded) {
+                var ids = !encoded ? [] : encoded.indexOf(',') < 0 ? [encoded] : encoded.split(',');
                 return createCheerioWrapperFromIds(docId, ids);
+            }
+
+            function cheerioHandles(ids) {
+                return ids.length === 1 ? ids[0] : ids.join(',');
             }
 
             function createCheerioWrapperFromIds(docId, ids) {
@@ -1262,13 +1328,12 @@ class PluginRuntime @Inject constructor() {
                     },
 
                     find: function(sel) {
-                        var found = ids.length ? JSON.parse(__cheerio_find(docId, ids.join(','), sel)) : [];
-                        return createCheerioWrapperFromIds(docId, found);
+                        return cheerioSelection(docId, ids.length && __cheerio_find(docId, cheerioHandles(ids), sel));
                     },
 
                     text: function() {
                         if (ids.length === 0) return '';
-                        return __cheerio_text(docId, ids.join(','));
+                        return __cheerio_text(docId, cheerioHandles(ids));
                     },
 
                     html: function() {
@@ -1291,25 +1356,11 @@ class PluginRuntime @Inject constructor() {
                     },
 
                     next: function() {
-                        var nextIds = [];
-                        for (var i = 0; i < ids.length; i++) {
-                            var nextId = __cheerio_next(docId, ids[i]);
-                            if (nextId && nextId !== '__NONE__') {
-                                nextIds.push(nextId);
-                            }
-                        }
-                        return createCheerioWrapperFromIds(docId, nextIds);
+                        return cheerioSelection(docId, ids.length && __cheerio_next(docId, cheerioHandles(ids)));
                     },
 
                     prev: function() {
-                        var prevIds = [];
-                        for (var i = 0; i < ids.length; i++) {
-                            var prevId = __cheerio_prev(docId, ids[i]);
-                            if (prevId && prevId !== '__NONE__') {
-                                prevIds.push(prevId);
-                            }
-                        }
-                        return createCheerioWrapperFromIds(docId, prevIds);
+                        return cheerioSelection(docId, ids.length && __cheerio_prev(docId, cheerioHandles(ids)));
                     },
 
                     eq: function(index) {
