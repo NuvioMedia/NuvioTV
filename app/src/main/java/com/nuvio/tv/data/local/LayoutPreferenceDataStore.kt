@@ -133,6 +133,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val preferExternalMetaAddonDetailKey = booleanPreferencesKey("prefer_external_meta_addon_detail")
     private val modernHeroFullScreenBackdropKey = booleanPreferencesKey("modern_hero_full_screen_backdrop")
     private val homeBackgroundModeKey = stringPreferencesKey("home_background_mode")
+    private val detailBackgroundModeKey = stringPreferencesKey("detail_background_mode")
     private val hideUnreleasedContentKey = booleanPreferencesKey("hide_unreleased_content")
     private val showFullReleaseDateKey = booleanPreferencesKey("show_full_release_date")
     private val memoryOnlyVerticalScrollKey = booleanPreferencesKey("memory_only_vertical_scroll")
@@ -269,6 +270,8 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     val homeBackgroundMode: Flow<BackgroundMode> = backgroundModeFlow(homeBackgroundModeKey)
+
+    val detailBackgroundMode: Flow<BackgroundMode> = backgroundModeFlow(detailBackgroundModeKey)
 
     val heroSectionEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[heroSectionEnabledKey] ?: true
@@ -647,6 +650,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setHomeBackgroundMode(mode: BackgroundMode) {
         store().edit { prefs ->
             prefs[homeBackgroundModeKey] = mode.name
+        }
+    }
+
+    suspend fun setDetailBackgroundMode(mode: BackgroundMode) {
+        store().edit { prefs ->
+            prefs[detailBackgroundModeKey] = mode.name
         }
     }
 
