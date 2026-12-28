@@ -286,7 +286,9 @@ language that agrees with the title’s original language from TMDB. **Unknown**
 when Nuvio has no language or tag for that track type.
 
 Filters cover minimum resolution, maximum size, maximum age, CAM/screener
-releases, full Blu-ray/DVD discs (off by default: a Blu-ray disc plays from its feature clip; remuxes always show) and result count. Passworded NZBs are always excluded. Unknown sizes
+releases, full Blu-ray/DVD discs (off by default: a Blu-ray disc plays from its feature clip; remuxes always show), result count and passworded NZBs (excluded by default; **Show passworded
+NZBs** lists them with a `PASSWORD` label, and they only play when the password is embedded in
+the NZB). Unknown sizes
 or dates are excluded when their corresponding maximum filter is enabled.
 Duplicate download URLs are removed while alternative indexer URLs remain
 available for playback fallback. Each result's name describes the video as its

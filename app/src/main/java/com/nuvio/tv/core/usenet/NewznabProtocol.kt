@@ -757,7 +757,7 @@ object NewznabProtocol {
             release.title.lowercase(Locale.ROOT).replace(NON_WORD, " ").trim()
         return releases.groupBy(::name).values.map { copies ->
             if (copies.size == 1) return@map copies.first()
-            // A preferred copy hidden by a filter (no size, passworded) must not hide the others.
+            // A preferred copy hidden by a filter (no size, or passworded while those are hidden) must not hide the others.
             copies.filter { arrange(listOf(it), config, now, seasonEpisodes, series).isNotEmpty() }.ifEmpty { copies }
                 .minWith(copyOrder)
         }
@@ -776,7 +776,7 @@ object NewznabProtocol {
         val priority = config.indexers.associate { it.id to it.priority }
         val preferences = UsenetResultOrder(config, seasonEpisodes)
         val filtered = releases.filter {
-            if (it.passworded) return@filter false
+            if (it.passworded && !config.showPasswordedNzbs) return@filter false
             if (preferences.includes(it)) return@filter true
             if (!preferences.allows(it)) return@filter false
             (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
