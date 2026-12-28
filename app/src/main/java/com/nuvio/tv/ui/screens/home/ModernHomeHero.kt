@@ -79,6 +79,7 @@ import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.core.player.TrailerSurround
 import com.nuvio.tv.ui.components.BackgroundTrailerRequestEffect
+import com.nuvio.tv.ui.components.artwork.ArtworkBackgroundSpec
 import com.nuvio.tv.ui.components.AutoScrollingText
 import com.nuvio.tv.ui.components.HeroAgeRatingStatusBadges
 import com.nuvio.tv.ui.components.heroAgeRatingBadgeText
@@ -313,10 +314,10 @@ internal fun ModernHeroScene(
     requestHeightPx: Int,
     onTrailerEnded: () -> Unit,
     onFirstFrameRendered: () -> Unit,
-    cinematicGeometry: HeroCinematicGeometry? = null,
-    cinematicStartInset: Dp = 0.dp
+    artworkSpec: ArtworkBackgroundSpec? = null,
+    artworkStartInset: Dp = 0.dp
 ) {
-    val cinematicSource = remember { HeroCinematicSource() }
+    val artworkSource = remember { HeroArtworkSource() }
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
@@ -330,7 +331,7 @@ internal fun ModernHeroScene(
         isFullScreen = isFullScreen,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
-        modifier = if (cinematicGeometry == null) {
+        modifier = if (artworkSpec == null) {
             modifier
         } else {
             modifier.drawBehind {
@@ -339,13 +340,13 @@ internal fun ModernHeroScene(
         },
         requestWidthPx = requestWidthPx,
         requestHeightPx = requestHeightPx,
-        cinematicSource = cinematicSource.takeIf { cinematicGeometry != null }
+        artworkSource = artworkSource.takeIf { artworkSpec != null }
     )
-    if (cinematicGeometry != null) {
-        ModernHeroCinematicBackground(
-            source = cinematicSource,
-            geometry = cinematicGeometry,
-            startInset = cinematicStartInset,
+    if (artworkSpec != null) {
+        ModernHeroArtworkBackground(
+            source = artworkSource,
+            spec = artworkSpec,
+            startInset = artworkStartInset,
             bgColor = bgColor
         )
     } else {
@@ -410,7 +411,7 @@ internal fun ModernHeroMediaLayer(
     modifier: Modifier,
     requestWidthPx: Int,
     requestHeightPx: Int,
-    cinematicSource: HeroCinematicSource? = null
+    artworkSource: HeroArtworkSource? = null
 ) {
     val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
     val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
@@ -465,7 +466,7 @@ internal fun ModernHeroMediaLayer(
     LaunchedEffect(imageModel) {
         if (imageModel == null) return@LaunchedEffect
         val requestedAt = SystemClock.uptimeMillis()
-        cinematicSource?.onHeroChanging()
+        artworkSource?.onHeroChanging()
         slotController.applyTransition(
             newModel = imageModel,
             currentBlend = { backdropBlend.value },
@@ -476,23 +477,23 @@ internal fun ModernHeroMediaLayer(
                     snapshotFlow {
                         slotController.activeModel == null || (
                             slotController.loadedImageModel == imageModel &&
-                                (cinematicSource == null || cinematicSource.readyUrl == imageModel.data)
+                                (artworkSource == null || artworkSource.readyUrl == imageModel.data)
                             )
                     }.first { it }
                 }
                 val fade = heroBackdropFadeSpec(requestedAt)
-                cinematicSource?.onHeroFading(imageModel, fade)
+                artworkSource?.onHeroFading(imageModel, fade)
                 backdropBlend.animateTo(targetValue = target, animationSpec = fade)
             }
         )
-        cinematicSource?.onHeroChanged(imageModel)
+        artworkSource?.onHeroChanged(imageModel)
     }
-    if (cinematicSource != null) {
-        LaunchedEffect(cinematicSource, displayedBackdrop) {
-            cinematicSource.url = displayedBackdrop
+    if (artworkSource != null) {
+        LaunchedEffect(artworkSource, displayedBackdrop) {
+            artworkSource.url = displayedBackdrop
         }
-        LaunchedEffect(cinematicSource, slotController) {
-            cinematicSource.slots = slotController
+        LaunchedEffect(artworkSource, slotController) {
+            artworkSource.slots = slotController
         }
     }
     // Keep HeroBackdropState in sync for navigation transitions.

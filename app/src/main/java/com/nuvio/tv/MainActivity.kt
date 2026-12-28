@@ -202,7 +202,7 @@ import com.nuvio.tv.ui.screens.party.PartyEffects
 import com.nuvio.tv.ui.membership.LocalMemberAccess
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.addon.EssentialAddonSetupScreen
-import com.nuvio.tv.ui.screens.home.HeroCinematicState
+import com.nuvio.tv.ui.screens.home.HeroArtworkState
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionScreen
 import com.nuvio.tv.ui.theme.NuvioComponents
 import com.nuvio.tv.ui.theme.NuvioLayout
@@ -1615,6 +1615,8 @@ private fun LegacySidebarScaffold(
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val showSidebar = currentRoute in rootRoutes
+    var sidebarRoute by remember { mutableStateOf(currentRoute) }
+    if (showSidebar) sidebarRoute = currentRoute
     val legacySidebarPresence by animateFloatAsState(
         targetValue = if (showSidebar) 1f else 0f,
         animationSpec = tween(
@@ -1698,8 +1700,8 @@ private fun LegacySidebarScaffold(
                 val drawerBackgroundAlpha = animateFloatAsState(
                     targetValue = if (
                         drawerValue == DrawerValue.Closed &&
-                        currentRoute == Screen.Home.route &&
-                        HeroCinematicState.reachesUnderSidebar
+                        sidebarRoute == Screen.Home.route &&
+                        HeroArtworkState.reachesUnderSidebar
                     ) 0f else 1f,
                     animationSpec = tween(NuvioMotion.tokens.durations.medium),
                     label = "legacySidebarBackground"
