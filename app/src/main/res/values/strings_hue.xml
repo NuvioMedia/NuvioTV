@@ -21,12 +21,10 @@
     <string name="hue_bridge_repair_title">Re-pair or change bridge</string>
     <string name="hue_bridge_repair_subtitle">Pair again without erasing scene, schedule, or filter settings</string>
 
-    <string name="hue_trigger_start">Start</string>
-    <string name="hue_trigger_start_subtitle">First play of a title</string>
     <string name="hue_trigger_pause">Pause</string>
     <string name="hue_trigger_pause_subtitle">When playback pauses</string>
     <string name="hue_trigger_play">Play</string>
-    <string name="hue_trigger_play_subtitle">When playback resumes after a pause</string>
+    <string name="hue_trigger_play_subtitle">When playback starts or resumes</string>
     <string name="hue_trigger_stop">Stop</string>
     <string name="hue_trigger_stop_subtitle">When playback stops or ends</string>
 

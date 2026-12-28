@@ -52,7 +52,7 @@ class HuePlaybackCoordinatorTest {
     )
 
     @Test
-    fun `start pause play stop recall the scene configured for each trigger`() = runTest {
+    fun `play pause resume stop recall the scene configured for each trigger`() = runTest {
         val calls = mutableListOf<RecallCall>()
         val dataStore = mockDataStore(settingsWithAllTriggers())
         val repository = mockRepository(calls)
@@ -73,7 +73,7 @@ class HuePlaybackCoordinatorTest {
 
         assertEquals(
             listOf(
-                RecallCall("192.168.1.50", "app-key", "scene-start", 1_500),
+                RecallCall("192.168.1.50", "app-key", "scene-play", 2_500),
                 RecallCall("192.168.1.50", "app-key", "scene-pause", 2_000),
                 RecallCall("192.168.1.50", "app-key", "scene-play", 2_500),
                 RecallCall("192.168.1.50", "app-key", "scene-stop", 3_000)
@@ -97,7 +97,7 @@ class HuePlaybackCoordinatorTest {
 
         coordinator.onPlayerFirstFrame("movie\u0000tt1")
         advanceUntilIdle()
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
     }
 
     @Test
@@ -183,7 +183,7 @@ class HuePlaybackCoordinatorTest {
         advanceUntilIdle()
 
         assertEquals(
-            listOf("scene-start", "scene-pause", "scene-stop"),
+            listOf("scene-play", "scene-pause", "scene-stop"),
             calls.map { it.sceneId }
         )
     }
@@ -217,23 +217,23 @@ class HuePlaybackCoordinatorTest {
         clock.instantMs = utcMillis(2026, 12, 25, 18, 0)
         advanceTimeBy(60_000L)
         runCurrent()
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
 
         coordinator.onPlayerPause("movie\u0000tt1", context)
         runCurrent()
-        assertEquals(listOf("scene-start", "scene-pause"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play", "scene-pause"), calls.map { it.sceneId })
 
         clock.instantMs = utcMillis(2026, 12, 25, 22, 0)
         coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
         runCurrent()
-        assertEquals(listOf("scene-start", "scene-pause"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play", "scene-pause"), calls.map { it.sceneId })
 
         coordinator.onPlayerStop("movie\u0000tt1")
         runCurrent()
         // This playback already recalled a scene, so stopping restores the room even though
         // the active window has closed.
         assertEquals(
-            listOf("scene-start", "scene-pause", "scene-stop"),
+            listOf("scene-play", "scene-pause", "scene-stop"),
             calls.map { it.sceneId }
         )
     }
@@ -267,11 +267,11 @@ class HuePlaybackCoordinatorTest {
         clock.instantMs = utcMillis(2026, 12, 25, 18, 30)
         advanceTimeBy(60_000L)
         runCurrent()
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
 
         coordinator.onPlayerStop("series\u0000tt2")
         runCurrent()
-        assertEquals(listOf("scene-start", "scene-stop"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play", "scene-stop"), calls.map { it.sceneId })
     }
 
     @Test
@@ -308,11 +308,11 @@ class HuePlaybackCoordinatorTest {
         runCurrent()
         // Yesterday's 23:45 sunset + 30 min opens at 00:15; today's 23:55 sunset would wrongly
         // place the opening at 00:25 and suppress this Start.
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
 
         coordinator.onPlayerStop("movie\u0000tt1")
         runCurrent()
-        assertEquals(listOf("scene-start", "scene-stop"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play", "scene-stop"), calls.map { it.sceneId })
     }
 
     @Test
@@ -419,13 +419,13 @@ class HuePlaybackCoordinatorTest {
         // the schedule; the watcher must keep its inactive -> active edge.
         settingsFlow.value = initial.copy(
             triggers = initial.triggers + (
-                HueTrigger.START to initial.trigger(HueTrigger.START).copy(transitionMs = 1_700)
+                HueTrigger.PLAY to initial.trigger(HueTrigger.PLAY).copy(transitionMs = 1_700)
             )
         )
         runCurrent()
         advanceTimeBy(60_000L)
         runCurrent()
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
         assertEquals(1_700, calls.first().transitionMs)
 
         coordinator.onPlayerStop("movie\u0000tt1")
@@ -469,7 +469,7 @@ class HuePlaybackCoordinatorTest {
         advanceUntilIdle()
         coordinator.onPlayerStop("series\u0000tt3")
         advanceUntilIdle()
-        assertEquals(listOf("scene-start", "scene-stop"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play", "scene-stop"), calls.map { it.sceneId })
     }
 
     @Test
@@ -600,7 +600,7 @@ class HuePlaybackCoordinatorTest {
 
         // Today's 16:40 sunset is missing, so yesterday's 16:40 is used (-30 -> 16:10).
         // Jumping to the 19:00 fallback would suppress this Start.
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
 
         coordinator.onPlayerStop("movie\u0000tt1")
         runCurrent()
@@ -631,7 +631,7 @@ class HuePlaybackCoordinatorTest {
         coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
         runCurrent()
 
-        assertEquals(listOf("scene-start"), calls.map { it.sceneId })
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
 
         coordinator.onPlayerStop("movie\u0000tt1")
         runCurrent()
@@ -685,7 +685,7 @@ class HuePlaybackCoordinatorTest {
         val calls = mutableListOf<RecallCall>()
         val turnOffCalls = mutableListOf<TurnOffCall>()
         val triggers = settingsWithAllTriggers().triggers + (
-            HueTrigger.START to HueTriggerSettings(
+            HueTrigger.PLAY to HueTriggerSettings(
                 enabled = true,
                 action = HueTriggerAction.TURN_OFF,
                 targetGroupId = "gl-living",
@@ -722,7 +722,7 @@ class HuePlaybackCoordinatorTest {
             skipWindowWhenLightOn = true
         )
         val triggers = settingsWithAllTriggers().triggers + (
-            HueTrigger.START to HueTriggerSettings(
+            HueTrigger.PLAY to HueTriggerSettings(
                 enabled = true,
                 action = HueTriggerAction.TURN_OFF,
                 targetGroupId = "gl-living",
@@ -777,23 +777,17 @@ class HuePlaybackCoordinatorTest {
         bridgeIp = "192.168.1.50",
         appKey = "app-key",
         triggers = mapOf(
-            HueTrigger.START to HueTriggerSettings(
+            HueTrigger.PLAY to HueTriggerSettings(
                 enabled = true,
-                sceneId = "scene-start",
+                sceneId = "scene-play",
                 sceneName = "Movie Night",
-                transitionMs = 1_500
+                transitionMs = 2_500
             ),
             HueTrigger.PAUSE to HueTriggerSettings(
                 enabled = true,
                 sceneId = "scene-pause",
                 sceneName = "Lights Up",
                 transitionMs = 2_000
-            ),
-            HueTrigger.PLAY to HueTriggerSettings(
-                enabled = true,
-                sceneId = "scene-play",
-                sceneName = "Movie Night",
-                transitionMs = 2_500
             ),
             HueTrigger.STOP to HueTriggerSettings(
                 enabled = true,

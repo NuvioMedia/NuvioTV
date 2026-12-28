@@ -8,9 +8,8 @@ internal enum class HuePlaybackPhase {
 }
 
 internal enum class HuePlaybackEffect {
-    STARTED,
+    PLAYING,
     PAUSED,
-    RESUMED,
     STOPPED
 }
 
@@ -20,7 +19,7 @@ internal data class HuePlaybackPolicyState(
 )
 
 /**
- * Turns player start/pause/stop notifications into four lighting transitions.
+ * Turns player start/pause/stop notifications into three lighting transitions.
  *
  * A start that arrives before the first frame is held as [HuePlaybackPhase.PENDING_START] so a
  * failed or slow stream does not change the room lights. A pause while still pending clears the
@@ -36,12 +35,12 @@ internal class HuePlaybackPolicy {
                 HuePlaybackPhase.PLAYING -> null
                 HuePlaybackPhase.PAUSED -> {
                     state = state.copy(phase = HuePlaybackPhase.PLAYING)
-                    HuePlaybackEffect.RESUMED
+                    HuePlaybackEffect.PLAYING
                 }
                 HuePlaybackPhase.PENDING_START -> {
                     if (!firstFrameReady) return null
                     state = state.copy(phase = HuePlaybackPhase.PLAYING)
-                    HuePlaybackEffect.STARTED
+                    HuePlaybackEffect.PLAYING
                 }
                 HuePlaybackPhase.IDLE -> startFresh(key, firstFrameReady)
             }
@@ -53,7 +52,7 @@ internal class HuePlaybackPolicy {
         if (state.phase != HuePlaybackPhase.PENDING_START) return null
         if (key != null && state.activeKey != key) return null
         state = state.copy(phase = HuePlaybackPhase.PLAYING)
-        return HuePlaybackEffect.STARTED
+        return HuePlaybackEffect.PLAYING
     }
 
     fun onPause(key: String? = null): HuePlaybackEffect? {
@@ -92,7 +91,7 @@ internal class HuePlaybackPolicy {
         } else {
             HuePlaybackPolicyState(phase = HuePlaybackPhase.PENDING_START, activeKey = key)
         }
-        return if (firstFrameReady) HuePlaybackEffect.STARTED else null
+        return if (firstFrameReady) HuePlaybackEffect.PLAYING else null
     }
 }
 
@@ -102,7 +101,7 @@ internal fun huePlaybackKey(type: String, videoId: String): String = "$type\u000
  * The first-frame notification is a once-per-stream latch. It must not be gated on the same
  * tick's buffering/playing flags: MPV can mark the first frame rendered while still paused for
  * cache, and it may resume later without emitting another start. Skipping this notification would
- * strand the pending start, losing the Start scene and turning the first later resume into a Start.
+ * strand the pending start, losing the Play scene and turning the first later resume into a Play.
  */
 internal fun shouldNotifyHueFirstFrame(firstFrameJustReady: Boolean, isInBackground: Boolean): Boolean =
     firstFrameJustReady && !isInBackground

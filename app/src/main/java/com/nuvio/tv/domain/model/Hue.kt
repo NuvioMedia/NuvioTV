@@ -5,13 +5,12 @@ import java.util.Locale
 /**
  * Playback moments that can recall a Philips Hue scene.
  *
- * [START] is the first play of a title, [PLAY] is resuming after a pause, and [STOP] is leaving
- * playback or reaching the end of a title.
+ * [PLAY] covers both the first play of a title and resuming after a pause, [PAUSE] is pausing
+ * playback, and [STOP] is leaving playback or reaching the end of a title.
  */
 enum class HueTrigger(val storageKey: String) {
-    START("start"),
-    PAUSE("pause"),
     PLAY("play"),
+    PAUSE("pause"),
     STOP("stop")
 }
 
@@ -160,8 +159,8 @@ data class HueSettings(
         const val TRANSITION_STEP_MS = 500
 
         fun defaultTransitionMs(trigger: HueTrigger): Int = when (trigger) {
-            HueTrigger.START, HueTrigger.STOP -> DEFAULT_TRANSITION_MS
-            HueTrigger.PAUSE, HueTrigger.PLAY -> PAUSE_TRANSITION_MS
+            HueTrigger.PLAY, HueTrigger.STOP -> DEFAULT_TRANSITION_MS
+            HueTrigger.PAUSE -> PAUSE_TRANSITION_MS
         }
 
         fun defaultTriggers(): Map<HueTrigger, HueTriggerSettings> =

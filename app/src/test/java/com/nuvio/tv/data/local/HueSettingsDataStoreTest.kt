@@ -23,9 +23,8 @@ class HueSettingsDataStoreTest {
         assertFalse(settings.isPaired)
         assertEquals(HueSettings.defaultTriggers(), settings.triggers)
         assertTrue(HueTrigger.entries.all { !settings.trigger(it).enabled })
-        assertEquals(3_000, settings.trigger(HueTrigger.START).transitionMs)
+        assertEquals(3_000, settings.trigger(HueTrigger.PLAY).transitionMs)
         assertEquals(2_000, settings.trigger(HueTrigger.PAUSE).transitionMs)
-        assertEquals(2_000, settings.trigger(HueTrigger.PLAY).transitionMs)
         assertEquals(3_000, settings.trigger(HueTrigger.STOP).transitionMs)
         assertEquals(HueScheduleMode.OFF, settings.schedule.mode)
         assertTrue(settings.schedule.activateDuringPlayback)
@@ -59,17 +58,77 @@ class HueSettingsDataStoreTest {
     @Test
     fun `a trigger without a scene is never enabled and out of range durations are clamped`() {
         val preferences = testPreferences {
-            this[hueTriggerEnabledKey(HueTrigger.START)] = true
-            this[hueTriggerSceneIdKey(HueTrigger.START)] = " "
-            this[hueTriggerTransitionKey(HueTrigger.START)] = 999_999
+            this[hueTriggerEnabledKey(HueTrigger.PLAY)] = true
+            this[hueTriggerSceneIdKey(HueTrigger.PLAY)] = " "
+            this[hueTriggerTransitionKey(HueTrigger.PLAY)] = 999_999
             this[hueTriggerTransitionKey(HueTrigger.STOP)] = -50
         }
 
         val settings = hueSettingsFromPreferences(preferences)
 
-        assertFalse(settings.trigger(HueTrigger.START).enabled)
-        assertEquals(HueSettings.MAX_TRANSITION_MS, settings.trigger(HueTrigger.START).transitionMs)
+        assertFalse(settings.trigger(HueTrigger.PLAY).enabled)
+        assertEquals(HueSettings.MAX_TRANSITION_MS, settings.trigger(HueTrigger.PLAY).transitionMs)
         assertEquals(HueSettings.MIN_TRANSITION_MS, settings.trigger(HueTrigger.STOP).transitionMs)
+    }
+
+    @Test
+    fun `legacy start trigger supplies the merged play trigger when play is not configured`() {
+        val preferences = testPreferences {
+            this[hueTriggerEnabledKey("start")] = true
+            this[hueTriggerActionKey("start")] = HueTriggerAction.SCENE.storageKey
+            this[hueTriggerSceneIdKey("start")] = "scene-start"
+            this[hueTriggerSceneNameKey("start")] = "Movie Night"
+            this[hueTriggerTransitionKey("start")] = 4_500
+        }
+
+        val play = hueSettingsFromPreferences(preferences).trigger(HueTrigger.PLAY)
+
+        assertTrue(play.enabled)
+        assertEquals(HueTriggerAction.SCENE, play.action)
+        assertEquals("scene-start", play.sceneId)
+        assertEquals("Movie Night", play.sceneName)
+        assertEquals(4_500, play.transitionMs)
+    }
+
+    @Test
+    fun `configured play trigger takes precedence over legacy start trigger`() {
+        val preferences = testPreferences {
+            this[hueTriggerEnabledKey("start")] = true
+            this[hueTriggerSceneIdKey("start")] = "scene-start"
+            this[hueTriggerEnabledKey(HueTrigger.PLAY)] = true
+            this[hueTriggerSceneIdKey(HueTrigger.PLAY)] = "scene-play"
+            this[hueTriggerTransitionKey(HueTrigger.PLAY)] = 2_500
+        }
+
+        val play = hueSettingsFromPreferences(preferences).trigger(HueTrigger.PLAY)
+
+        assertTrue(play.enabled)
+        assertEquals("scene-play", play.sceneId)
+        assertEquals(2_500, play.transitionMs)
+    }
+
+    @Test
+    fun `migrating legacy start into play copies settings and removes legacy keys`() {
+        val preferences = emptyPreferences().toMutablePreferences().apply {
+            this[hueTriggerEnabledKey("start")] = true
+            this[hueTriggerActionKey("start")] = HueTriggerAction.TURN_OFF.storageKey
+            this[hueTriggerGroupIdKey("start")] = "gl-living"
+            this[hueTriggerGroupNameKey("start")] = "Living room"
+            this[hueTriggerTransitionKey("start")] = 6_000
+        }
+
+        preferences.migrateLegacyHueStartTrigger()
+
+        val play = hueSettingsFromPreferences(preferences).trigger(HueTrigger.PLAY)
+        assertTrue(play.enabled)
+        assertEquals(HueTriggerAction.TURN_OFF, play.action)
+        assertEquals("gl-living", play.targetGroupId)
+        assertEquals("Living room", play.targetGroupName)
+        assertEquals(6_000, play.transitionMs)
+        assertFalse(preferences.contains(hueTriggerEnabledKey("start")))
+        assertFalse(preferences.contains(hueTriggerSceneIdKey("start")))
+        assertFalse(preferences.contains(hueTriggerGroupIdKey("start")))
+        assertFalse(preferences.contains(hueTriggerTransitionKey("start")))
     }
 
     @Test

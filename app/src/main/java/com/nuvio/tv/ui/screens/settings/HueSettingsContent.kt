@@ -839,9 +839,8 @@ private fun initialFocusModifier(focusRequester: FocusRequester?): Modifier =
 @Composable
 private fun hueTriggerTitle(trigger: HueTrigger): String = stringResource(
     when (trigger) {
-        HueTrigger.START -> R.string.hue_trigger_start
-        HueTrigger.PAUSE -> R.string.hue_trigger_pause
         HueTrigger.PLAY -> R.string.hue_trigger_play
+        HueTrigger.PAUSE -> R.string.hue_trigger_pause
         HueTrigger.STOP -> R.string.hue_trigger_stop
     }
 )
@@ -849,9 +848,8 @@ private fun hueTriggerTitle(trigger: HueTrigger): String = stringResource(
 @Composable
 private fun hueTriggerSubtitle(trigger: HueTrigger): String = stringResource(
     when (trigger) {
-        HueTrigger.START -> R.string.hue_trigger_start_subtitle
-        HueTrigger.PAUSE -> R.string.hue_trigger_pause_subtitle
         HueTrigger.PLAY -> R.string.hue_trigger_play_subtitle
+        HueTrigger.PAUSE -> R.string.hue_trigger_pause_subtitle
         HueTrigger.STOP -> R.string.hue_trigger_stop_subtitle
     }
 )

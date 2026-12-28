@@ -10,13 +10,13 @@ import org.junit.Test
 class HuePlaybackPolicyTest {
 
     @Test
-    fun `first play pause resume stop yields four distinct effects`() {
+    fun `first play pause resume stop yields three distinct effects`() {
         val policy = HuePlaybackPolicy()
         val key = huePlaybackKey("movie", "tt1")
 
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
         assertEquals(HuePlaybackEffect.PAUSED, policy.onPause(key))
-        assertEquals(HuePlaybackEffect.RESUMED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
         assertEquals(HuePlaybackEffect.STOPPED, policy.onStop(key))
         assertNull(policy.onStop(key))
     }
@@ -26,11 +26,11 @@ class HuePlaybackPolicyTest {
         val policy = HuePlaybackPolicy()
         val key = huePlaybackKey("series", "tt1:1:1")
 
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
         assertNull(policy.onStart(key, firstFrameReady = true))
         assertEquals(HuePlaybackEffect.PAUSED, policy.onPause(key))
         assertNull(policy.onPause(key))
-        assertEquals(HuePlaybackEffect.RESUMED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
         assertNull(policy.onStart(key, firstFrameReady = true))
     }
 
@@ -42,7 +42,7 @@ class HuePlaybackPolicyTest {
         assertNull(policy.onStart(key, firstFrameReady = false))
         assertEquals(HuePlaybackPhase.PENDING_START, policy.state.phase)
         assertNull(policy.onStart(key, firstFrameReady = false))
-        assertEquals(HuePlaybackEffect.STARTED, policy.onFirstFrame())
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onFirstFrame())
         assertEquals(HuePlaybackPhase.PLAYING, policy.state.phase)
         assertNull(policy.onFirstFrame())
     }
@@ -53,7 +53,7 @@ class HuePlaybackPolicyTest {
         val key = huePlaybackKey("movie", "tt3")
 
         assertNull(policy.onStart(key, firstFrameReady = false))
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
         assertNull(policy.onStart(key, firstFrameReady = true))
     }
 
@@ -67,7 +67,7 @@ class HuePlaybackPolicyTest {
         assertEquals(HuePlaybackPhase.IDLE, policy.state.phase)
         assertNull(policy.onFirstFrame())
         // The next play is a fresh first play, not a resume from a scene that never fired.
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(key, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(key, firstFrameReady = true))
     }
 
     @Test
@@ -87,9 +87,9 @@ class HuePlaybackPolicyTest {
         val first = huePlaybackKey("series", "tt1:1:1")
         val second = huePlaybackKey("series", "tt1:1:2")
 
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(first, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(first, firstFrameReady = true))
         assertEquals(HuePlaybackEffect.STOPPED, policy.onStop(first))
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(second, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(second, firstFrameReady = true))
     }
 
     @Test
@@ -98,8 +98,8 @@ class HuePlaybackPolicyTest {
         val first = huePlaybackKey("movie", "tt1")
         val second = huePlaybackKey("movie", "tt9")
 
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(first, firstFrameReady = true))
-        assertEquals(HuePlaybackEffect.STARTED, policy.onStart(second, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(first, firstFrameReady = true))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onStart(second, firstFrameReady = true))
         assertEquals(second, policy.state.activeKey)
         assertNull(policy.onStop(first))
         assertEquals(HuePlaybackPhase.PLAYING, policy.state.phase)
@@ -117,7 +117,7 @@ class HuePlaybackPolicyTest {
         assertNull(policy.onStop(stale))
         assertNull(policy.onFirstFrame(stale))
         assertEquals(HuePlaybackPhase.PENDING_START, policy.state.phase)
-        assertEquals(HuePlaybackEffect.STARTED, policy.onFirstFrame(current))
+        assertEquals(HuePlaybackEffect.PLAYING, policy.onFirstFrame(current))
         assertNull(policy.onPause(stale))
         assertNull(policy.onStop(stale))
         assertEquals(HuePlaybackPhase.PLAYING, policy.state.phase)

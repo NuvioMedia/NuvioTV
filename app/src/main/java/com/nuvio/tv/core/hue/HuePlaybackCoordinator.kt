@@ -192,7 +192,7 @@ class HuePlaybackCoordinator internal constructor(
     private fun currentActiveRequest(): RecallRequest? {
         val context = activeContext ?: return null
         val trigger = when (policy.state.phase) {
-            HuePlaybackPhase.PLAYING -> HueTrigger.START
+            HuePlaybackPhase.PLAYING -> HueTrigger.PLAY
             HuePlaybackPhase.PAUSED -> HueTrigger.PAUSE
             else -> return null
         }
@@ -364,9 +364,8 @@ class HuePlaybackCoordinator internal constructor(
     }
 
     private fun HuePlaybackEffect.toTrigger(): HueTrigger = when (this) {
-        HuePlaybackEffect.STARTED -> HueTrigger.START
+        HuePlaybackEffect.PLAYING -> HueTrigger.PLAY
         HuePlaybackEffect.PAUSED -> HueTrigger.PAUSE
-        HuePlaybackEffect.RESUMED -> HueTrigger.PLAY
         HuePlaybackEffect.STOPPED -> HueTrigger.STOP
     }
 

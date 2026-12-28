@@ -3,6 +3,7 @@ package com.nuvio.tv.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -56,6 +57,7 @@ class HueSettingsDataStore @Inject constructor(
 
     suspend fun selectTriggerScene(trigger: HueTrigger, scene: HueScene) {
         store.edit { preferences ->
+            if (trigger == HueTrigger.PLAY) preferences.migrateLegacyHueStartTrigger()
             preferences[hueTriggerEnabledKey(trigger)] = true
             preferences[hueTriggerActionKey(trigger)] = HueTriggerAction.SCENE.storageKey
             preferences[hueTriggerSceneIdKey(trigger)] = scene.id
@@ -68,6 +70,7 @@ class HueSettingsDataStore @Inject constructor(
     suspend fun selectTriggerTurnOff(trigger: HueTrigger, area: HueArea) {
         val groupedLightId = area.groupedLightId?.takeIf { it.isNotBlank() } ?: return
         store.edit { preferences ->
+            if (trigger == HueTrigger.PLAY) preferences.migrateLegacyHueStartTrigger()
             preferences[hueTriggerEnabledKey(trigger)] = true
             preferences[hueTriggerActionKey(trigger)] = HueTriggerAction.TURN_OFF.storageKey
             preferences[hueTriggerGroupIdKey(trigger)] = groupedLightId
@@ -79,12 +82,14 @@ class HueSettingsDataStore @Inject constructor(
 
     suspend fun disableTrigger(trigger: HueTrigger) {
         store.edit { preferences ->
+            if (trigger == HueTrigger.PLAY) preferences.migrateLegacyHueStartTrigger()
             preferences[hueTriggerEnabledKey(trigger)] = false
         }
     }
 
     suspend fun setTriggerTransitionMs(trigger: HueTrigger, transitionMs: Int) {
         store.edit { preferences ->
+            if (trigger == HueTrigger.PLAY) preferences.migrateLegacyHueStartTrigger()
             preferences[hueTriggerTransitionKey(trigger)] =
                 transitionMs.coerceIn(HueSettings.MIN_TRANSITION_MS, HueSettings.MAX_TRANSITION_MS)
         }
@@ -116,24 +121,21 @@ class HueSettingsDataStore @Inject constructor(
 
 internal fun hueSettingsFromPreferences(preferences: Preferences): HueSettings {
     val triggers = HueTrigger.entries.associateWith { trigger ->
-        val action = HueTriggerAction.fromStorage(preferences[hueTriggerActionKey(trigger)])
-        val sceneId = preferences[hueTriggerSceneIdKey(trigger)]?.takeIf { it.isNotBlank() }
-        val groupId = preferences[hueTriggerGroupIdKey(trigger)]?.takeIf { it.isNotBlank() }
-        val hasTarget = when (action) {
-            HueTriggerAction.SCENE -> sceneId != null
-            HueTriggerAction.TURN_OFF -> groupId != null
-        }
-        HueTriggerSettings(
-            enabled = (preferences[hueTriggerEnabledKey(trigger)] ?: false) && hasTarget,
-            action = action,
-            sceneId = sceneId,
-            sceneName = preferences[hueTriggerSceneNameKey(trigger)]?.takeIf { it.isNotBlank() },
-            targetGroupId = groupId,
-            targetGroupName = preferences[hueTriggerGroupNameKey(trigger)]?.takeIf { it.isNotBlank() },
-            transitionMs = (preferences[hueTriggerTransitionKey(trigger)]
-                ?: HueSettings.defaultTransitionMs(trigger))
-                .coerceIn(HueSettings.MIN_TRANSITION_MS, HueSettings.MAX_TRANSITION_MS)
+        val configured = hueTriggerSettingsFromPreferences(
+            preferences = preferences,
+            trigger = trigger,
+            storageKey = trigger.storageKey
         )
+        if (trigger == HueTrigger.PLAY && !configured.enabled) {
+            val legacyStart = hueTriggerSettingsFromPreferences(
+                preferences = preferences,
+                trigger = trigger,
+                storageKey = LEGACY_START_TRIGGER_KEY
+            )
+            if (legacyStart.enabled) legacyStart else configured
+        } else {
+            configured
+        }
     }
     return HueSettings(
         bridgeIp = preferences[hueBridgeIpKey]?.trim().orEmpty(),
@@ -161,26 +163,100 @@ internal fun hueSettingsFromPreferences(preferences: Preferences): HueSettings {
     )
 }
 
+private fun hueTriggerSettingsFromPreferences(
+    preferences: Preferences,
+    trigger: HueTrigger,
+    storageKey: String
+): HueTriggerSettings {
+    val action = HueTriggerAction.fromStorage(preferences[hueTriggerActionKey(storageKey)])
+    val sceneId = preferences[hueTriggerSceneIdKey(storageKey)]?.takeIf { it.isNotBlank() }
+    val groupId = preferences[hueTriggerGroupIdKey(storageKey)]?.takeIf { it.isNotBlank() }
+    val hasTarget = when (action) {
+        HueTriggerAction.SCENE -> sceneId != null
+        HueTriggerAction.TURN_OFF -> groupId != null
+    }
+    return HueTriggerSettings(
+        enabled = (preferences[hueTriggerEnabledKey(storageKey)] ?: false) && hasTarget,
+        action = action,
+        sceneId = sceneId,
+        sceneName = preferences[hueTriggerSceneNameKey(storageKey)]?.takeIf { it.isNotBlank() },
+        targetGroupId = groupId,
+        targetGroupName = preferences[hueTriggerGroupNameKey(storageKey)]?.takeIf { it.isNotBlank() },
+        transitionMs = (preferences[hueTriggerTransitionKey(storageKey)]
+            ?: HueSettings.defaultTransitionMs(trigger))
+            .coerceIn(HueSettings.MIN_TRANSITION_MS, HueSettings.MAX_TRANSITION_MS)
+    )
+}
+
+/**
+ * Older prototypes stored the first-play trigger under a separate `start` key. The merged Play
+ * trigger keeps using `play`; the first write to Play copies an active legacy Start action across
+ * (unless Play is already enabled) and removes the stale Start keys.
+ */
+internal fun MutablePreferences.migrateLegacyHueStartTrigger() {
+    val play = hueTriggerSettingsFromPreferences(
+        preferences = this,
+        trigger = HueTrigger.PLAY,
+        storageKey = HueTrigger.PLAY.storageKey
+    )
+    if (!play.enabled) {
+        val legacyStart = hueTriggerSettingsFromPreferences(
+            preferences = this,
+            trigger = HueTrigger.PLAY,
+            storageKey = LEGACY_START_TRIGGER_KEY
+        )
+        if (legacyStart.enabled) {
+            this[hueTriggerEnabledKey(HueTrigger.PLAY)] = true
+            this[hueTriggerActionKey(HueTrigger.PLAY)] = legacyStart.action.storageKey
+            putOrRemove(hueTriggerSceneIdKey(HueTrigger.PLAY), legacyStart.sceneId)
+            putOrRemove(hueTriggerSceneNameKey(HueTrigger.PLAY), legacyStart.sceneName)
+            putOrRemove(hueTriggerGroupIdKey(HueTrigger.PLAY), legacyStart.targetGroupId)
+            putOrRemove(hueTriggerGroupNameKey(HueTrigger.PLAY), legacyStart.targetGroupName)
+            this[hueTriggerTransitionKey(HueTrigger.PLAY)] = legacyStart.transitionMs
+        }
+    }
+    val legacy = LEGACY_START_TRIGGER_KEY
+    remove(hueTriggerEnabledKey(legacy))
+    remove(hueTriggerActionKey(legacy))
+    remove(hueTriggerSceneIdKey(legacy))
+    remove(hueTriggerSceneNameKey(legacy))
+    remove(hueTriggerGroupIdKey(legacy))
+    remove(hueTriggerGroupNameKey(legacy))
+    remove(hueTriggerTransitionKey(legacy))
+}
+
+private fun <T> MutablePreferences.putOrRemove(key: Preferences.Key<T>, value: T?) {
+    if (value == null) remove(key) else this[key] = value
+}
+
 private const val FILE_NAME = "hue_settings"
 private const val KEY_PREFIX = "hue_"
 private const val TRIGGER_PREFIX = "hue_trigger_"
+private const val LEGACY_START_TRIGGER_KEY = "start"
 
 internal val hueBridgeIpKey = stringPreferencesKey("${KEY_PREFIX}bridge_ip")
 internal val hueAppKeyKey = stringPreferencesKey("${KEY_PREFIX}app_key")
-internal fun hueTriggerEnabledKey(trigger: HueTrigger) =
-    booleanPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_enabled")
-internal fun hueTriggerActionKey(trigger: HueTrigger) =
-    stringPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_action")
-internal fun hueTriggerSceneIdKey(trigger: HueTrigger) =
-    stringPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_scene_id")
-internal fun hueTriggerSceneNameKey(trigger: HueTrigger) =
-    stringPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_scene_name")
-internal fun hueTriggerGroupIdKey(trigger: HueTrigger) =
-    stringPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_group_id")
-internal fun hueTriggerGroupNameKey(trigger: HueTrigger) =
-    stringPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_group_name")
-internal fun hueTriggerTransitionKey(trigger: HueTrigger) =
-    intPreferencesKey("${TRIGGER_PREFIX}${trigger.storageKey}_transition_ms")
+internal fun hueTriggerEnabledKey(trigger: HueTrigger) = hueTriggerEnabledKey(trigger.storageKey)
+internal fun hueTriggerEnabledKey(storageKey: String) =
+    booleanPreferencesKey("${TRIGGER_PREFIX}${storageKey}_enabled")
+internal fun hueTriggerActionKey(trigger: HueTrigger) = hueTriggerActionKey(trigger.storageKey)
+internal fun hueTriggerActionKey(storageKey: String) =
+    stringPreferencesKey("${TRIGGER_PREFIX}${storageKey}_action")
+internal fun hueTriggerSceneIdKey(trigger: HueTrigger) = hueTriggerSceneIdKey(trigger.storageKey)
+internal fun hueTriggerSceneIdKey(storageKey: String) =
+    stringPreferencesKey("${TRIGGER_PREFIX}${storageKey}_scene_id")
+internal fun hueTriggerSceneNameKey(trigger: HueTrigger) = hueTriggerSceneNameKey(trigger.storageKey)
+internal fun hueTriggerSceneNameKey(storageKey: String) =
+    stringPreferencesKey("${TRIGGER_PREFIX}${storageKey}_scene_name")
+internal fun hueTriggerGroupIdKey(trigger: HueTrigger) = hueTriggerGroupIdKey(trigger.storageKey)
+internal fun hueTriggerGroupIdKey(storageKey: String) =
+    stringPreferencesKey("${TRIGGER_PREFIX}${storageKey}_group_id")
+internal fun hueTriggerGroupNameKey(trigger: HueTrigger) = hueTriggerGroupNameKey(trigger.storageKey)
+internal fun hueTriggerGroupNameKey(storageKey: String) =
+    stringPreferencesKey("${TRIGGER_PREFIX}${storageKey}_group_name")
+internal fun hueTriggerTransitionKey(trigger: HueTrigger) = hueTriggerTransitionKey(trigger.storageKey)
+internal fun hueTriggerTransitionKey(storageKey: String) =
+    intPreferencesKey("${TRIGGER_PREFIX}${storageKey}_transition_ms")
 
 internal val hueScheduleModeKey = stringPreferencesKey("${KEY_PREFIX}schedule_mode")
 internal val hueScheduleStartMinutesKey = intPreferencesKey("${KEY_PREFIX}schedule_start_minutes")
