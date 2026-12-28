@@ -138,6 +138,8 @@ import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 private const val EPISODE_CARD_CONTENT_TYPE = "episode_card"
+private val episodeRuntimeLabels = java.util.concurrent.ConcurrentHashMap<Pair<Locale, Int>, String>()
+private val episodeDateFormatters = java.util.concurrent.ConcurrentHashMap<Locale, java.time.format.DateTimeFormatter>()
 private const val EPISODE_SCROLL_REPEAT_THROTTLE_MS = 80L
 private const val EPISODE_RESTORE_FALLBACK_MS = 250L
 private const val EPISODE_RESTORE_FOCUS_ATTEMPTS = 24
@@ -292,7 +294,7 @@ fun SeasonTabs(
                     posterUrl = posterStyle?.posters?.get(season),
                     focusRequester = seasonFocusRequester,
                     upFocusRequester = upFocusRequester,
-                    downFocusRequester = downFocusRequester,
+                    downFocusRequester = downFocusRequester.takeIf { isSelected },
                     onClick = onTabClick,
                     onLongPress = onTabLongPress,
                     onFocused = onTabFocused
@@ -347,7 +349,7 @@ private fun SeasonTab(
     val label = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season)
     val isHighlighted = isFocused || (isSelected && !rowHasFocus)
     val containerColor by animateColorAsState(
-        targetValue = artworkTabColor(isSelected, NuvioTheme.colors.SurfaceVariant),
+        targetValue = artworkTabColor(isSelected && !isPosterMode, NuvioTheme.colors.SurfaceVariant),
         animationSpec = NuvioMotion.mediumTween(),
         label = "seasonTabContainer"
     )
@@ -589,6 +591,7 @@ fun EpisodesRow(
         lazyKeyAt = { index -> dedupedEpisodes.getOrNull(index)?.id },
         resetKey = windowResetKey
     )
+    val currentOnEpisodeClick by rememberUpdatedState(onEpisodeClick)
     var lastHorizontalKeyRepeatTime by remember { mutableStateOf(0L) }
     val episodeIds = remember(dedupedEpisodes) { dedupedEpisodes.mapTo(mutableSetOf()) { it.id } }
     LaunchedEffect(episodeIds, episodeFocusRequesters, isInteractive) {
@@ -709,7 +712,7 @@ fun EpisodesRow(
             val isMarkedWatched = remember(seasonEp, watchedEpisodes) { seasonEp?.let { watchedEpisodes.contains(it) } ?: false }
             val isMarkedRewatched = remember(seasonEp, rewatchedEpisodes) { seasonEp?.let { rewatchedEpisodes.contains(it) } ?: false }
             val episodeFocusRequester = remember(episode.id) { episodeFocusRequesters.getOrPut(episode.id) { FocusRequester() } }
-            val episodeOnClick = remember(episode, onEpisodeClick) { { onEpisodeClick(episode) } }
+            val episodeOnClick = remember(episode) { { currentOnEpisodeClick(episode) } }
             val episodeOnLongPress = remember(episode.id) { { optionsEpisode = episode } }
             val episodeOnFocused = remember(episode.id) {
                 {
@@ -1549,13 +1552,17 @@ private fun rememberEpisodeCardMetrics(posterCardCornerRadiusDp: Int = 12): Epis
 }
 
 private fun formatEpisodeRuntime(runtimeMinutes: Int): String {
-    return formatRuntimeMinutes(runtimeMinutes).orEmpty()
+    return episodeRuntimeLabels.getOrPut(Locale.getDefault() to runtimeMinutes) {
+        formatRuntimeMinutes(runtimeMinutes).orEmpty()
+    }
 }
 
 private fun formatEpisodeCardDate(isoDate: String): String {
-    val locale = Locale.getDefault()
-    val bestPattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMMy")
-    val formatter = java.time.format.DateTimeFormatter.ofPattern(bestPattern, locale)
+    val formatter = episodeDateFormatters.getOrPut(Locale.getDefault()) {
+        val locale = Locale.getDefault()
+        val bestPattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMMMy")
+        java.time.format.DateTimeFormatter.ofPattern(bestPattern, locale)
+    }
     val localDate = parseEpisodeReleaseLocalDate(isoDate) ?: return ""
     return formatter.format(localDate)
 }
