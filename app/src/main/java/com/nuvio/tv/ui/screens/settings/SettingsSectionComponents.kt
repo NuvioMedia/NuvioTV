@@ -64,6 +64,7 @@ internal fun SettingsCollapsibleSection(
             subtitle = description,
             value = stringResource(if (expanded) R.string.layout_open else R.string.layout_closed),
             onClick = onToggle,
+            searchBinding = SettingsSearchBinding.Unsearchable("Collapsible section header; search targets individual options inside"),
             leadingIcon = icon,
             trailingIcon = if (expanded) Icons.Default.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
             modifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,

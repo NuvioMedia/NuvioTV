@@ -137,6 +137,7 @@ private fun ColumnScope.PlexServersStep(state: PlexSignInState, onPick: (PlexSer
                 subtitle = server.description(state.serversLoading),
                 value = if (state.serversLoading) null else server.reach.label(),
                 onClick = { onPick(server) },
+                searchBinding = SettingsSearchBinding.Unsearchable("Dynamic picker item inside Plex sign-in dialog"),
                 enabled = !state.busy && !state.serversLoading && server.reach != PlexReach.OFFLINE,
                 leadingRawIconRes = R.raw.plex_logo,
                 modifier = modifier
@@ -177,6 +178,7 @@ private fun ColumnScope.PlexUsersStep(state: PlexSignInState, onPick: (PlexHomeU
             title = user.name,
             subtitle = user.tags().takeIf { it.isNotEmpty() },
             onClick = { onPick(user) },
+            searchBinding = SettingsSearchBinding.Unsearchable("Dynamic picker item inside Plex sign-in dialog"),
             enabled = !state.busy,
             leadingIcon = Icons.Default.Person,
             modifier = modifier

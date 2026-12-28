@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,29 @@ fun DebugSettingsContent(
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
 
         val debugListState = rememberLazyListState()
+        val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+        LaunchedEffect(deepLinkRequest?.requestId) {
+            val targetLazyKey = deepLinkRequest?.lazyItemKey ?: return@LaunchedEffect
+            debugListState.scrollToSearchLazyKey(
+                orderedKeys = listOf(
+                    "debug_popup_header",
+                    "debug_playback_error",
+                    "debug_progress_header",
+                    "debug_progress_indicator",
+                    "debug_feature_toggles_header",
+                    "debug_toggle_account_tab",
+                    "debug_toggle_sync_code",
+                    "debug_member_tier",
+                    "debug_toggle_compose_highlighter",
+                    "debug_toggle_buffer_logs",
+                    "debug_library_header",
+                    "debug_generate_library",
+                    "debug_account_header",
+                    "debug_sign_in_card"
+                ),
+                targetKey = targetLazyKey
+            )
+        }
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = debugListState,
@@ -97,7 +121,11 @@ fun DebugSettingsContent(
                 DebugActionCard(
                     title = stringResource(R.string.debug_playback_error_title),
                     subtitle = stringResource(R.string.debug_playback_error_subtitle),
-                    onClick = { showErrorDialog = true }
+                    onClick = { showErrorDialog = true },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.DEBUG_PLAYBACK_ERROR,
+                        shape = RoundedCornerShape(NuvioTheme.radii.md)
+                    )
                 )
             }
 
@@ -131,7 +159,11 @@ fun DebugSettingsContent(
                     title = stringResource(R.string.debug_account_tab_title),
                     subtitle = stringResource(R.string.debug_account_tab_subtitle),
                     checked = uiState.accountTabEnabled,
-                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleAccountTab(it)) }
+                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleAccountTab(it)) },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.DEBUG_ACCOUNT_TAB,
+                        shape = RoundedCornerShape(NuvioTheme.radii.md)
+                    )
                 )
             }
 
@@ -140,7 +172,11 @@ fun DebugSettingsContent(
                     title = stringResource(R.string.debug_sync_code_title),
                     subtitle = stringResource(R.string.debug_sync_code_subtitle),
                     checked = uiState.syncCodeFeaturesEnabled,
-                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleSyncCodeFeatures(it)) }
+                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleSyncCodeFeatures(it)) },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.DEBUG_SYNC_CODE,
+                        shape = RoundedCornerShape(NuvioTheme.radii.md)
+                    )
                 )
             }
 
@@ -156,7 +192,11 @@ fun DebugSettingsContent(
                     title = stringResource(R.string.advanced_compose_highlighter),
                     subtitle = stringResource(R.string.advanced_compose_highlighter_subtitle),
                     checked = uiState.composeHighlighterEnabled,
-                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleComposeHighlighter(it)) }
+                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleComposeHighlighter(it)) },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.DEBUG_COMPOSE_HIGHLIGHTER,
+                        shape = RoundedCornerShape(NuvioTheme.radii.md)
+                    )
                 )
             }
 
@@ -165,7 +205,11 @@ fun DebugSettingsContent(
                     title = stringResource(R.string.debug_buffer_logs_title),
                     subtitle = stringResource(R.string.debug_buffer_logs_subtitle),
                     checked = uiState.bufferLogsEnabled,
-                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleBufferLogs(it)) }
+                    onToggle = { viewModel.onEvent(DebugSettingsEvent.ToggleBufferLogs(it)) },
+                    modifier = Modifier.settingsSearchAnchor(
+                        SettingsSearchKeys.DEBUG_BUFFER_LOGS,
+                        shape = RoundedCornerShape(NuvioTheme.radii.md)
+                    )
                 )
             }
 
@@ -299,11 +343,12 @@ private fun DebugToggleCard(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
         onClick = { onToggle(!checked) },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics {
                 role = Role.Switch
@@ -363,13 +408,14 @@ private fun DebugToggleCard(
 private fun DebugActionCard(
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
     Card(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused },
         colors = CardDefaults.colors(

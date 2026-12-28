@@ -18,6 +18,8 @@ import com.nuvio.tv.core.party.formatPartyCode
 import com.nuvio.tv.ui.screens.settings.SettingsActionRow
 import com.nuvio.tv.ui.screens.settings.SettingsDetailHeader
 import com.nuvio.tv.ui.screens.settings.SettingsGroupCard
+import com.nuvio.tv.ui.screens.settings.SettingsSearchBinding
+import com.nuvio.tv.ui.screens.settings.SettingsSearchKeys
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 @Composable
@@ -46,6 +48,7 @@ fun PartySettingsContent(
                     subtitle = stringResource(R.string.party_seats, party.members.size, party.maxMembers),
                     value = formatPartyCode(party.code),
                     onClick = onOpen,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.WATCH_PARTY_OPEN),
                     leadingIcon = Icons.Rounded.Groups,
                     modifier = rowModifier,
                 )
@@ -54,6 +57,7 @@ fun PartySettingsContent(
                     title = stringResource(R.string.party_join_title),
                     subtitle = stringResource(if (canUse) R.string.party_join_description else R.string.party_sign_in_required),
                     onClick = onOpen,
+                    searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.WATCH_PARTY_OPEN),
                     leadingIcon = Icons.Rounded.Groups,
                     modifier = rowModifier,
                 )

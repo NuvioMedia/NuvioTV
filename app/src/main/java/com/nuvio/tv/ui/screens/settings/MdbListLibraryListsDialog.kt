@@ -61,6 +61,7 @@ internal fun MdbListLibraryListsDialog(
                         subtitle = null,
                         checked = option.visible,
                         onToggle = { onToggle(option) },
+                        searchBinding = SettingsSearchBinding.Unsearchable("Dynamic library item inside MDBList dialog"),
                         modifier = if (index == 0) Modifier.focusRequester(firstListFocusRequester) else Modifier
                     )
                 }

@@ -34,6 +34,7 @@ internal fun ProfileSettingsContent(
                 title = stringResource(R.string.profile_manage_button),
                 subtitle = null,
                 onClick = onManageProfiles,
+                searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PROFILES_MANAGE),
                 modifier = if (initialFocusRequester != null) {
                     Modifier.focusRequester(initialFocusRequester)
                 } else {

@@ -22,14 +22,16 @@ internal fun PlaybackPlayerSection(
         title = stringResource(R.string.playback_default_player),
         subtitle = null,
         value = playerPreferenceLabel(settings.playerPreference),
-        onClick = { onOpenDialog(PlaybackDialog.PLAYER_PREFERENCE) }
+        onClick = { onOpenDialog(PlaybackDialog.PLAYER_PREFERENCE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_DEFAULT_PLAYER)
     )
     SettingsActionRow(
         title = stringResource(R.string.playback_internal_player_engine),
         subtitle = null,
         value = internalEngineLabel(settings.internalPlayerEngine),
         enabled = !usesExternalPlayer,
-        onClick = { onOpenDialog(PlaybackDialog.INTERNAL_ENGINE) }
+        onClick = { onOpenDialog(PlaybackDialog.INTERNAL_ENGINE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_INTERNAL_ENGINE)
     )
     // Excludes falling back to the next source: both react to the same failure. Only the switch
     // that is off is locked, so both stay reachable if both ended up on.
@@ -45,14 +47,16 @@ internal fun PlaybackPlayerSection(
         ),
         checked = settings.autoSwitchInternalPlayerOnError,
         onToggle = { onUpdate { setAutoSwitchInternalPlayerOnError(!settings.autoSwitchInternalPlayerOnError) } },
-        enabled = !usesExternalPlayer && !blockedBySourceFallback
+        enabled = !usesExternalPlayer && !blockedBySourceFallback,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUTO_SWITCH_ENGINE)
     )
     if (!usesExternalPlayer) {
         SettingsToggleRow(
             title = stringResource(R.string.playback_release_decoder_on_background),
             subtitle = stringResource(R.string.playback_release_decoder_on_background_sub),
             checked = releaseDecoderOnBackground,
-            onToggle = { onUpdate { setReleaseDecoderOnBackground(!releaseDecoderOnBackground) } }
+            onToggle = { onUpdate { setReleaseDecoderOnBackground(!releaseDecoderOnBackground) } },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_RELEASE_DECODER)
         )
     }
 
@@ -62,13 +66,15 @@ internal fun PlaybackPlayerSection(
             title = stringResource(R.string.playback_external_forward_subtitles),
             subtitle = stringResource(R.string.playback_external_forward_subtitles_sub),
             checked = settings.externalPlayerForwardSubtitles,
-            onToggle = { onUpdate { setExternalPlayerForwardSubtitles(!settings.externalPlayerForwardSubtitles) } }
+            onToggle = { onUpdate { setExternalPlayerForwardSubtitles(!settings.externalPlayerForwardSubtitles) } },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_EXTERNAL_FORWARD_SUBS)
         )
         SettingsToggleRow(
             title = stringResource(R.string.playback_external_send_skip_segments),
             subtitle = stringResource(R.string.playback_external_send_skip_segments_sub),
             checked = settings.externalPlayerSendSkipSegments,
-            onToggle = { onUpdate { setExternalPlayerSendSkipSegments(!settings.externalPlayerSendSkipSegments) } }
+            onToggle = { onUpdate { setExternalPlayerSendSkipSegments(!settings.externalPlayerSendSkipSegments) } },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_EXTERNAL_SEND_SKIP)
         )
     }
 }
@@ -86,7 +92,8 @@ internal fun PlaybackSkipSegmentsSection(
         subtitle = stringResource(R.string.playback_skip_intro_sub),
         checked = settings.skipIntroEnabled,
         onToggle = { onUpdate { setSkipIntroEnabled(!settings.skipIntroEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SKIP_INTRO)
     )
 
     SettingsSectionLabel(
@@ -99,7 +106,8 @@ internal fun PlaybackSkipSegmentsSection(
         subtitle = stringResource(R.string.auto_skip_intro_sub),
         settings = settings,
         enabled = autoSkipEnabled,
-        onUpdate = onUpdate
+        onUpdate = onUpdate,
+        anchorKey = SettingsSearchKeys.PLAYBACK_AUTO_SKIP_INTRO
     )
     AutoSkipToggle(
         segment = AutoSkipSegmentType.RECAP,
@@ -107,7 +115,8 @@ internal fun PlaybackSkipSegmentsSection(
         subtitle = stringResource(R.string.auto_skip_recap_sub),
         settings = settings,
         enabled = autoSkipEnabled,
-        onUpdate = onUpdate
+        onUpdate = onUpdate,
+        anchorKey = SettingsSearchKeys.PLAYBACK_AUTO_SKIP_RECAP
     )
     AutoSkipToggle(
         segment = AutoSkipSegmentType.OUTRO,
@@ -115,7 +124,8 @@ internal fun PlaybackSkipSegmentsSection(
         subtitle = stringResource(R.string.auto_skip_outro_sub),
         settings = settings,
         enabled = autoSkipEnabled,
-        onUpdate = onUpdate
+        onUpdate = onUpdate,
+        anchorKey = SettingsSearchKeys.PLAYBACK_AUTO_SKIP_OUTRO
     )
     AutoSkipToggle(
         segment = AutoSkipSegmentType.MOVIE_CREDITS,
@@ -123,7 +133,8 @@ internal fun PlaybackSkipSegmentsSection(
         subtitle = stringResource(R.string.auto_skip_movie_credits_sub),
         settings = settings,
         enabled = autoSkipEnabled,
-        onUpdate = onUpdate
+        onUpdate = onUpdate,
+        anchorKey = SettingsSearchKeys.PLAYBACK_AUTO_SKIP_CREDITS
     )
 }
 
@@ -134,7 +145,8 @@ private fun AutoSkipToggle(
     subtitle: String,
     settings: PlayerSettings,
     enabled: Boolean,
-    onUpdate: PlaybackSettingsUpdate
+    onUpdate: PlaybackSettingsUpdate,
+    anchorKey: String
 ) {
     val checked = segment in settings.autoSkipSegmentTypes
     SettingsToggleRow(
@@ -142,7 +154,8 @@ private fun AutoSkipToggle(
         subtitle = subtitle,
         checked = checked,
         onToggle = { onUpdate { setAutoSkipSegmentTypeEnabled(segment, !checked) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(anchorKey)
     )
 }
 
@@ -158,34 +171,39 @@ internal fun PlaybackPlayerInterfaceSection(
         subtitle = stringResource(R.string.playback_loading_overlay_sub),
         checked = settings.loadingOverlayEnabled,
         onToggle = { onUpdate { setLoadingOverlayEnabled(!settings.loadingOverlayEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_LOADING_OVERLAY)
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_show_loading_status),
         subtitle = stringResource(R.string.playback_show_loading_status_sub),
         checked = settings.showPlayerLoadingStatus,
-        onToggle = { onUpdate { setShowPlayerLoadingStatus(!settings.showPlayerLoadingStatus) } }
+        onToggle = { onUpdate { setShowPlayerLoadingStatus(!settings.showPlayerLoadingStatus) } },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SHOW_LOADING_STATUS)
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_pause_overlay),
         subtitle = stringResource(R.string.playback_pause_overlay_sub),
         checked = settings.pauseOverlayEnabled,
         onToggle = { onUpdate { setPauseOverlayEnabled(!settings.pauseOverlayEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_PAUSE_OVERLAY)
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_osd_clock),
         subtitle = stringResource(R.string.playback_show_clock_sub),
         checked = settings.osdClockEnabled,
         onToggle = { onUpdate { setOsdClockEnabled(!settings.osdClockEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_OSD_CLOCK)
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_parental_guide),
         subtitle = stringResource(R.string.playback_parental_guide_sub),
         checked = settings.parentalGuideEnabled,
         onToggle = { onUpdate { setParentalGuideEnabled(!settings.parentalGuideEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_PARENTAL_GUIDE)
     )
     // Chapters work on both engines.
     SettingsToggleRow(
@@ -193,14 +211,16 @@ internal fun PlaybackPlayerInterfaceSection(
         subtitle = stringResource(R.string.playback_exo_chapters_sub),
         checked = settings.exoChaptersEnabled,
         onToggle = { onUpdate { setExoChaptersEnabled(!settings.exoChaptersEnabled) } },
-        enabled = internalPlayer
+        enabled = internalPlayer,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SHOW_CHAPTERS)
     )
     SettingsToggleRow(
         title = stringResource(R.string.playback_chapter_title_title),
         subtitle = stringResource(R.string.playback_chapter_title_sub),
         checked = settings.chapterTitleEnabled,
         onToggle = { onUpdate { setChapterTitleEnabled(!settings.chapterTitleEnabled) } },
-        enabled = internalPlayer && settings.exoChaptersEnabled
+        enabled = internalPlayer && settings.exoChaptersEnabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SHOW_CHAPTER_TITLE)
     )
 }
 

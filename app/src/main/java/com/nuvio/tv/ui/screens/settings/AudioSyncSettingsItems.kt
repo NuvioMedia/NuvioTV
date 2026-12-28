@@ -30,6 +30,7 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
         onToggle = { AudioSyncSettings.setFallbackEnabled(!fallbackOn) },
         enabled = enabled && autoSyncOn,
         expandSubtitleOnFocus = true,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC),
     )
     if (autoSyncOn && fallbackOn) {
         val model by SubtitleSyncStatus.speechModel.collectAsStateWithLifecycle()
@@ -48,6 +49,7 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
                 if (model.downloaded) SubtitleSyncStatus.modelActions?.delete()
                 else SubtitleSyncStatus.modelActions?.download()
             },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_MODEL),
         )
         var showSamplingDialog by remember { mutableStateOf(false) }
         SettingsActionRow(
@@ -56,6 +58,7 @@ internal fun audioSyncSettingsItems(enabled: Boolean) {
             value = samplingLabel(sampling),
             enabled = enabled,
             onClick = { showSamplingDialog = true },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_AUDIO_SYNC_SAMPLING),
         )
         if (showSamplingDialog) {
             SettingsSingleChoiceDialog(

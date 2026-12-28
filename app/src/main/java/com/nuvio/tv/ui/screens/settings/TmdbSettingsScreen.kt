@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,32 @@ fun TmdbSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showLanguageDialog by remember { mutableStateOf(false) }
+    val tmdbListState = rememberLazyListState()
+    val deepLinkRequest = LocalSettingsDeepLinkController.current?.pendingRequest
+
+    LaunchedEffect(deepLinkRequest?.requestId) {
+        val targetLazyKey = deepLinkRequest?.lazyItemKey ?: return@LaunchedEffect
+        val orderedKeys = buildList {
+            add("tmdb_enabled")
+            add("tmdb_modern_home_enabled")
+            add("tmdb_enrich_continue_watching")
+            add("tmdb_language")
+            add("tmdb_artwork")
+            add("tmdb_basic_info")
+            add("tmdb_details")
+            add("tmdb_credits")
+            add("tmdb_productions")
+            add("tmdb_networks")
+            add("tmdb_episodes")
+            add("tmdb_season_posters")
+            if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
+                add("tmdb_trailers")
+            }
+            add("tmdb_more_like_this")
+            add("tmdb_collections")
+        }
+        tmdbListState.scrollToSearchLazyKey(orderedKeys, targetLazyKey)
+    }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -69,7 +96,6 @@ fun TmdbSettingsContent(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val tmdbListState = rememberLazyListState()
             Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = tmdbListState,
@@ -83,6 +109,7 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_enable_subtitle),
                         checked = uiState.enabled,
                         onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleEnabled(!uiState.enabled)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ENABLED),
                         modifier = Modifier
                             .padding(top = NuvioTheme.spacing.xxs)
                             .then(
@@ -104,7 +131,8 @@ fun TmdbSettingsContent(
                             viewModel.onEvent(
                                 TmdbSettingsEvent.ToggleModernHomeEnabled(!uiState.modernHomeEnabled)
                             )
-                        }
+                        },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_MODERN_HOME)
                     )
                 }
 
@@ -118,7 +146,8 @@ fun TmdbSettingsContent(
                             viewModel.onEvent(
                                 TmdbSettingsEvent.ToggleEnrichContinueWatching(!uiState.enrichContinueWatching)
                             )
-                        }
+                        },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ENRICH_CW)
                     )
                 }
 
@@ -132,7 +161,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_language_subtitle),
                         value = languageName,
                         enabled = uiState.enabled,
-                        onClick = { showLanguageDialog = true }
+                        onClick = { showLanguageDialog = true },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_LANGUAGE)
                     )
                 }
 
@@ -142,7 +172,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_artwork_subtitle),
                         checked = uiState.useArtwork,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleArtwork(!uiState.useArtwork)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleArtwork(!uiState.useArtwork)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_ARTWORK)
                     )
                 }
 
@@ -152,7 +183,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_basic_info_subtitle),
                         checked = uiState.useBasicInfo,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleBasicInfo(!uiState.useBasicInfo)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleBasicInfo(!uiState.useBasicInfo)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_BASIC_INFO)
                     )
                 }
 
@@ -162,7 +194,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_details_subtitle),
                         checked = uiState.useDetails,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleDetails(!uiState.useDetails)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleDetails(!uiState.useDetails)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_DETAILS)
                     )
                 }
 
@@ -172,7 +205,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_credits_subtitle),
                         checked = uiState.useCredits,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleCredits(!uiState.useCredits)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleCredits(!uiState.useCredits)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_CREDITS)
                     )
                 }
 
@@ -182,7 +216,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_productions_subtitle),
                         checked = uiState.useProductions,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleProductions(!uiState.useProductions)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleProductions(!uiState.useProductions)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_PRODUCTIONS)
                     )
                 }
 
@@ -192,7 +227,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_networks_subtitle),
                         checked = uiState.useNetworks,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleNetworks(!uiState.useNetworks)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleNetworks(!uiState.useNetworks)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_NETWORKS)
                     )
                 }
 
@@ -202,7 +238,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_episodes_subtitle),
                         checked = uiState.useEpisodes,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleEpisodes(!uiState.useEpisodes)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleEpisodes(!uiState.useEpisodes)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_EPISODES)
                     )
                 }
 
@@ -212,7 +249,8 @@ fun TmdbSettingsContent(
                         subtitle = stringResource(R.string.tmdb_season_posters_subtitle),
                         checked = uiState.useSeasonPosters,
                         enabled = uiState.enabled,
-                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleSeasonPosters(!uiState.useSeasonPosters)) }
+                        onToggle = { viewModel.onEvent(TmdbSettingsEvent.ToggleSeasonPosters(!uiState.useSeasonPosters)) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_SEASON_POSTERS)
                     )
                 }
 
@@ -227,7 +265,8 @@ fun TmdbSettingsContent(
                                 viewModel.onEvent(
                                     TmdbSettingsEvent.ToggleTrailers(!uiState.useTrailers)
                                 )
-                            }
+                            },
+                            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_TRAILERS)
                         )
                     }
                 }
@@ -242,7 +281,8 @@ fun TmdbSettingsContent(
                             viewModel.onEvent(
                                 TmdbSettingsEvent.ToggleMoreLikeThis(!uiState.useMoreLikeThis)
                             )
-                        }
+                        },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_MORE_LIKE_THIS)
                     )
                 }
 
@@ -256,7 +296,8 @@ fun TmdbSettingsContent(
                             viewModel.onEvent(
                                 TmdbSettingsEvent.ToggleCollections(!uiState.useCollections)
                             )
-                        }
+                        },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.TMDB_COLLECTIONS)
                     )
                 }
 

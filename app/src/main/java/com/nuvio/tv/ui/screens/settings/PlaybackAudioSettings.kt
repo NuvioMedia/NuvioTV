@@ -29,14 +29,16 @@ internal fun PlaybackAudioSection(
         subtitle = null,
         value = audioLanguageLabel(settings.preferredAudioLanguage),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.AUDIO_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.AUDIO_LANGUAGE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_PREFERRED)
     )
     SettingsActionRow(
         title = stringResource(R.string.sub_secondary_lang),
         subtitle = null,
         value = secondaryAudioLanguageLabel(settings.secondaryPreferredAudioLanguage),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_AUDIO_LANGUAGE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_SECONDARY)
     )
 
     if (isExoEngine) {
@@ -45,14 +47,16 @@ internal fun PlaybackAudioSection(
             subtitle = stringResource(R.string.audio_skip_silence_sub),
             checked = settings.skipSilence,
             onToggle = { onUpdate { setSkipSilence(!settings.skipSilence) } },
-            enabled = enabled
+            enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_SKIP_SILENCE)
         )
         SettingsActionRow(
             title = stringResource(R.string.audio_night_mode),
             subtitle = stringResource(R.string.audio_night_mode_sub),
             value = nightModeLabel(settings.nightMode),
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) }
+            onClick = { onOpenDialog(PlaybackDialog.NIGHT_MODE) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_NIGHT_MODE)
         )
     }
 
@@ -61,7 +65,8 @@ internal fun PlaybackAudioSection(
         subtitle = stringResource(R.string.audio_remember_delay_per_device_sub),
         checked = settings.rememberAudioDelayPerDevice,
         onToggle = { onUpdate { setRememberAudioDelayPerDevice(!settings.rememberAudioDelayPerDevice) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_REMEMBER_DELAY)
     )
 
     if (!isExoEngine) return
@@ -74,14 +79,16 @@ internal fun PlaybackAudioSection(
         subtitle = null,
         value = decoderPriorityLabel(settings.decoderPriority),
         enabled = enabled,
-        onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) }
+        onClick = { onOpenDialog(PlaybackDialog.DECODER_PRIORITY) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_DECODER_PRIORITY)
     )
     SettingsToggleRow(
         title = stringResource(R.string.audio_enable_downmix_title),
         subtitle = stringResource(R.string.audio_enable_downmix_subtitle),
         checked = settings.effectiveDownmixEnabled,
         onToggle = { onUpdate { setDownmixEnabled(!settings.effectiveDownmixEnabled) } },
-        enabled = enabled && settings.isPreferAppDecoder
+        enabled = enabled && settings.isPreferAppDecoder,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_DOWNMIX)
     )
     if (settings.effectiveDownmixEnabled) {
         SettingsActionRow(
@@ -89,21 +96,24 @@ internal fun PlaybackAudioSection(
             subtitle = null,
             value = settings.audioOutputChannels.displayLabel,
             enabled = enabled,
-            onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) }
+            onClick = { onOpenDialog(PlaybackDialog.AUDIO_OUTPUT_CHANNELS) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_CHANNELS)
         )
         SettingsToggleRow(
             title = stringResource(R.string.audio_maintain_original_audio_on_downmix_title),
             subtitle = stringResource(R.string.audio_maintain_original_audio_on_downmix_subtitle),
             checked = settings.maintainOriginalAudioOnDownmix,
             onToggle = { onUpdate { setMaintainOriginalAudioOnDownmix(!settings.maintainOriginalAudioOnDownmix) } },
-            enabled = enabled
+            enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_MAINTAIN_ORIGINAL)
         )
         SettingsActionRow(
             title = stringResource(R.string.audio_downmix_lfe_level),
             subtitle = stringResource(R.string.audio_downmix_lfe_level_sub),
             value = downmixLfeLevelLabel(settings.downmixLfeLevel),
             enabled = enabled && !settings.audioOutputChannels.hasLfe,
-            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) }
+            onClick = { onOpenDialog(PlaybackDialog.DOWNMIX_LFE_LEVEL) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_LFE_LEVEL)
         )
     }
     SettingsToggleRow(
@@ -111,14 +121,16 @@ internal fun PlaybackAudioSection(
         subtitle = stringResource(R.string.audio_tunneled_sub),
         checked = settings.effectiveTunnelingEnabled,
         onToggle = { onUpdate { setTunnelingEnabled(!settings.effectiveTunnelingEnabled) } },
-        enabled = enabled && settings.isTunnelingCompatible
+        enabled = enabled && settings.isTunnelingCompatible,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_TUNNELED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.audio_force_optical_passthrough),
         subtitle = stringResource(R.string.audio_force_optical_passthrough_sub),
         checked = settings.forceOpticalPassthrough && settings.decoderPriority != 0,
         onToggle = { onUpdate { setForceOpticalPassthrough(!settings.forceOpticalPassthrough) } },
-        enabled = enabled && settings.decoderPriority != 0
+        enabled = enabled && settings.decoderPriority != 0,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_AUDIO_OPTICAL_AC3)
     )
 }
 

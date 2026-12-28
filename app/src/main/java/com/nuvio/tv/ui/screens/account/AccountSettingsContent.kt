@@ -51,6 +51,8 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import com.nuvio.tv.ui.screens.settings.SettingsSearchKeys
+import com.nuvio.tv.ui.screens.settings.settingsSearchAnchor
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -112,11 +114,18 @@ fun AccountSettingsContent(
                             if (viewModel.usesEmailPasswordLogin) R.string.account_signin_email_subtitle else R.string.account_signin_qr_subtitle
                         ),
                         onClick = onNavigateToAuthQrSignIn,
-                        modifier = if (initialFocusRequester != null) {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        }
+                        modifier = Modifier
+                            .then(
+                                if (initialFocusRequester != null) {
+                                    Modifier.focusRequester(initialFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .settingsSearchAnchor(
+                                SettingsSearchKeys.ACCOUNT_SIGN_IN,
+                                shape = RoundedCornerShape(NuvioTheme.radii.sm)
+                            )
                     )
                 }
             }
@@ -166,11 +175,18 @@ private fun SignedInAccountSettingsContent(
 
         SignOutSettingsButton(
             onClick = { showSignOutConfirmation = true },
-            modifier = if (initialFocusRequester != null) {
-                Modifier.focusRequester(initialFocusRequester)
-            } else {
-                Modifier
-            }
+            modifier = Modifier
+                .then(
+                    if (initialFocusRequester != null) {
+                        Modifier.focusRequester(initialFocusRequester)
+                    } else {
+                        Modifier
+                    }
+                )
+                .settingsSearchAnchor(
+                    SettingsSearchKeys.ACCOUNT_SIGN_OUT,
+                    shape = RoundedCornerShape(NuvioTheme.radii.sm)
+                )
         )
     }
 

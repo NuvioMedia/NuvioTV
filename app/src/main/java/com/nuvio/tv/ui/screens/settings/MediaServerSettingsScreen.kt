@@ -86,6 +86,7 @@ internal fun MediaServerSettingsContent(
                             subtitle = stringResource(R.string.servers_enabled_description),
                             checked = connection.enabled,
                             onToggle = { viewModel.setEnabled(connection.id, !connection.enabled) },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection"),
                             modifier = initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
                         )
                     }
@@ -96,7 +97,8 @@ internal fun MediaServerSettingsContent(
                                 subtitle = stringResource(R.string.servers_catalog_metadata_description, providerName),
                                 checked = connection.useCatalogMetadata,
                                 enabled = connection.enabled,
-                                onToggle = { viewModel.setCatalogMetadata(connection.id, !connection.useCatalogMetadata) }
+                                onToggle = { viewModel.setCatalogMetadata(connection.id, !connection.useCatalogMetadata) },
+                                searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                             )
                         }
                     }
@@ -107,7 +109,8 @@ internal fun MediaServerSettingsContent(
                                 subtitle = stringResource(R.string.servers_import_watch_state_description, providerName),
                                 checked = connection.importWatchState,
                                 enabled = connection.enabled,
-                                onToggle = { viewModel.setImportWatchState(connection.id, !connection.importWatchState) }
+                                onToggle = { viewModel.setImportWatchState(connection.id, !connection.importWatchState) },
+                                searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                             )
                         }
                     }
@@ -130,7 +133,8 @@ internal fun MediaServerSettingsContent(
                             subtitle = null,
                             checked = library.selected,
                             enabled = connection.enabled,
-                            onToggle = { viewModel.setLibrarySelected(connection.id, library.id, !library.selected) }
+                            onToggle = { viewModel.setLibrarySelected(connection.id, library.id, !library.selected) },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                         )
                     }
                     item(key = "server_refresh") {
@@ -144,7 +148,8 @@ internal fun MediaServerSettingsContent(
                                 viewModel.refreshLibraries(connection.id) { failure ->
                                     Toast.makeText(context, context.getString(failure.messageRes()), Toast.LENGTH_SHORT).show()
                                 }
-                            }
+                            },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                         )
                     }
                     if (provider != null) {
@@ -155,7 +160,8 @@ internal fun MediaServerSettingsContent(
                                 leadingIcon = Icons.Default.Lock,
                                 onClick = {
                                     signIn = ServerSignInRequest(provider, address = connection.address, username = connection.userName)
-                                }
+                                },
+                                searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                             )
                         }
                     }
@@ -164,7 +170,8 @@ internal fun MediaServerSettingsContent(
                             title = stringResource(R.string.servers_remove),
                             subtitle = null,
                             leadingIcon = Icons.Default.Delete,
-                            onClick = { confirmRemove = true }
+                            onClick = { confirmRemove = true },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Per-server control for a dynamic media server connection")
                         )
                     }
                 }

@@ -51,7 +51,8 @@ internal fun PlaybackSubtitlesSection(
         subtitle = null,
         value = subtitleLanguageLabel(style),
         enabled = languageSelectionEnabled,
-        onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_LANGUAGE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_PREFERRED)
     )
     SettingsActionRow(
         title = stringResource(R.string.sub_secondary_lang),
@@ -60,7 +61,8 @@ internal fun PlaybackSubtitlesSection(
             ?.let { code -> AVAILABLE_SUBTITLE_LANGUAGES.find { it.code == code }?.displayName }
             ?: stringResource(R.string.sub_not_set),
         enabled = languageSelectionEnabled,
-        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_SUBTITLE_LANGUAGE) }
+        onClick = { onOpenDialog(PlaybackDialog.SECONDARY_SUBTITLE_LANGUAGE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_SECONDARY)
     )
     autoSyncSettingsItems(enabled = enabled) // AutoSync hook
     audioSyncSettingsItems(enabled = enabled)
@@ -70,7 +72,8 @@ internal fun PlaybackSubtitlesSection(
         subtitle = stringResource(R.string.sub_use_forced_subtitles_desc),
         checked = style.useForcedSubtitles,
         onToggle = { onUpdate { setUseForcedSubtitles(!style.useForcedSubtitles) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_FORCED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_show_only_preferred_languages),
@@ -83,14 +86,16 @@ internal fun PlaybackSubtitlesSection(
         ),
         checked = style.filtersToPreferredLanguages,
         onToggle = { onUpdate { setSubtitleShowOnlyPreferredLanguages(!style.filtersToPreferredLanguages) } },
-        enabled = enabled && style.hasPreferredSubtitleLanguage
+        enabled = enabled && style.hasPreferredSubtitleLanguage,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_ONLY_PREFERRED)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_strip_sdh),
         subtitle = stringResource(R.string.sub_strip_sdh_desc),
         checked = style.stripSdh,
         onToggle = { onUpdate { setSubtitleStripSdh(!style.stripSdh) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_STRIP_SDH)
     )
 
     SettingsSectionLabel(text = stringResource(R.string.sub_style_label))
@@ -98,21 +103,24 @@ internal fun PlaybackSubtitlesSection(
         title = stringResource(R.string.sub_appearance),
         subtitle = stringResource(R.string.sub_appearance_desc),
         onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_APPEARANCE) },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_APPEARANCE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.sub_hdr_style),
         subtitle = stringResource(R.string.sub_hdr_style_sub),
         checked = style.hdrStyleEnabled,
         onToggle = { onUpdate { setSubtitleHdrStyleEnabled(!style.hdrStyleEnabled) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_STYLE)
     )
     if (style.hdrStyleEnabled) {
         ColorSettingsItem(
             title = stringResource(R.string.sub_hdr_text_color),
             currentColor = Color(style.hdrTextColor),
             onClick = { onOpenDialog(PlaybackDialog.SUBTITLE_HDR_TEXT_COLOR) },
-            enabled = enabled
+            enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_COLOR)
         )
         SliderSettingsItem(
             title = stringResource(R.string.sub_hdr_brightness),
@@ -122,14 +130,16 @@ internal fun PlaybackSubtitlesSection(
             maxValue = SubtitleStyleSettings.HDR_BRIGHTNESS_MAX,
             step = 5,
             onValueChange = { brightness -> onUpdate { setSubtitleHdrBrightness(brightness) } },
-            enabled = enabled
+            enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_BRIGHTNESS)
         )
         SettingsToggleRow(
             title = stringResource(R.string.sub_hdr_dim_player_controls),
             subtitle = stringResource(R.string.sub_hdr_dim_player_controls_sub),
             checked = style.hdrDimPlayerControls,
             onToggle = { onUpdate { setSubtitleHdrDimPlayerControls(!style.hdrDimPlayerControls) } },
-            enabled = enabled
+            enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_HDR_DIM_CONTROLS)
         )
     }
 
@@ -139,7 +149,8 @@ internal fun PlaybackSubtitlesSection(
         subtitle = stringResource(R.string.sub_libass_sub),
         checked = settings.useLibass,
         onToggle = { onUpdate { setUseLibass(!settings.useLibass) } },
-        enabled = enabled
+        enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS)
     )
     if (settings.useLibass) {
         SettingsActionRow(
@@ -153,13 +164,15 @@ internal fun PlaybackSubtitlesSection(
             else
                 libassRenderModeLabel(settings.libassRenderMode),
             onClick = { onOpenDialog(PlaybackDialog.LIBASS_RENDER_MODE) },
-            enabled = !settings.effectiveTunnelingEnabled
+            enabled = !settings.effectiveTunnelingEnabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS_MODE)
         )
         SettingsActionRow(
             title = stringResource(R.string.sub_libass_render_scale),
             subtitle = stringResource(R.string.sub_libass_render_scale_sub),
             value = settings.libassRenderScale.label,
-            onClick = { onOpenDialog(PlaybackDialog.LIBASS_RENDER_SCALE) }
+            onClick = { onOpenDialog(PlaybackDialog.LIBASS_RENDER_SCALE) },
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_LIBASS_SCALE)
         )
     }
 }

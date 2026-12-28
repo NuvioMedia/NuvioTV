@@ -84,14 +84,16 @@ fun AnimeSkipSettingsContent(
                         subtitle = stringResource(R.string.animeskip_enable_subtitle),
                         checked = enabled,
                         onToggle = { viewModel.setEnabled(!enabled) },
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ANIMESKIP_ENABLED),
                         modifier = Modifier
                             .padding(top = NuvioTheme.spacing.xxs)
                             .then(
                                 if (initialFocusRequester != null) {
-                            Modifier.focusRequester(initialFocusRequester)
-                        } else {
-                            Modifier
-                        })
+                                    Modifier.focusRequester(initialFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
                 item(key = "animeskip_client_id") {
@@ -101,7 +103,7 @@ fun AnimeSkipSettingsContent(
                         value = maskClientId(clientId, stringResource(R.string.mdblist_not_set)),
                         onClick = { showDialog = true },
                         enabled = enabled,
-                        modifier = Modifier
+                        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.ANIMESKIP_CLIENT_ID)
                     )
                 }
             }

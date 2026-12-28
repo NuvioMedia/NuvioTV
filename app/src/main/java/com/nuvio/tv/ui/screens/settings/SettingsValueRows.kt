@@ -69,6 +69,7 @@ internal fun SliderSettingsItem(
     maxValue: Int,
     step: Int,
     onValueChange: (Int) -> Unit,
+    searchBinding: SettingsSearchBinding,
     subtitle: String? = null,
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
@@ -99,6 +100,7 @@ internal fun SliderSettingsItem(
             if (newValue != value) onValueChange(newValue)
         },
         onFocused = onFocused,
+        searchBinding = searchBinding,
         modifier = modifier,
         showStepper = showStepper
     )
@@ -111,6 +113,7 @@ internal fun SliderSettingsItem(
     selected: Int,
     valueText: String,
     onValueChange: (Int) -> Unit,
+    searchBinding: SettingsSearchBinding,
     subtitle: String? = null,
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
@@ -143,6 +146,7 @@ internal fun SliderSettingsItem(
             if (newValue != selected) onValueChange(newValue)
         },
         onFocused = onFocused,
+        searchBinding = searchBinding,
         modifier = modifier
     )
 }
@@ -160,6 +164,7 @@ private fun SliderSettingsItemLayout(
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
     onFocused: () -> Unit,
+    searchBinding: SettingsSearchBinding,
     modifier: Modifier,
     showStepper: Boolean = true
 ) {
@@ -172,6 +177,11 @@ private fun SliderSettingsItemLayout(
         onClick = { },
         modifier = modifier
             .fillMaxWidth()
+            .settingsSearchBinding(
+                binding = searchBinding,
+                canFocus = enabled,
+                shape = shape
+            )
             .onFocusChanged { state ->
                 val nowFocused = state.isFocused
                 if (isFocused != nowFocused) {
@@ -355,16 +365,22 @@ internal fun ColorSettingsItem(
     currentColor: Color,
     showTransparent: Boolean = false,
     onClick: () -> Unit,
+    searchBinding: SettingsSearchBinding,
     onFocused: () -> Unit = {},
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val contentAlpha = if (enabled) 1f else 0.4f
 
     Card(
         onClick = { if (enabled) onClick() },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .settingsSearchBinding(
+                binding = searchBinding,
+                canFocus = enabled
+            )
             .onFocusChanged { state ->
                 val nowFocused = state.isFocused
                 if (isFocused != nowFocused) {

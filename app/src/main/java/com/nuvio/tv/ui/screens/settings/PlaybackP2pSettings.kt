@@ -37,31 +37,36 @@ internal fun PlaybackP2pSection(
             } else {
                 onOpenDialog(PlaybackDialog.P2P_CONSENT)
             }
-        }
+        },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_ENABLE)
     )
     SettingsToggleRow(
         title = stringResource(R.string.settings_p2p_hide_stats_title),
         subtitle = stringResource(R.string.settings_p2p_hide_stats_subtitle),
         checked = p2p.hideStats,
-        onToggle = { onUpdate { setHideTorrentStats(!p2p.hideStats) } }
+        onToggle = { onUpdate { setHideTorrentStats(!p2p.hideStats) } },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_HIDE_STATS)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_profile_title),
         subtitle = stringResource(profileDescription(p2p.profile)),
         value = stringResource(profileLabel(p2p.profile)),
-        onClick = { onOpenDialog(PlaybackDialog.TORRENT_PROFILE) }
+        onClick = { onOpenDialog(PlaybackDialog.TORRENT_PROFILE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_PROFILE)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_cache_size_title),
         subtitle = stringResource(R.string.settings_p2p_cache_size_description),
         value = stringResource(cacheSizeLabel(p2p.cacheSize)),
-        onClick = { onOpenDialog(PlaybackDialog.TORRENT_CACHE_SIZE) }
+        onClick = { onOpenDialog(PlaybackDialog.TORRENT_CACHE_SIZE) },
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_CACHE_SIZE)
     )
     SettingsActionRow(
         title = stringResource(R.string.settings_p2p_clear_cache_title),
         subtitle = p2p.cacheSummary,
         onClick = onClearTorrentCache,
-        enabled = p2p.cacheClearEnabled
+        enabled = p2p.cacheClearEnabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_P2P_CLEAR_CACHE)
     )
 }
 

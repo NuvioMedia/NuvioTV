@@ -21,6 +21,7 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
         checked = checked,
         onToggle = { AutoSyncPreferences.setEnabled(context, !checked) },
         enabled = enabled,
+        searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_AUTO_SYNC),
     )
 
     // Tolerance only matters while AutoSync is on.
@@ -39,6 +40,7 @@ internal fun autoSyncSettingsItems(enabled: Boolean) {
             },
             onValueChange = { AutoSyncPreferences.setSyncToleranceMs(context, it) },
             enabled = enabled,
+            searchBinding = SettingsSearchBinding.Key(SettingsSearchKeys.PLAYBACK_SUB_AUTO_SYNC_TOLERANCE),
         )
     }
 }

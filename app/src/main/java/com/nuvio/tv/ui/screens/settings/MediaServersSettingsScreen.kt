@@ -85,6 +85,7 @@ internal fun MediaServersSettingsContent(
                                 failure = uiState.failures[connection.id]
                             ),
                             onClick = { onOpenServer(connection.id) },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Dynamic media server connection or provider row"),
                             leadingIcon = Icons.Default.Dns,
                             modifier = if (connection == connections.first()) focusModifier else Modifier
                         )
@@ -99,6 +100,7 @@ internal fun MediaServersSettingsContent(
                                 else -> stringResource(R.string.servers_add_description, provider.displayName)
                             },
                             onClick = { signIn = ServerSignInRequest(provider) },
+                            searchBinding = SettingsSearchBinding.Unsearchable("Dynamic media server connection or provider row"),
                             leadingRawIconRes = serverLogoRes(provider.id),
                             modifier = if (connections.isEmpty() && provider == viewModel.providers.first()) focusModifier else Modifier
                         )

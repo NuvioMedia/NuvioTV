@@ -742,6 +742,7 @@ internal fun SettingsToggleRow(
     subtitle: String?,
     checked: Boolean,
     onToggle: () -> Unit,
+    searchBinding: SettingsSearchBinding,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
@@ -759,7 +760,7 @@ internal fun SettingsToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 62.dp)
-            .focusProperties { canFocus = enabled }
+            .settingsSearchBinding(searchBinding, canFocus = enabled)
             .semantics {
                 if (!enabled) disabled()
                 role = Role.Switch
@@ -830,6 +831,7 @@ internal fun SettingsActionRow(
     subtitle: String?,
     value: String? = null,
     onClick: () -> Unit,
+    searchBinding: SettingsSearchBinding,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
     enabled: Boolean = true,
@@ -849,7 +851,7 @@ internal fun SettingsActionRow(
         modifier = modifier
             .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
             .fillMaxWidth()
-            .focusProperties { canFocus = enabled }
+            .settingsSearchBinding(searchBinding, canFocus = enabled)
             .semantics {
                 if (!enabled) disabled()
                 role = Role.Button
