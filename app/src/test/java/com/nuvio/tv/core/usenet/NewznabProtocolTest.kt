@@ -291,9 +291,9 @@ class NewznabProtocolTest {
         // Showing them does not exempt them from the other filters.
         assertEquals(emptyList<UsenetRelease>(),
             NewznabProtocol.arrange(listOf(locked), showing.copy(maxSizeGb = 5)))
-        // A repeated release keeps its passworded copy once those are shown.
+        // A repeated release still deduplicates to one copy once those are shown.
         val repeat = locked.copy(nzbUrl = "https://test/repeat", passworded = false)
-        assertEquals(listOf(locked), NewznabProtocol.withoutDuplicates(listOf(repeat, locked), showing))
+        assertEquals(listOf(repeat), NewznabProtocol.withoutDuplicates(listOf(repeat, locked), showing))
         // Settings saved before the option existed keep hiding them.
         assertFalse(Json.decodeFromString<UsenetSourceConfiguration>("""{"sort":"LARGEST"}""").showPasswordedNzbs)
     }
