@@ -1129,6 +1129,14 @@
     <string name="layout_modern_sidebar_blur_sub">Activer ou désactiver l’effet de flou sur les surfaces de la barre latérale moderne.</string>
     <string name="layout_fullscreen_hero_backdrop">Arrière-plan du hero en plein écran</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Étendre l’arrière-plan du hero pour remplir tout l’écran.</string>
+    <string name="layout_background_mode">Mode d’arrière-plan</string>
+    <string name="layout_background_mode_sub">Choisissez comment les visuels apparaissent derrière la page.</string>
+    <string name="layout_background_mode_normal">Normal</string>
+    <string name="layout_background_mode_normal_desc">Utiliser l’arrière-plan standard de l’application.</string>
+    <string name="layout_background_mode_cinematic">Cinématographique</string>
+    <string name="layout_background_mode_cinematic_desc">Afficher un fond légèrement flou derrière la page.</string>
+    <string name="layout_background_mode_dominant_color">Couleur dominante</string>
+    <string name="layout_background_mode_dominant_color_desc">Adapter l’arrière-plan de la page à la couleur principale du fond.</string>
     <string name="layout_classic_focus_gradient">Dégradé de l’élément sélectionné</string>
     <string name="layout_classic_focus_gradient_sub">Fondre les couleurs du visuel sur la droite de l’accueil classique.</string>
     <string name="layout_show_hero">Afficher la section hero</string>
