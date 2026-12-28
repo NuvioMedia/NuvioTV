@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.plugin
 
 import android.util.Log
+import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.define
 import com.dokar.quickjs.binding.function
@@ -57,6 +58,8 @@ import org.jsoup.nodes.Element
 import org.jsoup.select.QueryParser
 
 private const val TAG = "PluginRuntime"
+private const val PROVIDER_PREFIX = "var module = { exports: {} };\nvar exports = module.exports;\n(function() {\n"
+private const val PROVIDER_SUFFIX = "\n})();"
 private const val BUSY_SCAN = 8
 private const val PLUGIN_TIMEOUT_MS = 60_000L
 // Allow pending JS jobs to return partial results before the coroutine is cancelled.
@@ -270,7 +273,7 @@ class PluginRuntime @Inject constructor() {
         return key
     }
 
-    private class CompiledProvider(code: String, val bytes: ProviderBytecode, val progress: Boolean, val crypto: Boolean) {
+    private class CompiledProvider(code: String, val script: QuickJs.CachedScript, val progress: Boolean, val crypto: Boolean) {
         private val digest = fingerprint(code)
         @Volatile private var source = java.lang.ref.WeakReference(code)
 
@@ -288,15 +291,12 @@ class PluginRuntime @Inject constructor() {
 
     private fun bytecodeCache(capacity: Int) =
         object : android.util.LruCache<Long, CompiledProvider>(capacity) {
-            override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.storedSize
+            override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.script.storedSize
         }
 
     // Keep large bundles from evicting the small scripts on every scan.
     private val providerBytecode = bytecodeCache(4 * 1024 * 1024)
     private val largeProviderBytecode = bytecodeCache(3584 * 1024)
-
-    private fun wrapProvider(code: String): String =
-        "var module = { exports: {} };\nvar exports = module.exports;\n(function() {\n" + code + "\n})();"
 
     private fun getCompiledCryptoJsBytecode(qjs: com.dokar.quickjs.QuickJs): ByteArray? {
         compiledCryptoJsBytecode?.let { return it }
@@ -671,22 +671,21 @@ class PluginRuntime @Inject constructor() {
 
                 // Execute plugin code with module wrapper - wrapped in IIFE to avoid
                 // redeclaration conflicts with polyfill vars (e.g. cheerio, URL, fetch).
-                val cachedBytes = cached?.bytes?.read()
-                if (cachedBytes != null) {
-                    evaluate<Any?>(cachedBytes)
+                if (cached != null) {
+                    evaluateCached(cached.script)
+                } else if (code.length > 1280 * 1024) {
+                    evaluate<Any?>(PROVIDER_PREFIX + code + PROVIDER_SUFFIX)
                 } else {
-                    val wrappedCode = wrapProvider(code)
-                    if (code.length > 1280 * 1024) {
-                        evaluate<Any?>(wrappedCode)
-                    } else {
-                        val bytecode = evaluateAndCompile(wrappedCode, "main.js")
-                        if (bytecode != null && bytecode.size <= 5 * 1024 * 1024) {
-                            val maxEntrySize = cache.maxSize() / 2
-                            val stored = ProviderBytecode(bytecode, maxEntrySize)
-                            if (stored.storedSize <= maxEntrySize) {
-                                cache.put(cacheKey, CompiledProvider(code, stored, supportsProgress, needsCrypto))
-                            }
-                        }
+                    val script = evaluateAndCache(
+                        code = code,
+                        filename = "main.js",
+                        maxStoredSize = cache.maxSize() / 2,
+                        maxBytecodeSize = 5 * 1024 * 1024,
+                        prefix = PROVIDER_PREFIX,
+                        suffix = PROVIDER_SUFFIX,
+                    )
+                    if (script != null) {
+                        cache.put(cacheKey, CompiledProvider(code, script, supportsProgress, needsCrypto))
                     }
                 }
 
@@ -1931,17 +1930,4 @@ internal class PluginFetchLimiter(private val pressure: Pressure = Pressure()) {
             }
         }
     }
-}
-
-// Older bundled QuickJS AARs lack the fused JNI method. Never retry after execution starts.
-@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
-private suspend fun com.dokar.quickjs.QuickJs.evaluateAndCompile(code: String, filename: String): ByteArray? {
-    val bytes = try {
-        compile(code, filename, false)
-    } catch (_: com.dokar.quickjs.QuickJsException) {
-        evaluate<Any?>(code)
-        return null
-    }
-    evaluate<Any?>(bytes)
-    return bytes
 }
