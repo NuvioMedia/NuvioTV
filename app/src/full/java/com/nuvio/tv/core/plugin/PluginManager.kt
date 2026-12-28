@@ -62,6 +62,8 @@ private const val TAG = "PluginManager"
 // providers overlap with fast ones instead of batching in groups of 5. OkHttp's
 // dispatcher + the providers' own internal parallelism stay the real bottleneck.
 private const val MAX_CONCURRENT_SCRAPERS = 10
+// Spread the first burst over a few frames. The semaphore controls sustained concurrency.
+private const val SCRAPER_START_STEP_MS = 8L
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
@@ -822,7 +824,7 @@ class PluginManager @Inject constructor(
         val results = enabledScraperList.mapIndexed { index, scraper ->
             async(scraperOrchestrationDispatcher) {
                 if (index > 0) {
-                    kotlinx.coroutines.delay(index * 60L)
+                    kotlinx.coroutines.delay(index * SCRAPER_START_STEP_MS)
                 }
                 executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
             }
@@ -914,7 +916,7 @@ class PluginManager @Inject constructor(
         scrapers.forEachIndexed { index, scraper ->
             launch(scraperOrchestrationDispatcher) {
                 if (index > 0) {
-                    kotlinx.coroutines.delay(index * 60L)
+                    kotlinx.coroutines.delay(index * SCRAPER_START_STEP_MS)
                 }
                 try {
                     executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode) {

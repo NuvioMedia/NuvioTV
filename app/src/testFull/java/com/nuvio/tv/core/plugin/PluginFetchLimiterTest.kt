@@ -14,6 +14,58 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PluginFetchLimiterTest {
     @Test
+    fun connectTimeoutOnlyShortensRetriesToTheSameOriginOnAFastNetwork() {
+        var now = 0L
+        val budget = PluginConnectBudget { now }
+        val remaining = 60_000_000_000L
+        repeat(30) { budget.connected(80_000_000) }
+        val a = okhttp3.Request.Builder().url("https://a.invalid/path").build()
+        val b = a.newBuilder().url("https://b.invalid/").build()
+        val otherPort = a.newBuilder().url("https://a.invalid:8888/").build()
+        val call = okhttp3.OkHttpClient().newCall(a)
+        val address = java.net.InetSocketAddress.createUnresolved("a.invalid", 443)
+        val timeout = java.net.SocketTimeoutException()
+        val listener = budget.listener()
+        listener.connectStart(call, address, java.net.Proxy.NO_PROXY)
+        listener.callFailed(call, timeout)
+        assertEquals(750, budget.timeoutMs(remaining, a))
+        assertEquals(1_500, budget.timeoutMs(remaining, b))
+        assertEquals(1_500, budget.timeoutMs(remaining, otherPort))
+        now += 46_000_000_000L
+        assertEquals(1_500, budget.timeoutMs(remaining, a))
+        listener.connectStart(call, address, java.net.Proxy.NO_PROXY)
+        listener.callFailed(call, timeout)
+        listener.connectStart(call, address, java.net.Proxy.NO_PROXY)
+        listener.secureConnectStart(call)
+        listener.callFailed(call, timeout)
+        assertEquals(1_500, budget.timeoutMs(remaining, a))
+    }
+
+    @Test
+    fun cancelledCallsAndSlowNetworksKeepTheNormalBudget() {
+        val budget = PluginConnectBudget { 0L }
+        val remaining = 60_000_000_000L
+        repeat(30) { budget.connected(80_000_000) }
+        val client = okhttp3.OkHttpClient()
+        val request = okhttp3.Request.Builder().url("https://a.invalid/path").build()
+        val address = java.net.InetSocketAddress.createUnresolved("a.invalid", 443)
+        fun fail(cancelled: Boolean) {
+            val call = client.newCall(request)
+            val listener = budget.listener()
+            listener.connectStart(call, address, java.net.Proxy.NO_PROXY)
+            if (cancelled) call.cancel()
+            listener.callFailed(call, java.net.SocketTimeoutException())
+        }
+        fail(cancelled = true)
+        assertEquals(1_500, budget.timeoutMs(remaining, request))
+        fail(cancelled = false)
+        val sameOrigin = request.newBuilder().url("https://a.invalid/other").build()
+        assertEquals(750, budget.timeoutMs(remaining, sameOrigin))
+        budget.connected(500_000_000)
+        assertEquals(3_000, budget.timeoutMs(remaining, sameOrigin))
+    }
+
+    @Test
     fun tcpBudgetRespondsToLatencyAndReservesTimeForFallback() {
         var now = 0L
         val budget = PluginConnectBudget { now }

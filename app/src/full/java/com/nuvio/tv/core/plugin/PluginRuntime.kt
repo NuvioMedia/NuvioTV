@@ -130,11 +130,11 @@ class PluginRuntime @Inject constructor() {
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .eventListenerFactory { connectBudget.listener() }
         // Share idle connections across batches, including manual redirects.
-        .connectionPool(okhttp3.ConnectionPool(12, 65, TimeUnit.SECONDS))
+        .connectionPool(okhttp3.ConnectionPool(20, 65, TimeUnit.SECONDS))
         .addInterceptor { chain ->
             val callTimeout = chain.call().timeout()
             val remaining = if (callTimeout.hasDeadline()) callTimeout.deadlineNanoTime() - System.nanoTime() else Long.MAX_VALUE
-            chain.withConnectTimeout(connectBudget.timeoutMs(remaining), TimeUnit.MILLISECONDS).proceed(chain.request())
+            chain.withConnectTimeout(connectBudget.timeoutMs(remaining, chain.request()), TimeUnit.MILLISECONDS).proceed(chain.request())
         }
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -157,8 +157,8 @@ class PluginRuntime @Inject constructor() {
             }
         ).apply {
             maxRequests = MAX_PLUGIN_REQUESTS
-            // Avoid opening several TLS sessions before a multiplexed socket is ready.
-            maxRequestsPerHost = 3
+            // Keep a single busy host below the per-provider burst quota.
+            maxRequestsPerHost = 4
         })
         .build()
 
@@ -1666,9 +1666,21 @@ internal class PluginConnectBudget(private val clock: () -> Long = System::nanoT
         return if (now - lastSuccess > TimeUnit.MINUTES.toNanos(1)) 1_000L else estimateMs
     }
 
-    internal fun timeoutMs(remainingNs: Long): Int {
-        // OkHttp applies this budget separately to each candidate address.
-        val target = (estimateAt(clock()) * 6).coerceIn(1_500, 30_000)
+    private val timedOut = object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 64
+    }
+
+    private fun Request.origin() = "${url.scheme}://${url.host}:${url.port}"
+
+    internal fun timeoutMs(remainingNs: Long, request: Request? = null): Int {
+        // Only shorten another TCP attempt after all addresses failed. Keep trying every address.
+        val now = clock()
+        val last = request?.let { synchronized(timedOut) { timedOut[it.origin()] } }
+        val recentTimeout = last != null && now - last < TimeUnit.SECONDS.toNanos(45)
+        val estimate = estimateAt(now)
+        val target = if (recentTimeout && estimate < 250) {
+            (estimate * 5).coerceAtLeast(750)
+        } else (estimate * 6).coerceIn(1_500, 30_000)
         // Leave time for another address and response processing.
         val remaining = TimeUnit.NANOSECONDS.toMillis(remainingNs)
         return minOf(target, (remaining / 2).coerceAtLeast(1_000)).toInt()
@@ -1676,6 +1688,19 @@ internal class PluginConnectBudget(private val clock: () -> Long = System::nanoT
 
     fun listener(): okhttp3.EventListener = object : okhttp3.EventListener() {
         private var start: Long? = null
+        private var acquired = false
+
+        override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
+            acquired = true
+            synchronized(timedOut) { timedOut.remove(call.request().origin()) }
+        }
+
+        override fun callFailed(call: Call, ioe: IOException) {
+            // Never attribute a TLS, read, cancellation or redirect failure to the original host.
+            if (!acquired && start != null && ioe is java.net.SocketTimeoutException && !call.isCanceled()) {
+                synchronized(timedOut) { timedOut[call.request().origin()] = clock() }
+            }
+        }
 
         override fun connectStart(call: Call, inetSocketAddress: java.net.InetSocketAddress, proxy: java.net.Proxy) {
             start = System.nanoTime()
@@ -1690,7 +1715,10 @@ internal class PluginConnectBudget(private val clock: () -> Long = System::nanoT
         private fun record(call: Call) {
             val since = start ?: return
             start = null
-            if (!call.isCanceled()) connected(System.nanoTime() - since)
+            if (!call.isCanceled()) {
+                connected(System.nanoTime() - since)
+                if (!acquired) synchronized(timedOut) { timedOut.remove(call.request().origin()) }
+            }
         }
     }
 }
