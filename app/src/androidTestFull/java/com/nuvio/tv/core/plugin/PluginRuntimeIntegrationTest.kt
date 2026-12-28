@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -103,6 +104,82 @@ class PluginRuntimeIntegrationTest {
             isAccessible = true
             set(runtime, client)
         }
+    }
+
+    @Test
+    fun timersFireOnTheJsLoopAndUnusedTimeoutsDoNotDelayCompletion() = runBlocking {
+        val code = """
+            exports.getStreams = async () => {
+                let n = 0;
+                const stale = setTimeout(() => { n = 200; }, 1);
+                clearTimeout(stale);
+                setTimeout(() => { n = 300; }, 30000);
+                const x = await new Promise(resolve => {
+                    const id = setInterval(arg => {
+                        if (++n === 2) { clearInterval(id); resolve(arg); }
+                    }, 30, 'ready');
+                });
+                return [{title:[x,n].join('/'), url:'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        val start = System.nanoTime()
+        assertEquals("ready/2", withTimeout(3000) { execute(code) })
+        assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(50))
+    }
+
+    @Test
+    fun abortInterruptsTheSelectedCallWhileAnotherFetchSucceeds() = runBlocking {
+        val cancelled = CountDownLatch(1)
+        val started = CountDownLatch(1)
+        useClient(OkHttpClient.Builder().eventListener(object : okhttp3.EventListener() {
+            override fun canceled(call: okhttp3.Call) {
+                if (call.request().url.encodedPath == "/slow") cancelled.countDown()
+            }
+        }).addInterceptor { chain ->
+            if (chain.request().url.encodedPath == "/slow") {
+                started.countDown()
+                cancelled.await(3, TimeUnit.SECONDS)
+                throw SocketTimeoutException("aborted")
+            }
+            started.await(2, TimeUnit.SECONDS)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("fast".toResponseBody()).build()
+        }.build())
+        val code = """
+            exports.getStreams = async () => {
+                const ctrl = new AbortController();
+                const slow = fetch('https://example.invalid/slow', {signal: ctrl.signal}).catch(e => e.name);
+                const fast = await (await fetch('https://example.invalid/fast')).text();
+                ctrl.abort();
+                return [{title:[fast,await slow].join('/'),url:'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("fast/AbortError", withTimeout(2500) { execute(code) })
+        assertEquals(0L, started.count)
+        assertEquals(0L, cancelled.count)
+    }
+
+    @Test
+    fun abortWorksBeforeDispatchAndWithATimeout() = runBlocking {
+        val code = """
+            exports.getStreams = async () => {
+                const ctrl = new AbortController();
+                let calls = 0;
+                ctrl.signal.addEventListener('abort', () => calls++);
+                const pending = fetch('https://example.invalid/never', {signal:ctrl.signal});
+                ctrl.abort('same tick');
+                ctrl.abort();
+                const value = await pending.catch(e => e);
+                const pre = await fetch('https://example.invalid/pre', {signal:AbortSignal.abort()})
+                    .catch(e => e.name);
+                const timed = await new Promise(resolve => {
+                    const signal = AbortSignal.timeout(20);
+                    signal.onabort = () => resolve(signal.reason.name);
+                });
+                return [{title:[value,pre,timed,calls].join('/'), url:'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("same tick/AbortError/TimeoutError/1", withTimeout(3000) { execute(code) })
     }
 
     @Test

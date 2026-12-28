@@ -30,11 +30,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.text.Charsets
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -56,11 +58,72 @@ private const val PLUGIN_TIMEOUT_MS = 60_000L
 private const val RESULT_DRAIN_MS = 1_000L
 private const val MAX_FETCH_RESPONSE_BYTES = 1024 * 1024
 private const val MAX_FETCH_BODY_CHARS = 1024 * 1024
+private const val MAX_PLUGIN_REQUESTS = 16
+
 @Singleton
 class PluginRuntime @Inject constructor() {
 
+    // Register synchronously: abort() or clearTimeout() can run before the
+    // corresponding async JNI binding has even been dispatched.
+    private class PluginTasks {
+        private val pending = ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
+        private var nextId = 0
+        private var closed = false
+
+        @Synchronized
+        fun open(): Int {
+            if (closed) return 0
+            val id = ++nextId
+            pending[id] = CompletableDeferred()
+            return id
+        }
+
+        fun cancel(id: Int) {
+            pending.remove(id)?.complete(Unit)
+        }
+
+        @Synchronized
+        fun close() {
+            closed = true
+            pending.keys.forEach { cancel(it) }
+        }
+
+        suspend fun waitForTimer(id: Int, millis: Long): Boolean {
+            val signal = pending[id] ?: return false
+            return try {
+                withTimeoutOrNull(millis.coerceAtLeast(1)) { signal.await() } == null
+            } finally {
+                pending.remove(id)
+            }
+        }
+
+        suspend fun fetch(id: Int, block: suspend () -> List<Any?>): List<Any?>? {
+            val signal = pending[id] ?: return null
+            try {
+                return coroutineScope {
+                    val request = coroutineContext.job
+                    val handle = signal.invokeOnCompletion { request.cancel() }
+                    try {
+                        request.ensureActive()
+                        block()
+                    } finally {
+                        handle.dispose()
+                    }
+                }
+            } catch (e: CancellationException) {
+                // An individual signal rejects only that fetch. Parent cancellation always wins.
+                coroutineContext.ensureActive()
+                if (!signal.isCompleted) throw e
+                return null
+            } finally {
+                pending.remove(id)
+            }
+        }
+    }
+
     private val gson: Gson = GsonBuilder().create()
 
+    private val fetchLimiter = PluginFetchLimiter()
     private val httpClient = OkHttpClient.Builder()
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -78,7 +141,7 @@ class PluginRuntime @Inject constructor() {
                     isDaemon = true
                 }
             }
-        ).apply { maxRequests = 16 })
+        ).apply { maxRequests = MAX_PLUGIN_REQUESTS })
         .build()
 
     // Pre-compiled regex for :contains() selector conversion
@@ -243,6 +306,8 @@ class PluginRuntime @Inject constructor() {
                 } catch (e) {
                     console.error("getStreams error:", e.message || e, e.stack || "");
                     // Keep the last published snapshot if the provider fails before returning.
+                } finally {
+                    __finish_tasks();
                 }
             })();
         """.trimIndent()
@@ -334,9 +399,9 @@ class PluginRuntime @Inject constructor() {
         val documents = LinkedHashMap<String, CheerioDocument>()
         var nextDocumentId = 0
         fun document(id: Any?) = documents[id?.toString().orEmpty()]
+        val tasks = PluginTasks()
         val inFlightCalls = ConcurrentHashMap.newKeySet<Call>()
-        // Limit fan-out per provider as well as globally in the OkHttp dispatcher.
-        val fetchSlots = Semaphore(4)
+        val fetchSlots = fetchLimiter.Provider()
         val fetchDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLUGIN_TIMEOUT_MS - RESULT_DRAIN_MS)
 
         val job = coroutineContext[kotlinx.coroutines.Job]
@@ -389,6 +454,19 @@ class PluginRuntime @Inject constructor() {
                         (args[0] as String).toByteArray(Charsets.UTF_8)
                     }
 
+                    function("__open_task") { tasks.open() }
+                    function("__cancel_task") { args ->
+                        tasks.cancel((args[0] as Number).toInt())
+                        null
+                    }
+                    function("__finish_tasks") {
+                        tasks.close()
+                        null
+                    }
+                    asyncFunction("__timer_wait") { args ->
+                        tasks.waitForTimer((args[0] as Number).toInt(), (args[1] as Number).toLong())
+                    }
+
                     asyncFunction("__native_fetch") { args ->
                         val url = args.getOrNull(0)?.toString() ?: ""
                         val method = args.getOrNull(1)?.toString() ?: "GET"
@@ -398,15 +476,18 @@ class PluginRuntime @Inject constructor() {
                         val followRedirects = args.getOrNull(5)?.toString()?.let {
                             !it.equals("false", ignoreCase = true)
                         } ?: true
-                        // The deadline includes waiting for a permit and the OkHttp queue.
-                        val remaining = TimeUnit.NANOSECONDS.toMillis(fetchDeadline - System.nanoTime())
-                        withTimeoutOrNull(remaining) {
-                            fetchSlots.withPermit {
-                                performNativeFetch(
-                                    url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
-                                )
-                            }
-                        } ?: fetchFailure(url, java.net.SocketTimeoutException("Plugin request deadline exceeded"))
+                        val id = (args[6] as Number).toInt()
+                        tasks.fetch(id) {
+                            // The deadline includes waiting for a permit and the OkHttp queue.
+                            val remaining = TimeUnit.NANOSECONDS.toMillis(fetchDeadline - System.nanoTime())
+                            withTimeoutOrNull(remaining) {
+                                fetchSlots.withPermit {
+                                    performNativeFetch(
+                                        url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
+                                    )
+                                }
+                            } ?: fetchFailure(url, java.net.SocketTimeoutException("Plugin request deadline exceeded"))
+                        }
                     }
 
                     // Define URL parser
@@ -554,6 +635,7 @@ class PluginRuntime @Inject constructor() {
             Log.e(TAG, "Plugin execution failed: ${e.message}", e)
             throw e
         } finally {
+            tasks.close()
             cancellationRegistration?.dispose()
             synchronized(documents) { documents.clear() }
             // Cancel any network calls still in progress when plugin execution exits.
@@ -854,27 +936,24 @@ class PluginRuntime @Inject constructor() {
                 var signal = options.signal || null;
                 var followRedirects = options.redirect !== 'manual';
 
-                if (signal && signal.aborted) {
-                    var preErr = new Error('The operation was aborted.');
-                    preErr.name = 'AbortError';
-                    throw preErr;
+                if (signal && signal.aborted) throw signal.reason === undefined ? __abortError() : signal.reason;
+                if (!headers['User-Agent']) headers['User-Agent'] = '$runtimeUserAgent';
+                var encodedHeaders = JSON.stringify(headers);
+                var id = __open_task();
+                if (!id) throw __abortError();
+                var cancel = function() { __cancel_task(id); };
+                var result;
+                try {
+                    if (signal && signal.addEventListener) signal.addEventListener('abort', cancel);
+                    result = await __native_fetch(url, method, encodedHeaders, body.kind, body.value, followRedirects, id);
+                } finally {
+                    if (signal && signal.removeEventListener) signal.removeEventListener('abort', cancel);
                 }
-
-                // Add default User-Agent
-                if (!headers['User-Agent']) {
-                    headers['User-Agent'] = '$runtimeUserAgent';
-                }
-
-                var result = await __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
+                if (signal && signal.aborted) throw signal.reason === undefined ? __abortError() : signal.reason;
+                if (result == null) throw __abortError();
                 var parsed = JSON.parse(result[0]);
                 var responseText = result[1];
                 var responseBytes = result[2];
-
-                if (signal && signal.aborted) {
-                    var postErr = new Error('The operation was aborted.');
-                    postErr.name = 'AbortError';
-                    throw postErr;
-                }
 
                 return {
                     ok: parsed.ok,
@@ -907,42 +986,104 @@ class PluginRuntime @Inject constructor() {
                 };
             };
 
-            // AbortController/AbortSignal minimal polyfill
-            if (typeof AbortSignal === 'undefined') {
-                var AbortSignal = function() {
-                    this.aborted = false;
-                    this.reason = undefined;
-                    this._listeners = [];
-                };
-                AbortSignal.prototype.addEventListener = function(type, listener) {
-                    if (type !== 'abort' || typeof listener !== 'function') return;
-                    this._listeners.push(listener);
-                };
-                AbortSignal.prototype.removeEventListener = function(type, listener) {
-                    if (type !== 'abort') return;
-                    this._listeners = this._listeners.filter(function(l) { return l !== listener; });
-                };
-                AbortSignal.prototype.dispatchEvent = function(event) {
-                    if (!event || event.type !== 'abort') return true;
-                    for (var i = 0; i < this._listeners.length; i++) {
-                        try { this._listeners[i].call(this, event); } catch (e) {}
+            // Only the JS event loop touches callback objects. Kotlin owns the cancellable waits.
+            (function(root) {
+                var timers = new Map();
+                function schedule(fn, ms, args, repeat) {
+                    if (typeof fn !== 'function') throw new TypeError('Expected timer callback');
+                    var delay = Math.max(1, Math.min(2147483647, Math.trunc(Number(ms)) || 0));
+                    var handle = __open_task();
+                    if (!handle) return 0;
+                    var tick = function(id) {
+                        timers.set(handle, id);
+                        __timer_wait(id, delay).then(function(fire) {
+                            if (!fire || timers.get(handle) !== id) {
+                                timers.delete(handle);
+                                return;
+                            }
+                            if (!repeat) timers.delete(handle);
+                            try { fn.apply(root, args); }
+                            catch (error) { console.error('Timer callback failed', error); }
+                            if (repeat && timers.has(handle)) {
+                                var next = __open_task();
+                                if (next) tick(next);
+                                else timers.delete(handle);
+                            }
+                        });
+                    };
+                    tick(handle);
+                    return handle;
+                }
+                root.setTimeout = function(fn, ms, ...args) { return schedule(fn, ms, args, false); };
+                root.setInterval = function(fn, ms, ...args) { return schedule(fn, ms, args, true); };
+                root.clearTimeout = root.clearInterval = function(handle) {
+                    handle = Number(handle);
+                    var id = timers.get(handle);
+                    if (id !== undefined) {
+                        timers.delete(handle);
+                        __cancel_task(id);
                     }
-                    return true;
                 };
-                globalThis.AbortSignal = AbortSignal;
+            })(globalThis);
+
+            function __abortError() {
+                var error = new Error('The operation was aborted.');
+                error.name = 'AbortError';
+                return error;
             }
-            if (typeof AbortController === 'undefined') {
-                var AbortController = function() {
-                    this.signal = new AbortSignal();
-                };
-                AbortController.prototype.abort = function(reason) {
-                    if (this.signal.aborted) return;
-                    this.signal.aborted = true;
-                    this.signal.reason = reason;
-                    this.signal.dispatchEvent({ type: 'abort' });
-                };
-                globalThis.AbortController = AbortController;
+            function AbortSignal() {
+                this.aborted = false;
+                this.reason = undefined;
+                this.onabort = null;
+                this._listeners = new Set();
             }
+            AbortSignal.prototype.addEventListener = function(type, fn) {
+                if (type === 'abort' && typeof fn === 'function') this._listeners.add(fn);
+            };
+            AbortSignal.prototype.removeEventListener = function(type, fn) {
+                if (type === 'abort') this._listeners.delete(fn);
+            };
+            AbortSignal.prototype.dispatchEvent = function(event) {
+                if (!event || event.type !== 'abort') return true;
+                var signal = this;
+                function notify(fn) {
+                    try { fn.call(signal, event); } catch (e) { console.error('Abort listener failed', e); }
+                }
+                if (typeof signal.onabort === 'function') notify(signal.onabort);
+                Array.from(signal._listeners).forEach(function(fn) {
+                    if (signal._listeners.has(fn)) notify(fn);
+                });
+                return true;
+            };
+            AbortSignal.prototype.throwIfAborted = function() {
+                if (this.aborted) throw this.reason;
+            };
+            function AbortController() {
+                this.signal = new AbortSignal();
+            }
+            AbortController.prototype.abort = function(reason) {
+                var signal = this.signal;
+                if (signal.aborted) return;
+                signal.aborted = true;
+                signal.reason = reason === undefined ? __abortError() : reason;
+                var event = {type: 'abort', target: signal, currentTarget: signal};
+                signal.dispatchEvent(event);
+                signal._listeners.clear();
+            };
+            AbortSignal.abort = function(reason) {
+                var controller = new AbortController();
+                controller.abort(reason);
+                return controller.signal;
+            };
+            AbortSignal.timeout = function(ms) {
+                var controller = new AbortController();
+                setTimeout(function() {
+                    var error = new Error('The operation timed out.');
+                    error.name = 'TimeoutError';
+                    controller.abort(error);
+                }, ms);
+                return controller.signal;
+            };
 
             // atob/btoa polyfills
             if (typeof atob === 'undefined') {
@@ -1422,6 +1563,68 @@ class PluginRuntime @Inject constructor() {
                 isStreamProvided = true,
                 headers = headers
             )
+        }
+    }
+}
+
+/** Share HTTP capacity across plugin invocations without blocking plugin workers. */
+internal class PluginFetchLimiter {
+    private val waiting = linkedSetOf<Provider>()
+    private var running = 0
+
+    // Lend idle slots to a burst, while keeping the last quarter for light providers.
+    // Once load rises only new admissions are throttled. Never cancel useful work.
+    private fun providerLimit() = if (running < MAX_PLUGIN_REQUESTS * 3 / 4) 8 else 4
+
+    inner class Provider {
+        private val pending = ArrayDeque<CompletableDeferred<Unit>>()
+        private var active = 0
+        private var started = 0
+
+        suspend fun <T> withPermit(block: suspend () -> T): T {
+            val ticket = synchronized(this@PluginFetchLimiter) {
+                if (running < MAX_PLUGIN_REQUESTS && active < providerLimit()) {
+                    reserve()
+                    null
+                } else {
+                    waiting.add(this)
+                    CompletableDeferred<Unit>().also(pending::addLast)
+                }
+            }
+            try {
+                ticket?.await()
+                coroutineContext.ensureActive()
+                return block()
+            } finally {
+                // Removal fails if a permit was already reserved, even before await resumes.
+                val next = synchronized(this@PluginFetchLimiter) {
+                    if (ticket != null && !ticket.isCompleted && pending.remove(ticket)) {
+                        if (pending.isEmpty()) waiting.remove(this)
+                        null
+                    } else {
+                        active--
+                        running--
+                        grantNext()
+                    }
+                }
+                next?.complete(Unit)
+            }
+        }
+
+        private fun reserve() {
+            active++
+            started++
+            running++
+        }
+
+        private fun grantNext(): CompletableDeferred<Unit>? {
+            if (waiting.isEmpty()) return null
+            val next = waiting.asSequence().filter { it.active < providerLimit() }
+                .minWithOrNull(compareBy<Provider> { it.active }.thenBy { it.started }) ?: return null
+            next.reserve()
+            val ticket = next.pending.removeFirst()
+            if (next.pending.isEmpty()) waiting.remove(next)
+            return ticket
         }
     }
 }
