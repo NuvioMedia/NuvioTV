@@ -14,6 +14,130 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PluginFetchLimiterTest {
     @Test
+    fun tcpBudgetRespondsToLatencyAndReservesTimeForFallback() {
+        var now = 0L
+        val budget = PluginConnectBudget { now }
+        val minute = 60_000_000_000L
+        assertEquals(6_000, budget.timeoutMs(minute))
+        repeat(20) { budget.connected(80_000_000) }
+        assertEquals(1_500, budget.timeoutMs(minute))
+        budget.connected(1_500_000_000)
+        assertEquals(9_000, budget.timeoutMs(minute))
+        assertEquals(2_500, budget.timeoutMs(5_000_000_000L))
+        assertEquals(1_000, budget.timeoutMs(-1))
+        budget.connected(minute)
+        assertEquals(30_000, budget.timeoutMs(minute))
+        now = minute + 1
+        assertEquals(6_000, budget.timeoutMs(minute))
+    }
+
+    @Test
+    fun `each pressure signal needs sustained samples and two cool samples to recover`() {
+        val signals = listOf(
+            PluginFetchLimiter.Sample(3_600, 0, 40, 50),
+            PluginFetchLimiter.Sample(0, 250, 40, 50),
+            PluginFetchLimiter.Sample(0, 0, 90, 50),
+            PluginFetchLimiter.Sample(0, 0, 40, 5)
+        )
+        for (signal in signals) {
+            var now = 0L
+            var reads = 0
+            var sample = PluginFetchLimiter.Sample(0, 0, 40, 50)
+            val pressure = PluginFetchLimiter.Pressure({ now }, 4) {
+                reads++
+                sample
+            }
+            fun tick(delta: PluginFetchLimiter.Sample): Int {
+                now += 1_000
+                sample = PluginFetchLimiter.Sample(
+                    sample.cpuMs + delta.cpuMs, sample.gcMs + delta.gcMs, delta.heapPct, delta.availablePct
+                )
+                pressure.refresh()
+                return pressure.limit
+            }
+            repeat(50) { pressure.refresh() }
+            assertEquals(1, reads)
+            val cool = PluginFetchLimiter.Sample(0, 0, 40, 50)
+            assertEquals(16, tick(signal))
+            assertEquals(16, tick(cool))
+            assertEquals(16, tick(signal))
+            assertEquals(12, tick(signal))
+            assertEquals(12, tick(cool))
+            assertEquals(12, tick(PluginFetchLimiter.Sample(0, 0, 80, 50)))
+            assertEquals(12, tick(cool))
+            assertEquals(16, tick(cool))
+        }
+    }
+
+    @Test
+    fun `lowering the quota preserves active work and recovery fills all free slots`() = runTest {
+        var now = 0L
+        val pressure = PluginFetchLimiter.Pressure({ now }, 4) {
+            PluginFetchLimiter.Sample(0, 0, if (now <= 2_000) 90 else 40, 50)
+        }
+        val limiter = PluginFetchLimiter(pressure)
+        val gate = CompletableDeferred<Unit>()
+        val entered = mutableListOf<Int>()
+        fun request(id: Int) = launch(start = CoroutineStart.UNDISPATCHED) {
+            limiter.Provider().withPermit {
+                entered += id
+                gate.await()
+            }
+        }
+        val running = List(16) { request(it) }
+        now = 1_000
+        request(16)
+        now = 2_000
+        (17..21).forEach { request(it) }
+        assertEquals(12, pressure.limit)
+        assertEquals(16, running.count { it.isActive })
+        running.take(4).forEach { it.cancelAndJoin() }
+        runCurrent()
+        assertEquals((0..15).toList(), entered)
+        now = 3_000
+        running[4].cancelAndJoin()
+        runCurrent()
+        assertEquals((0..16).toList(), entered)
+        now = 4_000
+        running[5].cancelAndJoin()
+        runCurrent()
+        assertEquals(16, pressure.limit)
+        assertEquals((0..21).toList(), entered)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun `pressure caps a lone burst at six and unavailable counters cannot stall a handoff`() = runTest {
+        var now = 0L
+        val pressure = PluginFetchLimiter.Pressure({ now }, 4) {
+            check(now < 3_000)
+            PluginFetchLimiter.Sample(0, 0, 90, 50)
+        }
+        repeat(3) {
+            now = it * 1_000L
+            pressure.refresh()
+        }
+        val provider = PluginFetchLimiter(pressure).Provider()
+        val gate = CompletableDeferred<Unit>()
+        val entered = mutableListOf<Int>()
+        val requests = List(7) { id ->
+            launch {
+                provider.withPermit {
+                    entered += id
+                    gate.await()
+                }
+            }
+        }
+        runCurrent()
+        assertEquals((0..5).toList(), entered)
+        now = 3_000
+        requests.first().cancelAndJoin()
+        runCurrent()
+        assertEquals((0..6).toList(), entered)
+        gate.complete(Unit)
+    }
+
+    @Test
     fun `the next free slot favors a first request then a light provider over a busy one`() = runTest {
         val limiter = PluginFetchLimiter()
         val light = limiter.Provider()

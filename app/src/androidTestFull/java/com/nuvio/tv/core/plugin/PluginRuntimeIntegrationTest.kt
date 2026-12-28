@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -127,10 +128,7 @@ class PluginRuntimeIntegrationTest {
         assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(50))
     }
 
-    @Test
-    fun abortInterruptsTheSelectedCallWhileAnotherFetchSucceeds() = runBlocking {
-        val cancelled = CountDownLatch(1)
-        val started = CountDownLatch(1)
+    private fun useSlowAndFastCalls(started: CountDownLatch, cancelled: CountDownLatch) {
         useClient(OkHttpClient.Builder().eventListener(object : okhttp3.EventListener() {
             override fun canceled(call: okhttp3.Call) {
                 if (call.request().url.encodedPath == "/slow") cancelled.countDown()
@@ -145,6 +143,30 @@ class PluginRuntimeIntegrationTest {
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                 .code(200).message("OK").body("fast".toResponseBody()).build()
         }.build())
+    }
+
+    @Test
+    fun returningEarlyCancelsUnfinishedFetchWithoutAnAbortSignal() = runBlocking {
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        useSlowAndFastCalls(started, cancelled)
+        val code = """
+            exports.getStreams = async () => {
+                fetch('https://example.invalid/slow').catch(() => {});
+                const fast = await (await fetch('https://example.invalid/fast')).text();
+                return [{title:fast, url:'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("fast", withTimeout(2500) { execute(code) })
+        assertEquals(0L, started.count)
+        assertEquals(0L, cancelled.count)
+    }
+
+    @Test
+    fun abortInterruptsTheSelectedCallWhileAnotherFetchSucceeds() = runBlocking {
+        val started = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        useSlowAndFastCalls(started, cancelled)
         val code = """
             exports.getStreams = async () => {
                 const ctrl = new AbortController();
@@ -230,6 +252,45 @@ class PluginRuntimeIntegrationTest {
         """.trimIndent()
         val utf8 = json.toByteArray().joinToString(",") { (it.toInt() and 255).toString() }
         assertEquals("ç🌐/$json/0,127,128,255/$utf8", execute(code))
+    }
+
+    @Test
+    fun unknownLengthResponsesDoNotExposeUnusedBufferCapacity() = runBlocking {
+        useClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val bytes = when (chain.request().url.encodedPath) {
+                "/text" -> "a".repeat(17_000).toByteArray()
+                "/binary" -> byteArrayOf(0, -1, 3)
+                else -> byteArrayOf()
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(okio.Buffer().write(bytes).asResponseBody()).build()
+        }.build())
+        val code = """
+            exports.getStreams = async function() {
+                const text = await fetch('https://example.invalid/text');
+                const binary = await fetch('https://example.invalid/binary');
+                const empty = await fetch('https://example.invalid/empty');
+                const tag = [(await text.text()).length, (await text.arrayBuffer()).byteLength,
+                    new Uint8Array(await binary.arrayBuffer()).join(','), (await empty.text()).length];
+                return [{title: tag.join('/'), url: 'https://example.invalid/test'}];
+            };
+        """.trimIndent()
+        assertEquals("17000/17000/0,255,3/0", execute(code))
+    }
+
+    @Test
+    fun consoleWorksWithCachedProvidersAndTrailingComments() = runBlocking {
+        val code = """
+            exports.getStreams = function() {
+                console.log("debug", 42);
+                console.debug("trace");
+                console.info("information");
+                console.warn("warning");
+                console.error("test");
+                return [{title: "ok", url: "https://example.invalid/test"}];
+            }; // end
+        """.trimIndent()
+        repeat(2) { assertEquals("ok", execute(code)) }
     }
 
     @Test

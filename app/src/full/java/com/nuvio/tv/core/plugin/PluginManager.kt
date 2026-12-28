@@ -983,18 +983,14 @@ class PluginManager @Inject constructor(
                 return emptyList()
             }
 
-            // Debug: confirm which exact JS code is running on-device.
-            try {
+            if (BuildConfig.DEBUG && Log.isLoggable(TAG, Log.DEBUG)) {
                 val sha = sha256Hex(code)
                 val bytes = code.toByteArray(Charsets.UTF_8).size
-                val hasHrefliLogs = code.contains("[UHDMovies][Hrefli]", ignoreCase = false) ||
-                    code.contains("[Hrefli]", ignoreCase = false)
+                val hasHrefliLogs = code.contains("[UHDMovies][Hrefli]") || code.contains("[Hrefli]")
                 Log.d(
                     TAG,
                     "Scraper code loaded: ${scraper.name}(${scraper.id}) bytes=$bytes sha256=${sha.take(12)} hrefliLogs=$hasHrefliLogs"
                 )
-            } catch (_: Exception) {
-                // ignore
             }
 
             val settings = dataStore.getScraperSettings(scraper.id)

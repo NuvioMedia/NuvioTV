@@ -14,7 +14,6 @@ import com.nuvio.tv.domain.model.toStreamAudioDelayLanguage
 import com.nuvio.tv.domain.model.toStreamAudioDelayMs
 import com.nuvio.tv.domain.model.toStreamClearKeys
 import java.io.IOException
-import java.io.InputStream
 import java.net.URL
 import java.util.Base64
 import java.util.IdentityHashMap
@@ -33,7 +32,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -47,6 +48,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.buffer
+import okio.source
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -66,7 +69,7 @@ class PluginRuntime @Inject constructor() {
     // Register synchronously: abort() or clearTimeout() can run before the
     // corresponding async JNI binding has even been dispatched.
     private class PluginTasks {
-        private val pending = ConcurrentHashMap<Int, CompletableDeferred<Unit>>()
+        private val pending = HashMap<Int, Job?>()
         private var nextId = 0
         private var closed = false
 
@@ -74,49 +77,48 @@ class PluginRuntime @Inject constructor() {
         fun open(): Int {
             if (closed) return 0
             val id = ++nextId
-            pending[id] = CompletableDeferred()
+            pending[id] = null
             return id
         }
 
-        fun cancel(id: Int) {
-            pending.remove(id)?.complete(Unit)
-        }
-
         @Synchronized
+        fun start(id: Int, job: Job) {
+            if (!pending.containsKey(id)) throw CancellationException("Plugin task cancelled")
+            pending[id] = job
+            job.ensureActive()
+        }
+
+        fun cancel(id: Int) {
+            synchronized(this) { pending.remove(id) }?.cancel()
+        }
+
         fun close() {
-            closed = true
-            pending.keys.forEach { cancel(it) }
-        }
-
-        suspend fun waitForTimer(id: Int, millis: Long): Boolean {
-            val signal = pending[id] ?: return false
-            return try {
-                withTimeoutOrNull(millis.coerceAtLeast(1)) { signal.await() } == null
-            } finally {
-                pending.remove(id)
+            val active = synchronized(this) {
+                closed = true
+                if (pending.isEmpty()) return
+                pending.values.filterNotNull().also { pending.clear() }
             }
+            active.forEach { it.cancel() }
         }
 
-        suspend fun fetch(id: Int, block: suspend () -> List<Any?>): List<Any?>? {
-            val signal = pending[id] ?: return null
+        suspend fun waitForTimer(id: Int, millis: Long): Boolean = runTask(id) {
+            coroutineScope {
+                start(id, coroutineContext.job)
+                delay(millis.coerceAtLeast(1))
+                true
+            }
+        } ?: false
+
+        suspend inline fun <T> runTask(id: Int, block: () -> T): T? {
+            if (synchronized(this) { !pending.containsKey(id) }) return null
             try {
-                return coroutineScope {
-                    val request = coroutineContext.job
-                    val handle = signal.invokeOnCompletion { request.cancel() }
-                    try {
-                        request.ensureActive()
-                        block()
-                    } finally {
-                        handle.dispose()
-                    }
-                }
+                return block()
             } catch (e: CancellationException) {
-                // An individual signal rejects only that fetch. Parent cancellation always wins.
                 coroutineContext.ensureActive()
-                if (!signal.isCompleted) throw e
+                if (synchronized(this) { pending.containsKey(id) }) throw e
                 return null
             } finally {
-                pending.remove(id)
+                synchronized(this) { pending.remove(id) }
             }
         }
     }
@@ -124,9 +126,15 @@ class PluginRuntime @Inject constructor() {
     private val gson: Gson = GsonBuilder().create()
 
     private val fetchLimiter = PluginFetchLimiter()
+    private val connectBudget = PluginConnectBudget()
     private val httpClient = OkHttpClient.Builder()
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
-        .connectTimeout(30, TimeUnit.SECONDS)
+        .eventListenerFactory { connectBudget.listener() }
+        .addInterceptor { chain ->
+            val callTimeout = chain.call().timeout()
+            val remaining = if (callTimeout.hasDeadline()) callTimeout.deadlineNanoTime() - System.nanoTime() else Long.MAX_VALUE
+            chain.withConnectTimeout(connectBudget.timeoutMs(remaining), TimeUnit.MILLISECONDS).proceed(chain.request())
+        }
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -143,6 +151,10 @@ class PluginRuntime @Inject constructor() {
             }
         ).apply { maxRequests = MAX_PLUGIN_REQUESTS })
         .build()
+
+    private val manualRedirectClient by lazy {
+        httpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    }
 
     // Pre-compiled regex for :contains() selector conversion
     private val containsRegex = Regex(""":contains\(["']([^"']+)["']\)""")
@@ -213,19 +225,16 @@ class PluginRuntime @Inject constructor() {
     @Volatile
     private var compiledCallBytecode: ByteArray? = null
 
-    // Exact source keys prevent stale hits across provider revisions.
-    private val providerBytecode = object : android.util.LruCache<String, ByteArray>(4 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ByteArray): Int =
-            128 + 2 * key.length + value.size
+    // Cache feature detection alongside the exact source that was compiled.
+    private class CompiledProvider(val bytes: ByteArray, val progress: Boolean, val crypto: Boolean)
+
+    private val providerBytecode = object : android.util.LruCache<String, CompiledProvider>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: CompiledProvider): Int =
+            160 + 2 * key.length + value.bytes.size
     }
 
-    private fun wrapProvider(code: String): String = """
-        var module = { exports: {} };
-        var exports = module.exports;
-        (function() {
-            $code
-        })();
-    """.trimIndent()
+    private fun wrapProvider(code: String): String =
+        "var module = { exports: {} };\nvar exports = module.exports;\n(function() {\n" + code + "\n})();"
 
     private fun getCompiledCryptoJsBytecode(qjs: com.dokar.quickjs.QuickJs): ByteArray? {
         compiledCryptoJsBytecode?.let { return it }
@@ -284,7 +293,6 @@ class PluginRuntime @Inject constructor() {
                         return;
                     }
                     var args = JSON.parse(__get_call_args());
-                    console.log("Calling getStreams with tmdbId=" + args.tmdbId + " type=" + args.mediaType + " s=" + args.season + " e=" + args.episode);
                     var result;
                     if (args.progress) {
                         var publish = function(event) {
@@ -301,7 +309,6 @@ class PluginRuntime @Inject constructor() {
                     } else {
                         result = await getStreams(args.tmdbId, args.mediaType, args.season, args.episode);
                     }
-                    console.log("getStreams returned: " + (result ? result.length : 0) + " streams");
                     __capture_result(JSON.stringify(result || []));
                 } catch (e) {
                     console.error("getStreams error:", e.message || e, e.stack || "");
@@ -414,7 +421,10 @@ class PluginRuntime @Inject constructor() {
 
         var resultJson: String? = null
         var lastPartial = emptyList<LocalScraperResult>()
-        val progress = onPartial != null && ("onProgress" in code || "onBatch" in code || "onStreamsProgress" in code)
+        val cached = providerBytecode[code]
+        val supportsProgress = cached?.progress ?: ("onProgress" in code || "onBatch" in code || "onStreamsProgress" in code)
+        val needsCrypto = cached?.crypto ?: ("CryptoJS" in code || "crypto-js" in code)
+        val progress = onPartial != null && supportsProgress
 
         // Inherit the caller's dispatcher (the low-priority
         // pluginDispatcher set up by PluginManager) instead of hard-coding
@@ -426,29 +436,26 @@ class PluginRuntime @Inject constructor() {
 
         try {
             quickJs(parentDispatcher) {
-                // Define console object - must return null to avoid quickjs conversion issues
-                define("console") {
+                define("__pluginConsole") {
+                    if (BuildConfig.DEBUG) {
                         function("log") { args ->
                             Log.d("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
                             null
                         }
-                        function("error") { args ->
-                            Log.e("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
-                            null
-                        }
-                        function("warn") { args ->
-                            Log.w("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
-                            null
-                        }
-                        function("info") { args ->
-                            Log.i("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
-                            null
-                        }
-                        function("debug") { args ->
-                            Log.d("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
-                            null
-                        }
                     }
+                    function("error") { args ->
+                        Log.e("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
+                        null
+                    }
+                    function("warn") { args ->
+                        Log.w("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
+                        null
+                    }
+                    function("info") { args ->
+                        Log.i("Plugin:$scraperId", args.joinToString(" ") { it?.toString() ?: "null" })
+                        null
+                    }
+                }
 
                     function("__utf8_bytes") { args ->
                         (args[0] as String).toByteArray(Charsets.UTF_8)
@@ -477,10 +484,12 @@ class PluginRuntime @Inject constructor() {
                             !it.equals("false", ignoreCase = true)
                         } ?: true
                         val id = (args[6] as Number).toInt()
-                        tasks.fetch(id) {
+                        tasks.runTask(id) {
                             // The deadline includes waiting for a permit and the OkHttp queue.
                             val remaining = TimeUnit.NANOSECONDS.toMillis(fetchDeadline - System.nanoTime())
                             withTimeoutOrNull(remaining) {
+                                // Cancel the timeout child, never the JNI job that must resolve the promise.
+                                tasks.start(id, coroutineContext.job)
                                 fetchSlots.withPermit {
                                     performNativeFetch(
                                         url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
@@ -588,15 +597,14 @@ class PluginRuntime @Inject constructor() {
                 evaluate<Any?>(polyfillBytecode)
 
                 // Known consumers can reuse bytecode. Computed names use the lazy getter.
-                if ("CryptoJS" in code || "crypto-js" in code) {
+                if (needsCrypto) {
                     getCompiledCryptoJsBytecode(this)?.let { evaluate<Any?>(it) }
                 }
 
                 // Execute plugin code with module wrapper - wrapped in IIFE to avoid
                 // redeclaration conflicts with polyfill vars (e.g. cheerio, URL, fetch).
-                val cached = providerBytecode[code]
                 if (cached != null) {
-                    evaluate<Any?>(cached)
+                    evaluate<Any?>(cached.bytes)
                 } else {
                     val wrappedCode = wrapProvider(code)
                     val bytecode = if (code.length > 512 * 1024) null else try {
@@ -608,7 +616,9 @@ class PluginRuntime @Inject constructor() {
                         evaluate<Any?>(wrappedCode)
                     } else {
                         evaluate<Any?>(bytecode)
-                        if (bytecode.size <= 1024 * 1024) providerBytecode.put(code, bytecode)
+                        if (bytecode.size <= 1024 * 1024) {
+                            providerBytecode.put(code, CompiledProvider(bytecode, supportsProgress, needsCrypto))
+                        }
                     }
                 }
 
@@ -665,7 +675,7 @@ class PluginRuntime @Inject constructor() {
         inFlightCalls: MutableSet<Call>,
         fetchDeadline: Long
     ): List<Any?> {
-        Log.d(TAG, "Fetch: $method $url bodyKind=$bodyKind")
+        if (BuildConfig.DEBUG) Log.d(TAG, "Fetch: $method $url bodyKind=$bodyKind")
         return try {
             val requestBytes = when (bodyKind) {
                 "base64" -> base64Decode(body)
@@ -673,7 +683,7 @@ class PluginRuntime @Inject constructor() {
                 "none" -> ByteArray(0)
                 else -> error("Unsupported fetch body kind: $bodyKind")
             }
-            val headers = mutableMapOf<String, String>()
+            val headers = Headers.Builder()
             try {
                 val headersMap = gson.fromJson(headersJson, Map::class.java)
                 headersMap?.forEach { (k, v) ->
@@ -682,7 +692,7 @@ class PluginRuntime @Inject constructor() {
                         // If callers set Accept-Encoding manually, OkHttp will not transparently decompress.
                         // Strip it so OkHttp can negotiate and decode automatically.
                         if (!key.equals("Accept-Encoding", ignoreCase = true)) {
-                            headers[key] = v.toString()
+                            headers.add(key, v.toString())
                         }
                     }
                 }
@@ -691,14 +701,14 @@ class PluginRuntime @Inject constructor() {
             }
 
             // Default User-Agent
-            if (!headers.containsKey("User-Agent")) {
+            if (headers["User-Agent"] == null) {
                 headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" +
                     " NuvioTV/${BuildConfig.VERSION_NAME.ifBlank { "dev" }}"
             }
 
             val requestBuilder = Request.Builder()
                 .url(url)
-                .headers(Headers.headersOf(*headers.flatMap { listOf(it.key, it.value) }.toTypedArray()))
+                .headers(headers.build())
 
             when (method.uppercase()) {
                 "POST" -> {
@@ -722,14 +732,7 @@ class PluginRuntime @Inject constructor() {
             }
 
             val request = requestBuilder.build()
-            val client = if (followRedirects) {
-                httpClient
-            } else {
-                httpClient.newBuilder()
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .build()
-            }
+            val client = if (followRedirects) httpClient else manualRedirectClient
             if (fetchDeadline - System.nanoTime() <= 0) {
                 throw java.net.SocketTimeoutException("Plugin request deadline exceeded")
             }
@@ -772,18 +775,21 @@ class PluginRuntime @Inject constructor() {
         val bodyContentType = httpResponse.body?.contentType()
         val contentEncoding = httpResponse.header("Content-Encoding")?.lowercase()?.trim()
         val decodedRead = try {
-            val stream = httpResponse.body?.byteStream()
-            if (stream == null) {
+            val body = httpResponse.body
+            if (body == null) {
                 BoundedReadResult(ByteArray(0), false)
             } else {
-                val decodeStream: InputStream = when (contentEncoding) {
-                    "gzip" -> GZIPInputStream(stream)
-                    "deflate" -> InflaterInputStream(stream)
-                    else -> stream
+                val source = when (contentEncoding) {
+                    "gzip" -> GZIPInputStream(body.byteStream()).source().buffer()
+                    "deflate" -> InflaterInputStream(body.byteStream()).source().buffer()
+                    else -> body.source()
                 }
-                decodeStream.use {
-                    val length = if (decodeStream === stream) httpResponse.body?.contentLength() else null
-                    readAtMostBytes(it, MAX_FETCH_RESPONSE_BYTES, length ?: -1L)
+                // Okio already buffers the response in segments. Probe one byte
+                // beyond the limit and allocate a single exact array, even for gzip.
+                source.use {
+                    val limit = MAX_FETCH_RESPONSE_BYTES.toLong()
+                    val truncated = it.request(limit + 1)
+                    BoundedReadResult(it.readByteArray(minOf(it.buffer.size, limit)), truncated)
                 }
             }
         } catch (e: Exception) {
@@ -827,27 +833,6 @@ class PluginRuntime @Inject constructor() {
         return truncateString(decoded, MAX_FETCH_BODY_CHARS)
     }
 
-    private fun readAtMostBytes(stream: InputStream, maxBytes: Int, length: Long): BoundedReadResult {
-        // Read straight into the final array when the size is known. Never trust a larger length.
-        val initial = if (length > 0) minOf(length, maxBytes.toLong()).toInt() else minOf(maxBytes, 16 * 1024)
-        var buffer = ByteArray(initial)
-        var size = 0
-        while (size < maxBytes) {
-            if (size == buffer.size) {
-                val next = stream.read()
-                if (next == -1) break
-                buffer = buffer.copyOf(minOf(maxBytes, maxOf(8192, size * 2)))
-                buffer[size++] = next.toByte()
-            } else {
-                val count = stream.read(buffer, size, buffer.size - size)
-                if (count <= 0) break
-                size += count
-            }
-        }
-        val truncated = size == maxBytes && stream.read() != -1
-        return BoundedReadResult(if (size == buffer.size) buffer else buffer.copyOf(size), truncated)
-    }
-
     private fun parseUrl(urlString: String): String {
         return try {
             val url = URL(urlString)
@@ -877,6 +862,14 @@ class PluginRuntime @Inject constructor() {
         val runtimeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" +
             " NuvioTV/${BuildConfig.VERSION_NAME.ifBlank { "dev" }}"
         return """
+            // Keep release log/debug calls inside JS, even for large objects.
+            globalThis.console = {
+                log: __pluginConsole.log || function() { return null; },
+                debug: __pluginConsole.log || function() { return null; },
+                info: function(...args) { return __pluginConsole.info(...args); },
+                warn: function(...args) { return __pluginConsole.warn(...args); },
+                error: function(...args) { return __pluginConsole.error(...args); }
+            };
             // Global constants (using globalThis to avoid redeclaration errors)
             globalThis.SCRAPER_ID = __get_scraper_id();
             globalThis.SCRAPER_SETTINGS = JSON.parse(__get_scraper_settings());
@@ -1567,14 +1560,140 @@ class PluginRuntime @Inject constructor() {
     }
 }
 
+// Estimate TCP setup independently of DNS, TLS, server time and body size.
+// Decay slow observations over subsequent successful connections. Reusing
+// a pooled connection or cancelling a call must not teach a zero latency.
+internal class PluginConnectBudget(private val clock: () -> Long = System::nanoTime) {
+    @Volatile private var estimateMs = 1_000L
+    @Volatile private var lastSuccess = clock()
+
+    @Synchronized
+    internal fun connected(elapsedNs: Long) {
+        val ms = TimeUnit.NANOSECONDS.toMillis(elapsedNs).coerceIn(1, 5_000)
+        val now = clock()
+        estimateMs = maxOf(ms, estimateAt(now) * 7 / 8)
+        lastSuccess = now
+    }
+
+    private fun estimateAt(now: Long): Long {
+        // An idle TV may have changed networks since the previous search.
+        return if (now - lastSuccess > TimeUnit.MINUTES.toNanos(1)) 1_000L else estimateMs
+    }
+
+    internal fun timeoutMs(remainingNs: Long): Int {
+        // OkHttp applies this budget separately to each candidate address.
+        val target = (estimateAt(clock()) * 6).coerceIn(1_500, 30_000)
+        // Leave time for another address and response processing.
+        val remaining = TimeUnit.NANOSECONDS.toMillis(remainingNs)
+        return minOf(target, (remaining / 2).coerceAtLeast(1_000)).toInt()
+    }
+
+    fun listener(): okhttp3.EventListener = object : okhttp3.EventListener() {
+        private var start: Long? = null
+
+        override fun connectStart(call: Call, inetSocketAddress: java.net.InetSocketAddress, proxy: java.net.Proxy) {
+            start = System.nanoTime()
+        }
+
+        override fun secureConnectStart(call: Call) = record(call)
+
+        override fun connectEnd(
+            call: Call, inetSocketAddress: java.net.InetSocketAddress, proxy: java.net.Proxy, protocol: okhttp3.Protocol?
+        ) = record(call)
+
+        private fun record(call: Call) {
+            val since = start ?: return
+            start = null
+            if (!call.isCanceled()) connected(System.nanoTime() - since)
+        }
+    }
+}
+
 /** Share HTTP capacity across plugin invocations without blocking plugin workers. */
-internal class PluginFetchLimiter {
+internal class PluginFetchLimiter(private val pressure: Pressure = Pressure()) {
     private val waiting = linkedSetOf<Provider>()
     private var running = 0
 
+    class Sample(val cpuMs: Long, val gcMs: Long, val heapPct: Int, val availablePct: Int) {
+        companion object {
+            fun read(): Sample {
+                val vm = Runtime.getRuntime()
+                val heapPct = ((vm.totalMemory() - vm.freeMemory()) * 100 / vm.maxMemory()).toInt()
+                val gcMs = android.os.Debug.getRuntimeStat("art.gc.gc-time")?.toLongOrNull() ?: 0L
+                return Sample(android.os.Process.getElapsedCpuTime(), gcMs, heapPct, availableMemoryPct())
+            }
+
+            // MemAvailable includes reclaimable pages. A restricted /proc should not throttle work.
+            private fun availableMemoryPct(): Int = try {
+                java.io.File("/proc/meminfo").bufferedReader(bufferSize = 512).use { reader ->
+                    var total = 0L
+                    repeat(5) {
+                        val line = reader.readLine() ?: return@use 100
+                        val kb = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: return@repeat
+                        if (line.startsWith("MemTotal:")) total = kb
+                        if (line.startsWith("MemAvailable:") && total > 0) return@use (kb * 100 / total).toInt()
+                    }
+                    100
+                }
+            } catch (_: java.io.IOException) {
+                100
+            } catch (_: SecurityException) {
+                100
+            }
+        }
+    }
+
+    class Pressure(
+        private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+        private val cores: Int = Runtime.getRuntime().availableProcessors(),
+        private val read: () -> Sample = { Sample.read() }
+    ) {
+        private val sampling = java.util.concurrent.atomic.AtomicBoolean()
+        @Volatile private var lastMs = -1_000L
+        private var previous: Sample? = null
+        private var consecutive = 0
+        @Volatile var limit = MAX_PLUGIN_REQUESTS
+            private set
+
+        fun refresh() {
+            val now = clock()
+            if (now - lastMs < 1_000 || !sampling.compareAndSet(false, true)) return
+            try {
+                val elapsed = now - lastMs
+                if (elapsed < 1_000) return
+                lastMs = now
+                val sample = try {
+                    read()
+                } catch (_: RuntimeException) {
+                    // Optional counters must never prevent a queued request from resuming.
+                    consecutive = 0
+                    previous = null
+                    return
+                }
+                val prior = previous
+                previous = sample
+                if (prior == null) return
+
+                val cpu = (sample.cpuMs - prior.cpuMs) * 100 / elapsed / cores
+                val gc = (sample.gcMs - prior.gcMs) * 100 / elapsed
+                val hot = cpu >= 85 || gc >= 20 || sample.heapPct >= 85 || sample.availablePct <= 6
+                val cool = cpu <= 65 && gc <= 10 && sample.heapPct <= 75 && sample.availablePct >= 10
+                val normal = limit == MAX_PLUGIN_REQUESTS
+                val switching = if (normal) hot else cool
+                consecutive = if (switching) consecutive + 1 else 0
+                if (consecutive == 2) {
+                    limit = if (normal) 12 else MAX_PLUGIN_REQUESTS
+                    consecutive = 0
+                }
+            } finally {
+                sampling.set(false)
+            }
+        }
+    }
+
     // Lend idle slots to a burst, while keeping the last quarter for light providers.
     // Once load rises only new admissions are throttled. Never cancel useful work.
-    private fun providerLimit() = if (running < MAX_PLUGIN_REQUESTS * 3 / 4) 8 else 4
+    private fun providerLimit(limit: Int) = if (running < limit * 3 / 4) limit / 2 else 4
 
     inner class Provider {
         private val pending = ArrayDeque<CompletableDeferred<Unit>>()
@@ -1582,8 +1701,10 @@ internal class PluginFetchLimiter {
         private var started = 0
 
         suspend fun <T> withPermit(block: suspend () -> T): T {
+            pressure.refresh()
             val ticket = synchronized(this@PluginFetchLimiter) {
-                if (running < MAX_PLUGIN_REQUESTS && active < providerLimit()) {
+                val limit = pressure.limit
+                if (waiting.isEmpty() && running < limit && active < providerLimit(limit)) {
                     reserve()
                     null
                 } else {
@@ -1592,22 +1713,27 @@ internal class PluginFetchLimiter {
                 }
             }
             try {
-                ticket?.await()
+                if (ticket != null) {
+                    drainQueue()
+                    ticket.await()
+                }
                 coroutineContext.ensureActive()
                 return block()
             } finally {
                 // Removal fails if a permit was already reserved, even before await resumes.
-                val next = synchronized(this@PluginFetchLimiter) {
+                val queued = synchronized(this@PluginFetchLimiter) {
                     if (ticket != null && !ticket.isCompleted && pending.remove(ticket)) {
                         if (pending.isEmpty()) waiting.remove(this)
-                        null
                     } else {
                         active--
                         running--
-                        grantNext()
                     }
+                    waiting.isNotEmpty()
                 }
-                next?.complete(Unit)
+                if (queued) {
+                    pressure.refresh()
+                    drainQueue()
+                }
             }
         }
 
@@ -1617,14 +1743,22 @@ internal class PluginFetchLimiter {
             running++
         }
 
-        private fun grantNext(): CompletableDeferred<Unit>? {
-            if (waiting.isEmpty()) return null
-            val next = waiting.asSequence().filter { it.active < providerLimit() }
-                .minWithOrNull(compareBy<Provider> { it.active }.thenBy { it.started }) ?: return null
-            next.reserve()
-            val ticket = next.pending.removeFirst()
-            if (next.pending.isEmpty()) waiting.remove(next)
-            return ticket
+        private fun drainQueue() {
+            // Recovery can reopen several slots at once. Resume waiters outside the lock.
+            while (true) {
+                val ticket = synchronized(this@PluginFetchLimiter) {
+                    val limit = pressure.limit
+                    if (running >= limit || waiting.isEmpty()) return
+                    val perProvider = providerLimit(limit)
+                    val next = waiting.asSequence().filter { it.active < perProvider }
+                        .minWithOrNull(compareBy<Provider> { it.active }.thenBy { it.started }) ?: return
+                    next.reserve()
+                    val granted = next.pending.removeFirst()
+                    if (next.pending.isEmpty()) waiting.remove(next)
+                    granted
+                }
+                ticket.complete(Unit)
+            }
         }
     }
 }
