@@ -914,29 +914,20 @@ class PluginRuntime @Inject constructor() {
         return truncateString(decoded, limit)
     }
 
-    private fun parseUrl(urlString: String): String {
-        return try {
-            val url = URL(urlString)
-            gson.toJson(mapOf(
-                "protocol" to "${url.protocol}:",
-                "host" to if (url.port > 0) "${url.host}:${url.port}" else url.host,
-                "hostname" to url.host,
-                "port" to if (url.port > 0) url.port.toString() else "",
-                "pathname" to (url.path ?: "/"),
-                "search" to if (url.query != null) "?${url.query}" else "",
-                "hash" to if (url.ref != null) "#${url.ref}" else ""
-            ))
-        } catch (e: Exception) {
-            gson.toJson(mapOf(
-                "protocol" to "",
-                "host" to "",
-                "hostname" to "",
-                "port" to "",
-                "pathname" to "/",
-                "search" to "",
-                "hash" to ""
-            ))
+    private fun parseUrl(urlString: String): List<String> {
+        val url = try {
+            URL(urlString)
+        } catch (_: Exception) {
+            return listOf("", "", "", "/", "", "")
         }
+        return listOf(
+            "${url.protocol}:",
+            url.host,
+            if (url.port > 0) url.port.toString() else "",
+            url.path ?: "/",
+            url.query?.let { "?$it" }.orEmpty(),
+            url.ref?.let { "#$it" }.orEmpty()
+        )
     }
 
     private fun getStaticPolyfillCode(): String {
@@ -1185,13 +1176,16 @@ class PluginRuntime @Inject constructor() {
             if (typeof atob === 'undefined') {
                 globalThis.atob = function(input) {
                     var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
-                    var str = String(input).replace(/=+$/, '');
-                    if (str.length % 4 === 1) {
+                    var str = String(input);
+                    var end = str.length;
+                    while (end && str.charCodeAt(end - 1) === 61) end--;
+                    if (end % 4 === 1) {
                         throw new Error('InvalidCharacterError');
                     }
                     var output = '';
                     var bc = 0, bs, buffer, idx = 0;
-                    while ((buffer = str.charAt(idx++))) {
+                    while (idx < end) {
+                        buffer = str.charAt(idx++);
                         buffer = chars.indexOf(buffer);
                         if (buffer === -1) continue;
                         bs = bc % 4 ? bs * 64 + buffer : buffer;
@@ -1223,32 +1217,54 @@ class PluginRuntime @Inject constructor() {
             }
 
             // URL class
-            var URL = function(urlString, base) {
-                var fullUrl = urlString;
-                if (base && !/^https?:\/\//i.test(urlString)) {
-                    // Resolve relative URL against base
-                    var b = typeof base === 'string' ? base : base.href;
-                    if (urlString.charAt(0) === '/') {
-                        var m = b.match(/^(https?:\/\/[^\/]+)/);
-                        fullUrl = m ? m[1] + urlString : urlString;
-                    } else {
-                        fullUrl = b.replace(/\/[^\/]*$/, '/') + urlString;
-                    }
+            var URL = (function() {
+                // Only immutable fields are shared, never a URL or its searchParams.
+                const recent = new Map();
+                function readFields(href) {
+                    const [protocol, hostname, port, pathname, search, hash] = __parse_url(href);
+                    const host = port ? hostname + ':' + port : hostname;
+                    return {protocol, host, hostname, port, pathname, search, hash};
                 }
-                var parsed = __parse_url(fullUrl);
-                var data = JSON.parse(parsed);
-                this.href = fullUrl;
-                this.protocol = data.protocol;
-                this.host = data.host;
-                this.hostname = data.hostname;
-                this.port = data.port;
-                this.pathname = data.pathname;
-                this.search = data.search;
-                this.hash = data.hash;
-                this.origin = data.protocol + '//' + data.host;
-                // Build searchParams from search string
-                this.searchParams = new URLSearchParams(data.search || '');
-            };
+
+                function parse(href) {
+                    if (typeof href !== 'string' || href.length > 4096) return readFields(href);
+                    var fields = recent.get(href);
+                    if (fields) {
+                        recent.delete(href);
+                    } else {
+                        fields = readFields(href);
+                        if (recent.size === 16) recent.delete(recent.keys().next().value);
+                    }
+                    recent.set(href, fields);
+                    return fields;
+                }
+
+                return function URL(urlString, base) {
+                    var fullUrl = urlString;
+                    if (base && !/^https?:\/\//i.test(urlString)) {
+                        // Resolve relative URL against base
+                        var b = typeof base === 'string' ? base : base.href;
+                        if (urlString.charAt(0) === '/') {
+                            var m = b.match(/^(https?:\/\/[^\/]+)/);
+                            fullUrl = m ? m[1] + urlString : urlString;
+                        } else {
+                            var slash = b.lastIndexOf('/');
+                            fullUrl = (slash < 0 ? b : b.slice(0, slash + 1)) + urlString;
+                        }
+                    }
+                    var data = parse(fullUrl);
+                    this.href = fullUrl;
+                    this.protocol = data.protocol;
+                    this.host = data.host;
+                    this.hostname = data.hostname;
+                    this.port = data.port;
+                    this.pathname = data.pathname;
+                    this.search = data.search;
+                    this.hash = data.hash;
+                    this.origin = data.protocol + '//' + data.host;
+                    this.searchParams = new URLSearchParams(data.search);
+                };
+            })();
             URL.prototype.toString = function() { return this.href; };
 
             // URLSearchParams class
@@ -1259,8 +1275,9 @@ class PluginRuntime @Inject constructor() {
                     Object.keys(init).forEach(function(key) {
                         self._params[key] = String(init[key]);
                     });
-                } else if (typeof init === 'string') {
-                    init.replace(/^\?/, '').split('&').forEach(function(pair) {
+                } else if (typeof init === 'string' && init.length) {
+                    var query = init.charAt(0) === '?' ? init.slice(1) : init;
+                    query.split('&').forEach(function(pair) {
                         var parts = pair.split('=');
                         if (parts[0]) {
                             self._params[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || '');

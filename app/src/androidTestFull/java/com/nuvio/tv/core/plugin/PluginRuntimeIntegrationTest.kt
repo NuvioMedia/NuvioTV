@@ -32,6 +32,43 @@ class PluginRuntimeIntegrationTest {
         ).single().title
 
     @Test
+    fun repeatedUrlsReuseParsedFieldsButKeepIndependentSearchParams() = runBlocking {
+        val code = """
+            const parse = __parse_url;
+            let calls = 0;
+            Object.defineProperty(globalThis, '__parse_url', {
+                value(href) { calls++; return parse(href); }
+            });
+            exports.getStreams = () => {
+                const base = 'https://example.invalid:8443/dir/page';
+                const first = new URL('part?k=a%20b#top', base);
+                first.searchParams.set('k', 'changed');
+                first.pathname = 'changed';
+                const second = new URL('/dir/part?k=a%20b#top', base);
+                const next = new URL('next', second);
+                return [{
+                    url: second.href,
+                    title: [calls, second.origin, second.pathname, second.searchParams.get('k'),
+                            second.hash, next.pathname, next.searchParams.toString()].join('|')
+                }];
+            };
+        """.trimIndent()
+        assertEquals("2|https://example.invalid:8443|/dir/part|a b|#top|/dir/next|", execute(code))
+    }
+
+    @Test
+    fun base64PaddingAndInvalidLengthMatchThePluginDecoder() = runBlocking {
+        val code = """
+            exports.getStreams = () => {
+                const decoded = ['YQ==', 'YWI=', 'YWJj', 'YQ', ''].map(atob);
+                try { atob('Y==='); } catch (error) { decoded.push(error.message); }
+                return [{ url: 'https://example.invalid/test', title: decoded.join('|') }];
+            };
+        """.trimIndent()
+        assertEquals("a|ab|abc|a||InvalidCharacterError", execute(code))
+    }
+
+    @Test
     fun sameScraperCanChangeSourceAndSwitchBackDespiteHashCollision() = runBlocking {
         fun source(tag: String) = """
             exports.getStreams = () => [{ title: '$tag', url: 'https://example.invalid/test' }];
