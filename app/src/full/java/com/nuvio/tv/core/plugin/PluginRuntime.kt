@@ -84,6 +84,20 @@ class PluginRuntime @Inject constructor() {
     @Volatile
     private var compiledCallBytecode: ByteArray? = null
 
+    // Exact source keys prevent stale hits across provider revisions.
+    private val providerBytecode = object : android.util.LruCache<String, ByteArray>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int =
+            128 + 2 * key.length + value.size
+    }
+
+    private fun wrapProvider(code: String): String = """
+        var module = { exports: {} };
+        var exports = module.exports;
+        (function() {
+            $code
+        })();
+    """.trimIndent()
+
     private fun getCompiledCryptoJsBytecode(qjs: com.dokar.quickjs.QuickJs): ByteArray? {
         compiledCryptoJsBytecode?.let { return it }
         synchronized(this) {
@@ -240,6 +254,8 @@ class PluginRuntime @Inject constructor() {
         val loadedDocIds = java.util.Collections.synchronizedList(mutableListOf<String>())
         val elementCache = ConcurrentHashMap<String, Element>()
         val inFlightCalls = ConcurrentHashMap.newKeySet<Call>()
+        // A blocking fetch can outlive the coroutine's timeout.
+        val fetchDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PLUGIN_TIMEOUT_MS)
 
         val job = coroutineContext[kotlinx.coroutines.Job]
         val cancellationRegistration = job?.invokeOnCompletion { cause ->
@@ -297,7 +313,9 @@ class PluginRuntime @Inject constructor() {
                             !it.equals("false", ignoreCase = true)
                         } ?: true
                         try {
-                            performNativeFetch(url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls)
+                            performNativeFetch(
+                                url, method, headersJson, bodyKind, body, followRedirects, inFlightCalls, fetchDeadline
+                            )
                         } catch (t: Throwable) {
                             Log.e(TAG, "Async fetch bridge error for $method $url: ${t.message}")
                             gson.toJson(
@@ -446,8 +464,6 @@ class PluginRuntime @Inject constructor() {
                     prevId
                 }
 
-                // Note: crypto-js is now loaded as a real library (WebJars) before plugin execution.
-
                 // Function to capture results - must return null to avoid quickjs conversion issues
                 function("__capture_result") { args ->
                     resultJson = args.getOrNull(0)?.toString() ?: "[]"
@@ -460,24 +476,35 @@ class PluginRuntime @Inject constructor() {
                 function("__get_scraper_settings") { settingsJson }
                 function("__get_tmdb_api_key") { BuildConfig.TMDB_API_KEY }
 
+                function("__crypto_source") { loadCryptoJsSourceOrNull() }
+
                 val polyfillBytecode = getCompiledPolyfillBytecode(this)
                 evaluate<Any?>(polyfillBytecode)
 
-                // Eagerly load crypto-js bytecode into this instance
-                getCompiledCryptoJsBytecode(this)?.let { cryptoJsBytecode ->
-                    evaluate<Any?>(cryptoJsBytecode)
+                // Known consumers can reuse bytecode. Computed names use the lazy getter.
+                if ("CryptoJS" in code || "crypto-js" in code) {
+                    getCompiledCryptoJsBytecode(this)?.let { evaluate<Any?>(it) }
                 }
 
                 // Execute plugin code with module wrapper - wrapped in IIFE to avoid
                 // redeclaration conflicts with polyfill vars (e.g. cheerio, URL, fetch).
-                val wrappedCode = """
-                    var module = { exports: {} };
-                    var exports = module.exports;
-                    (function() {
-                        $code
-                    })();
-                """.trimIndent()
-                evaluate<Any?>(wrappedCode)
+                val cached = providerBytecode[code]
+                if (cached != null) {
+                    evaluate<Any?>(cached)
+                } else {
+                    val wrappedCode = wrapProvider(code)
+                    val bytecode = if (code.length > 512 * 1024) null else try {
+                        compile(wrappedCode, "main.js", false)
+                    } catch (_: com.dokar.quickjs.QuickJsException) {
+                        null
+                    }
+                    if (bytecode == null) {
+                        evaluate<Any?>(wrappedCode)
+                    } else {
+                        evaluate<Any?>(bytecode)
+                        if (bytecode.size <= 1024 * 1024) providerBytecode.put(code, bytecode)
+                    }
+                }
 
                 // Call getStreams and capture result
                 function("__get_call_args") {
@@ -519,7 +546,8 @@ class PluginRuntime @Inject constructor() {
         bodyKind: String,
         body: String,
         followRedirects: Boolean,
-        inFlightCalls: MutableSet<Call>
+        inFlightCalls: MutableSet<Call>,
+        fetchDeadline: Long
     ): String {
         Log.d(TAG, "Fetch: $method $url bodyKind=$bodyKind")
         return try {
@@ -586,7 +614,11 @@ class PluginRuntime @Inject constructor() {
                     .followSslRedirects(false)
                     .build()
             }
+            if (fetchDeadline - System.nanoTime() <= 0) {
+                throw java.net.SocketTimeoutException("Plugin request deadline exceeded")
+            }
             val call = client.newCall(request)
+            call.timeout().deadlineNanoTime(fetchDeadline)
             inFlightCalls.add(call)
 
             try {
@@ -789,7 +821,7 @@ class PluginRuntime @Inject constructor() {
 
                 var result = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
                 var parsed = JSON.parse(result);
-                var responseBytes = __fetch_base64_to_bytes(parsed.bodyBase64);
+                var responseBytes = null;
 
                 if (signal && signal.aborted) {
                     var postErr = new Error('The operation was aborted.');
@@ -808,6 +840,9 @@ class PluginRuntime @Inject constructor() {
                         }
                     },
                     arrayBuffer: function() {
+                        if (responseBytes === null) {
+                            responseBytes = __fetch_base64_to_bytes(parsed.bodyBase64);
+                        }
                         var copy = new Uint8Array(responseBytes.length);
                         copy.set(responseBytes);
                         return Promise.resolve(copy.buffer);
@@ -1337,6 +1372,26 @@ class PluginRuntime @Inject constructor() {
 
                 return wrapper;
             }
+
+            // Capture only the bundled source loader, before provider code runs.
+            (function(root, load, compile, define) {
+                function publish(value) {
+                    define(root, 'CryptoJS', {
+                        value: value, writable: true, configurable: true, enumerable: true
+                    });
+                }
+                define(root, 'CryptoJS', {
+                    configurable: true, enumerable: true, set: publish,
+                    get: function() {
+                        var source = load();
+                        if (!source) return undefined;
+                        var local = { exports: {} };
+                        compile('module', 'exports', 'define', source)(local, local.exports, undefined);
+                        publish(local.exports);
+                        return local.exports;
+                    }
+                });
+            })(globalThis, __crypto_source, Function, Object.defineProperty);
 
             // Require function for CommonJS modules
             var require = function(moduleName) {

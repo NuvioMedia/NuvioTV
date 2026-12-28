@@ -2,6 +2,7 @@ package com.nuvio.tv.core.plugin
 
 import com.google.gson.JsonParser
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -50,7 +51,23 @@ class PluginBinaryFetchTest {
         }
     }
 
-    private fun fetch(url: String, bodyKind: String, body: String) =
+    @Test
+    fun expiredProviderCannotStartAnotherRequest() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("unexpected"))
+            val response = fetch(server.url("/expired").toString(), "none", "", System.nanoTime())
+            assertEquals(0, server.requestCount)
+            assertEquals(0, response.get("status").asInt)
+            assertEquals("Plugin request deadline exceeded", response.get("statusText").asString)
+        }
+    }
+
+    private fun fetch(
+        url: String,
+        bodyKind: String,
+        body: String,
+        deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+    ) =
         PluginRuntime::class.java.getDeclaredMethod(
             "performNativeFetch",
             String::class.java,
@@ -59,7 +76,8 @@ class PluginBinaryFetchTest {
             String::class.java,
             String::class.java,
             Boolean::class.javaPrimitiveType,
-            MutableSet::class.java
+            MutableSet::class.java,
+            Long::class.javaPrimitiveType
         ).apply { isAccessible = true }
             .invoke(
                 PluginRuntime(),
@@ -69,7 +87,8 @@ class PluginBinaryFetchTest {
                 bodyKind,
                 body,
                 true,
-                mutableSetOf<Call>()
+                mutableSetOf<Call>(),
+                deadline
             )
             .let { JsonParser.parseString(it as String).asJsonObject }
 }
