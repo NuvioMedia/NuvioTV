@@ -260,7 +260,7 @@ class PluginRuntime @Inject constructor() {
         return key
     }
 
-    private class CompiledProvider(code: String, val bytes: ByteArray, val progress: Boolean, val crypto: Boolean) {
+    private class CompiledProvider(code: String, val bytes: ProviderBytecode, val progress: Boolean, val crypto: Boolean) {
         private val digest = fingerprint(code)
         @Volatile private var source = java.lang.ref.WeakReference(code)
 
@@ -277,7 +277,7 @@ class PluginRuntime @Inject constructor() {
     }
 
     private val providerBytecode = object : android.util.LruCache<Long, CompiledProvider>(4 * 1024 * 1024) {
-        override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.size
+        override fun sizeOf(key: Long, value: CompiledProvider): Int = 256 + value.bytes.storedSize
     }
 
     private fun wrapProvider(code: String): String =
@@ -651,11 +651,13 @@ class PluginRuntime @Inject constructor() {
 
                 // Execute plugin code with module wrapper - wrapped in IIFE to avoid
                 // redeclaration conflicts with polyfill vars (e.g. cheerio, URL, fetch).
-                if (cached != null) {
-                    evaluate<Any?>(cached.bytes)
+                val cachedBytes = cached?.bytes?.read()
+                if (cachedBytes != null) {
+                    evaluate<Any?>(cachedBytes)
                 } else {
                     val wrappedCode = wrapProvider(code)
-                    val bytecode = if (code.length > 512 * 1024) null else try {
+                    // Avoid serializing large scripts that would displace many smaller providers.
+                    val bytecode = if (code.length > 128 * 1024) null else try {
                         compile(wrappedCode, "main.js", false)
                     } catch (_: com.dokar.quickjs.QuickJsException) {
                         null
@@ -665,7 +667,8 @@ class PluginRuntime @Inject constructor() {
                     } else {
                         evaluate<Any?>(bytecode)
                         if (bytecode.size <= 1024 * 1024) {
-                            providerBytecode.put(cacheKey, CompiledProvider(code, bytecode, supportsProgress, needsCrypto))
+                            val stored = ProviderBytecode(bytecode)
+                            providerBytecode.put(cacheKey, CompiledProvider(code, stored, supportsProgress, needsCrypto))
                         }
                     }
                 }
