@@ -92,7 +92,7 @@ class StreamRepositoryImpl @Inject constructor(
     )
 
     private sealed interface StreamSourceUpdate {
-        data class Addon(val group: AddonStreams) : StreamSourceUpdate
+        data class Addon(val group: AddonStreams, val scraperId: String? = null) : StreamSourceUpdate
         data class Usenet(val groups: List<AddonStreams>) : StreamSourceUpdate
     }
 
@@ -284,7 +284,8 @@ class StreamRepositoryImpl @Inject constructor(
             )
 
             // Accumulate results as they arrive
-            val accumulatedResults = mutableListOf<AddonStreams>()
+            val accumulatedResults = linkedMapOf<String, AddonStreams>()
+            val sourcesByGroup = mutableMapOf<String, MutableMap<String?, AddonStreams>>()
             var usenetResults = emptyList<AddonStreams>()
 
             coroutineScope {
@@ -460,13 +461,20 @@ class StreamRepositoryImpl @Inject constructor(
                             val group = result.group
                             val checking = localDebridAvailabilityService.markChecking(listOf(group)).firstOrNull() ?: group
                             val checked = localDebridAvailabilityService.annotateCachedAvailability(listOf(checking)).firstOrNull() ?: checking
-                            mergePresentedResult(accumulatedResults, checked, debridSettings)
+                            val sources = sourcesByGroup.getOrPut(group.addonName) { linkedMapOf() }
+                            // A JS snapshot replaces only its own contribution, even in a shared repository.
+                            val merged = updateGroup(sources, result.scraperId, checked)
+                            if (merged == null) {
+                                accumulatedResults.remove(group.addonName)
+                            } else {
+                                accumulatedResults[group.addonName] = presentStreams(merged, debridSettings)
+                            }
                         }
                         // Each update replaces the entire snapshot: sorting, deduplication or the
                         // result limit can remove releases from a previously emitted group.
                         is StreamSourceUpdate.Usenet -> usenetResults = result.groups
                     }
-                    val groups = accumulatedResults.associateByTo(linkedMapOf()) { it.addonName }
+                    val groups = LinkedHashMap(accumulatedResults)
                     usenetResults.forEach { group ->
                         val existing = groups[group.addonName]
                         groups[group.addonName] = existing?.copy(streams = existing.streams + group.streams) ?: group
@@ -580,21 +588,21 @@ class StreamRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun mergePresentedResult(
-        accumulatedResults: MutableList<AddonStreams>,
-        result: AddonStreams,
-        debridSettings: DebridSettings
-    ) {
-        val existingIndex = accumulatedResults.indexOfFirst { it.addonName == result.addonName }
-        if (existingIndex >= 0) {
-            val existing = accumulatedResults[existingIndex]
-            val merged = existing.copy(
-                streams = mergeStreams(existing.streams, result.streams)
-            )
-            accumulatedResults[existingIndex] = presentStreams(merged, debridSettings)
-        } else {
-            accumulatedResults.add(presentStreams(result, debridSettings))
+    private fun updateGroup(
+        sources: MutableMap<String?, AddonStreams>,
+        scraperId: String?,
+        group: AddonStreams
+    ): AddonStreams? {
+        val existing = sources[scraperId]
+        when {
+            scraperId != null && group.streams.isEmpty() -> sources.remove(scraperId)
+            scraperId == null && existing != null ->
+                sources[null] = existing.copy(streams = mergeStreams(existing.streams, group.streams))
+            else -> sources[scraperId] = group
         }
+        val first = sources.values.firstOrNull() ?: return null
+        if (sources.size == 1) return first
+        return first.copy(streams = sources.values.flatMap { it.streams }.associateBy { it.dedupKey() }.values.toList())
     }
 
     private fun presentStreams(result: AddonStreams, debridSettings: DebridSettings): AddonStreams {
@@ -656,16 +664,14 @@ class StreamRepositoryImpl @Inject constructor(
                 priorityBingeGroup = priorityBingeGroup,
                 preferredPluginOnly = preferredPluginOnly
             ).collect { (scraper, results) ->
-                if (results.isNotEmpty()) {
-                    val addonName = scraper.pluginAddonName(groupByRepository, repositoriesById)
-                    val addonStreams = AddonStreams(
-                        addonName = addonName,
-                        addonLogo = if (groupByRepository) null else scraper.logo,
-                        streams = results.map { result -> result.toPluginStream(scraper, addonName) }
-                    )
-                    resultChannel.send(StreamSourceUpdate.Addon(addonStreams))
-                    Log.d(TAG, "Streamed ${results.size} results from ${scraper.name}")
-                }
+                val addonName = scraper.pluginAddonName(groupByRepository, repositoriesById)
+                val addonStreams = AddonStreams(
+                    addonName = addonName,
+                    addonLogo = if (groupByRepository) null else scraper.logo,
+                    streams = results.map { result -> result.toPluginStream(scraper, addonName) }
+                )
+                resultChannel.send(StreamSourceUpdate.Addon(addonStreams, scraper.id))
+                Log.d(TAG, "Streamed ${results.size} results from ${scraper.name}")
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e

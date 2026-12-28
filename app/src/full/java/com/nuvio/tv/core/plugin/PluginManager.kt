@@ -24,6 +24,8 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -32,7 +34,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -56,6 +62,8 @@ private const val TAG = "PluginManager"
 // providers overlap with fast ones instead of batching in groups of 5. OkHttp's
 // dispatcher + the providers' own internal parallelism stay the real bottleneck.
 private const val MAX_CONCURRENT_SCRAPERS = 10
+// Spread the first burst over a few frames. The semaphore controls sustained concurrency.
+private const val SCRAPER_START_STEP_MS = 8L
 private const val MAX_RESULT_ITEMS = 150
 private const val MAX_RESPONSE_SIZE = 5 * 1024 * 1024L
 // Outer safety-net timeout for scrapers. The runner now internally caps loadLinks
@@ -211,9 +219,8 @@ class PluginManager @Inject constructor(
 
     private fun normalizeUrl(url: String): String = canonicalizeRepoUrl(url).lowercase()
     
-    // Single-flight map to prevent duplicate scraper executions
-    private val inFlightScrapers = ConcurrentHashMap<String, kotlinx.coroutines.Deferred<List<LocalScraperResult>>>()
-    
+    private val flights = ScraperFlights()
+
     // Semaphore to limit concurrent scrapers
     private val scraperSemaphore = Semaphore(MAX_CONCURRENT_SCRAPERS)
 
@@ -817,7 +824,7 @@ class PluginManager @Inject constructor(
         val results = enabledScraperList.mapIndexed { index, scraper ->
             async(scraperOrchestrationDispatcher) {
                 if (index > 0) {
-                    kotlinx.coroutines.delay(index * 60L)
+                    kotlinx.coroutines.delay(index * SCRAPER_START_STEP_MS)
                 }
                 executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
             }
@@ -829,8 +836,7 @@ class PluginManager @Inject constructor(
     }
     
     /**
-     * Execute all enabled scrapers and emit results as each scraper completes.
-     * Returns a Flow that emits (scraperName, results) pairs.
+     * Each emission replaces this scraper's previous snapshot, including an empty final.
      */
     fun executeScrapersStreaming(
         tmdbId: String,
@@ -858,7 +864,9 @@ class PluginManager @Inject constructor(
             Log.d(TAG, "Trying preferred plugin first: ${preferred.name}")
             preloadDexExtractors(listOf(preferred))
             val results = try {
-                executeScraperWithSingleFlight(preferred, tmdbId, mediaType, season, episode)
+                executeScraperWithSingleFlight(preferred, tmdbId, mediaType, season, episode) {
+                    send(preferred to it)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -867,7 +875,6 @@ class PluginManager @Inject constructor(
             }
             if (results.isNotEmpty()) {
                 Log.d(TAG, "Preferred plugin ${preferred.name} returned ${results.size}; skipping ${plan.others.size} scrapers")
-                send(preferred to results)
                 return@channelFlow
             }
             Log.d(TAG, "Preferred plugin ${preferred.name} returned nothing; running ${plan.others.size} other scrapers")
@@ -909,11 +916,12 @@ class PluginManager @Inject constructor(
         scrapers.forEachIndexed { index, scraper ->
             launch(scraperOrchestrationDispatcher) {
                 if (index > 0) {
-                    kotlinx.coroutines.delay(index * 60L)
+                    kotlinx.coroutines.delay(index * SCRAPER_START_STEP_MS)
                 }
                 try {
-                    val results = executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode)
-                    if (results.isNotEmpty()) onResult(scraper, results)
+                    executeScraperWithSingleFlight(scraper, tmdbId, mediaType, season, episode) {
+                        onResult(scraper, it)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -931,41 +939,20 @@ class PluginManager @Inject constructor(
         tmdbId: String,
         mediaType: String,
         season: Int?,
-        episode: Int?
+        episode: Int?,
+        onResult: (suspend (List<LocalScraperResult>) -> Unit)? = null
     ): List<LocalScraperResult> {
         val cacheKey = "${scraper.id}:$tmdbId:$mediaType:$season:$episode"
-        
-        // Check if already in flight
-        val existing = inFlightScrapers[cacheKey]
-        if (existing != null) {
-            return try {
-                existing.await()
-            } catch (e: Exception) {
-                emptyList()
-            }
-        }
-        
-        // Create new deferred
-        return coroutineScope {
-            val deferred = async {
-                scraperSemaphore.withPermit {
-                    executeScraper(scraper, tmdbId, mediaType, season, episode)
+        return flights.run(cacheKey, onResult) { publish ->
+            scraperSemaphore.withPermit {
+                when (scraper.type) {
+                    RepositoryType.NUVIO_JS -> executeJsScraper(scraper, tmdbId, mediaType, season, episode, publish)
+                    RepositoryType.EXTERNAL_DEX -> executeExternalDexScraper(scraper, tmdbId, mediaType, season, episode)
                 }
-            }
-            
-            inFlightScrapers[cacheKey] = deferred
-            
-            try {
-                deferred.await()
-            } catch (e: Exception) {
-                Log.e(TAG, "Scraper ${scraper.name} failed: ${e.message}")
-                emptyList()
-            } finally {
-                inFlightScrapers.remove(cacheKey)
             }
         }
     }
-    
+
     /**
      * Execute a single scraper, dispatching by type.
      */
@@ -987,8 +974,10 @@ class PluginManager @Inject constructor(
         tmdbId: String,
         mediaType: String,
         season: Int?,
-        episode: Int?
+        episode: Int?,
+        onPartial: ((List<LocalScraperResult>) -> Unit)? = null
     ): List<LocalScraperResult> {
+        var latest = emptyList<LocalScraperResult>()
         return try {
             val code = dataStore.getScraperCode(scraper.id)
             if (code.isNullOrBlank()) {
@@ -996,18 +985,14 @@ class PluginManager @Inject constructor(
                 return emptyList()
             }
 
-            // Debug: confirm which exact JS code is running on-device.
-            try {
+            if (BuildConfig.DEBUG && Log.isLoggable(TAG, Log.DEBUG)) {
                 val sha = sha256Hex(code)
                 val bytes = code.toByteArray(Charsets.UTF_8).size
-                val hasHrefliLogs = code.contains("[UHDMovies][Hrefli]", ignoreCase = false) ||
-                    code.contains("[Hrefli]", ignoreCase = false)
+                val hasHrefliLogs = code.contains("[UHDMovies][Hrefli]") || code.contains("[Hrefli]")
                 Log.d(
                     TAG,
                     "Scraper code loaded: ${scraper.name}(${scraper.id}) bytes=$bytes sha256=${sha.take(12)} hrefliLogs=$hasHrefliLogs"
                 )
-            } catch (_: Exception) {
-                // ignore
             }
 
             val settings = dataStore.getScraperSettings(scraper.id)
@@ -1024,22 +1009,27 @@ class PluginManager @Inject constructor(
                         season = season,
                         episode = episode,
                         scraperId = scraper.id,
-                        scraperSettings = settings
+                        scraperSettings = settings,
+                        onPartial = { rows ->
+                            latest = rows.map { it.copy(provider = scraper.name) }
+                            onPartial?.invoke(latest)
+                        }
                     )
                 }
             }
 
             if (results == null) {
                 Log.w(TAG, "Scraper ${scraper.name} timed out after ${SCRAPER_TIMEOUT_MS}ms")
-                return emptyList()
+                return latest
             }
 
             Log.d(TAG, "Scraper ${scraper.name} returned ${results.size} results")
             results.map { it.copy(provider = scraper.name) }
 
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Failed to execute scraper ${scraper.name}: ${e.message}", e)
-            emptyList()
+            latest
         }
     }
 
@@ -1332,5 +1322,51 @@ class PluginManager @Inject constructor(
     companion object {
         private const val MAX_PARALLEL_DOWNLOADS = 10
         private const val STARTUP_REFRESH_MIN_AGE_MS = 6 * 60 * 60 * 1000L
+    }
+}
+
+/** Share one scraper run, including its latest snapshot, between concurrent searches. */
+internal class ScraperFlights {
+    private class Flight(
+        val snapshots: MutableStateFlow<List<LocalScraperResult>?>,
+        val result: Deferred<List<LocalScraperResult>>
+    )
+
+    private val inFlightScrapers = ConcurrentHashMap<String, Flight>()
+
+    suspend fun run(
+        cacheKey: String,
+        onResult: (suspend (List<LocalScraperResult>) -> Unit)?,
+        execute: suspend (publish: (List<LocalScraperResult>) -> Unit) -> List<LocalScraperResult>
+    ): List<LocalScraperResult> = coroutineScope {
+        val snapshots = MutableStateFlow<List<LocalScraperResult>?>(emptyList())
+        val task = async(start = CoroutineStart.LAZY) {
+            execute { snapshots.value = it }
+        }
+        val candidate = Flight(snapshots, task)
+        val flight = inFlightScrapers.putIfAbsent(cacheKey, candidate) ?: candidate
+        if (flight === candidate) {
+            task.invokeOnCompletion {
+                inFlightScrapers.remove(cacheKey, candidate)
+                snapshots.value = null
+            }
+            task.start()
+        } else {
+            task.cancel()
+        }
+
+        var last = emptyList<LocalScraperResult>()
+        if (onResult != null) {
+            // Conflate cumulative updates without blocking the JS thread. Null ends this flight.
+            flight.snapshots.takeWhile { it != null }.collect { snapshot ->
+                if (snapshot != null && snapshot != last) {
+                    onResult(snapshot)
+                    last = snapshot
+                }
+            }
+        }
+        val final = flight.result.await()
+        if (final != last) onResult?.invoke(final)
+        final
     }
 }
