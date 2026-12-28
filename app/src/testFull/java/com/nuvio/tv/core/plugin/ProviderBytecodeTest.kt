@@ -7,6 +7,14 @@ import org.junit.Test
 
 class ProviderBytecodeTest {
     @Test
+    fun compressionCanGrowPastTheInitialBufferWithoutLosingData() {
+        val script = kotlin.random.Random(123).nextBytes(150_000) + ByteArray(100_000)
+        val entry = ProviderBytecode(script, maxStoredSize = 190_000)
+        assertTrue(entry.storedSize in 150_000..190_000)
+        assertArrayEquals(script, entry.read())
+    }
+
+    @Test
     fun roundTripRepeatedScriptsWithinCacheBudget() {
         val script = ByteArray(115000) { (it % 197).toByte() }
         val cache = List(129) { ProviderBytecode(script) }

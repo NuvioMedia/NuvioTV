@@ -14,6 +14,44 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PluginFetchLimiterTest {
     @Test
+    fun headerWatchdogStopsAfterHeadersAndDoesNotCutOffTheBody() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("data")
+                .setBodyDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS))
+            server.enqueue(okhttp3.mockwebserver.MockResponse()
+                .setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS).setBody("late"))
+            val client = okhttp3.OkHttpClient.Builder()
+                .addNetworkInterceptor { chain -> chain.awaitResponseHeaders(300) }.build()
+            val request = okhttp3.Request.Builder().url(server.url("/")).build()
+            client.newCall(request).execute().use { assertEquals("data", it.body.string()) }
+            val late = client.newCall(request)
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                late.execute().use { it.body.string() }
+            }
+            assertEquals(true, late.isCanceled())
+        }
+    }
+
+    @Test
+    fun busyScansShortenOnlySafeReadsOnFastNetworks() {
+        val budget = PluginConnectBudget { 0L }
+        val get = okhttp3.Request.Builder().url("https://a.invalid/").build()
+        val head = get.newBuilder().head().build()
+        val post = get.newBuilder().post(okhttp3.FormBody.Builder().build()).build()
+        assertEquals(0, budget.headerWaitMs(get, 10))
+        repeat(30) { budget.connected(80_000_000) }
+        assertEquals(0, budget.headerWaitMs(get, 7))
+        assertEquals(0, budget.headerWaitMs(post, 10))
+        assertEquals(10_000, budget.headerWaitMs(get, 10))
+        assertEquals(10_000, budget.headerWaitMs(head, 8))
+        assertEquals(900, budget.timeoutMs(Long.MAX_VALUE, get, busy = true))
+        assertEquals(1_500, budget.timeoutMs(Long.MAX_VALUE, get))
+        budget.connected(800_000_000)
+        assertEquals(0, budget.headerWaitMs(get, 10))
+        assertEquals(4_800, budget.timeoutMs(Long.MAX_VALUE, get, busy = true))
+    }
+
+    @Test
     fun connectTimeoutOnlyShortensRetriesToTheSameOriginOnAFastNetwork() {
         var now = 0L
         val budget = PluginConnectBudget { now }
@@ -29,6 +67,7 @@ class PluginFetchLimiterTest {
         listener.connectStart(call, address, java.net.Proxy.NO_PROXY)
         listener.callFailed(call, timeout)
         assertEquals(750, budget.timeoutMs(remaining, a))
+        assertEquals(400, budget.timeoutMs(remaining, a, busy = true))
         assertEquals(1_500, budget.timeoutMs(remaining, b))
         assertEquals(1_500, budget.timeoutMs(remaining, otherPort))
         now += 46_000_000_000L

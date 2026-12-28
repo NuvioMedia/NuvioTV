@@ -30,8 +30,14 @@ internal class ProviderBytecode(bytes: ByteArray, maxStoredSize: Int = bytes.siz
         return try {
             encoder.setInput(input)
             encoder.finish()
-            val buffer = ByteArray(minOf(input.size - 1, maxStoredSize))
-            val count = encoder.deflate(buffer)
+            // Most provider scripts compress below half size. Grow only when the stream needs it.
+            val limit = minOf(input.size - 1, maxStoredSize)
+            var buffer = ByteArray(minOf(input.size / 2, limit))
+            var count = encoder.deflate(buffer)
+            if (!encoder.finished() && buffer.size < limit) {
+                buffer = buffer.copyOf(limit)
+                count += encoder.deflate(buffer, count, limit - count)
+            }
             if (encoder.finished()) buffer.copyOf(count) else input
         } finally {
             encoder.end()

@@ -57,6 +57,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.select.QueryParser
 
 private const val TAG = "PluginRuntime"
+private const val BUSY_SCAN = 8
 private const val PLUGIN_TIMEOUT_MS = 60_000L
 // Allow pending JS jobs to return partial results before the coroutine is cancelled.
 private const val RESULT_DRAIN_MS = 1_000L
@@ -125,16 +126,22 @@ class PluginRuntime @Inject constructor() {
     private val gson: Gson = GsonBuilder().create()
 
     private val fetchLimiter = PluginFetchLimiter()
+    private val activeProviders = java.util.concurrent.atomic.AtomicInteger()
     private val connectBudget = PluginConnectBudget()
     private val httpClient = OkHttpClient.Builder()
         .dns(com.nuvio.tv.core.network.IPv4FirstDns())
         .eventListenerFactory { connectBudget.listener() }
         // Share idle connections across batches, including manual redirects.
-        .connectionPool(okhttp3.ConnectionPool(20, 65, TimeUnit.SECONDS))
+        .connectionPool(okhttp3.ConnectionPool(128, 105, TimeUnit.SECONDS))
         .addInterceptor { chain ->
             val callTimeout = chain.call().timeout()
             val remaining = if (callTimeout.hasDeadline()) callTimeout.deadlineNanoTime() - System.nanoTime() else Long.MAX_VALUE
-            chain.withConnectTimeout(connectBudget.timeoutMs(remaining, chain.request()), TimeUnit.MILLISECONDS).proceed(chain.request())
+            val request = chain.request()
+            val connectMs = connectBudget.timeoutMs(remaining, request, activeProviders.get() >= BUSY_SCAN)
+            chain.withConnectTimeout(connectMs, TimeUnit.MILLISECONDS).proceed(request)
+        }
+        .addNetworkInterceptor { chain ->
+            chain.awaitResponseHeaders(connectBudget.headerWaitMs(chain.request(), activeProviders.get()))
         }
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -445,7 +452,12 @@ class PluginRuntime @Inject constructor() {
         scraperSettings: Map<String, Any> = emptyMap(),
         onPartial: ((List<LocalScraperResult>) -> Unit)? = null
     ): List<LocalScraperResult> = withTimeout(PLUGIN_TIMEOUT_MS) {
-        executePluginInternal(code, tmdbId, mediaType, season, episode, scraperId, scraperSettings, onPartial)
+        activeProviders.incrementAndGet()
+        try {
+            executePluginInternal(code, tmdbId, mediaType, season, episode, scraperId, scraperSettings, onPartial)
+        } finally {
+            activeProviders.decrementAndGet()
+        }
     }
 
     private suspend fun executePluginInternal(
@@ -1646,6 +1658,23 @@ class PluginRuntime @Inject constructor() {
     }
 }
 
+internal fun okhttp3.Interceptor.Chain.awaitResponseHeaders(waitMs: Int): Response {
+    if (waitMs == 0) return proceed(request())
+
+    // TCP and TLS are already established. Stop watching when headers arrive, before reading the body.
+    val call = call()
+    val watchdog = object : okio.AsyncTimeout() {
+        override fun timedOut() = call.cancel()
+    }
+    watchdog.timeout(waitMs.toLong(), TimeUnit.MILLISECONDS)
+    watchdog.enter()
+    return try {
+        proceed(request())
+    } finally {
+        watchdog.exit()
+    }
+}
+
 // Estimate TCP setup independently of DNS, TLS, server time and body size.
 // Decay slow observations over subsequent successful connections. Reusing
 // a pooled connection or cancelling a call must not teach a zero latency.
@@ -1672,15 +1701,25 @@ internal class PluginConnectBudget(private val clock: () -> Long = System::nanoT
 
     private fun Request.origin() = "${url.scheme}://${url.host}:${url.port}"
 
-    internal fun timeoutMs(remainingNs: Long, request: Request? = null): Int {
-        // Only shorten another TCP attempt after all addresses failed. Keep trying every address.
+    internal fun headerWaitMs(request: Request, providers: Int): Int {
+        if (providers < BUSY_SCAN || (request.method != "GET" && request.method != "HEAD")) return 0
+        val estimate = estimateAt(clock())
+        return if (estimate < 250) maxOf(10_000, estimate.toInt() * 60) else 0
+    }
+
+    internal fun timeoutMs(remainingNs: Long, request: Request? = null, busy: Boolean = false): Int {
+        // Use the tighter retry budget only after the previous call exhausted its addresses.
         val now = clock()
         val last = request?.let { synchronized(timedOut) { timedOut[it.origin()] } }
         val recentTimeout = last != null && now - last < TimeUnit.SECONDS.toNanos(45)
         val estimate = estimateAt(now)
-        val target = if (recentTimeout && estimate < 250) {
-            (estimate * 5).coerceAtLeast(750)
-        } else (estimate * 6).coerceIn(1_500, 30_000)
+        val target = when {
+            estimate >= 250 -> (estimate * 6).coerceAtMost(30_000)
+            busy && recentTimeout -> (estimate * 4).coerceAtLeast(400)
+            recentTimeout -> (estimate * 5).coerceAtLeast(750)
+            busy -> (estimate * 6).coerceAtLeast(900)
+            else -> 1_500L
+        }
         // Leave time for another address and response processing.
         val remaining = TimeUnit.NANOSECONDS.toMillis(remainingNs)
         return minOf(target, (remaining / 2).coerceAtLeast(1_000)).toInt()
