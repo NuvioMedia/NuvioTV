@@ -27,7 +27,7 @@ class UsenetCategoryFilterTest {
     }
 
     @Test fun `any excluded tag hides a release and an included tag bypasses ordinary filters`() {
-        var config = UsenetSourceConfiguration().withRules(CHANNEL, UsenetFilterRules(required = listOf("2.0", "5.1")))
+        var config = UsenetSourceConfiguration(showPasswordedNzbs = false).withRules(CHANNEL, UsenetFilterRules(required = listOf("2.0", "5.1")))
             .withRules(AUDIO, UsenetFilterRules(excluded = listOf("Atmos")))
         assertEquals(listOf(sdr), NewznabProtocol.arrange(releases, config))
         config = config.copy(maxAgeDays = 1).withRules(VISUAL, UsenetFilterRules(included = listOf("DV")))

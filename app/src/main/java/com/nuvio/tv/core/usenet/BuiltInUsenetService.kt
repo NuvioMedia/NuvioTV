@@ -550,7 +550,8 @@ class BuiltInUsenetService @Inject constructor(
                 suspend fun show() {
                     val outcomes = outcomes()
                     val arranged = arranged(outcomes)
-                    log("show ${arranged.size} results")
+                    log("show ${arranged.size} results passworded=${arranged.count { it.passworded }} " +
+                        "showPassworded=${config.showPasswordedNzbs}")
                     if (arranged.isNotEmpty()) {
                         val groups = arranged.mapIndexed { rank, release ->
                             val outcome = outcomes.getValue(release.nzbUrl)
@@ -598,7 +599,8 @@ class BuiltInUsenetService @Inject constructor(
                     @Suppress("UNCHECKED_CAST")
                     val received = event as ChannelResult<Pair<UsenetIndexer, Result<List<UsenetRelease>>>>
                     val (indexer, result) = received.getOrNull() ?: break
-                    log("${indexer.name} answered: ${result.getOrNull()?.size ?: "failed"}")
+                    log("${indexer.name} answered: ${result.getOrNull()?.size ?: "failed"} " +
+                        "passworded=${result.getOrNull()?.count { it.passworded } ?: 0}")
                     if (result.isFailure) {
                         // Never display raw exception messages: network/parser errors can contain keys.
                         val cooldown = result.exceptionOrNull() as? IndexerCooldownException
@@ -627,7 +629,11 @@ class BuiltInUsenetService @Inject constructor(
                     if (factsChangeList()) show()
                 }
                 // A lower priority is searched only when this one listed nothing; after the last, nothing is.
-                if (tier === tiers.last() || arranged(outcomes()).isNotEmpty()) break
+                // With passworded releases shown, a tier answering only open copies must not stop the
+                // search before a lower tier that carries the passworded ones is asked.
+                val arrangedNow = arranged(outcomes())
+                if (tier === tiers.last() || (arrangedNow.isNotEmpty() &&
+                        (!config.showPasswordedNzbs || arrangedNow.any { it.passworded }))) break
             }
             titleMetadata.cancel()
             metadata.cancel()
