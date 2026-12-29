@@ -556,7 +556,7 @@ class BuiltInUsenetServiceTest {
         val shared = UsenetIndexer(id = "b", name = "B", apiUrl = "https://b.test/api", priority = 1)
         val backup = UsenetIndexer(id = "c", name = "C", apiUrl = "https://c.test/api", priority = 2)
         val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(backup, first, shared),
-            indexerFallback = true)
+            indexerFallback = true, showPasswordedNzbs = false)
         val client = mockk<NewznabClient>()
         coEvery { client.capabilities(any()) } returns NewznabCapabilities()
         coEvery { client.search(first, any(), any()) } returns listOf(release(first))
@@ -572,6 +572,14 @@ class BuiltInUsenetServiceTest {
         coEvery { client.search(first, any(), any()) } throws IllegalStateException("down")
         val fallback = service.search(config, "movie", "tt1", null, null).toList()
         assertEquals(listOf("Movie.2020.1080p\nC"), fallback.mapNotNull { it.groups }.last().flattenInSearchOrder().map { it.description })
+
+        // Shown passworded releases keep fallback searching until a lower tier is asked.
+        coEvery { client.search(first, any(), any()) } returns listOf(release(first))
+        coEvery { client.search(backup, any(), any()) } returns
+            listOf(release(backup, "Movie.2020.720p").copy(passworded = true))
+        val shown = service.search(config.copy(showPasswordedNzbs = true), "movie", "tt1", null, null)
+            .toList().last().groups!!.flattenInSearchOrder()
+        assertEquals(listOf("Movie.2020.1080p\nA", "Movie.2020.720p\nC"), shown.map { it.description })
     }
 
     @Test fun `failed metadata lookup only fails indexers that need a title search`() = runTest {
