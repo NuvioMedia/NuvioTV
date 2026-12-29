@@ -1,0 +1,21 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+gradle.afterProject { project ->
+    if (project.path != ':app') return
+    project.tasks.register('listRuntimeDependencies') {
+        doLast {
+            def modules = new TreeSet()
+            ['fullDebug', 'playstoreDebug', 'fullRelease', 'playstoreRelease'].each { variant ->
+                def graph = project.configurations.getByName("${variant}RuntimeClasspath").incoming.resolutionResult
+                graph.allDependencies.each {
+                    if (it instanceof UnresolvedDependencyResult) throw it.failure
+                }
+                graph.allComponents.each {
+                    if (it.id instanceof ModuleComponentIdentifier) modules.add(it.id.displayName)
+                }
+            }
+            new File(project.property('dependencyList')).text = modules.join('\n')
+        }
+    }
+}
