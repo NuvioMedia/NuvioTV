@@ -26,9 +26,11 @@ jobs:
             if (!run.head_repository?.owner?.login || !run.head_branch) return;
 
             const params = { ...context.repo, run_id: run.id, per_page: 100 };
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, params);
             const passed = run.conclusion === "success";
-            if (passed && jobs.some(job => job.name === "Android lint" && job.conclusion === "skipped")) return;
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, params);
+            const apk = artifacts.find(item => item.name === "app-full-universal-debug.apk" && !item.expired);
+            if (passed && !apk) return;
+            const jobs = passed ? [] : await github.paginate(github.rest.actions.listJobsForWorkflowRun, params);
 
             const marker = "<!-- nuvio-full-debug-build -->";
             const lines = [
@@ -39,7 +41,7 @@ jobs:
             const inline = value => "`" + (value.replace(/[\x00-\x1f\x7f`\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 180) || "unknown") + "`";
             const failures = new Set();
             for (const job of jobs) {
-              if (job.name === "PR checks" || ["success", "skipped", "neutral"].includes(job.conclusion)) continue;
+              if (["success", "skipped", "neutral"].includes(job.conclusion)) continue;
               lines.push(`- [${inline(job.name)}](${job.html_url})`);
               if (!job.check_run_url || failures.size >= 5) continue;
               try {
@@ -56,12 +58,9 @@ jobs:
             }
             if (failures.size) lines.push("", "**Failed tests**", ...Array.from(failures, name => `- ${name}`));
 
-            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, params);
-            const apk = artifacts.find(item => item.name === "app-full-universal-debug.apk" && !item.expired);
             const links = [`[Results and reports](${run.html_url})`];
             if (apk) links.push(`[Download Full debug APK](${run.html_url}/artifacts/${apk.id})`);
             lines.push("", links.join(" · "));
-            if (apk) lines.push("", "This APK uses a temporary signing key and test settings. Some live services are unavailable.");
 
             const pulls = await github.paginate(github.rest.pulls.list, {
               ...context.repo, state: "open", base: "dev", per_page: 100,
