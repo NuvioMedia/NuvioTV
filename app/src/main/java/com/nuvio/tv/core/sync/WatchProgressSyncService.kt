@@ -357,7 +357,7 @@ class WatchProgressSyncService @Inject constructor(
                     null
                 }
                 val result = pullSnapshotFromRemote(profileId, resetDeltaState = cursorBeforeSnapshot == null)
-                if (cursorBeforeSnapshot != null) {
+                if (cursorBeforeSnapshot != null && result.usedSnapshot) {
                     watchProgressPreferences.setDeltaState(cursorBeforeSnapshot, initialized = true, profileId = profileId)
                 }
                 Result.success(result)
@@ -496,6 +496,10 @@ class WatchProgressSyncService @Inject constructor(
         resetDeltaState: Boolean
     ): WatchProgressRemoteSyncResult {
         val remoteEntries = pullFromRemote(profileId).getOrElse { throw it }
+        if (!shouldUseSupabaseWatchProgressSync(profileId)) {
+            Log.d(TAG, "pullSnapshotFromRemote: progress source changed during the pull, keeping local entries for profile $profileId")
+            return WatchProgressRemoteSyncResult(0, 0, usedSnapshot = false, preservedLocalItems = false)
+        }
         val pendingUpsertKeys = mutationStore.pendingProgressUpserts(profileId).keys
         val pendingDeleteKeys = mutationStore.pendingProgressDeletes(profileId)
         val hadUnsyncedProgress = watchProgressPreferences.mergeRemoteEntries(

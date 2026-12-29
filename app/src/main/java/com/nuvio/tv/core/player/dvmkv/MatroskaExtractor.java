@@ -294,6 +294,7 @@ public class MatroskaExtractor implements Extractor {
   // Bounds for the early DTS mime scan that peeks ahead right after the Tracks element.
   private static final int MAX_EARLY_DTS_SCAN_BYTES = 8 * 1024 * 1024;
   private static final int MAX_EARLY_DTS_FRAME_BYTES = 256 * 1024;
+  private static final int MAX_EARLY_DTS_BLOCKS = 8;
   private static final int MAX_EBML_HEADER_SIZE = 12; // 4-byte id + 8-byte data size.
   private static final int MAX_SEEK_HEAD_FOLLOWS = 4;
   // Cues up to this size are read in one go and walked in memory (see readWholeCues), which holds
@@ -1982,41 +1983,6 @@ public class MatroskaExtractor implements Extractor {
     }
   }
 
-  /**
-   * Vendored copy of {@code DtsUtil.isSampleDtsHd} (a post-1.8.0 API not present in the stock
-   * media3 this app links against in AAR mode). Relies only on long-standing public {@link DtsUtil}
-   * APIs ({@code getFrameType}, {@code getDtsFrameSize}, {@code FRAME_TYPE_*}). Peeks the sample to
-   * decide whether a DTS track carries a DTS-HD extension substream.
-   */
-  private static boolean isSampleDtsHd(ExtractorInput input, int sampleSize) throws IOException {
-    ParsableByteArray sampleData = new ParsableByteArray(sampleSize);
-    if (!input.peekFully(
-        sampleData.getData(), /* offset= */ 0, sampleSize, /* allowEndOfInput= */ true)) {
-      return false;
-    }
-    input.resetPeekPosition();
-    // Equivalent to the post-1.8.0 ParsableByteArray.peekInt(): read the leading
-    // int without consuming it (the 10-byte header is read from position 0 next).
-    int word = sampleData.readInt();
-    sampleData.setPosition(0);
-    if (androidx.media3.extractor.DtsUtil.getFrameType(word) == androidx.media3.extractor.DtsUtil.FRAME_TYPE_CORE) {
-      if (sampleData.bytesLeft() < 10) {
-        return false;
-      }
-      byte[] header = new byte[10];
-      sampleData.readBytes(header, /* offset= */ 0, /* length= */ 10);
-      sampleData.setPosition(0);
-      int frameSize = androidx.media3.extractor.DtsUtil.getDtsFrameSize(header);
-      if (frameSize <= 0 || sampleData.bytesLeft() < frameSize + 4) {
-        return false;
-      }
-      sampleData.skipBytes(frameSize);
-      word = sampleData.readInt();
-      return androidx.media3.extractor.DtsUtil.getFrameType(word) == androidx.media3.extractor.DtsUtil.FRAME_TYPE_EXTENSION_SUBSTREAM;
-    }
-    return false;
-  }
-
   protected void handleBlockAdditionalData(
       Track track, int blockAdditionalId, ExtractorInput input, int contentSize)
       throws IOException {
@@ -2182,16 +2148,17 @@ public class MatroskaExtractor implements Extractor {
 
     if (track.waitingForDtsAnalysis) {
       checkNotNull(track.format);
-      byte[] peekedData = new byte[size];
+      int peekSize = min(size, MAX_EARLY_DTS_FRAME_BYTES);
+      byte[] peekedData = new byte[peekSize];
       boolean hasPeekData =
           zlibSampleSource != null
-              ? peekSampleBytesFromBuffer(zlibSampleSource, peekedData, size)
-              : input.peekFully(peekedData, 0, size, true);
+              ? peekSampleBytesFromBuffer(zlibSampleSource, peekedData, peekSize)
+              : input.peekFully(peekedData, 0, peekSize, true);
       if (hasPeekData) {
         if (zlibSampleSource == null) {
           input.resetPeekPosition();
         }
-        String mimeType = com.nuvio.tv.core.player.dvmkv.DtsUtil.getDtsAudioMimeType(peekedData);
+        String mimeType = DtsUtil.getDtsAudioMimeType(withDtsHeader(track, peekedData));
         track.format = track.format.buildUpon().setSampleMimeType(mimeType).build();
       }
       track.output.format(track.format);
@@ -3041,7 +3008,7 @@ public class MatroskaExtractor implements Extractor {
   private boolean needsEarlyScan(int cursor) {
     for (int i = 0; i < tracks.size(); i++) {
       Track track = tracks.valueAt(i);
-      if (track.waitingForDtsAnalysis
+      if (track.dtsBlocksToPeek > 0
           || (cursor < MAX_DV_PEEK_BYTES && track.primer != null && track.primer.pending)) {
         return true;
       }
@@ -3050,6 +3017,9 @@ public class MatroskaExtractor implements Extractor {
   }
 
   private boolean ensureScanBytes(ExtractorInput input, int length) throws IOException {
+    if (length > MAX_EARLY_DTS_SCAN_BYTES) {
+      return false;
+    }
     if (earlyDtsScanBuffer.length < length) {
       int newSize = earlyDtsScanBuffer.length;
       while (newSize < length) {
@@ -3096,10 +3066,11 @@ public class MatroskaExtractor implements Extractor {
         scanElementSequence(input, dataStart, dataEnd, depth + 1);
         cursor = unknownSize ? sequenceEnd : dataEnd;
       } else if (id == ID_SIMPLE_BLOCK || id == ID_BLOCK) {
-        analyzeEarlyBlock(input, dataStart, dataEnd);
-        if (unknownSize) {
+        // A clipped block cannot tell us the size of a fixed-size lace.
+        if (dataEndLong > sequenceEnd) {
           return;
         }
+        analyzeEarlyBlock(input, dataStart, dataEnd);
         cursor = dataEnd;
       } else {
         if (unknownSize) {
@@ -3124,11 +3095,11 @@ public class MatroskaExtractor implements Extractor {
     }
     int trackNumber = (int) readEbmlVintValue(dataStart, trackNumberLength);
     Track track = tracks.get(trackNumber);
-    if (track == null || (!track.waitingForDtsAnalysis && track.primer == null)) {
+    if (track == null || (track.dtsBlocksToPeek == 0 && track.primer == null)) {
       return;
     }
     int pos = dataStart + trackNumberLength;
-    if (pos + 3 > dataEnd) {
+    if (pos + 3 > dataEnd || !ensureScanBytes(input, pos + 3)) {
       return;
     }
     int flags = earlyDtsScanBuffer[pos + 2] & 0xFF;
@@ -3145,55 +3116,88 @@ public class MatroskaExtractor implements Extractor {
       }
       return;
     }
-    switch ((flags & 0x06) >> 1) {
-      case 1: { // Xiph lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int laces = earlyDtsScanBuffer[pos++] & 0xFF;
-        for (int i = 0; i < laces && pos < dataEnd; i++) {
-          while (pos < dataEnd && (earlyDtsScanBuffer[pos] & 0xFF) == 0xFF) {
-            pos++;
-          }
-          pos++;
-        }
-        break;
-      }
-      case 2: { // EBML lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        if (pos >= dataEnd) {
-          return;
-        }
-        int firstSizeLength = ebmlVintLength(earlyDtsScanBuffer[pos] & 0xFF);
-        if (firstSizeLength == 0) {
-          return;
-        }
-        pos += firstSizeLength; // First frame's signed size; frame data follows.
-        break;
-      }
-      case 3: { // Fixed-size lacing.
-        if (pos >= dataEnd) {
-          return;
-        }
-        pos++; // Lace count.
-        break;
-      }
-      default:
-        break; // No lacing.
-    }
-    int frameLength = Math.min(dataEnd - pos, MAX_EARLY_DTS_FRAME_BYTES);
-    if (frameLength < 16 || !ensureScanBytes(input, pos + frameLength)) {
+    String mimeType = peekDtsMimeType(input, track, (flags & 0x06) >> 1, pos, dataEnd);
+    if (mimeType == null) {
+      // Try a few more blocks, then the first demuxed sample in writeSampleData.
+      track.dtsBlocksToPeek--;
       return;
     }
-    String mimeType =
-        DtsUtil.getDtsAudioMimeType(Arrays.copyOfRange(earlyDtsScanBuffer, pos, pos + frameLength));
-    if (mimeType != null && !mimeType.equals(track.format.sampleMimeType)) {
+    track.dtsBlocksToPeek = 0;
+    if (!mimeType.equals(track.format.sampleMimeType)) {
       track.format = track.format.buildUpon().setSampleMimeType(mimeType).build();
     }
     track.waitingForDtsAnalysis = false;
+  }
+
+  /** Inspect only the first frame, without treating lace sizes or the next frame as DTS data. */
+  @Nullable
+  private String peekDtsMimeType(ExtractorInput input, Track track, int lacing, int pos, int dataEnd)
+      throws IOException {
+    int peekEnd = min(dataEnd, pos + MAX_EARLY_DTS_FRAME_BYTES);
+    if (pos >= peekEnd || !ensureScanBytes(input, peekEnd)) {
+      return null;
+    }
+    int count = lacing == LACING_NONE ? 1 : (earlyDtsScanBuffer[pos++] & 0xFF) + 1;
+    if (lacing != LACING_NONE && count == 1) {
+      return null;
+    }
+    // Xiph and EBML store a size for every frame except the last. Only the first
+    // size is needed, but all entries precede the first sync word.
+    long frameLength = dataEnd - pos;
+    if (lacing == LACING_FIXED_SIZE) {
+      if (frameLength % count != 0) {
+        return null;
+      }
+      frameLength /= count;
+    } else if (lacing == LACING_XIPH) {
+      frameLength = 0;
+      for (int i = 0; i < count - 1; i++) {
+        int value;
+        do {
+          if (pos >= peekEnd) {
+            return null;
+          }
+          value = earlyDtsScanBuffer[pos++] & 0xFF;
+          if (i == 0) {
+            frameLength += value;
+          }
+        } while (value == 0xFF);
+      }
+    } else if (lacing == LACING_EBML) {
+      for (int i = 0; i < count - 1; i++) {
+        if (pos >= peekEnd) {
+          return null;
+        }
+        int length = ebmlVintLength(earlyDtsScanBuffer[pos] & 0xFF);
+        if (length == 0 || pos + length > peekEnd) {
+          return null;
+        }
+        if (i == 0) {
+          frameLength = readEbmlVintValue(pos, length);
+        }
+        pos += length; // Subsequent entries are signed deltas.
+      }
+    }
+    if (frameLength < 16 || frameLength > peekEnd - pos) {
+      return null;
+    }
+    byte[] sample = Arrays.copyOfRange(earlyDtsScanBuffer, pos, pos + (int) frameLength);
+    return DtsUtil.sniffDtsAudioMimeType(withDtsHeader(track, sample));
+  }
+
+  /** Header stripping stores the leading bytes once on the track, outside every lace. */
+  private static byte[] withDtsHeader(Track track, byte[] sample) {
+    byte[] header = track.sampleStrippedBytes;
+    if (header == null || header.length == 0) {
+      return sample;
+    }
+    if (header.length >= MAX_EARLY_DTS_FRAME_BYTES) {
+      return header;
+    }
+    int length = min(sample.length, MAX_EARLY_DTS_FRAME_BYTES - header.length);
+    byte[] restored = Arrays.copyOf(header, header.length + length);
+    System.arraycopy(sample, 0, restored, header.length, length);
+    return restored;
   }
 
   private static int ebmlVintLength(int firstByte) {
@@ -3506,6 +3510,7 @@ public class MatroskaExtractor implements Extractor {
     public long seekPreRollNs = 0;
     public @MonotonicNonNull TrueHdSampleRechunker trueHdSampleRechunker;
     public boolean waitingForDtsAnalysis = false;
+    private int dtsBlocksToPeek;
 
     // Text elements.
     public boolean flagForced;
@@ -3630,6 +3635,10 @@ public class MatroskaExtractor implements Extractor {
         case CODEC_ID_DTS_EXPRESS:
           mimeType = MimeTypes.AUDIO_DTS; // temporary
           waitingForDtsAnalysis = true;
+          dtsBlocksToPeek =
+              hasContentEncryption || contentCompressionAlgorithm == CONTENT_COMPRESSION_ZLIB
+                  ? 0
+                  : MAX_EARLY_DTS_BLOCKS;
           break;
         case CODEC_ID_DTS_LOSSLESS:
           mimeType = MimeTypes.AUDIO_DTS_HD;

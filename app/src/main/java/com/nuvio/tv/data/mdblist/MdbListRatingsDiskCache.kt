@@ -67,6 +67,9 @@ internal class MdbListRatingsDiskCache(
         return entry.ratings
     }
 
+    fun getLoaded(key: String): MDBListRatings? =
+        entries[key]?.takeIf { now() - it.storedAtMs <= TTL_MS }?.ratings
+
     fun put(key: String, ratings: MDBListRatings) {
         entries[key] = Entry(ratings, now())
         scheduleSave()

@@ -3,7 +3,9 @@ package com.nuvio.tv.domain.model
 import androidx.compose.runtime.Immutable
 import com.nuvio.tv.core.util.isEpisodeReleaseAired
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 
 @Immutable
 data class Meta(
@@ -69,8 +71,9 @@ data class Meta(
         val now = Instant.now()
         watchableEpisodesMemo?.takeIf { now.isBefore(it.validUntil) }?.let { return it.episodes }
         val episodes = videos.watchableEpisodes()
+        val zoneId = ZoneId.systemDefault()
         val validUntil = videos
-            .mapNotNull { parseEpisodeReleaseInstant(it.released) }
+            .mapNotNull { parseEpisodeReleaseInstant(it.released, zoneId) }
             .filter { it.isAfter(now) }
             .minOrNull()
             ?: Instant.MAX
@@ -97,7 +100,8 @@ fun List<Video>.watchableEpisodes(): List<Video> {
     val candidates = filter {
         it.season != null && it.episode != null && (it.season ?: 0) > 0
     }
-    fun isFutureRelease(raw: String?): Boolean = isEpisodeReleaseAired(raw) == false
+    val clock = Clock.systemDefaultZone()
+    fun isFutureRelease(raw: String?): Boolean = isEpisodeReleaseAired(raw, clock) == false
     val unavailableSeasons = candidates.groupBy { it.season }
         .filter { (_, eps) ->
             val first = eps.minByOrNull { it.episode ?: Int.MAX_VALUE }

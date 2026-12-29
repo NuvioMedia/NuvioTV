@@ -25,13 +25,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class PlayerSettingsDiagnosticsIsolationTest {
+
+    @get:Rule val folder = TemporaryFolder()
 
     private val diagnosticsKey = stringPreferencesKey("last_playback_diagnostics_json")
     private val lastMigrationKey = booleanPreferencesKey("migration_vod_cache_back_buffer_zeroed_done")
@@ -98,6 +101,7 @@ class PlayerSettingsDiagnosticsIsolationTest {
         val initialSettingsReady = CompletableDeferred<Unit>()
         val initialLibassReady = CompletableDeferred<Unit>()
         val sentinelSettingsReady = CompletableDeferred<Unit>()
+        val subtitleSizeLibassReady = CompletableDeferred<Unit>()
         val sentinelLibassReady = CompletableDeferred<Unit>()
 
         val settingsJob = launch(Dispatchers.IO) {
@@ -111,6 +115,7 @@ class PlayerSettingsDiagnosticsIsolationTest {
             harness.dataStore.useLibass.collect { enabled ->
                 useLibassEmissions.add(enabled)
                 if (useLibassEmissions.size == 1) initialLibassReady.complete(Unit)
+                if (useLibassEmissions.size == 2) subtitleSizeLibassReady.complete(Unit)
                 if (!enabled) sentinelLibassReady.complete(Unit)
             }
         }
@@ -139,7 +144,10 @@ class PlayerSettingsDiagnosticsIsolationTest {
 
             // Perform one real player_settings write as a deterministic synchronization barrier
             harness.dataStore.setSubtitleSize(135)
-            withTimeout(5_000) { sentinelSettingsReady.await() }
+            withTimeout(5_000) {
+                sentinelSettingsReady.await()
+                subtitleSizeLibassReady.await()
+            }
 
             // Exactly 2 emissions: initial + sentinel subtitle size update (0 from diagnostics writes)
             assertEquals(2, playerSettingsEmissions.size)
@@ -222,14 +230,9 @@ class PlayerSettingsDiagnosticsIsolationTest {
 
     @Test
     fun `ProfileDataStoreFactory stores playback_diagnostics in dedicated profile files and clears on clearProfile`() = runBlocking {
-        val tempDir = Files.createTempDirectory("playback_diagnostics_factory_test").toFile()
+        val tempDir = folder.root
+        val factory = ProfileDataStoreFactory(testContext())
         try {
-            val context = mockk<Context>(relaxed = true) {
-                every { applicationContext } returns this
-                every { filesDir } returns tempDir
-            }
-            val factory = ProfileDataStoreFactory(context)
-
             val p1Diag = LastPlaybackDiagnostics(timestampMs = 10L, host = "p1.example", result = "Played")
             val p2Diag = LastPlaybackDiagnostics(timestampMs = 20L, host = "p2.example", result = "Played")
 
@@ -252,8 +255,13 @@ class PlayerSettingsDiagnosticsIsolationTest {
             assertEquals(p1Diag, LastPlaybackDiagnostics.fromJson(p1Stored!!))
             assertNull(p2Stored)
         } finally {
-            tempDir.deleteRecursively()
+            factory.clearProfileScopedData()
         }
+    }
+
+    private fun testContext() = mockk<Context>(relaxed = true) {
+        every { applicationContext } returns this
+        every { filesDir } returns folder.root
     }
 
     private fun createHarness(): Harness {
@@ -268,8 +276,7 @@ class PlayerSettingsDiagnosticsIsolationTest {
         val profileManager = mockk<ProfileManager>(relaxed = true) {
             every { this@mockk.activeProfileId } returns activeProfileId
         }
-        val context = mockk<Context>(relaxed = true)
-        val dataStore = PlayerSettingsDataStore(factory, profileManager, context)
+        val dataStore = PlayerSettingsDataStore(factory, profileManager, testContext())
         return Harness(dataStore, activeProfileId, stores)
     }
 
