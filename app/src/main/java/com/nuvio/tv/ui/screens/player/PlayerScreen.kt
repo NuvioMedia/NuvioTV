@@ -2017,17 +2017,24 @@ fun PlayerScreen(
                 val supportsAssStyleCustomization = uiState.isAssSubtitleSelected && isUsingMpv
                 val isAssStyleRestricted = uiState.isAssSubtitleStyleActive &&
                     !(supportsAssStyleCustomization && uiState.editableSubtitleStyle.customizeAss)
+                val isBitmapSubtitle = uiState.isBitmapSubtitleSelected
 
                 SubtitleStyleSidePanel(
                     subtitleStyle = uiState.editableSubtitleStyle,
                     isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
                     onEvent = { event ->
-                        val allowed = !isAssStyleRestricted ||
+                        val allowedByAss = !isAssStyleRestricted ||
                             event is PlayerEvent.OnSetSubtitleSize ||
                             (supportsAssStyleCustomization && event is PlayerEvent.OnSetSubtitleCustomizeAss)
-                        if (allowed) viewModel.onEvent(event)
+                        val allowedByBitmap = !isBitmapSubtitle || (
+                            event !is PlayerEvent.OnSetSubtitleBold &&
+                                event !is PlayerEvent.OnSetSubtitleOutlineEnabled &&
+                                event !is PlayerEvent.OnSetSubtitleOutlineColor
+                            )
+                        if (allowedByAss && allowedByBitmap) viewModel.onEvent(event)
                     },
                     isStyleDisabledByLibass = isAssStyleRestricted,
+                    isBitmapSubtitle = isBitmapSubtitle,
                     supportsAssStyleCustomization = supportsAssStyleCustomization,
                     modifier = Modifier
                         .align(Alignment.TopCenter)

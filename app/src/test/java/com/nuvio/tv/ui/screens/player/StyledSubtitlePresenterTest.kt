@@ -283,21 +283,69 @@ class StyledSubtitlePresenterTest {
     }
 
     @Test
-    fun `bitmap color matrix skips opaque white and applies tint, opacity and HDR dimming`() {
+    fun `bitmap color matrix skips opaque white and applies normalized tint, opacity and HDR dimming`() {
         assertNull(bitmapSubtitleColorMatrix(Color.White.toArgb()))
 
-        val yellow = bitmapSubtitleColorMatrix(Color.Yellow.copy(alpha = 0.6f).toArgb())
+        val yellow = bitmapSubtitleColorMatrix(Color.Yellow.copy(alpha = 0.6f).toArgb(), peakLuminance = 1f)
         assertNotNull(yellow)
-        assertEquals(1f, yellow!![0], 0.01f)
-        assertEquals(1f, yellow[6], 0.01f)
-        assertEquals(0f, yellow[12], 0.01f)
+        // Applied to white (1, 1, 1), luminance-weighted yellow yields (1, 1, 0, 0.6)
+        assertEquals(1f, yellow!![0] + yellow[1] + yellow[2], 0.01f)
+        assertEquals(1f, yellow[5] + yellow[6] + yellow[7], 0.01f)
+        assertEquals(0f, yellow[10] + yellow[11] + yellow[12], 0.01f)
         assertEquals(0.6f, yellow[18], 0.01f)
 
+        // Light-grey Blu-ray PGS (~75% luminance) tinted yellow lifts to full (1, 1, 0) while black outline stays (0, 0, 0)
+        val lightGrey = 0.75f
+        val normalizedYellow = bitmapSubtitleColorMatrix(Color.Yellow.toArgb(), peakLuminance = lightGrey)!!
+        val outR = (normalizedYellow[0] + normalizedYellow[1] + normalizedYellow[2]) * lightGrey
+        val outG = (normalizedYellow[5] + normalizedYellow[6] + normalizedYellow[7]) * lightGrey
+        val outB = (normalizedYellow[10] + normalizedYellow[11] + normalizedYellow[12]) * lightGrey
+        assertEquals(1f, outR, 0.01f)
+        assertEquals(1f, outG, 0.01f)
+        assertEquals(0f, outB, 0.01f)
+        // Black outline (0, 0, 0) stays pure black (matrix translation offsets are 0)
+        assertEquals(0f, normalizedYellow[4], 0.001f)
+        assertEquals(0f, normalizedYellow[9], 0.001f)
+        assertEquals(0f, normalizedYellow[14], 0.001f)
+
+        // Achromatic HDR dimming stays diagonal so native multi-color cues keep their hues
         val hdrDimmed = SubtitleStyleSettings(hdrStyleEnabled = true, hdrBrightness = 0)
             .forVideo(isHdrVideo = true)
         val hdrMatrix = bitmapSubtitleColorMatrix(hdrDimmed.textColor)
         assertNotNull(hdrMatrix)
         assertTrue(hdrMatrix!![0] < 1f)
+        assertEquals(0f, hdrMatrix[1], 0.001f)
         assertEquals(1f, hdrMatrix[18], 0.01f)
+    }
+
+    @Test
+    fun `estimatePeakGlyphLuminance ignores transparent canvas and black outline`() {
+        val transparent = 0x00000000
+        val blackOutline = 0xFF000000.toInt()
+        val lightGreyFill = 0xFFBFBFBF.toInt() // 191 / 255 = ~0.749
+        val samples = IntArray(100) { idx ->
+            when {
+                idx < 60 -> transparent
+                idx < 80 -> blackOutline
+                else -> lightGreyFill
+            }
+        }
+        assertEquals(191f / 255f, estimatePeakGlyphLuminance(samples), 0.01f)
+        assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { transparent }), 0.001f)
+        assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { blackOutline }), 0.001f)
+    }
+
+    @Test
+    fun `isBitmapSubtitleCodec recognises PGS, VobSub and DVB tracks and ignores text tracks`() {
+        assertTrue(isBitmapSubtitleCodec("application/pgs"))
+        assertTrue(isBitmapSubtitleCodec("hdmv_pgs_subtitle"))
+        assertTrue(isBitmapSubtitleCodec("pgssub"))
+        assertTrue(isBitmapSubtitleCodec("application/vobsub"))
+        assertTrue(isBitmapSubtitleCodec("dvd_subtitle"))
+        assertTrue(isBitmapSubtitleCodec("application/dvbsubs"))
+        assertFalse(isBitmapSubtitleCodec("application/x-subrip"))
+        assertFalse(isBitmapSubtitleCodec("text/x-ssa"))
+        assertFalse(isBitmapSubtitleCodec("subrip"))
+        assertFalse(isBitmapSubtitleCodec(null))
     }
 }

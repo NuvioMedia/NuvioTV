@@ -75,6 +75,7 @@ internal fun SubtitleStyleSidePanel(
     onEvent: (PlayerEvent) -> Unit,
     modifier: Modifier = Modifier,
     isStyleDisabledByLibass: Boolean = false,
+    isBitmapSubtitle: Boolean = false,
     supportsAssStyleCustomization: Boolean = false,
     isEditingHdrStyle: Boolean = false
 ) {
@@ -84,17 +85,21 @@ internal fun SubtitleStyleSidePanel(
             onEvent(event)
         }
     }
-    val disabledCardModifier = if (isStyleDisabledByLibass) {
-        Modifier
-            .alpha(0.35f)
-            .focusGroup()
-            .focusProperties {
-                canFocus = false
-                onEnter = { cancelFocusChange() }
-            }
-    } else {
-        Modifier
+    val dispatchTextOnlyStyleEvent: (PlayerEvent) -> Unit = { event ->
+        if (!isStyleDisabledByLibass && !isBitmapSubtitle) {
+            onEvent(event)
+        }
     }
+    val nonFocusableDimModifier = Modifier
+        .alpha(0.35f)
+        .focusGroup()
+        .focusProperties {
+            canFocus = false
+            onEnter = { cancelFocusChange() }
+        }
+    val disabledCardModifier = if (isStyleDisabledByLibass) nonFocusableDimModifier else Modifier
+    val textOnlyDisabledModifier = if (isStyleDisabledByLibass || isBitmapSubtitle) nonFocusableDimModifier else Modifier
+    val outlineDisabledModifier = if (isBitmapSubtitle && !isStyleDisabledByLibass) nonFocusableDimModifier else Modifier
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(100)
@@ -179,12 +184,12 @@ internal fun SubtitleStyleSidePanel(
                     modifier = Modifier
                         .width(StyleCardWidth)
                         .height(StyleCardHeight)
-                        .then(disabledCardModifier)
+                        .then(textOnlyDisabledModifier)
                 ) {
                     SubtitleStyleSettingRow(label = stringResource(R.string.subtitle_style_weight)) {
                         SubtitleStyleToggleButton(
                             isEnabled = subtitleStyle.bold,
-                            onClick = { dispatchStyleEvent(PlayerEvent.OnSetSubtitleBold(!subtitleStyle.bold)) }
+                            onClick = { dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleBold(!subtitleStyle.bold)) }
                         )
                     }
                 }
@@ -276,6 +281,7 @@ internal fun SubtitleStyleSidePanel(
                     modifier = Modifier
                         .width(StyleCardWidth)
                         .height(StyleCardHeight)
+                        .then(outlineDisabledModifier)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -284,7 +290,7 @@ internal fun SubtitleStyleSidePanel(
                         ) {
                             SubtitleStyleToggleButton(
                                 isEnabled = subtitleStyle.outlineEnabled,
-                                onClick = { dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(!subtitleStyle.outlineEnabled)) }
+                                onClick = { dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(!subtitleStyle.outlineEnabled)) }
                             )
                             Text(
                                 text = stringResource(R.string.subtitle_style_color),
@@ -299,9 +305,9 @@ internal fun SubtitleStyleSidePanel(
                                     isSelected = subtitleStyle.outlineColor == color.toArgb(),
                                     onClick = {
                                         if (!subtitleStyle.outlineEnabled) {
-                                            dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(true))
+                                            dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(true))
                                         }
-                                        dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineColor(color.toArgb()))
+                                        dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineColor(color.toArgb()))
                                     }
                                 )
                             }
