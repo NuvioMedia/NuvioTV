@@ -10,6 +10,8 @@ import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
@@ -88,10 +90,14 @@ class TraktSyncRepositoryTest {
         )
         val repository = repository()
 
-        repository.ensureLoaded()
+        List(8) {
+            launch {
+                repository.ensureLoaded()
+                assertTrue(repository.state.value.hasLoaded)
+                assertEquals(setOf(1 to 1, 1 to 2, 1 to 3), repository.projection.value.watchedShowEpisodes["tt7821582"])
+            }
+        }.joinAll()
 
-        assertTrue(repository.state.value.hasLoaded)
-        assertEquals(setOf(1 to 1, 1 to 2, 1 to 3), repository.projection.value.watchedShowEpisodes["tt7821582"])
         repository.refresh(TrackingRefreshIntent.AUTOMATIC)
         assertEquals(0, remote.activitiesCalls)
     }
