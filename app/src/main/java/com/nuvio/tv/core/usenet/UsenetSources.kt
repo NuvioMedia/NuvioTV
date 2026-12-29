@@ -181,8 +181,8 @@ data class UsenetSourceConfiguration(
     val excludeLowQuality: Boolean = true,
     /** On: whole Blu-ray and DVD releases are hidden. Off by default: a Blu-ray plays from its feature clip. */
     val excludeFullDisc: Boolean = false,
-    /** On (default in this fork): releases the indexer marks passworded are listed too. Playback needs the password in the NZB head. */
-    val showPasswordedNzbs: Boolean = true,
+    /** On: releases the indexer marks passworded are listed too. Off by default. Playback needs the password in the NZB head. */
+    val showPasswordedNzbs: Boolean = false,
     /** On: lower indexer priorities are only searched when higher ones find nothing. */
     val indexerFallback: Boolean = false,
     /** On: a release found by several indexers is shown once, from the highest priority. */
