@@ -14,71 +14,203 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  full-debug-build:
-    name: Build fullDebug APK
+  changes:
+    name: Select checks
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Prepare local properties
+          fetch-depth: 2
+          persist-credentials: false
+      - id: detect
         env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-          LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
+            ':(exclude,glob)*.md' ':(exclude)docs/' ':(exclude,glob).github/**/*.md' ':(exclude)LICENSE'; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation only. Android checks skipped." >> "$GITHUB_STEP_SUMMARY"
           else
-            touch local.properties
+            echo "code=true" >> "$GITHUB_OUTPUT"
           fi
 
-          if [ -n "$LOCAL_DEV_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_DEV_PROPERTIES_BASE64" | base64 --decode > local.dev.properties
-          else
-            touch local.dev.properties
-          fi
-
-      - name: Prepare CI signing config
+  tools:
+    name: Tools and native libraries
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - name: Test Python tooling
         run: |
-          keytool -genkeypair \
-            -v \
-            -keystore "$RUNNER_TEMP/ci-debug.jks" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
-
-          {
-            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/ci-debug.jks"
-            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
-            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
-            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
-          } >> "$GITHUB_ENV"
-
-      - name: Verify Usenet Android sidecars
+          python3 -m unittest discover -s tests -p '*test.py' -v
+          PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests -v
+      - name: Verify all Usenet sidecars
         run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
-      - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --stacktrace
-
-      - name: Upload fullDebug APK
-        uses: actions/upload-artifact@v7
+  dependencies:
+    name: Dependency review
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - &java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
-          path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Review new runtime dependencies
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/review-dependencies.py "$BASE_SHA"
+
+  debug:
+    name: ${{ matrix.label }} debug
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: &flavors
+        include:
+          - variant: Full
+            label: Full
+          - variant: Playstore
+            label: Play Store
+    steps:
+      - *checkout
+      - *java
+      - &credentials
+        name: Configure test credentials
+        run: printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' > local.properties
+      - name: Build debug and test APKs
+        id: build
+        run: ./gradlew -PprCi=true :app:assemble${{ matrix.variant }}Debug :app:assemble${{ matrix.variant }}DebugAndroidTest --stacktrace
+      - name: Check packaged Usenet binaries
+        run: |
+          apk=(app/build/outputs/apk/*/debug/*.apk)
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            library="$abi/libnuvio_usenet.so"
+            cmp "native/usenet/prebuilt/$library" <(unzip -p "${apk[0]}" "lib/$library")
+          done
+      - name: Name the universal APK
+        if: matrix.variant == 'Full'
+        run: cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
+      - name: Upload universal Full debug APK
+        if: matrix.variant == 'Full'
+        uses: &upload actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ runner.temp }}/app-full-universal-debug.apk
           archive: false
           if-no-files-found: error
           retention-days: 7
+      - name: Run all unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./gradlew -PprCi=true :app:test${{ matrix.variant }}DebugUnitTest --stacktrace
+      - name: Enable KVM
+        id: kvm
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android TV tests
+        if: ${{ !cancelled() && steps.kvm.outcome == 'success' }}
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: android-tv
+          arch: x86_64
+          profile: tv_1080p
+          ram-size: 4096M
+          disable-animations: true
+          pre-emulator-launch-script: |
+            sed -i '/^vm.heapSize=/d' "$ANDROID_AVD_HOME/test.avd/config.ini"
+            echo 'vm.heapSize=1024' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
+          script: >-
+            adb logcat -v threadtime > tv-logcat.txt 2>&1 &
+            logger=$!;
+            trap 'kill "$logger" 2>/dev/null || true' EXIT;
+            ./gradlew -PprCi=true :app:connected${{ matrix.variant }}DebugAndroidTest --max-workers=2 --stacktrace
+      - name: Summarize tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 .github/scripts/test-results.py ${{ matrix.variant }}
+      - name: Upload test reports and device logs
+        if: ${{ !cancelled() }}
+        uses: *upload
+        with:
+          name: ${{ matrix.variant }}-test-reports
+          path: |
+            app/build/reports/tests
+            app/build/reports/androidTests
+            app/build/test-results/**/*.xml
+            app/build/outputs/androidTest-results/**/*.xml
+            tv-logcat.txt
+          retention-days: 7
+
+  release:
+    name: ${{ matrix.label }} release
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: *flavors
+    steps:
+      - *checkout
+      - *java
+      - *credentials
+      - name: Verify minification and resource shrinking
+        run: ./gradlew -PprCi=true :app:assemble${{ matrix.variant }}Release --stacktrace
+
+  lint:
+    name: Android lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *java
+      - name: Check both flavors for new lint errors
+        run: ./gradlew -PprCi=true :app:lintFullDebug :app:lintPlaystoreDebug --max-workers=1 --continue --stacktrace
+      - name: Upload lint reports
+        if: ${{ !cancelled() }}
+        uses: *upload
+        with:
+          name: android-lint
+          path: app/build/reports/lint-results-*
+          retention-days: 7
+
+  checks:
+    name: PR checks
+    if: always()
+    needs: [changes, tools, dependencies, debug, release, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify required jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          jq -e '
+            .changes.result == "success" and
+            (.changes.outputs.code == "false" or
+              (.changes.outputs.code == "true" and
+               ([.tools, .debug, .release, .lint] | all(.result == "success")) and
+               (env.EVENT == "workflow_dispatch" or .dependencies.result == "success")))
+          ' <<< "$RESULTS"
