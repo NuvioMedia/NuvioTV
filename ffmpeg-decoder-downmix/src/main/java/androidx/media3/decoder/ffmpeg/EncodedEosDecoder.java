@@ -23,6 +23,7 @@ final class EncodedEosDecoder
     implements Decoder<DecoderInputBuffer, SimpleDecoderOutputBuffer, FfmpegDecoderException> {
 
   private final FfmpegAudioDecoder delegate;
+  private long previousPacketTimeUs = C.TIME_UNSET;
   private boolean eosRequested;
   private boolean drainStepQueued;
   private boolean pendingStepQueued;
@@ -88,12 +89,38 @@ final class EncodedEosDecoder
       advancePendingPackets();
     }
     @Nullable SimpleDecoderOutputBuffer output = delegate.dequeueOutputBuffer();
-    if (eosRequested && output != null && !output.isEndOfStream()) {
-      // Synthetic drain ticks that emit no packet are internal scheduler steps,
-      // not media discontinuities; do not ask AudioSink to reset its clock.
+    if (output == null) {
+      return null;
+    }
+    if (output.isEndOfStream()) {
+      // Empty drain steps precede the EOS marker. Resetting the sink here drops its last burst.
       output.skippedOutputBufferCount = 0;
+    } else {
+      // SimpleDecoder counts inputs that only filled the encoder FIFO as skipped. For example,
+      // three 512-sample DTS frames produce one 1536-sample E-AC-3 packet. Reporting those two
+      // skips to DecoderAudioRenderer would reset the sink clock before every packet.
+      if (output.skippedOutputBufferCount > 0
+          && isNextPacket(previousPacketTimeUs, output.timeUs, delegate.getSampleRate())) {
+        output.skippedOutputBufferCount = 0;
+      }
+      previousPacketTimeUs = output.timeUs;
     }
     return output;
+  }
+
+  private static boolean isNextPacket(long previousUs, long currentUs, int sampleRate) {
+    if (previousUs == C.TIME_UNSET
+        || currentUs == C.TIME_UNSET
+        || currentUs <= previousUs
+        || sampleRate <= 0) {
+      return false;
+    }
+    // Both FFmpeg encoders emit one full six-block frame per packet. Independently rounded
+    // timestamps can differ by either the floor or ceiling of its duration at 44.1 kHz.
+    long samplesTimesMicros = 1536L * C.MICROS_PER_SECOND;
+    long deltaUs = currentUs - previousUs;
+    return deltaUs == samplesTimesMicros / sampleRate
+        || deltaUs == (samplesTimesMicros + sampleRate - 1) / sampleRate;
   }
 
   private void advancePendingPackets() throws FfmpegDecoderException {
@@ -148,6 +175,7 @@ final class EncodedEosDecoder
 
   @Override
   public void flush() {
+    previousPacketTimeUs = C.TIME_UNSET;
     eosRequested = false;
     drainStepQueued = false;
     pendingStepQueued = false;
