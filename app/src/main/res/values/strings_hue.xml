@@ -26,7 +26,7 @@
     <string name="hue_trigger_play">Play</string>
     <string name="hue_trigger_play_subtitle">When playback starts or resumes</string>
     <string name="hue_trigger_credits">Credits</string>
-    <string name="hue_trigger_credits_subtitle">When end credits or outro start</string>
+    <string name="hue_trigger_credits_subtitle">When end credits or outro start (requires Skip Intro)</string>
     <string name="hue_trigger_stop">Stop</string>
     <string name="hue_trigger_stop_subtitle">When playback stops or ends</string>
 
