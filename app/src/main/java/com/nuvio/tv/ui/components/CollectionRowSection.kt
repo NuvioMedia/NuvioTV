@@ -46,15 +46,12 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -262,7 +259,7 @@ private fun FolderCard(
 
     val shape = RoundedCornerShape(posterCardStyle.cornerRadius)
     val cardDepthStyle = LocalCardDepthStyle.current
-    val activeImageUrl = collectionFolderCardImageUrl(folder, isFocused)
+    val activeImageUrl = collectionFolderCardImageUrl(folder)
     val coverRequest = rememberCollectionFolderCover(activeImageUrl)
     val loadedCover = remember(activeImageUrl) { mutableStateOf<Image?>(null) }
     val cardGlow = rememberArtworkBackedCardGlow(
@@ -306,58 +303,40 @@ private fun FolderCard(
                     style = cardDepthStyle
                 )
         ) {
-            if (coverRequest != null) {
-                AsyncImage(
-                    model = coverRequest,
-                    contentDescription = if (folder.hideTitle) folder.title else null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(shape),
-                    contentScale = ContentScale.FillBounds,
-                    onSuccess = { loadedCover.value = it.result.image }
-                )
-            } else if (!folder.coverEmoji.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = folder.coverEmoji,
-                        fontSize = 48.sp
+            val focusGifUrl = folder.focusGifUrl?.takeIf { isFocused && folder.focusGifEnabled && it.isNotBlank() }
+            CollectionFolderMedia(focusGifUrl) { coverModifier ->
+                if (coverRequest != null) {
+                    AsyncImage(
+                        model = coverRequest,
+                        contentDescription = if (folder.hideTitle) folder.title else null,
+                        modifier = coverModifier
+                            .fillMaxSize()
+                            .clip(shape),
+                        contentScale = ContentScale.FillBounds,
+                        onSuccess = { loadedCover.value = it.result.image }
                     )
+                } else if (!folder.coverEmoji.isNullOrBlank()) {
+                    Box(
+                        modifier = coverModifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = folder.coverEmoji,
+                            fontSize = 48.sp
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = coverModifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = folder.title.take(2).uppercase(),
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = NuvioTheme.colors.TextSecondary
+                        )
+                    }
                 }
-            } else {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = folder.title.take(2).uppercase(),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = NuvioTheme.colors.TextSecondary
-                    )
-                }
-            }
-
-            // GIF overlay: show on top of cover image or emoji, visible only once loaded
-            val focusGifUrl = if (isFocused && folder.focusGifEnabled) folder.focusGifUrl else null
-            if (!focusGifUrl.isNullOrBlank()) {
-                var gifLoaded by remember(focusGifUrl) { mutableStateOf(false) }
-                val gifAlpha by animateFloatAsState(
-                    targetValue = if (gifLoaded) 1f else 0f,
-                    animationSpec = tween(durationMillis = 200),
-                    label = "gifFadeIn"
-                )
-                AsyncImage(
-                    model = focusGifUrl,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(shape)
-                        .graphicsLayer { alpha = gifAlpha },
-                    contentScale = ContentScale.FillBounds,
-                    onSuccess = { gifLoaded = true }
-                )
             }
 
             if (!folder.hideTitle) {
