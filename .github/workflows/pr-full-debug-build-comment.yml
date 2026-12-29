@@ -7,105 +7,78 @@ on:
 
 permissions:
   actions: read
-  contents: read
-  issues: write
+  checks: read
   pull-requests: write
 
 jobs:
   comment:
-    name: Comment PR with debug build result
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
+    name: Update PR check summary
     runs-on: ubuntu-latest
+    timeout-minutes: 3
 
     steps:
       - name: Comment PR
-        uses: actions/github-script@v7
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
             const run = context.payload.workflow_run;
-            let pr = run.pull_requests?.[0];
-            if (!pr && run.head_sha) {
-              const associatedPulls = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                commit_sha: run.head_sha,
-                per_page: 100
-              });
-              pr = associatedPulls.find((item) => item.state === "open") || associatedPulls[0];
-            }
-            if (!pr && run.head_repository?.owner?.login && run.head_branch) {
-              const head = `${run.head_repository.owner.login}:${run.head_branch}`;
-              const branchPulls = await github.paginate(github.rest.pulls.list, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                state: "open",
-                head,
-                per_page: 100
-              });
-              pr = branchPulls.find((item) => item.head?.sha === run.head_sha) || branchPulls[0];
-            }
-            if (!pr) {
-              core.info(`No pull request was associated with workflow run ${run.id} at ${run.head_sha}.`);
-              return;
-            }
+            if (!run.head_repository?.owner?.login || !run.head_branch) return;
+
+            const params = { ...context.repo, run_id: run.id, per_page: 100 };
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, params);
+            const passed = run.conclusion === "success";
+            if (passed && jobs.some(job => job.name === "Android lint" && job.conclusion === "skipped")) return;
 
             const marker = "<!-- nuvio-full-debug-build -->";
-            const runUrl = run.html_url;
-            const artifactName = "app-full-universal-debug.apk";
-            let body;
-
-            if (run.conclusion === "success") {
-              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: run.id,
-                per_page: 100
-              });
-              const artifact = artifacts.find((item) => item.name === artifactName);
-              const artifactUrl = artifact
-                ? `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${run.id}/artifacts/${artifact.id}`
-                : runUrl;
-
-              body = [
-                marker,
-                "Full debug APK build completed successfully.",
-                "",
-                artifact
-                  ? `[Download APK](${artifactUrl})`
-                  : `[View build](${runUrl})`
-              ].join("\n");
-            } else {
-              body = [
-                marker,
-                "Full debug APK build failed.",
-                "",
-                `Logs: ${runUrl}`,
-                "",
-                "Open the failed workflow run and expand the failed step to see the Gradle error."
-              ].join("\n");
+            const lines = [
+              marker,
+              `**PR checks ${passed ? "passed" : "failed"}** for \`${run.head_sha.slice(0, 7)}\``,
+              ""
+            ];
+            const inline = value => "`" + (value.replace(/[\x00-\x1f\x7f`\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 180) || "unknown") + "`";
+            const failures = new Set();
+            for (const job of jobs) {
+              if (job.name === "PR checks" || ["success", "skipped", "neutral"].includes(job.conclusion)) continue;
+              lines.push(`- [${inline(job.name)}](${job.html_url})`);
+              if (!job.check_run_url || failures.size >= 5) continue;
+              try {
+                const { data } = await github.rest.checks.listAnnotations({
+                  ...context.repo, check_run_id: Number(job.check_run_url.split("/").pop()), per_page: 100
+                });
+                for (const item of data) {
+                  if (item.title === "Test failed" && item.message) failures.add(inline(item.message));
+                  if (failures.size >= 5) break;
+                }
+              } catch {
+                core.warning("Could not read test annotations. See the workflow summary.");
+              }
             }
+            if (failures.size) lines.push("", "**Failed tests**", ...Array.from(failures, name => `- ${name}`));
+
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, params);
+            const apk = artifacts.find(item => item.name === "app-full-universal-debug.apk" && !item.expired);
+            const links = [`[Results and reports](${run.html_url})`];
+            if (apk) links.push(`[Download Full debug APK](${run.html_url}/artifacts/${apk.id})`);
+            lines.push("", links.join(" · "));
+            if (apk) lines.push("", "This APK uses a temporary signing key and test settings. Some live services are unavailable.");
+
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: "open", base: "dev", per_page: 100,
+              head: `${run.head_repository.owner.login}:${run.head_branch}`
+            });
+            const pr = pulls.find(item => item.head.sha === run.head_sha && item.head.repo?.id === run.head_repository.id);
+            if (!pr) return;
 
             const comments = await github.paginate(github.rest.issues.listComments, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: pr.number,
-              per_page: 100
+              ...context.repo, issue_number: pr.number, per_page: 100
             });
-            const existing = comments.find((comment) =>
-              comment.user?.type === "Bot" && comment.body?.includes(marker)
+            const existing = comments.find(comment =>
+              comment.user?.login === "github-actions[bot]" && comment.body?.startsWith(marker)
             );
-
+            const body = lines.join("\n");
             if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body
-              });
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
             } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                body
-              });
+              await github.rest.issues.createComment({ ...context.repo, issue_number: pr.number, body });
             }
