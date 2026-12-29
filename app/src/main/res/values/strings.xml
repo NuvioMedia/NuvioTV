@@ -1126,7 +1126,12 @@
     <string name="layout_modern_sidebar">Modern Sidebar</string>
     <string name="layout_modern_sidebar_sub">Enable floating sidebar navigation.</string>
     <string name="layout_modern_sidebar_blur">Modern Sidebar Blur</string>
-    <string name="layout_modern_sidebar_blur_sub">Toggle blur effect for modern sidebar surfaces.</string>
+    <string name="layout_modern_sidebar_blur_sub">Choose how the modern sidebar looks over the page.</string>
+    <string name="layout_modern_sidebar_blur_none_desc">Solid sidebar without blur.</string>
+    <string name="layout_modern_sidebar_blur_dark">Dark glass</string>
+    <string name="layout_modern_sidebar_blur_dark_desc">Blur the page behind the sidebar and darken it.</string>
+    <string name="layout_modern_sidebar_blur_light">Light glass</string>
+    <string name="layout_modern_sidebar_blur_light_desc">Brighter glass that shows more of the page.</string>
     <string name="layout_fullscreen_hero_backdrop">Fullscreen Hero Backdrop</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Expand the hero backdrop to fill the entire screen.</string>
     <string name="layout_background_mode">Background Mode</string>

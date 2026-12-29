@@ -8,8 +8,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -48,14 +50,18 @@ internal class DetailBackground(
     private val loadedUrl: MutableState<String?>,
     val painter: ArtworkBackgroundPainter?,
     val glass: ArtworkGlass?,
-    val scrolledArtworkAlpha: Float
+    val scrolledArtworkAlpha: Float,
+    val blendsWithArtwork: Boolean
 ) {
+    var coveringArtworkAlpha by mutableStateOf<State<Float>?>(null)
+
     fun onArtworkLoaded(request: ImageRequest) {
         loadedUrl.value = request.data as? String
     }
 
     fun drawBase(scope: DrawScope) = with(scope) {
-        if (painter == null) drawRect(color) else with(painter) { drawBase() }
+        val covered = (coveringArtworkAlpha?.value ?: 0f) > 0f
+        if (painter == null) drawRect(color) else with(painter) { if (covered) drawPlainBase() else drawBase() }
     }
 }
 
@@ -74,7 +80,8 @@ internal fun rememberDetailBackground(mode: BackgroundMode, artworkUrl: String?)
             loadedUrl = loadedUrl,
             painter = artwork?.painter,
             glass = artwork?.glass,
-            scrolledArtworkAlpha = if (mode == BackgroundMode.CINEMATIC) 0f else SCROLLED_ARTWORK_ALPHA
+            scrolledArtworkAlpha = if (mode == BackgroundMode.CINEMATIC) 0f else SCROLLED_ARTWORK_ALPHA,
+            blendsWithArtwork = mode == BackgroundMode.CINEMATIC
         )
     }
 }
@@ -121,17 +128,37 @@ private fun rememberDetailArtwork(
 }
 
 @Composable
-internal fun DetailBackdropFade(background: DetailBackground, alpha: () -> Float) {
+internal fun DetailBackdropFade(
+    background: DetailBackground,
+    blendedArtworkAlpha: State<Float>? = null,
+    trailerAlpha: () -> Float? = { null },
+    alpha: () -> Float
+) {
     val painter = background.painter
-    if (painter != null) {
+    if (painter != null && blendedArtworkAlpha != null) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .drawBehind {
+                    val artworkAlpha = blendedArtworkAlpha.value
+                    if (artworkAlpha > 0f) with(painter) { drawOverArtwork(artworkAlpha, alpha()) }
+                }
+        )
+    } else if (painter != null) {
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    this.alpha = alpha()
+                    this.alpha = if (trailerAlpha() != null) 1f else alpha()
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
-                .drawBehind { with(painter) { drawFrame() } }
+                .drawBehind {
+                    val coveredTrailerAlpha = trailerAlpha()
+                    with(painter) {
+                        if (coveredTrailerAlpha != null) drawOverArtwork(coveredTrailerAlpha, alpha()) else drawFrame()
+                    }
+                }
         )
     } else {
         val leftGradient = rememberLeftGradientBitmap(
