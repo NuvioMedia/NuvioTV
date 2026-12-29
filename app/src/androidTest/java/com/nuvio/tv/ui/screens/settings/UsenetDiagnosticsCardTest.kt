@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.util.keepLtr
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,14 +26,18 @@ import org.junit.runner.RunWith
 class UsenetDiagnosticsCardTest {
     @get:Rule val composeRule = createComposeRule()
 
+    private fun assertValueDisplayed(value: String) {
+        composeRule.onNodeWithText(value.keepLtr(), useUnmergedTree = true).assertIsDisplayed()
+    }
+
     @Test fun nzbStagesExposeParseAndIndexSeparately() {
         val report = """{"engine":{"marksMs":{"provider_setup_started":0,"pool_created":2,
             "nzb_index_started":400,"nzb_index_finished":454,"nzb_cache_bound":456},
             "durationsMs":{"nzb_body_read":80,"nzb_parse_work":321,"nzb_cache_io":6}}}"""
         composeRule.setContent { NuvioTheme { UsenetDiagnosticsCard(3, report) } }
-        composeRule.onNodeWithText("321 ms", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("54 ms", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("6 ms", useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed("321 ms")
+        assertValueDisplayed("54 ms")
+        assertValueDisplayed("6 ms")
     }
 
     @Test fun nzbHitIsVisibleWhenArticleHitsAreZero() {
@@ -41,10 +46,10 @@ class UsenetDiagnosticsCardTest {
             NuvioTheme { UsenetDiagnosticsCard(2, report) }
         }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        composeRule.onNodeWithText(context.getString(R.string.usenet_diag_nzb_hit), useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed(context.getString(R.string.usenet_diag_nzb_hit))
         composeRule.onNodeWithText(context.getString(R.string.usenet_diag_hits), useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("40.0 MiB", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("0", useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed("40.0 MiB")
+        assertValueDisplayed("0")
     }
 
     @Test fun timingsAndCacheAreReadableWithoutClicking() {
@@ -65,16 +70,16 @@ class UsenetDiagnosticsCardTest {
                 }
             }
         }
-        composeRule.onNodeWithText("940 ms", useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed("940 ms")
         composeRule.onNodeWithTag("usenet-diagnostics").performScrollToIndex(1)
-        composeRule.onNodeWithText("120 ms", useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed("120 ms")
         composeRule.onNodeWithTag("usenet-diagnostics").performScrollToIndex(2)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        composeRule.onNodeWithText(context.getString(R.string.usenet_diag_nzb_miss), useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.usenet_diag_nzb_saved), useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("18.0 MiB", useUnmergedTree = true).assertIsDisplayed()
-        val memoryLabel = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.usenet_diag_memory)
+        assertValueDisplayed(context.getString(R.string.usenet_diag_nzb_miss))
+        assertValueDisplayed(context.getString(R.string.usenet_diag_nzb_saved))
+        assertValueDisplayed("18.0 MiB")
+        val memoryLabel = context.getString(R.string.usenet_diag_memory)
         composeRule.onNodeWithText(memoryLabel, useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("12.0 MiB", useUnmergedTree = true).assertIsDisplayed()
+        assertValueDisplayed("12.0 MiB")
     }
 }

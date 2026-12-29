@@ -48,6 +48,12 @@ internal fun PlayerRuntimeController.releasePlayer(
             )
         }
     }
+    if (persistedTrackPreference?.audio == null) {
+        (rememberedTrackPreference ?: loadedTrackPreference)?.audio?.let { audio ->
+            persistedTrackPreference =
+                (persistedTrackPreference ?: PlayerRuntimeController.TrackPreference()).copy(audio = audio)
+        }
+    }
 
     isReleasingPlayer = true
     com.nuvio.tv.core.recommendations.TvRecommendationManager.isPlaybackActive.value = false

@@ -58,21 +58,12 @@ class TraktSyncRepository internal constructor(
 
     init {
         scope.launch {
-            profileManager.activeProfileId.collect { profileId ->
-                if (loadedProfileId != profileId) {
-                    profileGeneration += 1L
-                    loadedProfileId = null
-                    _state.value = TraktSyncState()
-                    _projection.value = TraktSnapshotProjection.Empty
-                    loadProfile(profileId)
-                }
-            }
+            profileManager.activeProfileId.collect { loadActiveProfile() }
         }
     }
 
     suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
-        val profileId = profileManager.activeProfileId.value
-        if (loadedProfileId != profileId) loadProfile(profileId)
+        loadActiveProfile()
     }
 
     fun refreshAsync(intent: TrackingRefreshIntent) {
@@ -108,11 +99,13 @@ class TraktSyncRepository internal constructor(
         val profileId = profileManager.activeProfileId.value
         profileGeneration += 1L
         snapshotMutex.withLock {
-            storage.remove(profileId)
-            if (profileId == profileManager.activeProfileId.value) {
-                loadedProfileId = profileId
-                _projection.value = TraktSnapshotProjection.Empty
-                _state.value = TraktSyncState(hasLoaded = true)
+            loadMutex.withLock {
+                storage.remove(profileId)
+                if (profileId == profileManager.activeProfileId.value) {
+                    _projection.value = TraktSnapshotProjection.Empty
+                    _state.value = TraktSyncState(hasLoaded = true)
+                    loadedProfileId = profileId
+                }
             }
         }
     }
@@ -135,8 +128,13 @@ class TraktSyncRepository internal constructor(
         }
     }
 
-    private suspend fun loadProfile(profileId: Int) = loadMutex.withLock {
+    private suspend fun loadActiveProfile() = loadMutex.withLock {
+        val profileId = profileManager.activeProfileId.value
         if (loadedProfileId == profileId) return@withLock
+        profileGeneration += 1L
+        loadedProfileId = null
+        _state.value = TraktSyncState()
+        _projection.value = TraktSnapshotProjection.Empty
         val persisted = storage.load(profileId)
             ?.trim()
             ?.takeIf(String::isNotEmpty)
@@ -166,9 +164,9 @@ class TraktSyncRepository internal constructor(
         } ?: persisted ?: TraktSyncSnapshot()
         val projection = buildProjection(snapshot)
         if (profileId == profileManager.activeProfileId.value) {
-            loadedProfileId = profileId
             _projection.value = projection
             _state.value = TraktSyncState(snapshot = snapshot, hasLoaded = true)
+            loadedProfileId = profileId
         }
     }
 

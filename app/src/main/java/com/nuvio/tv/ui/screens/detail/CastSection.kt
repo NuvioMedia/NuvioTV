@@ -4,6 +4,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.nuvioCardDepth
+import com.nuvio.tv.ui.screens.home.NuvioFastText
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
@@ -532,7 +533,7 @@ private fun CastMemberItem(
                         modifier = Modifier.fillMaxSize().background(currentBgColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
+                        NuvioFastText(
                             text = member.name.firstGraphemeOrNull()?.uppercase() ?: "?",
                             style = initialsStyle,
                             color = NuvioTheme.colors.TextPrimary
@@ -549,7 +550,7 @@ private fun CastMemberItem(
                 .fillMaxWidth()
                 .height(labelAreaHeight)
         ) {
-            Text(
+            NuvioFastText(
                 text = member.name,
                 modifier = Modifier.align(member.name.contentTextDirection().toAbsoluteAlignment()),
                 style = nameStyle.copy(textDirection = member.name.contentTextDirection()),
@@ -567,7 +568,7 @@ private fun CastMemberItem(
                     else -> character
                 }
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
-                Text(
+                NuvioFastText(
                     text = displayCharacter,
                     modifier = Modifier.align(displayCharacter.contentTextDirection().toAbsoluteAlignment()),
                     style = characterStyle.copy(
