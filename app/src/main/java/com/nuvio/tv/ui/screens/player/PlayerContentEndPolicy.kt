@@ -34,6 +34,24 @@ internal fun List<SkipInterval>.contentEndPercent(durationMs: Long): Double? {
 }
 
 /**
+ * Whether [positionMs] is inside a content-end marker (outro/ending or film credits). Used by the
+ * Hue Credits trigger; unlike [contentEndPercent] this checks the live position against the
+ * interval, so skipping into or past the credits is handled consistently with the skip UI.
+ */
+internal fun List<SkipInterval>.hasActiveEndCreditsMarker(positionMs: Long): Boolean {
+    if (positionMs <= 0L) return false
+    val positionSec = positionMs / 1_000.0
+    return any { interval ->
+        interval.type in ContentEndSegmentTypes &&
+            interval.startTime.isFinite() &&
+            interval.endTime.isFinite() &&
+            interval.startTime > 0.0 &&
+            positionSec >= interval.startTime &&
+            positionSec < interval.endTime
+    }
+}
+
+/**
  * How early the content end marker is read for the tracker, in seconds.
  *
  * The marker comes from submissions, so a different release can shift the credits by a few seconds and

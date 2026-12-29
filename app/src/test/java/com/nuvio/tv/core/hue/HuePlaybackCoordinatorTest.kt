@@ -83,6 +83,53 @@ class HuePlaybackCoordinatorTest {
     }
 
     @Test
+    fun `credits trigger recalls its scene only while playing the active title`() = runTest {
+        val calls = mutableListOf<RecallCall>()
+        val coordinator = HuePlaybackCoordinator(
+            repository = mockRepository(calls),
+            dataStore = mockDataStore(settingsWithAllTriggers()),
+            dispatcher = StandardTestDispatcher(testScheduler)
+        )
+        val context = HuePlaybackContext("movie", durationMs = 90 * 60_000L)
+
+        coordinator.onPlayerCredits("movie\u0000tt1", context)
+        advanceUntilIdle()
+        assertEquals(emptyList<RecallCall>(), calls)
+
+        coordinator.onPlayerStart("movie\u0000tt1", firstFrameReady = true, context = context)
+        advanceUntilIdle()
+        coordinator.onPlayerCredits("movie\u0000other", context)
+        advanceUntilIdle()
+        assertEquals(listOf("scene-play"), calls.map { it.sceneId })
+
+        coordinator.onPlayerCredits("movie\u0000tt1", context)
+        advanceUntilIdle()
+        assertEquals(
+            listOf(
+                RecallCall("192.168.1.50", "app-key", "scene-play", 2_500),
+                RecallCall("192.168.1.50", "app-key", "scene-credits", 4_000)
+            ),
+            calls
+        )
+
+        coordinator.onPlayerPause("movie\u0000tt1", context)
+        advanceUntilIdle()
+        coordinator.onPlayerCredits("movie\u0000tt1", context)
+        advanceUntilIdle()
+        assertEquals(
+            listOf("scene-play", "scene-credits", "scene-pause"),
+            calls.map { it.sceneId }
+        )
+
+        coordinator.onPlayerStop("movie\u0000tt1")
+        advanceUntilIdle()
+        assertEquals(
+            listOf("scene-play", "scene-credits", "scene-pause", "scene-stop"),
+            calls.map { it.sceneId }
+        )
+    }
+
+    @Test
     fun `a start before the first frame recalls nothing until the frame arrives`() = runTest {
         val calls = mutableListOf<RecallCall>()
         val coordinator = HuePlaybackCoordinator(
@@ -788,6 +835,12 @@ class HuePlaybackCoordinatorTest {
                 sceneId = "scene-pause",
                 sceneName = "Lights Up",
                 transitionMs = 2_000
+            ),
+            HueTrigger.CREDITS to HueTriggerSettings(
+                enabled = true,
+                sceneId = "scene-credits",
+                sceneName = "Credits",
+                transitionMs = 4_000
             ),
             HueTrigger.STOP to HueTriggerSettings(
                 enabled = true,

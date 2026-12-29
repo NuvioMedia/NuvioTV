@@ -176,6 +176,22 @@ class HuePlaybackCoordinator internal constructor(
         if (effect != null) publish(effect, activeContext ?: context)
     }
 
+    /**
+     * Fires the Credits trigger when playback reaches an end-credits/outro marker. The player
+     * notifies this once per playback at the marker boundary; the marker can come from IntroDB,
+     * AniSkip/AnimeSkip, or Matroska chapter titles merged by the existing skip pipeline.
+     */
+    @Synchronized
+    fun onPlayerCredits(
+        key: String,
+        context: HuePlaybackContext = HuePlaybackContext(type = "")
+    ) {
+        val state = policy.state
+        if (state.phase != HuePlaybackPhase.PLAYING || state.activeKey != key) return
+        if (context.type.isNotBlank()) activeContext = context
+        events.trySend(RecallRequest(HueTrigger.CREDITS, activeContext ?: context))
+    }
+
     @Synchronized
     fun onPlayerStop(key: String? = null) {
         val context = activeContext

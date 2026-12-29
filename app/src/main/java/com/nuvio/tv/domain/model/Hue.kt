@@ -6,11 +6,13 @@ import java.util.Locale
  * Playback moments that can recall a Philips Hue scene.
  *
  * [PLAY] covers both the first play of a title and resuming after a pause, [PAUSE] is pausing
- * playback, and [STOP] is leaving playback or reaching the end of a title.
+ * playback, [CREDITS] fires when end credits or an outro starts, and [STOP] is leaving playback
+ * or reaching the end of a title.
  */
 enum class HueTrigger(val storageKey: String) {
     PLAY("play"),
     PAUSE("pause"),
+    CREDITS("credits"),
     STOP("stop")
 }
 
@@ -159,7 +161,7 @@ data class HueSettings(
         const val TRANSITION_STEP_MS = 500
 
         fun defaultTransitionMs(trigger: HueTrigger): Int = when (trigger) {
-            HueTrigger.PLAY, HueTrigger.STOP -> DEFAULT_TRANSITION_MS
+            HueTrigger.PLAY, HueTrigger.CREDITS, HueTrigger.STOP -> DEFAULT_TRANSITION_MS
             HueTrigger.PAUSE -> PAUSE_TRANSITION_MS
         }
 

@@ -841,6 +841,7 @@ private fun hueTriggerTitle(trigger: HueTrigger): String = stringResource(
     when (trigger) {
         HueTrigger.PLAY -> R.string.hue_trigger_play
         HueTrigger.PAUSE -> R.string.hue_trigger_pause
+        HueTrigger.CREDITS -> R.string.hue_trigger_credits
         HueTrigger.STOP -> R.string.hue_trigger_stop
     }
 )
@@ -850,6 +851,7 @@ private fun hueTriggerSubtitle(trigger: HueTrigger): String = stringResource(
     when (trigger) {
         HueTrigger.PLAY -> R.string.hue_trigger_play_subtitle
         HueTrigger.PAUSE -> R.string.hue_trigger_pause_subtitle
+        HueTrigger.CREDITS -> R.string.hue_trigger_credits_subtitle
         HueTrigger.STOP -> R.string.hue_trigger_stop_subtitle
     }
 )

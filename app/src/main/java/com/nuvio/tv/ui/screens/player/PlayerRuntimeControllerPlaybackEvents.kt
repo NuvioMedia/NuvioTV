@@ -481,7 +481,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     updateMpvTracksOnTick()
                     updateMpvChaptersOnTick()
                     recomputeChapterSkipIntervalsIfNeeded()
-                    updateActiveSkipInterval(pos)
+                    updateActiveSkipInterval(pos, playingForWatchClock)
                     if (!_playbackTimeline.value.isLive) {
                         evaluatePostPlayOverlayVisibility(
                             positionMs = pos,
@@ -550,7 +550,7 @@ internal fun PlayerRuntimeController.startProgressUpdates() {
                     }
                 }
                 recomputeChapterSkipIntervalsIfNeeded()
-                updateActiveSkipInterval(pos)
+                updateActiveSkipInterval(pos, player.isPlaying)
                 if (!_playbackTimeline.value.isLive) {
                     evaluatePostPlayOverlayVisibility(
                         positionMs = pos,
@@ -1172,6 +1172,7 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     val durationMs = currentPlaybackDurationMs().takeIf { it > 0 } ?: lastKnownDuration
     val active = activeAddonPlayerEventTarget
     if (action == AddonPlayerAction.STOP) {
+        if (notifyHue) hueCreditsNotifiedKey = null
         if (active == null) {
             if (notifyHue) huePlaybackCoordinator.onPlayerStop()
             return
@@ -1191,6 +1192,7 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     if (active != null && active != target) {
         addonEventDispatcher.player(active, AddonPlayerAction.STOP, positionMs, durationMs)
         huePlaybackCoordinator.onPlayerStop(huePlaybackKey(active.type, active.videoId))
+        hueCreditsNotifiedKey = null
         activeAddonPlayerEventTarget = null
         lastAddonPlayerAction = null
     }

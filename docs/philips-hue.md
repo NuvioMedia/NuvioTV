@@ -1,6 +1,6 @@
 # Philips Hue playback lighting
 
-NuvioTV can recall Philips Hue scenes as you play, pause, and stop playback.
+NuvioTV can recall Philips Hue scenes as you play, pause, reach the credits, and stop playback.
 
 ## Setup
 
@@ -8,7 +8,7 @@ NuvioTV can recall Philips Hue scenes as you play, pause, and stop playback.
 2. Select **Connect Hue Bridge**.
 3. Pick a bridge found on the local network, or enter its IP address (for example `192.168.1.2`).
 4. Press the physical link button on the Hue Bridge when prompted. Pairing can take up to 60 seconds.
-5. Once scenes load, select an action for any of the three triggers.
+5. Once scenes load, select an action for any of the four triggers.
 
 Scenes are the standard scenes from your Hue app. The trigger action picker is room-first: choose a room or zone (or Off), then pick one of that area's scenes or its fade-off action. This keeps the list short even on bridges with many scenes. Smart scenes are not listed.
 
@@ -18,7 +18,10 @@ Scenes are the standard scenes from your Hue app. The trigger action picker is r
 |---|---|---|
 | Play | Playback starts (once the first video frame is ready) or resumes after a pause | 3.0 s |
 | Pause | Playback pauses (including pausing to the background) | 2.0 s |
+| Credits | Playback reaches the start of end credits or an outro marker | 3.0 s |
 | Stop | Playback stops, the player is exited, or a title ends | 3.0 s |
+
+- **Credits** uses the existing Skip Intro marker pipeline, so community timestamps from IntroDB / AniSkip / AnimeSkip and Matroska chapter titles (`Credits`, `End Credits`, `Ending`, `ED`) are all supported. Detection uses the merged markers (`movie-credits`, `outro`, `ed`, `mixed-ed`) and fires once per playback when the playhead enters the credits/outro segment. Keep **Skip Intro** enabled (the default) so markers are loaded; post-credits scenes do not re-trigger the Credits action.
 
 - Selecting **Off** for a trigger disables it. The previously selected action is kept so it can be picked again.
 - Each trigger can either recall a Hue scene or **fade all lights off** in a chosen room or zone. Scene actions use the Hue v2 scene API; fade-off actions send `on: false` with the trigger's transition duration to the room/zone grouped light, so lights dim to off instead of switching abruptly.
@@ -58,6 +61,7 @@ Each category can be switched off independently:
 - Bridge credentials, trigger choices, schedule, and media filters are stored in a device-local DataStore (`hue_settings`), shared by every profile on the TV and never synced.
 - The bridge uses a self-signed/Signify certificate, so `HueModule` supplies a dedicated local OkHttp client that trusts the bridge and has short timeouts. Hue cloud discovery (`https://discovery.meethue.com`) uses the normal validating client.
 - `HuePlaybackCoordinator` listens to the same player transitions that feed Stremio tracking add-ons, but maps them to three lighting events (`PLAYING`, `PAUSED`, `STOPPED`). A play before the first frame is held until the frame is rendered so failed or buffering streams do not change the lights. The activation policy (`HueActivationPolicy`) gates recalls using the schedule and media filters; a 15-second schedule watcher runs only while playback is active and a window is enabled.
+- The Credits trigger is fed by the existing merged skip intervals (IntroDB / AniSkip / AnimeSkip and Matroska chapter titles). The player watches the playhead against the merged content-end segment and notifies once per playback while playing, before any automatic skip runs, so auto-skipping credits does not lose the lighting transition.
 - Recalls run off the playback path through a conflated channel: if the bridge is slow or offline, playback is unaffected and the latest lighting state wins. Busy bridge responses (`429`/`503`) are retried briefly.
 - A revoked key (`401`/`403`) marks the bridge as needing re-pairing. A deleted scene (`404`) refreshes the scene list in the background; once the list confirms it is gone, later recalls skip it and the picker marks it as unavailable.
 - Short error/placeholder clips do not trigger scenes; live streams whose reported duration is only the live window are not mistaken for placeholders. A manual pause before the first frame clears the pending Play so the next play still lights the room.

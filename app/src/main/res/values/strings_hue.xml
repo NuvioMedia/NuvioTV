@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="hue_title">Philips Hue</string>
-    <string name="hue_subtitle">Control Hue lights with scenes when playback starts, pauses, resumes, or stops</string>
+    <string name="hue_subtitle">Control Hue lights with scenes on play, pause, credits, and stop</string>
     <string name="hue_integration_subtitle">Philips Hue lighting scenes</string>
 
     <string name="hue_bridge_connect_title">Connect Hue Bridge</string>
@@ -25,6 +25,8 @@
     <string name="hue_trigger_pause_subtitle">When playback pauses</string>
     <string name="hue_trigger_play">Play</string>
     <string name="hue_trigger_play_subtitle">When playback starts or resumes</string>
+    <string name="hue_trigger_credits">Credits</string>
+    <string name="hue_trigger_credits_subtitle">When end credits or outro start</string>
     <string name="hue_trigger_stop">Stop</string>
     <string name="hue_trigger_stop_subtitle">When playback stops or ends</string>
 

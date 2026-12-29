@@ -169,4 +169,5 @@ internal fun PlayerRuntimeController.clearChapterSkipState() {
     skipDetectionChapters = emptyList()
     chapterSkipIntervals = emptyList()
     skipChaptersComputedForDuration = 0L
+    hueCreditsNotifiedKey = null
 }

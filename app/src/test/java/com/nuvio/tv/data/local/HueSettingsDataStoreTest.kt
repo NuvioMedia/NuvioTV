@@ -25,6 +25,7 @@ class HueSettingsDataStoreTest {
         assertTrue(HueTrigger.entries.all { !settings.trigger(it).enabled })
         assertEquals(3_000, settings.trigger(HueTrigger.PLAY).transitionMs)
         assertEquals(2_000, settings.trigger(HueTrigger.PAUSE).transitionMs)
+        assertEquals(3_000, settings.trigger(HueTrigger.CREDITS).transitionMs)
         assertEquals(3_000, settings.trigger(HueTrigger.STOP).transitionMs)
         assertEquals(HueScheduleMode.OFF, settings.schedule.mode)
         assertTrue(settings.schedule.activateDuringPlayback)
