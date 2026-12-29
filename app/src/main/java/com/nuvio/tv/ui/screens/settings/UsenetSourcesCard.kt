@@ -189,6 +189,9 @@ internal fun UsenetSourcesCard(
                 subtitle = configuration.addonNameFormat,
                 onClick = { picker = "addonNameFormat" }
             )
+            SettingsToggleRow(title = stringResource(R.string.usenet_show_passworded),
+                subtitle = stringResource(R.string.usenet_show_passworded_description), checked = configuration.showPasswordedNzbs,
+                onToggle = { update(configuration.copy(showPasswordedNzbs = !configuration.showPasswordedNzbs)) })
             SettingsActionRow(title = stringResource(R.string.usenet_filters),
                 subtitle = stringResource(R.string.usenet_filters_hint), onClick = { picker = "filters" })
             SettingsActionRow(title = stringResource(R.string.usenet_sort_priority),
@@ -284,9 +287,6 @@ internal fun UsenetSourcesCard(
             SettingsToggleRow(title = stringResource(R.string.usenet_exclude_full_disc),
                 subtitle = stringResource(R.string.usenet_exclude_full_disc_description), checked = configuration.excludeFullDisc,
                 onToggle = { update(configuration.copy(excludeFullDisc = !configuration.excludeFullDisc)) })
-            SettingsToggleRow(title = stringResource(R.string.usenet_show_passworded),
-                subtitle = stringResource(R.string.usenet_show_passworded_description), checked = configuration.showPasswordedNzbs,
-                onToggle = { update(configuration.copy(showPasswordedNzbs = !configuration.showPasswordedNzbs)) })
         }
         "priority" -> UsenetSortPriorityDialog(configuration, update, onDismiss = { picker = null }) {
             SettingsActionRow(title = stringResource(R.string.usenet_ranking_title), subtitle = stringResource(rankingDescription),

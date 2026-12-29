@@ -22,7 +22,7 @@ class UsenetRankingIntegrationTest {
         val web = UsenetRelease("Film.2160p.WEB-DL-FLUX", "https://a/web", size = 12 * gb)
         val cam = UsenetRelease("Film.1080p.HDCAM-G", "https://a/cam", size = gb)
         val passworded = web.copy(nzbUrl = "https://a/password", passworded = true)
-        val config = UsenetSourceConfiguration(ranking = ranking, maxResults = 1, maxSizeGb = 20)
+        val config = UsenetSourceConfiguration(ranking = ranking, maxResults = 1, maxSizeGb = 20, showPasswordedNzbs = false)
         assertEquals(listOf(web), NewznabProtocol.arrange(listOf(big, cam, passworded, web), config))
         assertEquals(listOf(big), NewznabProtocol.arrange(listOf(web, big), config.copy(maxSizeGb = 0)) { if (it == big) 0 else 1 })
     }

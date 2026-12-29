@@ -50,7 +50,7 @@ class UsenetLanguageRulesTest {
 
     @Test fun `included subtitles bypass advisory filters but password and limit still apply`() {
         val included = dutch.copy(title = "Film.2024.CAM", size = Long.MAX_VALUE)
-        val config = UsenetSourceConfiguration(minResolution = 2160, maxSizeGb = 1, maxAgeDays = 1, maxResults = 1,
+        val config = UsenetSourceConfiguration(minResolution = 2160, maxSizeGb = 1, maxAgeDays = 1, maxResults = 1, showPasswordedNzbs = false,
             audioLanguageFilters = UsenetFilterRules(required = listOf("ja")),
             subtitleLanguageFilters = UsenetFilterRules(included = listOf("en"), excluded = listOf("en")))
         assertEquals(listOf(included), NewznabProtocol.arrange(listOf(english, included,
