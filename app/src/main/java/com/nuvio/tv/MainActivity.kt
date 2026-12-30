@@ -1069,12 +1069,7 @@ open class MainActivity : ComponentActivity() {
                                     )
                                 )
                             } else {
-                                navController.navigate(
-                                    Screen.Detail.createRoute(
-                                        itemId = launchContentId,
-                                        itemType = launchContentType
-                                    )
-                                )
+                                navController.openLaunchedDetail(itemId = launchContentId, itemType = launchContentType)
                             }
                         }
                     }
@@ -1107,12 +1102,7 @@ open class MainActivity : ComponentActivity() {
                                 )
                             )
                         } else {
-                            navController.navigate(
-                                Screen.Detail.createRoute(
-                                    itemId = contentId,
-                                    itemType = contentType
-                                )
-                            )
+                            navController.openLaunchedDetail(itemId = contentId, itemType = contentType)
                         }
                     }
 
@@ -1122,14 +1112,7 @@ open class MainActivity : ComponentActivity() {
                         when (val deepLink = DeepLinkParser.parse(url)) {
                             is AppDeepLink.Meta -> {
                                 pendingDeepLinkUrl.value = null
-                                navController.navigate(
-                                    Screen.Detail.createRoute(
-                                        itemId = deepLink.id,
-                                        itemType = deepLink.type
-                                    )
-                                ) {
-                                    launchSingleTop = true
-                                }
+                                navController.openLaunchedDetail(itemId = deepLink.id, itemType = deepLink.type)
                             }
                             is AppDeepLink.Party -> {
                                 pendingDeepLinkUrl.value = null
@@ -1568,6 +1551,10 @@ open class MainActivity : ComponentActivity() {
         super.onDestroy()
         PluginRuntimeHooks.onActivityDestroy()
     }
+}
+
+private fun NavHostController.openLaunchedDetail(itemId: String, itemType: String) {
+    navigate(Screen.Detail.createRoute(itemId = itemId, itemType = itemType))
 }
 
 @Composable
