@@ -66,6 +66,18 @@ internal class PlaybackSpeedAwareAudioSink(
 
     fun isBluetoothForcePcm(): Boolean = bluetoothForcePcm
 
+    /**
+     * True when the format currently configured on the sink is an encoded
+     * passthrough candidate (E-AC-3/AC-3/DTS/TrueHD...). Switching the PCM
+     * policy while such a format is live cannot take effect in place: the
+     * renderer keeps waiting on the old passthrough sink and playback stalls
+     * in STATE_BUFFERING, so callers must re-prepare the player instead.
+     */
+    fun currentFormatIsPassthroughCandidate(): Boolean {
+        val format = currentInputFormat ?: return false
+        return isEncodedPassthroughCandidate(format)
+    }
+    
     override fun setListener(listener: AudioSink.Listener) {
         this.listener = listener
         super.setListener(listener)
