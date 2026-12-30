@@ -1126,7 +1126,12 @@
     <string name="layout_modern_sidebar">Barre latérale moderne</string>
     <string name="layout_modern_sidebar_sub">Activer la navigation par barre latérale flottante.</string>
     <string name="layout_modern_sidebar_blur">Flou de la barre latérale moderne</string>
-    <string name="layout_modern_sidebar_blur_sub">Activer ou désactiver l’effet de flou sur les surfaces de la barre latérale moderne.</string>
+    <string name="layout_modern_sidebar_blur_sub">Choisissez comment la barre latérale moderne apparaît par-dessus la page.</string>
+    <string name="layout_modern_sidebar_blur_none_desc">Afficher une barre latérale opaque, sans flou.</string>
+    <string name="layout_modern_sidebar_blur_dark">Verre sombre</string>
+    <string name="layout_modern_sidebar_blur_dark_desc">Flouter la page derrière la barre latérale et l’assombrir.</string>
+    <string name="layout_modern_sidebar_blur_light">Verre clair</string>
+    <string name="layout_modern_sidebar_blur_light_desc">Afficher un verre plus lumineux qui laisse davantage voir la page.</string>
     <string name="layout_fullscreen_hero_backdrop">Arrière-plan du hero en plein écran</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Étendre l’arrière-plan du hero pour remplir tout l’écran.</string>
     <string name="layout_background_mode">Mode d’arrière-plan</string>
