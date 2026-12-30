@@ -686,6 +686,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             }
 
             if (!afrPreflightGate.isCurrent(afrPreflightToken)) return@launch
+            // A blocking probe may still be unwinding after cancellation when ExoPlayer
+            // delivers its only track event. The timed-out job no longer owns detection.
+            if (awaitedAfr == null) _uiState.update { it.copy(afrProbeRunning = false) }
 
             // ── Libass Setup (From 0.5.7-beta/Left) ──
             requestedUseLibassByUser = playerSettings.useLibass
@@ -1528,6 +1531,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
+                        if (this@apply !== _exoPlayer || isReleasingPlayer) return
                         updateAvailableTracks(tracks)
                     }
 
@@ -1925,6 +1929,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                             reuseEvaluation = decoderReuseEvaluation
                         )
                         onVideoInputFormatForHdr(format)
+                        if (this@apply === _exoPlayer && !isReleasingPlayer &&
+                            afrPreflightGate.isCurrent(afrPreflightToken) && _uiState.value.needsTorrentAfrFallback()
+                        ) {
+                            recordVideoTrackFrameRate(format)
+                        }
                     }
 
                     override fun onVideoSizeChanged(eventTime: AnalyticsListener.EventTime, videoSize: androidx.media3.common.VideoSize) {

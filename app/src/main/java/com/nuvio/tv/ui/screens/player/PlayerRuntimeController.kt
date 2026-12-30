@@ -10,6 +10,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -468,6 +469,8 @@ class PlayerRuntimeController(
     internal var frameRateProbeJob: Job? = null
     internal var frameRateProbeToken: Long = 0L
     internal val afrPreflightGate = AfrPreflightGate()
+    internal var trackRateSwitchJob: Job? = null
+    internal var pendingTorrentAfrFormat: Format? = null
     internal var hideAspectRatioIndicatorJob: Job? = null
     internal var hideStreamSourceIndicatorJob: Job? = null
     internal var partyRateNudge: Float? = null
@@ -720,7 +723,6 @@ class PlayerRuntimeController(
     internal val mpvErrorHandlingInProgress = AtomicBoolean(false)
     internal var delayMpvResumeSeekUntilVideoTrack: Boolean = false
     internal var mpvDelayStartAfterAfrSwitch: Boolean = false
-    internal var fieldRateSwitchJob: Job? = null
     internal var pauseOverlayJob: Job? = null
     internal val pauseOverlayDelayMs = 5000L
     internal val seekProgressSyncDebounceMs = 700L

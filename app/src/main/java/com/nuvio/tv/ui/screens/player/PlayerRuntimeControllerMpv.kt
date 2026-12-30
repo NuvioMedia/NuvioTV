@@ -252,6 +252,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
     }
     // Mark we're in background so onPlayerError can defer recovery to onResume.
     isInBackground = true
+    cancelTrackRateSwitch(keepPendingFormat = true)
 
     // Release the session while backgrounded so Bluetooth controls cannot resume playback.
     releaseMediaSession()
@@ -335,6 +336,7 @@ internal fun PlayerRuntimeController.resumeForLifecycle() {
 
     val player = _exoPlayer
     if (player != null) {
+        retryPendingTorrentAfr()
         // Restore automatic audio focus handling that was disabled in pauseForLifecycle().
         player.setAudioAttributes(player.audioAttributes, true)
 

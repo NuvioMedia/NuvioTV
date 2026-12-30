@@ -470,6 +470,9 @@ internal object MatroskaAfrProbe {
 
     private const val ID_TRACK_ENTRY = 0xAEL
     private const val ID_TRACK_TYPE = 0x83L
+    private const val ID_DEFAULT_DURATION = 0x23E383L
+    private const val ID_PIXEL_WIDTH = 0xB0L
+    private const val ID_PIXEL_HEIGHT = 0xBAL
     private const val ID_CODEC_ID = 0x86L
     private const val ID_CODEC_PRIVATE = 0x63A2L
     private const val ID_VIDEO = 0xE0L
@@ -477,16 +480,17 @@ internal object MatroskaAfrProbe {
     private const val TRACK_TYPE_VIDEO = 1L
     private const val FLAG_INTERLACED_YES = 1L
 
-    private inline fun forEachChild(bytes: ByteArray, start: Long, end: Long, action: (EbmlElement) -> Unit) {
+    /** Returns false if a child header or payload cannot be read within its parent. */
+    private inline fun forEachChild(bytes: ByteArray, start: Long, end: Long, action: (EbmlElement) -> Unit): Boolean {
         var pos = start
         while (pos < end) {
-            val child = readElement(bytes, pos) ?: return
-            if (child.unknownSize) return
-            val childEnd = child.endExclusiveOrNull() ?: return
-            if (childEnd > end) return
+            val child = readElement(bytes, pos) ?: return false
+            val childEnd = child.endExclusiveOrNull() ?: return false
+            if (childEnd > end) return false
             action(child)
             pos = childEnd
         }
+        return true
     }
 
     private fun elementBytes(bytes: ByteArray, element: EbmlElement): ByteArray? {
@@ -503,7 +507,29 @@ internal object MatroskaAfrProbe {
      * Whether the first video track in a Matroska head is interlaced: from its H.264 or MPEG-2 setup data when
      * the head carries it, else from FlagInterlaced. Null when the head has no complete video TrackEntry.
      */
-    fun videoInterlaceFromHead(bytes: ByteArray): Boolean? {
+    fun videoInterlaceFromHead(bytes: ByteArray): Boolean? = videoTrackFromHead(bytes)?.interlaced
+
+    private data class VideoTrack(
+        val durationNs: Long?,
+        val width: Int?,
+        val height: Int?,
+        val interlaced: Boolean
+    )
+
+    // A stub Cluster can give a demuxer a plausible but wrong rate. Trust only DefaultDuration
+    // from the video track, and leave ambiguous multi-video files to the regular probe.
+    fun declaredFrameRateFromHead(bytes: ByteArray): FrameRateUtils.FrameRateDetection? {
+        val track = videoTrackFromHead(bytes, requireCompleteTracks = true) ?: return null
+        if (track.width == null || track.height == null) return null
+        val duration = track.durationNs?.takeIf { it > 0 } ?: return null
+        val raw = 1_000_000_000f / duration
+        if (!FrameRateUtils.isValidVideoFrameRate(raw)) return null
+        return FrameRateUtils.FrameRateDetection(
+            raw, FrameRateUtils.snapToStandardRate(raw), track.width, track.height, track.interlaced
+        )
+    }
+
+    private fun videoTrackFromHead(bytes: ByteArray, requireCompleteTracks: Boolean = false): VideoTrack? {
         if (bytes.size < 4) return null
         val limit = bytes.size.toLong()
         val ebml = readElement(bytes, 0L) ?: return null
@@ -514,38 +540,54 @@ internal object MatroskaAfrProbe {
         if (segment.id != ID_SEGMENT) return null
         val segEnd = (segment.endExclusiveOrNull() ?: limit).coerceAtMost(limit)
 
+        // A prefix may end inside a later Cluster. Only the Tracks subtree must be complete.
         var tracks: EbmlElement? = null
         forEachChild(bytes, segment.dataOffset, segEnd) { child ->
             if (child.id == ID_TRACKS) tracks = child
         }
         val tracksEl = tracks ?: return null
 
-        var result: Boolean? = null
-        forEachChild(bytes, tracksEl.dataOffset, tracksEl.dataOffset + tracksEl.dataSize) { entry ->
-            if (entry.id != ID_TRACK_ENTRY || result != null) return@forEachChild
+        var result: VideoTrack? = null
+        val tracksComplete = forEachChild(bytes, tracksEl.dataOffset, tracksEl.dataOffset + tracksEl.dataSize) { entry ->
+            if (entry.id != ID_TRACK_ENTRY) return@forEachChild
             var type: Long? = null
+            var durationNs: Long? = null
+            var width: Int? = null
+            var height: Int? = null
             var codecId: String? = null
             var codecPrivate: ByteArray? = null
             var flagInterlaced: Long? = null
-            forEachChild(bytes, entry.dataOffset, entry.dataOffset + entry.dataSize) { field ->
+            val entryComplete = forEachChild(bytes, entry.dataOffset, entry.dataOffset + entry.dataSize) { field ->
                 when (field.id) {
                     ID_TRACK_TYPE -> type = readElementInteger(bytes, field)
+                    ID_DEFAULT_DURATION -> durationNs = readElementInteger(bytes, field)
                     ID_CODEC_ID -> codecId = elementBytes(bytes, field)
                         ?.toString(Charsets.US_ASCII)?.trimEnd { it.code == 0 }
                     ID_CODEC_PRIVATE -> codecPrivate = elementBytes(bytes, field)
-                    ID_VIDEO -> forEachChild(bytes, field.dataOffset, field.dataOffset + field.dataSize) { v ->
-                        if (v.id == ID_FLAG_INTERLACED) flagInterlaced = readElementInteger(bytes, v)
+                    ID_VIDEO -> {
+                        val videoComplete = forEachChild(bytes, field.dataOffset, field.dataOffset + field.dataSize) { v ->
+                            when (v.id) {
+                                ID_FLAG_INTERLACED -> flagInterlaced = readElementInteger(bytes, v)
+                                ID_PIXEL_WIDTH -> width = readElementInteger(bytes, v)?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+                                ID_PIXEL_HEIGHT -> height = readElementInteger(bytes, v)?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+                            }
+                        }
+                        if (requireCompleteTracks && !videoComplete) return null
                     }
                 }
             }
+            if (requireCompleteTracks && (!entryComplete || type == null)) return null
             if (type != TRACK_TYPE_VIDEO) return@forEachChild
+            if (result != null) return null
             val setup = codecPrivate
-            result = when {
+            val interlaced = when {
                 setup != null && codecId == "V_MPEG4/ISO/AVC" -> VideoInterlace.avcConfigIsInterlaced(setup)
                 setup != null && codecId == "V_MPEG2" -> VideoInterlace.mpeg2IsInterlaced(setup)
                 else -> flagInterlaced == FLAG_INTERLACED_YES
             }
+            result = VideoTrack(durationNs, width, height, interlaced)
+            if (!requireCompleteTracks) return result
         }
-        return result
+        return result.takeIf { tracksComplete }
     }
 }
