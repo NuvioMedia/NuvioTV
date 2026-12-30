@@ -23,6 +23,7 @@ import com.nuvio.tv.data.local.StreamBadgeSettingsDataStore
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSetupCopyResult
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileSettingsBlob
+import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.DiscoverLocation
 import com.nuvio.tv.domain.repository.MetaRepository
 import io.github.jan.supabase.postgrest.Postgrest
@@ -58,6 +59,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -200,6 +202,9 @@ class ProfileSettingsSyncService @Inject constructor(
     private var foregroundPullJob: Job? = null
     private var lastForegroundPullAtMs: Long = 0L
 
+    // Account and profile pairs whose local settings started from the cloud copy.
+    private val syncedProfiles = ConcurrentHashMap.newKeySet<Pair<String, Int>>()
+
     private val syncedFeatures = listOf(
         "theme_settings",
         "layout_settings",
@@ -218,6 +223,7 @@ class ProfileSettingsSyncService @Inject constructor(
     )
 
     init {
+        forgetSyncedProfilesWhenCleared()
         observeLocalSettingsChangesAndSync()
     }
 
@@ -236,6 +242,12 @@ class ProfileSettingsSyncService @Inject constructor(
     private suspend fun pushProfileSettingsToRemote(profileId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
+                // An upload replaces the whole cloud copy, so download it first. Until then this
+                // device may only have defaults or older settings.
+                if (!isSynced(profileId) && pullSettingsLocked(profileId).foundRemote) {
+                    Log.d(TAG, "Kept cloud settings for profile $profileId; they had not been downloaded yet")
+                    return@withLock Result.success(Unit)
+                }
                 pushProfileToRemote(profileId)
                 Log.d(TAG, "Pushed profile settings blob for profile $profileId")
                 Result.success(Unit)
@@ -249,32 +261,57 @@ class ProfileSettingsSyncService @Inject constructor(
     suspend fun pullCurrentProfileFromRemote(): Result<Boolean> = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             try {
-                val profileId = profileManager.activeProfileId.value
-                val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId)
-                val blob = pullProfileFromRemote(profileId)
-                lastForegroundPullAtMs = SystemClock.elapsedRealtime()
-                if (blob == null) {
-                    Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
-                    return@withLock Result.success(inheritedPluginSettingsApplied)
-                }
-
-                val featuresJson = blob["features"]?.jsonObject
-                    ?: return@withLock Result.success(inheritedPluginSettingsApplied)
-                val remoteSignature = buildSettingsSignature(featuresJson)
-                val localSignature = buildSettingsSignature(profileId)
-                if (remoteSignature == localSignature) {
-                    Log.d(TAG, "Remote profile settings already match local for profile $profileId")
-                    return@withLock Result.success(inheritedPluginSettingsApplied)
-                }
-
-                applySettingsBlob(profileId, featuresJson, remoteSignature)
-                Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
-                Result.success(true)
+                Result.success(pullSettingsLocked(profileManager.activeProfileId.value).applied)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to pull profile settings blob", e)
                 Result.failure(e)
             }
         }
+    }
+
+    private class SettingsPull(val foundRemote: Boolean, val applied: Boolean)
+
+    private fun isSynced(profileId: Int): Boolean =
+        authManager.currentUserId?.let { (it to profileId) in syncedProfiles } == true
+
+    private fun markSynced(profileId: Int) {
+        authManager.currentUserId?.let { syncedProfiles += it to profileId }
+    }
+
+    /** Signing out or deleting a profile clears its local settings, so they must be downloaded again. */
+    private fun forgetSyncedProfilesWhenCleared() {
+        scope.launch {
+            combine(authManager.authState, profileManager.profiles) { state, profiles ->
+                if (state is AuthState.SignedOut) emptySet() else profiles.map { it.id }.toSet()
+            }.collect { keptProfileIds ->
+                // Wait for a running sync so it cannot mark a profile again after this.
+                syncMutex.withLock { syncedProfiles.removeAll { (_, profileId) -> profileId !in keptProfileIds } }
+            }
+        }
+    }
+
+    /** Call while holding [syncMutex]. */
+    private suspend fun pullSettingsLocked(profileId: Int): SettingsPull {
+        val inheritedPluginSettingsApplied = pullInheritedPluginSettings(profileId)
+        val blob = pullProfileFromRemote(profileId)
+        lastForegroundPullAtMs = SystemClock.elapsedRealtime()
+        val featuresJson = blob?.get("features")?.jsonObject
+        val result = if (featuresJson == null) {
+            Log.d(TAG, "No remote profile settings blob for profile $profileId; keeping local settings")
+            SettingsPull(foundRemote = false, applied = inheritedPluginSettingsApplied)
+        } else {
+            val remoteSignature = buildSettingsSignature(featuresJson)
+            if (remoteSignature == buildSettingsSignature(profileId)) {
+                Log.d(TAG, "Remote profile settings already match local for profile $profileId")
+                SettingsPull(foundRemote = true, applied = inheritedPluginSettingsApplied)
+            } else {
+                applySettingsBlob(profileId, featuresJson, remoteSignature)
+                Log.d(TAG, "Applied remote profile settings blob for profile $profileId")
+                SettingsPull(foundRemote = true, applied = true)
+            }
+        }
+        markSynced(profileId)
+        return result
     }
 
     suspend fun copyProfileSetup(
@@ -296,7 +333,10 @@ class ProfileSettingsSyncService @Inject constructor(
                         ) {
                             providerCredentialSyncService.syncFromRemote().getOrThrow()
                         }
-                        val sourceBlob = if (sourceProfileId == profileManager.activeProfileId.value) {
+                        val sourceBlob = if (
+                            sourceProfileId == profileManager.activeProfileId.value &&
+                            isSynced(sourceProfileId)
+                        ) {
                             exportSettingsBlob(sourceProfileId).also { blob ->
                                 pushProfileToRemote(sourceProfileId, blob)
                             }
@@ -351,6 +391,7 @@ class ProfileSettingsSyncService @Inject constructor(
                         featuresJson = targetFeatures,
                         signature = buildSettingsSignature(targetFeatures)
                     )
+                    markSynced(targetProfileId)
                     if (copyProviderCredentials) {
                         if (authManager.isAuthenticated) {
                             if (profileManager.activeProfileId.value == targetProfileId) {
@@ -405,6 +446,7 @@ class ProfileSettingsSyncService @Inject constructor(
         withJwtRefreshRetry {
             postgrest.rpc("sync_push_profile_settings_blob", params)
         }
+        markSynced(profileId)
     }
 
     private suspend fun pullProfileFromRemote(profileId: Int): JsonObject? {
@@ -592,6 +634,7 @@ class ProfileSettingsSyncService @Inject constructor(
                     if (profileDataStoreFactory.corruptedFileNames.isNotEmpty()) {
                         Log.w(TAG, "DataStore corruption detected (${profileDataStoreFactory.corruptedFileNames}) — pulling from remote instead of pushing")
                         profileDataStoreFactory.corruptedFileNames.clear()
+                        syncedProfiles.clear()
                         pullCurrentProfileFromRemote()
                         return@collect
                     }
