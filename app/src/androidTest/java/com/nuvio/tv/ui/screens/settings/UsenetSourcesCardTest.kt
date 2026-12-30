@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.tv.R
+import com.nuvio.tv.core.sync.UsenetSyncState
 import com.nuvio.tv.core.usenet.*
 import com.nuvio.tv.ui.theme.NuvioTheme
 import org.junit.Assert.*
@@ -30,6 +31,41 @@ class UsenetSourcesCardTest {
     private fun SemanticsNodeInteraction.pressRemote() {
         performSemanticsAction(SemanticsActions.RequestFocus)
         assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+    }
+
+    @Test fun syncRequiresSignInAndExplicitConsent() {
+        var state by mutableStateOf(UsenetSyncState())
+        val actions = mutableListOf<UsenetSyncAction>()
+        compose.setContent { NuvioTheme { UsenetSyncRows(state) { actions.add(it) } } }
+        val toggle = compose.onNodeWithText(label(R.string.usenet_sync_title))
+        toggle.assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(available = true) }
+        toggle.assertIsOff().pressRemote()
+        compose.onNodeWithText(label(R.string.usenet_sync_consent)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.action_cancel)).pressRemote()
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
+        toggle.pressRemote()
+        compose.onNodeWithText(label(R.string.usenet_sync_enable)).pressRemote()
+        compose.runOnIdle { assertEquals(listOf(UsenetSyncAction.ENABLE), actions) }
+    }
+
+    @Test fun syncResolutionAndDeletionRequireConfirmation() {
+        val actions = mutableListOf<UsenetSyncAction>()
+        val state = UsenetSyncState(available = true, enabled = true, conflict = true, hasCloudCopy = true)
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    UsenetSyncRows(state) { actions.add(it) }
+                }
+            }
+        }
+        val choices = listOf(UsenetSyncAction.KEEP_LOCAL, UsenetSyncAction.USE_CLOUD, UsenetSyncAction.DELETE_CLOUD)
+        choices.forEachIndexed { index, action ->
+            compose.onNodeWithText(label(action.label)).performScrollTo().pressRemote()
+            compose.runOnIdle { assertEquals(index, actions.size) }
+            compose.onNode(hasText(label(action.label)) and hasAnyAncestor(isDialog())).pressRemote()
+            compose.runOnIdle { assertEquals(action, actions.last()) }
+        }
     }
 
     @Test fun indexerFormSavesUnlimitedFetchingSeparatelyFromDisplayedResults() {

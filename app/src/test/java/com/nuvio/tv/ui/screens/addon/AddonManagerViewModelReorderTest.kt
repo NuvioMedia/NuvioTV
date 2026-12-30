@@ -220,12 +220,12 @@ class AddonManagerViewModelReorderTest {
 
         vm.enterAddonMoveMode(BUILT_IN_USENET_KEY)
         assertEquals(0, vm.moveAddonDuringDrag(BUILT_IN_USENET_KEY, -1))
-        verify(exactly = 0) { settings.update(any(), any()) }
+        verify(exactly = 0) { settings.update(any(), any(), any()) }
         vm.confirmAddonMove()
         runCurrent()
 
         assertEquals(listOf(BUILT_IN_USENET_KEY, "a"), vm.uiState.value.addonOrderKeys)
-        verify(exactly = 1) { settings.update(configuration.copy(addonsAbove = emptyList()), 1) }
+        verify(exactly = 1) { settings.update(configuration.copy(addonsAbove = emptyList()), 1, expected = configuration) }
         coVerify(exactly = 0) { repo.setAddonOrder(any()) }
     }
 
@@ -242,7 +242,7 @@ class AddonManagerViewModelReorderTest {
         assertEquals(0, vm.moveAddonDuringDrag("b", -1))
         vm.cancelAddonMove()
         assertEquals(listOf("a", BUILT_IN_USENET_KEY, "b"), vm.uiState.value.addonOrderKeys)
-        verify(exactly = 0) { settings.update(any(), any()) }
+        verify(exactly = 0) { settings.update(any(), any(), any()) }
         coVerify(exactly = 0) { repo.setAddonOrder(any()) }
 
         vm.enterAddonMoveMode("b")
@@ -252,7 +252,7 @@ class AddonManagerViewModelReorderTest {
         runCurrent()
 
         assertEquals(listOf("b", "a", BUILT_IN_USENET_KEY), vm.uiState.value.addonOrderKeys)
-        verify(exactly = 1) { settings.update(configuration.copy(addonsAbove = listOf("b", "a")), 1) }
+        verify(exactly = 1) { settings.update(configuration.copy(addonsAbove = listOf("b", "a")), 1, expected = configuration) }
         coVerify(exactly = 1) { repo.setAddonOrder(listOf("b", "a")) }
     }
 }

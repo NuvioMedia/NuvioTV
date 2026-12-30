@@ -12,6 +12,7 @@ import com.nuvio.tv.core.server.DeviceIpAddress
 import com.nuvio.tv.core.server.UsenetPhoneSetup
 import com.nuvio.tv.core.server.UsenetSourcesConfigServer
 import com.nuvio.tv.core.server.UsenetSourcesWebPage
+import com.nuvio.tv.core.sync.UsenetSyncService
 import com.nuvio.tv.core.usenet.IndexerCounts
 import com.nuvio.tv.core.usenet.IndexerStatus
 import com.nuvio.tv.core.usenet.NewznabClient
@@ -53,6 +54,7 @@ import kotlinx.coroutines.withContext
 data class UsenetSourcesUiState(
     val profileId: Int = 0,
     val configuration: UsenetSourceConfiguration = UsenetSourceConfiguration(),
+    val editorVersion: Int = 0,
     val loaded: Boolean = false,
     val error: Boolean = false
 )
@@ -98,10 +100,13 @@ class UsenetSourcesViewModel @Inject constructor(
     private val providerTester: NntpProviderTester,
     private val providerTuner: NntpProviderTuner,
     private val usenetSettings: UsenetSettings,
-    private val sourceStats: UsenetSourceStats
+    private val sourceStats: UsenetSourceStats,
+    private val syncService: UsenetSyncService
 ) : ViewModel() {
     private val state = MutableStateFlow(UsenetSourcesUiState())
     val uiState = state.asStateFlow()
+    val syncState = syncService.state
+    internal val customServer = syncService.customServer
     private val phone = MutableStateFlow<UsenetPhoneSetupUiState?>(null)
     val phoneSetup = phone.asStateFlow()
     private var phoneServer: UsenetSourcesConfigServer? = null
@@ -149,7 +154,16 @@ class UsenetSourcesViewModel @Inject constructor(
         viewModelScope.launch {
             settings.snapshots.flowOn(Dispatchers.IO).collectLatest { (profileId, result) ->
                 state.value = result.fold(
-                    onSuccess = { UsenetSourcesUiState(profileId, it, loaded = true) },
+                    onSuccess = { sources ->
+                        val previous = state.value
+                        val changed = previous.loaded && (previous.profileId != profileId || previous.configuration != sources)
+                        if (changed) {
+                            closeTune()
+                            stopPhoneSetup()
+                        }
+                        val version = if (changed) previous.editorVersion + 1 else previous.editorVersion
+                        UsenetSourcesUiState(profileId, sources, version, loaded = true)
+                    },
                     onFailure = { UsenetSourcesUiState(profileId, error = true) }
                 )
             }
@@ -160,13 +174,26 @@ class UsenetSourcesViewModel @Inject constructor(
         save(configuration, profileId)
     }
 
+    internal fun sync(action: UsenetSyncAction, profileId: Int) {
+        if (!state.value.loaded || profiles.activeProfileId.value != profileId) return
+        when (action) {
+            UsenetSyncAction.ENABLE -> syncService.enable()
+            UsenetSyncAction.DISABLE -> syncService.disable()
+            UsenetSyncAction.RETRY -> syncService.retry()
+            UsenetSyncAction.KEEP_LOCAL -> syncService.keepLocal()
+            UsenetSyncAction.USE_CLOUD -> syncService.useCloud()
+            UsenetSyncAction.DELETE_CLOUD -> syncService.deleteCloud()
+        }
+    }
+
     private fun save(configuration: UsenetSourceConfiguration, profileId: Int): Boolean {
-        if (!state.value.loaded || profiles.activeProfileId.value != profileId) return false
+        val current = state.value
+        if (!current.loaded || current.profileId != profileId || profiles.activeProfileId.value != profileId) return false
         // Synchronous so that quick successive edits never build on a stale configuration.
         val normalized = configuration.normalized()
         return try {
-            settings.update(normalized, profileId)
-            state.value = UsenetSourcesUiState(profileId, normalized, loaded = true)
+            settings.update(normalized, profileId, expected = current.configuration)
+            state.value = current.copy(configuration = normalized, error = false)
             true
         } catch (_: Exception) { state.value = state.value.copy(error = true); false }
     }
@@ -235,7 +262,7 @@ class UsenetSourcesViewModel @Inject constructor(
         val localized = UsenetSourcesWebPage.localized(context)
         val logo by lazy { runCatching { context.resources.openRawResource(R.drawable.app_logo_wordmark).use { it.readBytes() } }.getOrNull() }
         val server = UsenetSourcesConfigServer.startOnAvailablePort(
-            setup = PhoneSetup(current.profileId),
+            setup = PhoneSetup(current.profileId, current.editorVersion),
             page = { UsenetSourcesWebPage.html(localized) },
             text = localized::getString,
             logo = { logo }
@@ -261,7 +288,7 @@ class UsenetSourcesViewModel @Inject constructor(
     private fun toast(message: Int) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
     /** Runs on the server's threads; changes go through the main thread like edits made with the remote. */
-    private inner class PhoneSetup(private val profileId: Int) : UsenetPhoneSetup {
+    private inner class PhoneSetup(private val profileId: Int, private val editorVersion: Int) : UsenetPhoneSetup {
         override fun configuration() = runBlocking(Dispatchers.Main.immediate) { current() }
 
         override fun save(name: String, change: (UsenetSourceConfiguration) -> UsenetSourceConfiguration) =
@@ -277,7 +304,7 @@ class UsenetSourcesViewModel @Inject constructor(
 
         /** Null once the screen switched profile: the code was shown for this one. */
         private fun current() = state.value.takeIf {
-            it.loaded && it.profileId == profileId && profiles.activeProfileId.value == profileId
+            it.loaded && it.editorVersion == editorVersion && it.profileId == profileId && profiles.activeProfileId.value == profileId
         }?.configuration
     }
 }

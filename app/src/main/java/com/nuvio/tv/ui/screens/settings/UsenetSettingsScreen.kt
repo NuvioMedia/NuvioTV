@@ -55,6 +55,7 @@ internal fun UsenetSettingsContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sources by sourcesViewModel.uiState.collectAsStateWithLifecycle()
+    val syncState by sourcesViewModel.syncState.collectAsStateWithLifecycle()
     val indexerStatuses by sourcesViewModel.indexerStatuses.collectAsStateWithLifecycle()
     val stats by sourcesViewModel.stats.collectAsStateWithLifecycle()
     val phoneSetup by sourcesViewModel.phoneSetup.collectAsStateWithLifecycle()
@@ -89,7 +90,7 @@ internal fun UsenetSettingsContent(
                 )
             }
             item(key = "usenet_sources") {
-                key(sources.profileId) {
+                key(sources.profileId, sources.editorVersion) {
                     if (sources.loaded) UsenetSourcesCard(sources.configuration,
                         update = { sourcesViewModel.update(it, sources.profileId) },
                         testIndexer = sourcesViewModel::test,
@@ -97,6 +98,9 @@ internal fun UsenetSettingsContent(
                         tuneProvider = sourcesViewModel::openTune,
                         setUpFromPhone = sourcesViewModel::startPhoneSetup,
                         phoneSetupOpen = phoneSetup != null,
+                        syncControls = {
+                            UsenetSyncRows(syncState, sourcesViewModel.customServer) { sourcesViewModel.sync(it, sources.profileId) }
+                        },
                         indexerStatuses = indexerStatuses,
                         globalSearchAgent = uiState.usenet.searchAgent,
                         globalDownloadAgent = uiState.usenet.downloadAgent,
