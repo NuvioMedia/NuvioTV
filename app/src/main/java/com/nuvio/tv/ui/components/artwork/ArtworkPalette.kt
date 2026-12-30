@@ -16,6 +16,12 @@ internal class ArtworkPalette(val solid: IntArray, val edge: IntArray, val glass
             (solid[cell] shr (16 - channel * 8) and 0xFF) / 255f
         }
 
+    fun coverFor(artworkAlpha: Float, edgeAlpha: Float): IntArray = IntArray(edge.size) { index ->
+        val pixel = edge[index]
+        val covered = (pixel ushr 24) / 255f * edgeAlpha
+        (toByte(1f - artworkAlpha * (1f - covered)) shl 24) or (pixel and OPAQUE.inv())
+    }
+
     fun mixedWith(target: ArtworkPalette, progress: Float): ArtworkPalette = ArtworkPalette(
         solid = mixColors(solid, target.solid, progress),
         edge = mixColors(edge, target.edge, progress)

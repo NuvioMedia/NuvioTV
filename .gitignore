@@ -20,6 +20,7 @@ __pycache__/
 .cxx
 local.properties
 libass-android
+/libmpv-android/
 Stremio addons refer
 nuviotv.jks
 CLAUDE.md

@@ -133,8 +133,11 @@ internal fun ModernHeroArtworkBackground(
                 val requestedAt = SystemClock.uptimeMillis()
                 val palette = loader.load(url) { snapshotFlow { source.loadedUrl }.first { it == url } }
                 source.readyUrl = url
-                if (painter.palette === palette) return@collectLatest
-                painter.fadeTo(palette, source.awaitHeroFade(url) ?: heroBackdropFadeSpec(requestedAt))
+                if (painter.palette === palette) {
+                    painter.smoothTextures()
+                } else {
+                    painter.fadeTo(palette, source.awaitHeroFade(url) ?: heroBackdropFadeSpec(requestedAt))
+                }
             }
     }
 
