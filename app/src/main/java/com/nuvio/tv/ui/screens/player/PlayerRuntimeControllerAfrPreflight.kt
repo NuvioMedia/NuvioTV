@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
@@ -90,10 +91,13 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
                 )
             }
             val prefer23976ProbeBias = cached.raw in 23.95f..23.999f
-            val targetFrameRate = FrameRateUtils.refineFrameRateForDisplay(
-                activity = activity,
-                detectedFps = cached.snapped,
-                prefer23976Near24 = prefer23976ProbeBias
+            val targetFrameRate = FrameRateUtils.displayRateFor(
+                frameRate = FrameRateUtils.refineFrameRateForDisplay(
+                    activity = activity,
+                    detectedFps = cached.snapped,
+                    prefer23976Near24 = prefer23976ProbeBias
+                ),
+                interlaced = cached.interlaced
             )
             val initialDisplayModeId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 withContext(Dispatchers.Main) {
@@ -226,10 +230,13 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
         }
 
         val prefer23976ProbeBias = detection.raw in 23.95f..23.999f
-        val targetFrameRate = FrameRateUtils.refineFrameRateForDisplay(
-            activity = activity,
-            detectedFps = detection.snapped,
-            prefer23976Near24 = prefer23976ProbeBias
+        val targetFrameRate = FrameRateUtils.displayRateFor(
+            frameRate = FrameRateUtils.refineFrameRateForDisplay(
+                activity = activity,
+                detectedFps = detection.snapped,
+                prefer23976Near24 = prefer23976ProbeBias
+            ),
+            interlaced = detection.interlaced
         )
         val initialDisplayModeId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             withContext(Dispatchers.Main) {
@@ -271,6 +278,45 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
             withContext(NonCancellable) {
                 _uiState.update { it.copy(afrProbeRunning = false) }
             }
+        }
+    }
+}
+
+/**
+ * The preflight probe cannot always see that a stream is interlaced. When the player's own track shows it and the
+ * display sits at the frame rate, switch once more to the field rate.
+ */
+internal fun PlayerRuntimeController.matchFieldRateForInterlacedTrack(format: androidx.media3.common.Format) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val state = _uiState.value
+    if (state.frameRateMatchingMode == FrameRateMatchingMode.OFF || state.afrProbeRunning) return
+    if (format.frameRate <= 0f || !com.nuvio.tv.core.player.VideoInterlace.isInterlaced(format)) return
+    val frameRate = FrameRateUtils.snapToStandardRate(format.frameRate)
+    val fieldRate = FrameRateUtils.displayRateFor(frameRate, interlaced = true)
+    if (fieldRate == frameRate) return
+    if (fieldRateSwitchJob?.isActive == true) return
+    val activity = currentHostActivity() ?: return
+    val refresh = activity.window?.decorView?.display?.mode?.refreshRate ?: return
+    if (!FrameRateUtils.isFrameRateNotFieldRate(refresh, frameRate)) return
+    Log.i(PlayerRuntimeController.TAG, "AFR: track is interlaced at ${frameRate}fps, display at ${refresh}Hz; switching to field rate")
+    val resolutionMatching = currentPlayerSettingsForReport.resolutionMatchingEnabled
+    fieldRateSwitchJob = scope.launch {
+        val result = FrameRateUtils.matchFrameRateAndWait(
+            activity = activity,
+            frameRate = fieldRate,
+            videoWidth = format.width.takeIf { it > 0 },
+            videoHeight = format.height.takeIf { it > 0 },
+            resolutionMatchingEnabled = resolutionMatching
+        ) ?: return@launch
+        _uiState.update {
+            it.copy(
+                displayModeInfo = DisplayModeInfo(
+                    width = result.appliedMode.physicalWidth,
+                    height = result.appliedMode.physicalHeight,
+                    refreshRate = result.appliedMode.refreshRate
+                ),
+                showDisplayModeInfo = true
+            )
         }
     }
 }

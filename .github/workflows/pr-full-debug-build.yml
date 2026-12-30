@@ -14,71 +14,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  full-debug-build:
-    name: Build fullDebug APK
+  checks:
+    name: PR checks
     runs-on: ubuntu-latest
-
+    timeout-minutes: 45
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Check for documentation-only changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE_SHA" ]] && git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
+            ':(exclude,glob)**/*.md' ':(exclude)docs/' ':(exclude)LICENSE'; then
+            echo "Documentation only. Android checks skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: steps.changes.outputs.build == 'true'
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
           cache: gradle
 
-      - name: Prepare local properties
-        env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-          LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+      - name: Build Full debug and run unit tests
+        if: steps.changes.outputs.build == 'true'
         run: |
-          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
-          else
-            touch local.properties
-          fi
+          printf 'TRAKT_CLIENT_ID=ci-test\nTRAKT_CLIENT_SECRET=ci-test\n' > local.properties
+          ./gradlew -PprCi=true :app:assembleFullDebug :app:testFullDebugUnitTest --continue --stacktrace
 
-          if [ -n "$LOCAL_DEV_PROPERTIES_BASE64" ]; then
-            printf '%s' "$LOCAL_DEV_PROPERTIES_BASE64" | base64 --decode > local.dev.properties
-          else
-            touch local.dev.properties
-          fi
+      - name: Summarize unit tests
+        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
+        run: python3 .github/scripts/test-results.py
 
-      - name: Prepare CI signing config
-        run: |
-          keytool -genkeypair \
-            -v \
-            -keystore "$RUNNER_TEMP/ci-debug.jks" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
+      - name: Name the universal APK
+        id: apk
+        if: >-
+          !cancelled() && steps.changes.outputs.build == 'true' &&
+          (success() || hashFiles('app/build/outputs/apk/full/debug/app-full-debug.apk') != '')
+        run: cp app/build/outputs/apk/full/debug/app-full-debug.apk "$RUNNER_TEMP/app-full-universal-debug.apk"
 
-          {
-            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/ci-debug.jks"
-            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
-            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
-            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
-          } >> "$GITHUB_ENV"
-
-      - name: Verify Usenet Android sidecars
-        run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
-          python3 native/usenet/scripts/fetch_prebuilts.py
-          python3 native/usenet/scripts/check_prebuilts.py
-
-      - name: Test updater and Usenet and build fullDebug APK
-        run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullDebug --stacktrace
-
-      - name: Upload fullDebug APK
-        uses: actions/upload-artifact@v7
+      - name: Upload universal Full debug APK
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
+          path: ${{ runner.temp }}/app-full-universal-debug.apk
           archive: false
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload unit test reports
+        if: ${{ !cancelled() && steps.changes.outputs.build == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Full-test-reports
+          path: |
+            app/build/reports/tests/testFullDebugUnitTest
+            app/build/test-results/testFullDebugUnitTest/*.xml
           retention-days: 7

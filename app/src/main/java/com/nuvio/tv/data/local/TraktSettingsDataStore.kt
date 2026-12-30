@@ -68,6 +68,7 @@ class TraktSettingsDataStore @Inject constructor(
         const val DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT = 80
         const val DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT =
             FLOPPY_DEFAULT_WATCHED_THRESHOLD_PERCENT
+        const val DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT = 80
     }
 
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
@@ -95,6 +96,7 @@ class TraktSettingsDataStore @Inject constructor(
     private val simklRewatchModeKey = stringPreferencesKey("simkl_rewatch_mode")
     private val simklWatchedThresholdPercentKey = intPreferencesKey("simkl_watched_threshold_percent")
     private val floppyWatchedThresholdPercentKey = intPreferencesKey("floppy_watched_threshold_percent")
+    private val mdbListWatchedThresholdPercentKey = intPreferencesKey("mdblist_watched_threshold_percent")
     private val ratingSourceKey = stringPreferencesKey("rating_source")
 
     val continueWatchingDaysCap: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
@@ -324,9 +326,23 @@ class TraktSettingsDataStore @Inject constructor(
         }
     }
 
+    val mdbListWatchedThresholdPercent: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            coerceSimklWatchedThresholdPercent(
+                prefs[mdbListWatchedThresholdPercentKey] ?: DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT
+            )
+        }
+    }
+
     suspend fun setFloppyWatchedThresholdPercent(percent: Int) {
         store().edit { prefs ->
             prefs[floppyWatchedThresholdPercentKey] = coerceFloppyWatchedThresholdPercent(percent)
+        }
+    }
+
+    suspend fun setMdbListWatchedThresholdPercent(percent: Int) {
+        store().edit { prefs ->
+            prefs[mdbListWatchedThresholdPercentKey] = coerceSimklWatchedThresholdPercent(percent)
         }
     }
 

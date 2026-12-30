@@ -43,6 +43,7 @@ import com.nuvio.tv.data.mediaserver.plex.PlexArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkSigner
 import com.nuvio.tv.data.mediaserver.silo.SiloArtworkInterceptor
 import com.nuvio.tv.data.mediaserver.silo.SiloArtworkRefresher
+import com.nuvio.tv.data.repository.LibraryStatusAutomation
 import com.nuvio.tv.data.simkl.SimklAnimeIdPreferenceHolder
 import com.nuvio.tv.ui.screens.home.HomeCatalogPrefetcher
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
@@ -64,6 +65,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var imagePerformancePreferences: ImagePerformancePreferences
     @Inject lateinit var simklAnimeIdPreferenceHolder: SimklAnimeIdPreferenceHolder
     @Inject lateinit var serverUserStateProjection: Lazy<ServerUserStateProjection>
+    @Inject lateinit var libraryStatusAutomation: Lazy<LibraryStatusAutomation>
     @Inject lateinit var plexArtworkSigner: Lazy<PlexArtworkSigner>
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
@@ -75,6 +77,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         if (!deferredServicesStarted.compareAndSet(false, true)) return
         appStartupScope.launch {
             androidTvChannelSyncService.get().start()
+        }
+        appStartupScope.launch {
+            libraryStatusAutomation.get().start()
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.LibraryMembershipLookup
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.trakt.traktBestBackdropUrl
 import com.nuvio.tv.core.trakt.traktBestLogoUrl
@@ -11,6 +12,7 @@ import com.nuvio.tv.core.trakt.traktBestPosterUrl
 import com.nuvio.tv.data.local.CachedTraktLibraryEntry
 import com.nuvio.tv.data.local.CachedTraktListTab
 import com.nuvio.tv.data.local.TraktLibraryDiskSnapshot
+import com.nuvio.tv.data.local.TraktLibraryMarkers
 import com.nuvio.tv.data.local.TraktLibraryStorage
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktCreateOrUpdateListRequestDto
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -67,8 +70,11 @@ class TraktLibraryService @Inject constructor(
         val entriesByList: Map<String, List<LibraryEntry>> = emptyMap(),
         val allEntries: List<LibraryEntry> = emptyList(),
         val membershipByContent: Map<String, Set<String>> = emptyMap(),
-        val updatedAtMs: Long = 0L
+        val updatedAtMs: Long = 0L,
+        val markers: TraktLibraryMarkers = TraktLibraryMarkers()
     )
+
+    private enum class RefreshMode { AUTOMATIC, CHANGED, FULL }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val snapshotState = MutableStateFlow(Snapshot())
@@ -76,6 +82,9 @@ class TraktLibraryService @Inject constructor(
     private val refreshMutex = Mutex()
     private val loadMutex = Mutex()
     private val storageMutex = Mutex()
+    private val mutationLock = Any()
+    private val activeMutations = MutableStateFlow(0)
+    private var mutationVersion = 0L
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     @Volatile
     private var lastRefreshMs: Long = 0L
@@ -84,9 +93,10 @@ class TraktLibraryService @Inject constructor(
     @Volatile
     private var profileGeneration = 0L
     @Volatile
-    private var storedContent: Pair<List<LibraryListTab>, Map<String, List<LibraryEntry>>>? = null
+    private var storedContent: Triple<List<LibraryListTab>, Map<String, List<LibraryEntry>>, TraktLibraryMarkers>? = null
 
     private val cacheTtlMs = 60_000L
+    private val fullRefreshIntervalMs = 24L * 60L * 60L * 1_000L
     private val listFetchConcurrency = 3
 
     init {
@@ -101,7 +111,7 @@ class TraktLibraryService @Inject constructor(
                         lastRefreshMs = 0L
                     }
                     loadProfile(profileId)
-                    refresh(force = true)
+                    refresh(RefreshMode.AUTOMATIC)
                 }
         }
         scope.launch {
@@ -117,7 +127,7 @@ class TraktLibraryService @Inject constructor(
                     val previous = lastMarker
                     lastMarker = profileId to marker
                     if (previous != null && previous.first == profileId && previous.second != marker) {
-                        refresh(force = true)
+                        refresh(RefreshMode.CHANGED)
                     }
                 }
         }
@@ -160,7 +170,7 @@ class TraktLibraryService @Inject constructor(
     }
 
     suspend fun getMembershipSnapshot(item: LibraryEntryInput): ListMembershipSnapshot {
-        ensureFresh()
+        ensureAvailable()
         val snapshot = snapshotState.value
         val key = contentKey(item.itemId, item.itemType)
         val memberships = snapshot.membershipByContent[key].orEmpty()
@@ -174,14 +184,11 @@ class TraktLibraryService @Inject constructor(
         item: LibraryEntryInput,
         changes: ListMembershipChanges
     ) {
-        ensureFresh()
         val current = getMembershipSnapshot(item).listMembership
         val desired = changes.desiredMembership
-        val keys = (current.keys + desired.keys).distinct()
 
-        keys.forEach { listKey ->
+        desired.forEach { (listKey, after) ->
             val before = current[listKey] == true
-            val after = desired[listKey] == true
             if (before == after) return@forEach
 
             if (listKey == WATCHLIST_KEY) {
@@ -242,21 +249,25 @@ class TraktLibraryService @Inject constructor(
 
         val createdTab = response.body()?.let(::mapListTab)
         if (createdTab == null) {
-            refresh(force = true)
+            refresh(RefreshMode.FULL)
             return
         }
-        val current = snapshotState.value
-        val existingTabKeys = current.listTabs.map { it.key }.toSet()
-        val nonDuplicateTabs = current.listTabs.filterNot { it.key == createdTab.key }
-        val updatedTabs = nonDuplicateTabs + createdTab
-        val updatedEntries = if (createdTab.key in existingTabKeys) {
-            current.entriesByList
-        } else {
-            current.entriesByList + (createdTab.key to emptyList())
+        val (current, updated) = synchronized(mutationLock) {
+            if (!isCurrent(profileId, generation)) return
+            val current = snapshotState.value
+            val existingTabKeys = current.listTabs.map { it.key }.toSet()
+            val nonDuplicateTabs = current.listTabs.filterNot { it.key == createdTab.key }
+            val updatedTabs = nonDuplicateTabs + createdTab
+            val updatedEntries = if (createdTab.key in existingTabKeys) {
+                current.entriesByList
+            } else {
+                current.entriesByList + (createdTab.key to emptyList())
+            }
+            mutationVersion += 1L
+            val updated = rebuildSnapshot(updatedTabs, updatedEntries).copy(markers = current.markers)
+            snapshotState.value = updated
+            current to updated
         }
-        if (!isCurrent(profileId, generation)) return
-        val updated = rebuildSnapshot(updatedTabs, updatedEntries)
-        snapshotState.value = updated
         if (current.updatedAtMs > 0L) save(profileId, generation, updated)
     }
 
@@ -359,7 +370,7 @@ class TraktLibraryService @Inject constructor(
     }
 
     suspend fun refreshNow() {
-        refresh(force = true)
+        refresh(RefreshMode.FULL)
     }
 
 
@@ -399,7 +410,7 @@ class TraktLibraryService @Inject constructor(
             loadedProfileId = profileId
             if (restored != null && snapshotState.value.updatedAtMs == 0L) {
                 snapshotState.value = restored
-                storedContent = restored.listTabs to restored.entriesByList
+                storedContent = Triple(restored.listTabs, restored.entriesByList, restored.markers)
             }
         }
     }
@@ -408,7 +419,7 @@ class TraktLibraryService @Inject constructor(
         profileId == profileManager.activeProfileId.value && generation == profileGeneration
 
     private suspend fun save(profileId: Int, generation: Long, snapshot: Snapshot) = withContext(Dispatchers.IO) {
-        val content = snapshot.listTabs to snapshot.entriesByList
+        val content = Triple(snapshot.listTabs, snapshot.entriesByList, snapshot.markers)
         if (!isCurrent(profileId, generation) || storedContent == content) return@withContext
         val payload = encodeSnapshot(snapshot)
         storageMutex.withLock {
@@ -433,7 +444,8 @@ class TraktLibraryService @Inject constructor(
                 listTabs = snapshot.listTabs.map(CachedTraktListTab::fromDomain),
                 entriesByList = snapshot.entriesByList.mapValues { (_, entries) ->
                     entries.map(CachedTraktLibraryEntry::fromDomain)
-                }
+                },
+                markers = snapshot.markers
             )
         )
 
@@ -447,43 +459,80 @@ class TraktLibraryService @Inject constructor(
                 entries.map(CachedTraktLibraryEntry::toDomain)
             },
             updatedAtMs = stored.updatedAtMs
-        )
+        ).copy(markers = stored.markers)
     }
 
     private fun ensureFreshAsync() {
-        if (refreshingState.value) return
-        val now = System.currentTimeMillis()
-        if (now - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) return
+        if (refreshingState.value || isRecentlyRefreshed()) return
         scope.launch { ensureFresh() }
     }
 
     suspend fun ensureFresh() {
-        refresh(force = false)
+        refresh(RefreshMode.AUTOMATIC)
     }
 
-    private suspend fun refresh(force: Boolean): Boolean {
+    private suspend fun ensureAvailable() {
+        ensureLoaded()
+        if (snapshotState.value.updatedAtMs > 0L) ensureFreshAsync() else ensureFresh()
+    }
+
+    private fun isRecentlyRefreshed(): Boolean =
+        System.currentTimeMillis() - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L
+
+    private suspend fun refresh(mode: RefreshMode): Boolean {
         ensureLoaded()
         val profileId = profileManager.activeProfileId.value
         val generation = profileGeneration
-        val now = System.currentTimeMillis()
+        if (mode == RefreshMode.AUTOMATIC && isRecentlyRefreshed()) return true
+        syncRepository.ensureLoaded()
+        if (mode == RefreshMode.AUTOMATIC && snapshotState.value.updatedAtMs > 0L) {
+            syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC)
+        }
         return refreshMutex.withLock {
             if (!isCurrent(profileId, generation)) return@withLock false
-            if (!force && now - lastRefreshMs <= cacheTtlMs && snapshotState.value.updatedAtMs > 0L) {
+            if (mode == RefreshMode.AUTOMATIC && isRecentlyRefreshed()) return@withLock true
+            val now = System.currentTimeMillis()
+            val full = mode == RefreshMode.FULL || snapshotState.value.let { current ->
+                current.updatedAtMs == 0L || now - current.markers.fullRefreshAtMs >= fullRefreshIntervalMs
+            }
+            if (!full && !hasRemoteChanges(snapshotState.value)) {
+                lastRefreshMs = now
                 return@withLock true
             }
 
             refreshingState.value = true
             try {
-                val previous = snapshotState.value
-                val refreshed = runCatching { fetchSnapshot() }.getOrNull()
+                val refreshed = runCatching { fetchAndPublish(profileId, generation, full) }.getOrNull()
                 if (!isCurrent(profileId, generation)) return@withLock false
-                val snapshotToUse = refreshed ?: previous
-                snapshotState.value = snapshotToUse
                 lastRefreshMs = now
                 if (refreshed != null) save(profileId, generation, refreshed)
                 refreshed != null
             } finally {
                 refreshingState.value = false
+            }
+        }
+    }
+
+    private fun hasRemoteChanges(snapshot: Snapshot): Boolean {
+        val activities = syncRepository.state.value.snapshot.activities
+        return isChanged(snapshot.markers.watchlistUpdatedAt, activities?.watchlistUpdatedAt) ||
+            isChanged(snapshot.markers.listsUpdatedAt, activities?.listsUpdatedAt)
+    }
+
+    private fun isChanged(stored: String?, current: String?): Boolean =
+        stored == null || (current != null && stored != current)
+
+    private suspend fun fetchAndPublish(profileId: Int, generation: Long, full: Boolean): Snapshot? {
+        while (true) {
+            activeMutations.first { it == 0 }
+            val (version, previous) = synchronized(mutationLock) { mutationVersion to snapshotState.value }
+            val fetched = fetchSnapshot(previous, full)
+            synchronized(mutationLock) {
+                if (!isCurrent(profileId, generation)) return null
+                if (version == mutationVersion && activeMutations.value == 0) {
+                    snapshotState.value = fetched
+                    return fetched
+                }
             }
         }
     }
@@ -494,14 +543,20 @@ class TraktLibraryService @Inject constructor(
     ) {
         val profileId = profileManager.activeProfileId.value
         val generation = profileGeneration
-        val before = snapshotState.value
-        val optimisticSnapshot = optimistic(before)
-        snapshotState.value = optimisticSnapshot
+        val before = synchronized(mutationLock) {
+            val before = snapshotState.value
+            snapshotState.value = optimistic(before).copy(markers = before.markers)
+            mutationVersion += 1L
+            activeMutations.value += 1
+            before
+        }
         try {
             mutation()
         } catch (error: Throwable) {
             if (isCurrent(profileId, generation)) snapshotState.value = before
             throw error
+        } finally {
+            synchronized(mutationLock) { activeMutations.value -= 1 }
         }
         if (before.updatedAtMs > 0L) save(profileId, generation, snapshotState.value)
     }
@@ -586,10 +641,24 @@ class TraktLibraryService @Inject constructor(
         )
     }
 
-    private suspend fun fetchSnapshot(): Snapshot {
-        val watchlistEntries = fetchWatchlistEntries()
+    private suspend fun fetchSnapshot(previous: Snapshot, full: Boolean): Snapshot {
+        val activities = syncRepository.state.value.snapshot.activities
+        val markers = previous.markers
+        val watchlistEntries = if (full || isChanged(markers.watchlistUpdatedAt, activities?.watchlistUpdatedAt)) {
+            fetchWatchlistEntries()
+        } else {
+            previous.entriesByList[WATCHLIST_KEY].orEmpty()
+        }
 
-        val personalLists = fetchPersonalLists()
+        val personalLists = if (full || isChanged(markers.listsUpdatedAt, activities?.listsUpdatedAt)) {
+            fetchPersonalLists(previous.takeUnless { full })
+        } else {
+            PersonalListFetchResult(
+                tabs = previous.listTabs.filter { it.type == LibraryListTab.Type.PERSONAL },
+                entriesByList = previous.entriesByList - WATCHLIST_KEY,
+                listUpdatedAt = markers.listUpdatedAt
+            )
+        }
         val personalTabs = personalLists.tabs
         val personalEntriesByList = personalLists.entriesByList
 
@@ -613,7 +682,14 @@ class TraktLibraryService @Inject constructor(
             }
         }
 
-        return rebuildSnapshot(tabs, rawEntriesByList)
+        return rebuildSnapshot(tabs, rawEntriesByList).copy(
+            markers = TraktLibraryMarkers(
+                watchlistUpdatedAt = activities?.watchlistUpdatedAt ?: markers.watchlistUpdatedAt,
+                listsUpdatedAt = activities?.listsUpdatedAt ?: markers.listsUpdatedAt,
+                listUpdatedAt = personalLists.listUpdatedAt,
+                fullRefreshAtMs = if (full) System.currentTimeMillis() else markers.fullRefreshAtMs
+            )
+        )
     }
 
     private suspend fun fetchWatchlistEntries(): List<LibraryEntry> {
@@ -651,10 +727,11 @@ class TraktLibraryService @Inject constructor(
 
     private data class PersonalListFetchResult(
         val tabs: List<LibraryListTab>,
-        val entriesByList: Map<String, List<LibraryEntry>>
+        val entriesByList: Map<String, List<LibraryEntry>>,
+        val listUpdatedAt: Map<String, String>
     )
 
-    private suspend fun fetchPersonalLists(): PersonalListFetchResult {
+    private suspend fun fetchPersonalLists(previous: Snapshot?): PersonalListFetchResult {
         val response = traktAuthService.executeAuthorizedRequest { authHeader ->
             traktApi.getUserLists(
                 authorization = authHeader,
@@ -669,11 +746,16 @@ class TraktLibraryService @Inject constructor(
         val personal = response.body().orEmpty()
             .filter { it.type.equals("personal", ignoreCase = true) }
 
-        val tabs = personal.mapNotNull { mapListTab(it) }
+        val updatedAtByKey = mutableMapOf<String, String>()
+        val tabs = personal.mapNotNull { list ->
+            mapListTab(list)?.also { tab -> list.updatedAt?.let { updatedAtByKey[tab.key] = it } }
+        }
         val entriesByList = coroutineScope {
             val semaphore = Semaphore(listFetchConcurrency)
             tabs.map { tab ->
                 async {
+                    val unchanged = previous?.unchangedEntries(tab, updatedAtByKey[tab.key])
+                    if (unchanged != null) return@async tab.key to unchanged
                     semaphore.withPermit {
                         val listIdPath = tab.traktListId?.toString() ?: tab.slug
                         if (listIdPath.isNullOrBlank()) {
@@ -705,8 +787,16 @@ class TraktLibraryService @Inject constructor(
 
         return PersonalListFetchResult(
             tabs = tabs,
-            entriesByList = entriesByList
+            entriesByList = entriesByList,
+            listUpdatedAt = updatedAtByKey
         )
+    }
+
+    private fun Snapshot.unchangedEntries(tab: LibraryListTab, updatedAt: String?): List<LibraryEntry>? {
+        if (updatedAt == null || markers.listUpdatedAt[tab.key] != updatedAt) return null
+        val stored = listTabs.firstOrNull { it.key == tab.key } ?: return null
+        if (stored.sortBy != tab.sortBy || stored.sortHow != tab.sortHow) return null
+        return entriesByList[tab.key]
     }
 
     private suspend fun fetchPersonalListItems(

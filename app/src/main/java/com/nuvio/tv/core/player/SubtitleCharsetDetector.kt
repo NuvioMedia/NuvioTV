@@ -138,10 +138,16 @@ object SubtitleCharsetDetector {
             lang == "ara" || lang == "ar" || lang.startsWith("arabic") -> CHARSET_WIN1256
             lang == "ell" || lang == "el" || lang == "gre" || lang.startsWith("greek") -> CHARSET_WIN1253
             lang == "tur" || lang == "tr" || lang.startsWith("turkish") -> CHARSET_WIN1254
+            // Serbian subtitles come in both Cyrillic and Latin script. Latin ones are windows-1250.
+            lang == "srp" || lang == "sr" || lang.startsWith("serbian") -> when {
+                isMostlyAsciiLetters(bytes, offset, length) -> CHARSET_WIN1250
+                hasKoi8Vowels(bytes, offset, length) -> CHARSET_KOI8_R
+                else -> CHARSET_WIN1251
+            }
             lang == "rus" || lang == "ru" || lang == "ukr" || lang == "uk" || lang == "bel" || lang == "be" ||
-                lang == "bul" || lang == "bg" || lang == "mkd" || lang == "mk" || lang == "srp" || lang == "sr" ||
+                lang == "bul" || lang == "bg" || lang == "mkd" || lang == "mk" ||
                 lang.startsWith("russian") || lang.startsWith("ukrainian") || lang.startsWith("bulgarian") ||
-                lang.startsWith("serbian") || lang.startsWith("cyrillic") -> {
+                lang.startsWith("cyrillic") -> {
                 if (hasKoi8Vowels(bytes, offset, length)) CHARSET_KOI8_R else CHARSET_WIN1251
             }
             lang == "por" || lang == "pt" || lang.startsWith("portuguese") ||
@@ -191,6 +197,23 @@ object SubtitleCharsetDetector {
             if (b == 0xCF || b == 0xC1 || b == 0xC5 || b == 0xC9 || b == 0xD5 || b == 0xDF) koi8Vowels++
         }
         return koi8Vowels > russianVowels && koi8Vowels >= 3
+    }
+
+    // In single-byte Cyrillic almost every letter is above 0x7F. In Latin text with
+    // diacritics (š, č, ć, ž, đ) plain ASCII letters outnumber the high bytes by far.
+    private fun isMostlyAsciiLetters(bytes: ByteArray, offset: Int, length: Int): Boolean {
+        val end = offset + min(length, MAX_SAMPLE_BYTES)
+        var asciiLetters = 0
+        var highBytes = 0
+        for (i in offset until end) {
+            val b = bytes[i].toInt() and 0xFF
+            if ((b in 'a'.code..'z'.code) || (b in 'A'.code..'Z'.code)) {
+                asciiLetters++
+            } else if (b >= 0x80) {
+                highBytes++
+            }
+        }
+        return asciiLetters > highBytes * 3
     }
 
     internal fun isFastValidUtf8(bytes: ByteArray, offset: Int, length: Int): Boolean {

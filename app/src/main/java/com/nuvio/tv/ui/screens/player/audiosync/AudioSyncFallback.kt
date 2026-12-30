@@ -125,7 +125,10 @@ internal class AudioSyncFallback private constructor(
         if (isMpv) controller.spotOnlyAudioLanguage = mpvAudioLanguage()
         controller.enabled = AudioSyncSettings.fallbackEnabled.value
         controller.samplingMode = AudioSyncSettings.samplingMode.value
-        controller.onSourceChanged(sourceUrl)
+        controller.onSourceChanged(
+            newSourceKey = sourceUrl,
+            newPersistenceKey = stablePersistenceKey(runtime.currentVideoId, runtime.currentFilename, sourceUrl),
+        )
         controller.setSpotSource(
             forSourceKey = sourceUrl,
             url = sourceUrl,
@@ -532,7 +535,13 @@ internal class AudioSyncFallback private constructor(
         private const val TICK_MS = 250L
         private const val CUES_WAIT_MS = 5_000L
         private const val CUES_POLL_MS = 50L
-        private const val UNMATCHED_REPORT_MS = 5 * 60_000L
+        private const val UNMATCHED_REPORT_MS = 90_000L
+
+        internal fun stablePersistenceKey(videoId: String?, filename: String?, sourceUrl: String): String {
+            val video = videoId?.trim().orEmpty()
+            val file = filename?.trim().orEmpty()
+            return if (video.isNotEmpty() && file.isNotEmpty()) "$video|$file" else sourceUrl
+        }
         private val initialized = AtomicBoolean(false)
         private val fallbacks = WeakHashMap<PlayerRuntimeController, AudioSyncFallback>()
         private val allSubtitles = WeakHashMap<PlayerRuntimeController, Pair<String?, List<Subtitle>>>()

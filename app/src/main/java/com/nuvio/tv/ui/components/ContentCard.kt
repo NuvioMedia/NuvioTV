@@ -550,6 +550,7 @@ fun ContentCard(
                                 focused = isFocused,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }

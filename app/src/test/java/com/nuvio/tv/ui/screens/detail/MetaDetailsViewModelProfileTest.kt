@@ -24,20 +24,25 @@ import com.nuvio.tv.data.simkl.SimklSyncRepository
 import com.nuvio.tv.data.simkl.SimklSyncState
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MDBListSettings
+import com.nuvio.tv.domain.model.LibraryListTab
+import com.nuvio.tv.domain.model.ListMembershipSnapshot
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.MetaRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.profileManagerMock
 import com.nuvio.tv.testWatchProgress
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -231,7 +236,65 @@ class MetaDetailsViewModelProfileTest {
         ioOnTestDispatcher = false
     }
 
-    private fun viewModel(itemType: String, holder: WatchedSeriesStateHolder): MetaDetailsViewModel {
+    @Test
+    fun `list picker opens before the memberships are loaded`() = runTest(mainDispatcherRule.dispatcher) {
+        ready.value = true
+        val membership = CompletableDeferred<ListMembershipSnapshot>()
+        val library = pickerLibrary { membership.await() }
+        val viewModel = viewModel("movie", WatchedSeriesStateHolder(factory, profileManager, mainDispatcherRule.dispatcher), library)
+        advanceUntilIdle()
+
+        viewModel.onEvent(MetaDetailsEvent.OnLibraryLongPress)
+        runCurrent()
+        assertTrue(viewModel.state().showListPicker)
+        assertTrue(viewModel.state().pickerPending)
+        assertEquals(mapOf("watchlist" to false), viewModel.state().pickerMembership)
+
+        membership.complete(ListMembershipSnapshot(mapOf("watchlist" to true)))
+        runCurrent()
+        assertEquals(false, viewModel.state().pickerPending)
+        assertEquals(mapOf("watchlist" to true), viewModel.state().pickerMembership)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `list picker stays closed when dismissed while loading and closes when loading fails`() = runTest(mainDispatcherRule.dispatcher) {
+        ready.value = true
+        var membership = CompletableDeferred<ListMembershipSnapshot>()
+        val library = pickerLibrary { membership.await() }
+        val viewModel = viewModel("movie", WatchedSeriesStateHolder(factory, profileManager, mainDispatcherRule.dispatcher), library)
+        advanceUntilIdle()
+
+        viewModel.onEvent(MetaDetailsEvent.OnLibraryLongPress)
+        runCurrent()
+        viewModel.onEvent(MetaDetailsEvent.OnPickerDismiss)
+        membership.complete(ListMembershipSnapshot(mapOf("watchlist" to true)))
+        runCurrent()
+        assertEquals(false, viewModel.state().showListPicker)
+
+        membership = CompletableDeferred()
+        viewModel.onEvent(MetaDetailsEvent.OnLibraryLongPress)
+        runCurrent()
+        assertTrue(viewModel.state().showListPicker)
+        membership.completeExceptionally(IllegalStateException("offline"))
+        runCurrent()
+        assertEquals(false, viewModel.state().showListPicker)
+        assertEquals("offline", viewModel.state().userMessage)
+        viewModel.viewModelScope.cancel()
+    }
+
+    private fun pickerLibrary(membership: suspend () -> ListMembershipSnapshot) = mockk<LibraryRepository>(relaxed = true) {
+        every { membershipListTabs } returns flowOf(
+            listOf(LibraryListTab(key = "watchlist", title = "Watchlist", type = LibraryListTab.Type.WATCHLIST))
+        )
+        coEvery { getMembershipSnapshot(any()) } coAnswers { membership() }
+    }
+
+    private fun viewModel(
+        itemType: String,
+        holder: WatchedSeriesStateHolder,
+        libraryRepository: LibraryRepository = mockk(relaxed = true)
+    ): MetaDetailsViewModel {
         val series = itemType == "series"
         val episode = Video(
             "$contentId:1:1", "Episode 1", "2020-01-01T00:00:00.000Z", null,
@@ -250,7 +313,7 @@ class MetaDetailsViewModelProfileTest {
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             mockk<MDBListRepository>(relaxed = true) { every { isAvailable(any()) } returns false; every { cachedRatingsForMeta(any(), any(), any(), any()) } returns null },
             mockk<MDBListSettingsDataStore>(relaxed = true) { every { settings } returns flowOf(MDBListSettings()) },
-            mockk(relaxed = true), watchProgressRepository, watchedItemsPreferences, mockk(relaxed = true), mockk(relaxed = true),
+            libraryRepository, watchProgressRepository, watchedItemsPreferences, mockk(relaxed = true), mockk(relaxed = true),
             mockk<TrailerPlayerPool>(relaxed = true) { every { peekHandoff(any()) } returns null },
             mockk<BackgroundTrailerController>(relaxed = true) { every { pendingTransfer(any()) } returns null },
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),

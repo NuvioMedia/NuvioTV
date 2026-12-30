@@ -54,8 +54,9 @@ class UsenetSidecar private constructor(private val context: Context) {
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS).callTimeout(150, TimeUnit.SECONDS).build()
     private val liveStatsHttp = http.newBuilder().callTimeout(800, TimeUnit.MILLISECONDS).build()
-    private var process: Process? = null
-    private var processProfile: String? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var processProfile: String? = null
+    @Volatile private var enginePid = -1
     private var endpoint: String? = null
     @Volatile private var token: String? = null
     private var sessionId: String? = null
@@ -472,7 +473,7 @@ class UsenetSidecar private constructor(private val context: Context) {
         }
         trace?.mark("sidecar_starting")
         stopLocked()
-        val binary = File(context.applicationInfo.nativeLibraryDir, "libnuvio_usenet.so")
+        val binary = File(context.applicationInfo.nativeLibraryDir, ENGINE_BINARY)
         if (!binary.canExecute()) throw UsenetPreparationException(context.getString(R.string.usenet_engine_missing), UsenetPreparationException.Scope.ENGINE)
         val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
             .joinToString("") { "%02x".format(it) }
@@ -489,7 +490,7 @@ class UsenetSidecar private constructor(private val context: Context) {
         val bootstrap = JSONObject().apply {
             put("token", secret)
             put("nzbCacheDir", File(context.cacheDir, "usenet-nzb").absolutePath)
-            put("memoryMiB", when (cfg.profile) { "low-memory" -> 96; "throughput" -> 224; else -> 144 })
+            put("memoryMiB", memoryTargetMiB(cfg.profile))
             // Go cannot consistently locate Android's APEX trust store across
             // OS versions. Export the system trust manager's public CA certs.
             val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
@@ -576,7 +577,34 @@ class UsenetSidecar private constructor(private val context: Context) {
         }
     }
 
+    internal fun engineMemory(): UsenetEngineMemory? {
+        val profile = processProfile ?: return null
+        if (process?.let(::isRunning) != true) return null
+        val pid = enginePid.takeIf { it > 0 && isEngine(it) } ?: findEnginePid()?.also { enginePid = it } ?: return null
+        val rssKb = runCatching { parseVmRssKb(File("/proc/$pid/status").readText()) }.getOrNull() ?: return null
+        return UsenetEngineMemory(rssMiB = rssKb / 1024, targetMiB = memoryTargetMiB(profile), profile = profile)
+    }
+
     companion object {
+        private const val ENGINE_BINARY = "libnuvio_usenet.so"
+
+        internal fun memoryTargetMiB(profile: String): Int = when (profile) {
+            "low-memory" -> 96
+            "throughput" -> 224
+            else -> 144
+        }
+
+        internal fun parseVmRssKb(status: String): Long? = status.lineSequence()
+            .firstOrNull { it.startsWith("VmRSS:") }
+            ?.removePrefix("VmRSS:")?.trim()?.removeSuffix("kB")?.trim()?.toLongOrNull()
+
+        private fun isEngine(pid: Int): Boolean =
+            runCatching { File("/proc/$pid/cmdline").readText().contains(ENGINE_BINARY) }.getOrDefault(false)
+
+        private fun findEnginePid(): Int? = File("/proc").list()?.asSequence()
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.firstOrNull(::isEngine)
+
         private fun isRunning(child: Process): Boolean = try { child.exitValue(); false } catch (_: IllegalThreadStateException) { true }
         @Volatile private var instance: UsenetSidecar? = null
         @Volatile private var appForeground = true
@@ -602,3 +630,5 @@ class UsenetSidecar private constructor(private val context: Context) {
         }
     }
 }
+
+internal data class UsenetEngineMemory(val rssMiB: Long, val targetMiB: Int, val profile: String)

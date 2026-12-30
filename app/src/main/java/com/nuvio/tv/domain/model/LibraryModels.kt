@@ -1,6 +1,7 @@
 package com.nuvio.tv.domain.model
 
 import androidx.compose.runtime.Immutable
+import com.nuvio.tv.core.tracking.TrackingListStatus
 
 @Immutable
 data class LibraryEntry(
@@ -91,7 +92,8 @@ data class LibraryListTab(
     val trackingProviderId: String? = null,
     val selectionGroup: String? = null,
     val supportedContentTypes: Set<String>? = null,
-    val isMembershipDestination: Boolean = true
+    val isMembershipDestination: Boolean = true,
+    val status: TrackingListStatus? = null
 ) {
     enum class Type {
         WATCHLIST,

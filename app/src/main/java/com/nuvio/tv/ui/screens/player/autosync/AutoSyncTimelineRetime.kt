@@ -686,21 +686,25 @@ internal object AutoSyncTimelineRetimer {
         }
         validationMs += elapsedMs(validationMark)
         reportTimings(if (delayOnly != null) "delay-only" else "activity")
-        return if (finalized.confident && delayOnly != null) {
-            val refinedOffsetMs = refineValidatedDelayOffset(
-                reference = reference,
-                target = target,
-                groups = finalized.groups,
-                currentOffsetMs = delayOnly.offsetMs,
+        if (!finalized.confident) return finalized
+        val sparseAtUnitScale = finalized.alignmentScale == 1.0 && canTrySparseTarget(reference, target)
+        if (delayOnly == null && !sparseAtUnitScale) return finalized
+        val refinedOffsetMs = refineValidatedDelayOffset(
+            reference = reference,
+            target = target,
+            groups = finalized.groups,
+            currentOffsetMs = delayOnly?.offsetMs ?: finalized.alignmentInterceptMs,
+        )
+        if (delayOnly == null) {
+            val agreement = startAgreement(
+                referenceActivity.starts,
+                targetActivity.starts,
+                1.0,
+                refinedOffsetMs.roundToLong(),
             )
-            finalized.withValidatedDelayOnlyCues(
-                reference = reference,
-                target = target,
-                offsetMs = refinedOffsetMs,
-            )
-        } else {
-            finalized
+            if (agreement != 1.0) return finalized
         }
+        return finalized.withValidatedDelayOnlyCues(reference, target, refinedOffsetMs)
     }
 
     private fun finalizeDiscoveredResult(

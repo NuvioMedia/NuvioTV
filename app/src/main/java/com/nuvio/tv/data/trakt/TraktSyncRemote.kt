@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.trakt
 
+import com.nuvio.tv.core.network.retryAfterDelayMillis
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktEpisodeDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktIdsDto
@@ -28,15 +29,31 @@ interface TraktSyncRemote {
     suspend fun fetchRatings(): List<TraktSyncRating>
 }
 
+internal class TraktActivityRateLimit(code: Int, val retryAfterMs: Long) :
+    IOException("Trakt request failed with $code")
+
 class TraktApiSyncRemote @Inject constructor(
     private val api: TraktApi,
     private val authService: TraktAuthService
 ) : TraktSyncRemote {
     private val requestPermits = Semaphore(MAX_CONCURRENT_REQUESTS)
 
-    override suspend fun fetchActivities(): TraktSyncActivities =
-        request { auth -> api.getLastActivities(auth) }?.toSyncActivities()
-            ?: throw IOException("Trakt returned no activities")
+    override suspend fun fetchActivities(): TraktSyncActivities {
+        // Let the refresh gate honor the full Retry-After instead of retrying inside the sync.
+        val response = requestPermits.withPermit {
+            authService.executeAuthorizedRequest(retryRateLimit = false) { auth -> api.getLastActivities(auth) }
+        } ?: throw IOException("Trakt request was not sent")
+        if (response.code() == 420 || response.code() == 429) {
+            val delayMs = retryAfterDelayMillis(
+                retryAfterHeader = response.headers()["Retry-After"],
+                nowEpochMs = System.currentTimeMillis(),
+                fallbackDelayMs = TRAKT_AUTOMATIC_REFRESH_INTERVAL_MS
+            )
+            throw TraktActivityRateLimit(response.code(), delayMs.coerceAtLeast(TRAKT_ERROR_RETRY_INTERVAL_MS))
+        }
+        if (!response.isSuccessful) throw IOException("Trakt request failed with ${response.code()}")
+        return response.body()?.toSyncActivities() ?: throw IOException("Trakt returned no activities")
+    }
 
     override suspend fun fetchWatchedMovies(): List<TraktSyncMovie> =
         paged(WATCHED_PAGE_LIMIT) { auth, page ->
@@ -63,13 +80,6 @@ class TraktApiSyncRemote @Inject constructor(
             val ids = show.ids?.toSyncIds() ?: return@mapNotNull null
             TraktSyncMedia(ids, show.title, show.year)
         }
-
-    private suspend fun <T> request(call: suspend (String) -> Response<T>): T? {
-        val response = requestPermits.withPermit { authService.executeAuthorizedRequest(call) }
-            ?: throw IOException("Trakt request was not sent")
-        if (!response.isSuccessful) throw IOException("Trakt request failed with ${response.code()}")
-        return response.body()
-    }
 
     override suspend fun fetchRatings(): List<TraktSyncRating> =
         RATING_TYPES.inParallel { type ->

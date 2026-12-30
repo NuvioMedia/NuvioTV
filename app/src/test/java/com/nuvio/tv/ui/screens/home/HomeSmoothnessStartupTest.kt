@@ -12,6 +12,7 @@ import com.nuvio.tv.data.local.EpisodeShuffleProfile
 import com.nuvio.tv.data.local.EpisodeShuffleStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.TraktSettingsDataStore
+import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
@@ -383,6 +384,7 @@ class HomeSmoothnessStartupTest {
             every { posterCardCornerRadiusDp } returns MutableStateFlow(12)
             every { modernLandscapePostersEnabled } returns MutableStateFlow(false)
             every { modernHeroFullScreenBackdropEnabled } returns MutableStateFlow(false)
+            every { homeBackgroundMode } returns MutableStateFlow(BackgroundMode.NORMAL)
             every { homeImdbRatingsVisibility } returns MutableStateFlow(HomeImdbRatingsVisibility.SHOW_ALL)
             every { alwaysShowLandscapeClearlogo } returns MutableStateFlow(false)
             every { detailImdbRatingsVisibility } returns MutableStateFlow(DetailImdbRatingsVisibility.SHOW_ALL)

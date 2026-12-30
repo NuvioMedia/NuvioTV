@@ -1,5 +1,7 @@
 package com.nuvio.tv.data.trakt
 
+import com.nuvio.tv.data.local.TraktAuthDataStore
+import com.nuvio.tv.data.local.TraktAuthState
 import com.nuvio.tv.data.remote.api.TraktApi
 import com.nuvio.tv.data.remote.dto.trakt.TraktLastActivitiesResponseDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktPlaybackItemDto
@@ -9,19 +11,25 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
 
 class TraktApiSyncRemoteTest {
 
@@ -73,6 +81,9 @@ class TraktApiSyncRemoteTest {
     """.trimIndent()
 
     private val authService = mockk<TraktAuthService> {
+        coEvery { executeAuthorizedRequest<Any>(false, any()) } coAnswers {
+            secondArg<suspend (String) -> Response<Any>>().invoke("Bearer token")
+        }
         coEvery { executeAuthorizedRequest<Any>(any()) } coAnswers {
             firstArg<suspend (String) -> Response<Any>>().invoke("Bearer token")
         }
@@ -100,6 +111,34 @@ class TraktApiSyncRemoteTest {
         assertEquals("2026-05-28T21:42:11.000Z", activities.showsDroppedAt)
         assertEquals("2026-04-03T20:56:58.000Z", activities.showsHiddenAt)
         assertEquals("2026-12-09T09:10:19.000Z", activities.episodesPausedAt)
+    }
+
+    @Test
+    fun `activity limits reach the sync caller without an internal retry`() = runTest {
+        val store = mockk<TraktAuthDataStore> {
+            coEvery { getCurrentState() } returns TraktAuthState(
+                accessToken = "token", refreshToken = "refresh",
+                createdAt = System.currentTimeMillis() / 1000, expiresIn = 3600
+            )
+        }
+        MockWebServer().use { server ->
+            val api = Retrofit.Builder().baseUrl(server.url("/"))
+                .addConverterFactory(MoshiConverterFactory.create(moshi))
+                .build().create(TraktApi::class.java)
+            val auth = spyk(TraktAuthService(mockk(), api, store, mockk())) {
+                every { hasRequiredCredentials() } returns true
+            }
+            val remote = TraktApiSyncRemote(api, auth)
+            server.enqueue(MockResponse().setResponseCode(420).setHeader("Retry-After", "900"))
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120"))
+            server.enqueue(MockResponse().setResponseCode(420))
+
+            for (expectedMs in listOf(900_000L, 120_000L, TRAKT_AUTOMATIC_REFRESH_INTERVAL_MS)) {
+                val error = runCatching { remote.fetchActivities() }.exceptionOrNull()
+                assertEquals(expectedMs, (error as TraktActivityRateLimit).retryAfterMs)
+            }
+            assertEquals(3, server.requestCount)
+        }
     }
 
     @Test

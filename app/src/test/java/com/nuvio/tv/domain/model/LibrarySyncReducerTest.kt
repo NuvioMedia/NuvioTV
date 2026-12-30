@@ -1,5 +1,6 @@
 package com.nuvio.tv.domain.model
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,10 +194,174 @@ class LibrarySyncReducerTest {
         assertFalse(result.preservedLocalItems)
     }
 
+    @Test
+    fun addingAnItemStartsAsPlanToWatchStampedNow() {
+        val result = LibrarySyncReducer.upsertLocal(LibrarySyncState(), libraryItem("new"), nowEpochMs = 50L)
+
+        val stored = result.items.single()
+        assertEquals(TrackingListStatus.PLAN_TO_WATCH, stored.status)
+        assertEquals(50L, stored.statusUpdatedAt)
+        assertEquals(listOf("new"), result.pendingUpsertKeys.map { it.contentId })
+    }
+
+    @Test
+    fun addingWithAChosenStatusKeepsIt() {
+        val result = LibrarySyncReducer.upsertLocal(
+            LibrarySyncState(),
+            libraryItem("new", status = TrackingListStatus.COMPLETED),
+            nowEpochMs = 50L
+        )
+
+        assertEquals(TrackingListStatus.COMPLETED, result.items.single().status)
+        assertEquals(50L, result.items.single().statusUpdatedAt)
+    }
+
+    @Test
+    fun updatingAnItemWithoutAStatusKeepsTheSavedOne() {
+        val state = LibrarySyncState(
+            items = listOf(libraryItem("show", status = TrackingListStatus.COMPLETED, statusUpdatedAt = 10L)),
+            deltaInitialized = true
+        )
+
+        val result = LibrarySyncReducer.upsertLocal(state, libraryItem("show", logo = "logo"), nowEpochMs = 50L)
+
+        val stored = result.items.single()
+        assertEquals("logo", stored.logo)
+        assertEquals(TrackingListStatus.COMPLETED, stored.status)
+        assertEquals(10L, stored.statusUpdatedAt)
+    }
+
+    @Test
+    fun newerStatusChangeIsStoredAndQueued() {
+        val state = LibrarySyncState(
+            items = listOf(libraryItem("show", status = TrackingListStatus.WATCHING, statusUpdatedAt = 10L)),
+            deltaInitialized = true,
+            mutationRevision = 4L
+        )
+
+        val result = LibrarySyncReducer.setStatusLocal(state, "show", "movie", TrackingListStatus.DROPPED, 20L)
+
+        assertEquals(TrackingListStatus.DROPPED, result.items.single().status)
+        assertEquals(20L, result.items.single().statusUpdatedAt)
+        assertEquals(listOf("show"), result.pendingUpsertKeys.map { it.contentId })
+        assertEquals(5L, result.mutationRevision)
+    }
+
+    @Test
+    fun olderSameOrMissingStatusChangesAreIgnored() {
+        val state = LibrarySyncReducer.sanitize(
+            LibrarySyncState(
+                items = listOf(libraryItem("show", status = TrackingListStatus.WATCHING, statusUpdatedAt = 10L)),
+                deltaInitialized = true
+            )
+        )
+
+        assertEquals(state, LibrarySyncReducer.setStatusLocal(state, "show", "movie", TrackingListStatus.DROPPED, 10L))
+        assertEquals(state, LibrarySyncReducer.setStatusLocal(state, "show", "movie", TrackingListStatus.WATCHING, 30L))
+        assertEquals(state, LibrarySyncReducer.setStatusLocal(state, "missing", "movie", TrackingListStatus.DROPPED, 30L))
+    }
+
+    @Test
+    fun remoteEventWithoutStatusKeepsLocalStatus() {
+        val state = LibrarySyncState(
+            items = listOf(libraryItem("show", status = TrackingListStatus.ON_HOLD, statusUpdatedAt = 5L)),
+            deltaInitialized = true
+        )
+
+        val result = LibrarySyncReducer.applyDelta(state, listOf(LibraryDeltaEvent(1L, "upsert", libraryItem("show"))))
+
+        assertEquals(TrackingListStatus.ON_HOLD, result.state.items.single().status)
+        assertEquals(5L, result.state.items.single().statusUpdatedAt)
+    }
+
+    @Test
+    fun remoteStatusIsTakenWhenNothingIsPending() {
+        val state = LibrarySyncState(
+            items = listOf(libraryItem("show", status = TrackingListStatus.ON_HOLD, statusUpdatedAt = 5L)),
+            deltaInitialized = true
+        )
+
+        val result = LibrarySyncReducer.applyDelta(
+            state,
+            listOf(LibraryDeltaEvent(1L, "upsert", libraryItem("show", status = TrackingListStatus.COMPLETED, statusUpdatedAt = 3L)))
+        )
+
+        assertEquals(TrackingListStatus.COMPLETED, result.state.items.single().status)
+        assertEquals(3L, result.state.items.single().statusUpdatedAt)
+    }
+
+    @Test
+    fun pendingLocalItemTakesOnlyANewerRemoteStatus() {
+        val pending = LibrarySyncReducer.setStatusLocal(
+            LibrarySyncState(
+                items = listOf(libraryItem("a", status = TrackingListStatus.WATCHING, statusUpdatedAt = 1L), libraryItem("b", status = TrackingListStatus.WATCHING, statusUpdatedAt = 1L)),
+                deltaInitialized = true
+            ).let { LibrarySyncReducer.setStatusLocal(it, "a", "movie", TrackingListStatus.DROPPED, 100L) },
+            "b",
+            "movie",
+            TrackingListStatus.DROPPED,
+            300L
+        )
+
+        val result = LibrarySyncReducer.applyDelta(
+            pending,
+            listOf(
+                LibraryDeltaEvent(1L, "upsert", libraryItem("a", addedAt = 9L, status = TrackingListStatus.COMPLETED, statusUpdatedAt = 200L)),
+                LibraryDeltaEvent(2L, "upsert", libraryItem("b", addedAt = 9L, status = TrackingListStatus.COMPLETED, statusUpdatedAt = 200L))
+            )
+        ).state
+
+        val a = result.items.first { it.id == "a" }
+        val b = result.items.first { it.id == "b" }
+        assertEquals(TrackingListStatus.COMPLETED to 200L, a.status to a.statusUpdatedAt)
+        assertEquals(1L, a.addedAt)
+        assertEquals(TrackingListStatus.DROPPED to 300L, b.status to b.statusUpdatedAt)
+        assertEquals(setOf("a", "b"), result.pendingUpsertKeys.mapTo(mutableSetOf()) { it.contentId })
+    }
+
+    @Test
+    fun snapshotTakesNewerRemoteStatusForPendingItemAndMarksVersion() {
+        val pending = LibrarySyncReducer.setStatusLocal(
+            LibrarySyncState(
+                items = listOf(libraryItem("a", status = TrackingListStatus.WATCHING, statusUpdatedAt = 1L)),
+                deltaInitialized = true,
+                snapshotVersion = 0
+            ),
+            "a",
+            "movie",
+            TrackingListStatus.DROPPED,
+            100L
+        )
+        assertTrue(pending.needsSnapshot)
+
+        val result = LibrarySyncReducer.applySnapshot(
+            pending,
+            listOf(libraryItem("a", status = TrackingListStatus.COMPLETED, statusUpdatedAt = 200L)),
+            cursorEventId = 4L
+        ).state
+
+        assertEquals(TrackingListStatus.COMPLETED to 200L, result.items.single().let { it.status to it.statusUpdatedAt })
+        assertEquals(LIBRARY_SNAPSHOT_VERSION, result.snapshotVersion)
+        assertFalse(result.needsSnapshot)
+    }
+
+    @Test
+    fun snapshotFromAServerWithoutStatusesIsRetriedLater() {
+        val state = LibrarySyncState(deltaInitialized = true, snapshotVersion = 0)
+
+        val result = LibrarySyncReducer.applySnapshot(state, listOf(libraryItem("old-server")), cursorEventId = 2L).state
+
+        assertEquals(0, result.snapshotVersion)
+        assertTrue(result.needsSnapshot)
+        assertEquals(listOf("old-server"), result.items.map { it.id })
+    }
+
     private fun libraryItem(
         id: String,
         addedAt: Long = 1L,
-        logo: String? = null
+        logo: String? = null,
+        status: TrackingListStatus? = null,
+        statusUpdatedAt: Long = 0L
     ): SavedLibraryItem {
         return SavedLibraryItem(
             id = id,
@@ -211,7 +376,9 @@ class LibrarySyncReducerTest {
             genres = emptyList(),
             addonBaseUrl = null,
             logo = logo,
-            addedAt = addedAt
+            addedAt = addedAt,
+            status = status,
+            statusUpdatedAt = statusUpdatedAt
         )
     }
 }

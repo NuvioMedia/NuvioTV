@@ -66,7 +66,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -941,11 +940,10 @@ internal fun ModernRowSection(
                 modifier = Modifier
                     .recompositionHighlighter()
                     .focusRequester(rowFocusRequester)
-                    .focusRestorer {
-                        val savedIdx = focusedItemByRow[rowKey] ?: 0
-                        itemFocusRequesters[savedIdx]
-                            ?: itemFocusRequesters[0]
-                            ?: FocusRequester.Default
+                    .focusProperties {
+                        onEnter = {
+                            itemFocusRequesters[focusedItemByRow[rowKey] ?: 0]?.requestFocus()
+                        }
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(horizontal = rowStartPadding),
@@ -1571,7 +1569,8 @@ private fun ModernCarouselCard(
                 .recompositionHighlighter()
         ) {
             renderCard()
-            if (item.title.isNotBlank()) {
+            val reservesLabelSpace = item.imageUrl.isPlaceholder()
+            if (item.title.isNotBlank() || reservesLabelSpace) {
                 val resolvedLabelTitleStyle = remember(item.title, labelTitleStyle) {
                     labelTitleStyle.copy(textDirection = item.title.contentTextDirection())
                 }
@@ -1589,7 +1588,7 @@ private fun ModernCarouselCard(
                         end = labelHorizontalPadding
                     )
                 )
-                item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                (item.subtitle?.takeIf { it.isNotBlank() } ?: "".takeIf { reservesLabelSpace })?.let { subtitle ->
                     val resolvedSubtitleStyle = remember(subtitle, labelSmallStyle) {
                         labelSmallStyle.copy(textDirection = subtitle.contentTextDirection())
                     }

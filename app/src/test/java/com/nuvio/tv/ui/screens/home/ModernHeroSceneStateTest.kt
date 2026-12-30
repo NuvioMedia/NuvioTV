@@ -141,6 +141,59 @@ class ModernHeroSceneStateTest {
         )
     }
 
+    @Test
+    fun `final collection preview with hidden title becomes stable before scrolling`() {
+        val stable = scene(backdrop = "https://img/movie.jpg", title = "Movie")
+        val collection = scene(backdrop = "https://img/collection.png", title = "", previewFinal = true)
+
+        val nextStable = nextStableHeroSceneState(
+            currentLive = collection,
+            stable = stable,
+            isScrolling = false,
+            isRapidNav = false
+        )
+
+        assertEquals(collection, nextStable)
+        assertEquals(
+            "https://img/collection.png",
+            resolveHeroSceneState(
+                currentLive = collection,
+                stable = nextStable,
+                isScrolling = true,
+                isRapidNav = false
+            ).heroBackdrop
+        )
+    }
+
+    @Test
+    fun `blank catalog preview does not replace stable scene`() {
+        val stable = scene(backdrop = "https://img/movie.jpg", title = "Movie")
+        val live = scene(backdrop = "https://img/next.jpg", title = "")
+
+        assertEquals(
+            stable,
+            nextStableHeroSceneState(
+                currentLive = live,
+                stable = stable,
+                isScrolling = false,
+                isRapidNav = false
+            )
+        )
+    }
+
+    @Test
+    fun `stable scene stays during scroll and enrichment`() {
+        val stable = scene(backdrop = "https://img/movie.jpg", title = "Movie")
+        val live = scene(backdrop = "https://img/next.jpg", title = "Next")
+
+        assertEquals(stable, nextStableHeroSceneState(live, stable, isScrolling = true, isRapidNav = false))
+        assertEquals(
+            stable,
+            nextStableHeroSceneState(live.copy(enrichmentActive = true), stable, isScrolling = false, isRapidNav = false)
+        )
+        assertEquals(live, nextStableHeroSceneState(live, stable, isScrolling = false, isRapidNav = false))
+    }
+
     private fun scene(
         backdrop: String? = null,
         title: String? = "Title",
@@ -151,7 +204,8 @@ class ModernHeroSceneStateTest {
         trailerAudioUrl: String? = null,
         trailerPlaybackKey: String? = null,
         trailerMuted: Boolean = false,
-        fullScreenBackdrop: Boolean = false
+        fullScreenBackdrop: Boolean = false,
+        previewFinal: Boolean = false
     ) = ModernHeroSceneState(
         heroBackdrop = backdrop,
         preview = title?.let {
@@ -175,6 +229,7 @@ class ModernHeroSceneStateTest {
         trailerAudioUrl = trailerAudioUrl,
         trailerPlaybackKey = trailerPlaybackKey,
         trailerMuted = trailerMuted,
-        fullScreenBackdrop = fullScreenBackdrop
+        fullScreenBackdrop = fullScreenBackdrop,
+        previewFinal = previewFinal
     )
 }

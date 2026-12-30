@@ -3041,7 +3041,6 @@
     <string name="supporters_error_api_http">Aukų API klaida: %1$d</string>
     <string name="sponsors_error_api_http">Paramos teikėjų API klaida: %1$d</string>
     <string name="contributor_role_translator">Vertėjas</string>
-    <string name="contributor_role_maintainer">Prižiūrėtojas</string>
     <string name="network_error_empty_response_body">Tuščias atsakymo turinys</string>
     <string name="network_error_unknown">Įvyko nežinoma klaida</string>
     <string name="network_fast_error_script_path_missing">fast.com: scenarijaus kelias nerastas</string>

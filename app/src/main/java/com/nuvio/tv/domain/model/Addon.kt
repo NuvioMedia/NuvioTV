@@ -1,6 +1,7 @@
 package com.nuvio.tv.domain.model
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
 
 @Immutable
 data class Addon(
@@ -49,7 +50,26 @@ data class CatalogDescriptor(
 
     /** True when the catalog is only usable through search (it has a required "search" extra). */
     fun isSearchOnlyCatalog(): Boolean =
-        extra.any { it.name.equals("search", ignoreCase = true) && it.isRequired }
+        extra.any { it.name.trim().equals("search", ignoreCase = true) && it.isRequired } ||
+            extraRequired.any { it.trim().equals("search", ignoreCase = true) }
+
+    /**
+     * True when a required extra has no value Home can send on an unconfigured request.
+     * Only defaults that [requiredExtraDefaults] sends count, so a required `search` or `skip`
+     * is never treated as satisfied by a manifest default.
+     */
+    fun hasRequiredExtraWithoutDefault(): Boolean {
+        val defaultedExtraNames = requiredExtraDefaults().keys
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+        val requiredExtraNames = extra
+            .filter { it.isRequired }
+            .map { it.name } + extraRequired
+        return requiredExtraNames.any { name ->
+            val normalizedName = name.trim().lowercase(Locale.ROOT)
+            normalizedName.isNotBlank() && normalizedName !in defaultedExtraNames
+        }
+    }
 }
 
 @Immutable

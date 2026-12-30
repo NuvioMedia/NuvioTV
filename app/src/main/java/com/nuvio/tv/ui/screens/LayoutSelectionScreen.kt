@@ -2,21 +2,21 @@
 
 package com.nuvio.tv.ui.screens
 
-import com.nuvio.tv.ui.theme.NuvioTheme
-
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -33,6 +33,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Border
@@ -44,14 +50,14 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.ui.components.ClassicLayoutPreview
 import com.nuvio.tv.ui.components.GridLayoutPreview
 import com.nuvio.tv.ui.components.ModernLayoutPreview
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsEvent
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsViewModel
-import androidx.compose.ui.res.stringResource
-import com.nuvio.tv.R
+import com.nuvio.tv.ui.theme.NuvioTheme
 
 @Composable
 fun LayoutSelectionScreen(
@@ -59,12 +65,19 @@ fun LayoutSelectionScreen(
     onContinue: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var selectedLayout by remember { mutableStateOf(HomeLayout.MODERN) }
-    val continueFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(uiState.selectedLayout) {
-        selectedLayout = uiState.selectedLayout
+    LayoutSelectionContent(initialLayout = uiState.selectedLayout) { layout ->
+        viewModel.onEvent(LayoutSettingsEvent.SelectLayout(layout))
+        onContinue()
     }
+}
+
+@Composable
+internal fun LayoutSelectionContent(
+    initialLayout: HomeLayout,
+    onContinue: (HomeLayout) -> Unit
+) {
+    var selectedLayout by remember(initialLayout) { mutableStateOf(initialLayout) }
+    val continueFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         continueFocusRequester.requestFocus()
@@ -77,7 +90,7 @@ fun LayoutSelectionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 80.dp, vertical = NuvioTheme.spacing.xxxl),
+                .padding(horizontal = 80.dp, vertical = NuvioTheme.spacing.screen.overscanVertical),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Header
@@ -95,49 +108,24 @@ fun LayoutSelectionScreen(
                 color = NuvioTheme.colors.TextSecondary
             )
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
 
-            // Layout cards
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl, Alignment.CenterHorizontally)
-            ) {
-                LayoutOptionCard(
-                    layout = HomeLayout.MODERN,
-                    isSelected = selectedLayout == HomeLayout.MODERN,
-                    onSelect = { selectedLayout = HomeLayout.MODERN },
-                    modifier = Modifier.weight(1f)
-                )
-
-                LayoutOptionCard(
-                    layout = HomeLayout.GRID,
-                    isSelected = selectedLayout == HomeLayout.GRID,
-                    onSelect = { selectedLayout = HomeLayout.GRID },
-                    modifier = Modifier.weight(1f)
-                )
-
-                LayoutOptionCard(
-                    layout = HomeLayout.CLASSIC,
-                    isSelected = selectedLayout == HomeLayout.CLASSIC,
-                    onSelect = { selectedLayout = HomeLayout.CLASSIC },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            LayoutOptions(
+                selectedLayout = selectedLayout,
+                onSelect = { selectedLayout = it },
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            )
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
 
             // Continue button
             Button(
-                onClick = {
-                    viewModel.onEvent(LayoutSettingsEvent.SelectLayout(selectedLayout))
-                    onContinue()
-                },
+                onClick = { onContinue(selectedLayout) },
                 modifier = Modifier
                     .width(200.dp)
                     .height(NuvioTheme.spacing.xxxl)
                     .focusRequester(continueFocusRequester),
+                contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.sm),
                 shape = ButtonDefaults.shape(
                     shape = RoundedCornerShape(NuvioTheme.spacing.xl)
                 ),
@@ -168,8 +156,49 @@ fun LayoutSelectionScreen(
 }
 
 @Composable
+private fun LayoutOptions(
+    selectedLayout: HomeLayout,
+    onSelect: (HomeLayout) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = listOf(
+        HomeLayout.MODERN to stringResource(R.string.layout_modern_desc),
+        HomeLayout.GRID to stringResource(R.string.layout_grid_desc),
+        HomeLayout.CLASSIC to stringResource(R.string.layout_classic_desc)
+    )
+    val gap = NuvioTheme.spacing.xxl
+    val padding = NuvioTheme.spacing.lg
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodySmall
+    BoxWithConstraints(modifier) {
+        // Align the titles without reserving unused lines in shorter translations.
+        val descriptionHeight = with(LocalDensity.current) {
+            val cardWidth = (constraints.maxWidth - gap.roundToPx() * (options.size - 1)) / options.size
+            val textWidth = (cardWidth - padding.roundToPx() * 2).coerceAtLeast(0)
+            options.maxOf { (_, text) ->
+                measurer.measure(text, style, constraints = Constraints(maxWidth = textWidth)).size.height
+            }.toDp()
+        }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            options.forEach { (layout, description) ->
+                LayoutOptionCard(
+                    layout = layout,
+                    description = description,
+                    descriptionHeight = descriptionHeight,
+                    isSelected = selectedLayout == layout,
+                    onSelect = { onSelect(layout) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LayoutOptionCard(
     layout: HomeLayout,
+    description: String,
+    descriptionHeight: Dp,
     isSelected: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier
@@ -201,11 +230,11 @@ private fun LayoutOptionCard(
                     .padding(NuvioTheme.spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Animated preview
+                // Measure the localized labels first and give the preview the remaining height.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .weight(1f)
                 ) {
                     when (layout) {
                         HomeLayout.CLASSIC -> ClassicLayoutPreview(
@@ -229,20 +258,19 @@ private fun LayoutOptionCard(
                         HomeLayout.MODERN -> stringResource(R.string.layout_modern)
                     },
                     style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
                     color = if (isSelected || isFocused) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary
                 )
 
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
+                Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
 
-            Text(
-                text = when (layout) {
-                    HomeLayout.CLASSIC -> stringResource(R.string.layout_classic_desc)
-                    HomeLayout.GRID -> stringResource(R.string.layout_grid_desc)
-                    HomeLayout.MODERN -> stringResource(R.string.layout_modern_desc)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = NuvioTheme.colors.TextTertiary
-            )
+                Text(
+                    text = description,
+                    modifier = Modifier.heightIn(min = descriptionHeight).wrapContentHeight(),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    color = NuvioTheme.colors.TextTertiary
+                )
             }
 
             if (isSelected) {

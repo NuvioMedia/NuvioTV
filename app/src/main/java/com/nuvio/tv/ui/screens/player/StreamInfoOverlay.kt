@@ -123,11 +123,15 @@ private fun StreamInfoContent(data: StreamInfoData) {
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!data.addonLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val addonLogoRequest = remember(context, data.addonLogo) {
+                    ImageRequest.Builder(context)
                         .data(data.addonLogo)
                         .crossfade(true)
-                        .build(),
+                        .build()
+                }
+                AsyncImage(
+                    model = addonLogoRequest,
                     contentDescription = data.addonName,
                     modifier = Modifier
                         .size(36.dp)

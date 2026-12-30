@@ -2,6 +2,7 @@ package com.nuvio.tv.core.sync
 
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.AddonResource
+import com.nuvio.tv.domain.model.CatalogExtra
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.ContentType
@@ -11,6 +12,69 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeCatalogSyncSupportTest {
+
+    @Test
+    fun `build payload uses explicit showInHome value for required non-search extras`() {
+        val addon = testAddon(
+            id = "com.test.catalog-extras",
+            baseUrl = "https://extras.example/manifest.json",
+            catalogs = listOf(
+                CatalogDescriptor(
+                    type = ContentType.MOVIE,
+                    id = "required-no-default",
+                    name = "Required without default",
+                    extra = listOf(CatalogExtra(name = "genre", isRequired = true))
+                ),
+                CatalogDescriptor(
+                    type = ContentType.MOVIE,
+                    id = "explicit-home",
+                    name = "Explicitly shown",
+                    extra = listOf(CatalogExtra(name = "genre", isRequired = true)),
+                    showInHome = true,
+                    hasExplicitShowInHome = true
+                ),
+                CatalogDescriptor(
+                    type = ContentType.MOVIE,
+                    id = "explicit-hidden",
+                    name = "Explicitly hidden",
+                    extra = listOf(CatalogExtra(name = "genre", isRequired = true)),
+                    showInHome = false,
+                    hasExplicitShowInHome = true
+                ),
+                CatalogDescriptor(
+                    type = ContentType.MOVIE,
+                    id = "required-with-default",
+                    name = "Required with default",
+                    extra = listOf(
+                        CatalogExtra(
+                            name = "genre",
+                            isRequired = true,
+                            defaultValue = "action"
+                        )
+                    )
+                ),
+                CatalogDescriptor(
+                    type = ContentType.MOVIE,
+                    id = "explicit-search-home",
+                    name = "Explicit search catalog",
+                    extra = listOf(CatalogExtra(name = "search", isRequired = true)),
+                    showInHome = true,
+                    hasExplicitShowInHome = true
+                )
+            )
+        )
+
+        val payload = buildHomeCatalogSyncPayload(
+            addons = listOf(addon),
+            collections = emptyList(),
+            localState = LocalHomeCatalogSettingsState()
+        )
+
+        assertEquals(
+            listOf("explicit-home", "required-with-default"),
+            payload.items.map { it.catalogId }
+        )
+    }
 
     @Test
     fun `manifest case is synced while old order disabled flags and titles survive`() {

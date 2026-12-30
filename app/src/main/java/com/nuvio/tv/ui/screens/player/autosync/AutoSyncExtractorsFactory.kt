@@ -135,9 +135,8 @@ private class ObservingTextTrackOutput(
         if (timeUs == C.TIME_UNSET || size <= 0) return
         val sampleStart = end - offset - size
         val currentFormat = format
-        if (currentFormat?.sampleMimeType.equals("application/pgs", ignoreCase = true)) {
-            return
-        }
+        // Raw PGS (PgsPassthroughSubtitleParserFactory) falls through to a blank timing cue per
+        // display set: what its decoded cues recorded before PGS stopped being parsed here.
         if (currentFormat?.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES &&
             sampleStart >= start && sampleStart + size <= end
         ) {

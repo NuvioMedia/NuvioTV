@@ -119,6 +119,45 @@ class SeriesWatchedBadgeSyncTest {
     }
 
     @Test
+    fun `a profile switch ends the provider readiness wait`() = runTest {
+        stores[1] = TestPreferencesStore(savedWatchedPrefs(setOf("tt_a")))
+        val holder = newHolder()
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, progress)
+        remoteProgressLoaded.value = false
+        var evaluations = 0
+
+        sync.sync { evaluations++; badge("tt_x", allWatched = false, profileId = 1) }
+        runCurrent()
+        assertTrue(screen.coroutineContext.job.children.any { it.isActive })
+
+        activeProfileIds.value = 2
+        runCurrent()
+
+        assertEquals(0, evaluations)
+        assertTrue(screen.coroutineContext.job.children.none { it.isActive })
+        screen.cancel()
+    }
+
+    @Test
+    fun `a switch cancels a silent provider after the interim badge`() = runTest {
+        every { progress.observeRemoteProgressLoaded(1) } returns kotlinx.coroutines.flow.MutableSharedFlow<Boolean>()
+        val holder = newHolder()
+        val screen = screenScope()
+        val sync = SeriesWatchedBadgeSync(screen, profileManager, holder, progress)
+        sync.sync { badge("tt_x", allWatched = true, profileId = 1) }
+        advanceTimeBy(SeriesWatchedBadgeSync.COMPLETE_EPISODES_WAIT_MS)
+        runCurrent()
+        assertEquals(setOf("tt_x"), holder.fullyWatchedSeriesIds.value)
+        assertTrue(screen.coroutineContext.job.children.any { it.isActive })
+
+        activeProfileIds.value = 2
+        runCurrent()
+        assertTrue(screen.coroutineContext.job.children.none { it.isActive })
+        screen.cancel()
+    }
+
+    @Test
     fun `a sync requested before readiness writes to the resolved profile`() = runTest {
         ready.value = false
         stores[3] = TestPreferencesStore(savedWatchedPrefs(setOf("tt_a")))

@@ -215,6 +215,7 @@ class ProfileManagerRemovedProfileDataTest {
         "datastore/library_preferences_p$id.preferences_pb",
         "datastore/library_preferences_p$id.preferences_pb.bak",
         "datastore/trakt_auth_store_p$id.preferences_pb.bak",
+        "datastore/trakt_auth_store_p$id.preferences_pb.bak.tmp",
         "cw_enrichment/inprogress_$id.json",
         "cw_enrichment/nextup_$id.json",
         "cw_enrichment/nonextup_$id.json",

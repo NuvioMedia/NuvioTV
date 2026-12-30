@@ -51,7 +51,7 @@ private const val AUTO_SCROLL_MAX_CYCLES = 3
 private const val AUTO_SCROLL_FADE_FRACTION = 0.18f
 
 // Keeps the scroll at a constant speed regardless of the system animator duration scale.
-private object FixedMotionDurationScale : MotionDurationScale {
+internal object FixedMotionDurationScale : MotionDurationScale {
     override val scaleFactor: Float = 1f
 }
 

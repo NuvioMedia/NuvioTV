@@ -23,12 +23,14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.EpisodeShuffleSettings
@@ -310,13 +312,16 @@ class EpisodeShuffleTvTest {
                     if (settings.enabled) { settings = settings.copy(enabled = false); stops++ } else opens++
                 })
         }
-        compose.onNodeWithText("Stop shuffle").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        val context = instrumentation.targetContext
+        compose.onNodeWithContentDescription(context.getString(R.string.shuffle_stop))
+            .performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         capture("shuffle-detail-controls")
         val down = SystemClock.uptimeMillis()
         instrumentation.sendKeySync(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
         instrumentation.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 1))
         instrumentation.sendKeySync(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
-        compose.onNodeWithText("Shuffle").assertIsFocused().assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.random_episode_title))
+            .assertIsFocused().assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, stops); assertEquals(0, opens) }
         capture("shuffle-controls-off")
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_MENU)

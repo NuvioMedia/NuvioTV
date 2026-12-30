@@ -5,7 +5,9 @@ import com.nuvio.tv.data.local.WatchedSeriesStateHolder
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -76,7 +78,12 @@ internal class SeriesWatchedBadgeSync(
 
     private suspend fun awaitComplete(profileId: Int): Boolean {
         while (true) {
-            watchProgressRepository.observeRemoteProgressLoaded(profileId).first { it }
+            // The provider may still be waiting for its first snapshot when the user switches.
+            val active = combine(
+                profileManager.activeProfileId,
+                watchProgressRepository.observeRemoteProgressLoaded(profileId).onStart { emit(false) }
+            ) { id, loaded -> id to loaded }.first { (id, loaded) -> id != profileId || loaded }
+            if (active.first != profileId) return false
             if (watchedSeriesStateHolder.awaitLoaded(profileId)) return true
             // A switch ended the wait. If already back, wait for this profile's provider and ids again.
             if (profileManager.activeProfileId.value != profileId) return false

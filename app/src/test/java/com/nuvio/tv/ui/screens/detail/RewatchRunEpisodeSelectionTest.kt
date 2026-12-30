@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.core.tracking.RewatchRunPosition
 import com.nuvio.tv.domain.model.Video
-import java.time.LocalDate
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,7 +18,7 @@ import org.junit.Test
  */
 class RewatchRunEpisodeSelectionTest {
 
-    private val today = LocalDate.of(2026, 3, 10)
+    private val clock = Clock.fixed(Instant.parse("2026-03-10T00:30:00Z"), ZoneId.of("Europe/Brussels"))
 
     @Test
     fun `the episode after the run is offered`() {
@@ -93,7 +95,7 @@ class RewatchRunEpisodeSelectionTest {
                 episodes = episodes,
                 run = run(season = 1, episode = 2),
                 showUnairedNextUp = false,
-                today = today,
+                clock = clock,
             )
         )
     }
@@ -110,7 +112,7 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = true,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("1:3", next?.id)
@@ -129,10 +131,19 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = false,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("1:4", next?.id)
+    }
+
+    @Test
+    fun `a rewatch skips an episode airing later today while unaired episodes are hidden`() {
+        val episodes = listOf(episode(1, 3, released = "2026-03-10T01:00:00Z"))
+        val position = run(season = 1, episode = 2)
+
+        assertNull(nextEpisodeAfterRun(episodes, position, showUnairedNextUp = false, clock = clock))
+        assertEquals("1:3", nextEpisodeAfterRun(episodes, position, showUnairedNextUp = true, clock = clock)?.id)
     }
 
     @Test
@@ -147,7 +158,7 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = false,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("1:3", next?.id)
@@ -165,7 +176,7 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = true,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("2:1", next?.id)
@@ -184,7 +195,7 @@ class RewatchRunEpisodeSelectionTest {
                 episodes = episodes,
                 run = run(season = 1, episode = 2),
                 showUnairedNextUp = true,
-                today = today,
+                clock = clock,
             )
         )
     }
@@ -202,7 +213,7 @@ class RewatchRunEpisodeSelectionTest {
                 episodes = episodes,
                 run = run(season = 1, episode = 2),
                 showUnairedNextUp = false,
-                today = today,
+                clock = clock,
             )
         )
     }
@@ -220,7 +231,7 @@ class RewatchRunEpisodeSelectionTest {
                 episodes = episodes,
                 run = run(season = 1, episode = 2),
                 showUnairedNextUp = false,
-                today = today,
+                clock = clock,
             )
         )
 
@@ -228,7 +239,7 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = true,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("1:3", allowed?.id)
@@ -247,7 +258,7 @@ class RewatchRunEpisodeSelectionTest {
                 episodes = episodes,
                 run = run(season = 1, episode = 2),
                 showUnairedNextUp = false,
-                today = today,
+                clock = clock,
             )
         )
 
@@ -255,7 +266,7 @@ class RewatchRunEpisodeSelectionTest {
             episodes = episodes,
             run = run(season = 1, episode = 2),
             showUnairedNextUp = true,
-            today = today,
+            clock = clock,
         )
 
         assertEquals("2:1", allowed?.id)

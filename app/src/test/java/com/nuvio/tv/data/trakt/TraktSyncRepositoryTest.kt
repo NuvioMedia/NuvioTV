@@ -10,6 +10,8 @@ import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
@@ -45,11 +47,11 @@ class TraktSyncRepositoryTest {
     }
 
     private class FakeRemote : TraktSyncRemote {
-        var fail = false
+        var failure: IOException? = null
         var activitiesCalls = 0
         override suspend fun fetchActivities(): TraktSyncActivities {
             activitiesCalls += 1
-            if (fail) throw IOException("offline")
+            failure?.let { throw it }
             return TraktSyncActivities(all = "2026-12-09T09:00:00.000Z")
         }
         override suspend fun fetchWatchedMovies() = listOf(shawshank)
@@ -63,17 +65,18 @@ class TraktSyncRepositoryTest {
     private val profileId = MutableStateFlow(1)
     private val storage = FakeStorage()
     private val remote = FakeRemote()
+    private var elapsedMs = 1_000_000L
+    private var userSlug: String? = null
 
     private fun repository(authenticated: Boolean = true): TraktSyncRepository {
         val profiles = mockk<ProfileManager> { every { activeProfileId } returns profileId }
         val auth = mockk<TraktAuthService> {
-            coEvery { getCurrentAuthState() } returns if (authenticated) {
-                TraktAuthState(accessToken = "token", refreshToken = "refresh")
-            } else {
-                TraktAuthState()
+            coEvery { getCurrentAuthState() } answers {
+                if (authenticated) TraktAuthState(accessToken = "token", refreshToken = "refresh", userSlug = userSlug)
+                else TraktAuthState()
             }
         }
-        return TraktSyncRepository(TraktSyncEngine(remote), storage, auth, profiles)
+        return TraktSyncRepository(TraktSyncEngine(remote), storage, auth, profiles) { elapsedMs }
     }
 
     private suspend fun waitUntil(condition: () -> Boolean) {
@@ -87,10 +90,14 @@ class TraktSyncRepositoryTest {
         )
         val repository = repository()
 
-        repository.ensureLoaded()
+        List(8) {
+            launch {
+                repository.ensureLoaded()
+                assertTrue(repository.state.value.hasLoaded)
+                assertEquals(setOf(1 to 1, 1 to 2, 1 to 3), repository.projection.value.watchedShowEpisodes["tt7821582"])
+            }
+        }.joinAll()
 
-        assertTrue(repository.state.value.hasLoaded)
-        assertEquals(setOf(1 to 1, 1 to 2, 1 to 3), repository.projection.value.watchedShowEpisodes["tt7821582"])
         repository.refresh(TrackingRefreshIntent.AUTOMATIC)
         assertEquals(0, remote.activitiesCalls)
     }
@@ -111,7 +118,7 @@ class TraktSyncRepositoryTest {
     @Test
     fun `a failed sync keeps the stored snapshot and reports the error`() = runBlocking {
         storage.payloads[1] = json.encodeToString(TraktSyncSnapshot(schemaVersion = TRAKT_SNAPSHOT_SCHEMA_VERSION, isInitialized = true, watchedShows = listOf(truthBeTold)))
-        remote.fail = true
+        remote.failure = IOException("offline")
         val repository = repository()
 
         repository.refresh(TrackingRefreshIntent.USER_INITIATED)
@@ -123,7 +130,7 @@ class TraktSyncRepositoryTest {
 
     @Test
     fun `automatic refreshes back off after a failure`() = runBlocking {
-        remote.fail = true
+        remote.failure = IOException("offline")
         val repository = repository()
         repository.refresh(TrackingRefreshIntent.USER_INITIATED)
         val callsAfterFailure = remote.activitiesCalls
@@ -133,6 +140,48 @@ class TraktSyncRepositoryTest {
 
         repository.refresh(TrackingRefreshIntent.USER_INITIATED)
         assertEquals(callsAfterFailure + 1, remote.activitiesCalls)
+    }
+
+    @Test
+    fun `rate limited activities keep cached progress and block every refresh until expiry`() = runBlocking {
+        val repository = repository()
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        val snapshot = repository.state.value.snapshot
+        remote.failure = TraktActivityRateLimit(420, 900_000L)
+        repository.refresh(TrackingRefreshIntent.USER_INITIATED)
+
+        remote.failure = null
+        elapsedMs += 899_999L
+        for (intent in TrackingRefreshIntent.entries) repository.refresh(intent)
+        assertEquals(2, remote.activitiesCalls)
+        assertEquals(snapshot, repository.state.value.snapshot)
+
+        elapsedMs++
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        assertEquals(3, remote.activitiesCalls)
+        assertNull(repository.state.value.errorMessage)
+    }
+
+    @Test
+    fun `a rate limit follows the Trakt account across profiles`() = runBlocking {
+        val repository = repository()
+        remote.failure = TraktActivityRateLimit(429, 120_000L)
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        assertEquals(1, remote.activitiesCalls)
+
+        remote.failure = null
+        userSlug = "alice"
+        repository.refresh(TrackingRefreshIntent.INVALIDATED)
+        assertEquals(1, remote.activitiesCalls)
+
+        profileId.value = 2
+        waitUntil { repository.state.value.hasLoaded && repository.state.value.errorMessage == null }
+        repository.refresh(TrackingRefreshIntent.AUTOMATIC)
+        assertEquals(1, remote.activitiesCalls)
+
+        userSlug = "bob"
+        repository.refresh(TrackingRefreshIntent.AUTOMATIC)
+        assertEquals(2, remote.activitiesCalls)
     }
 
     @Test

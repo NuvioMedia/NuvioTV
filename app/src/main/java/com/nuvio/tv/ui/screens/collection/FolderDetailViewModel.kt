@@ -11,10 +11,12 @@ import com.nuvio.tv.core.tmdb.TmdbCollectionSourceResolver
 import com.nuvio.tv.core.util.hasNoReleaseInfo
 import com.nuvio.tv.core.util.isUnreleased
 import com.nuvio.tv.core.trakt.TraktPublicListSourceResolver
+import com.nuvio.tv.data.trailer.TrailerPlaybackSource
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.data.local.CollectionsDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.domain.model.AddonCatalogCollectionSource
+import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.CollectionSource
 import com.nuvio.tv.domain.model.CollectionFolder
@@ -76,6 +78,7 @@ data class FolderDetailUiState(
     val showFullReleaseDate: Boolean = true,
     val modernLandscapePostersEnabled: Boolean = false,
     val modernHeroFullScreenBackdropEnabled: Boolean = false,
+    val homeBackgroundMode: BackgroundMode = BackgroundMode.NORMAL,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val heroDescriptionAutoScrollEnabled: Boolean = false,
     val focusedPosterBackdropExpandEnabled: Boolean = false,
@@ -103,7 +106,8 @@ data class FolderTab(
     val catalogRow: CatalogRow? = null,
     val isLoading: Boolean = true,
     val error: String? = null,
-    val isAllTab: Boolean = false
+    val isAllTab: Boolean = false,
+    val nextPageFailed: Boolean = false
 )
 
 data class FolderDetailGridFocusState(
@@ -271,6 +275,7 @@ class FolderDetailViewModel @Inject constructor(
             val showFullReleaseDate = layoutPreferenceDataStore.showFullReleaseDate.first()
             val modernLandscapePosters = layoutPreferenceDataStore.modernLandscapePostersEnabled.first()
             val modernFullScreenBackdrop = layoutPreferenceDataStore.modernHeroFullScreenBackdropEnabled.first()
+            val homeBackgroundMode = layoutPreferenceDataStore.homeBackgroundMode.first()
             val alwaysShowLandscapeClearlogo = layoutPreferenceDataStore.alwaysShowLandscapeClearlogo.first()
             val heroDescriptionAutoScrollEnabled = layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled.first()
             val focusedPosterBackdropExpandEnabled = layoutPreferenceDataStore.focusedPosterBackdropExpandEnabled.first()
@@ -373,6 +378,7 @@ class FolderDetailViewModel @Inject constructor(
                     showFullReleaseDate = showFullReleaseDate,
                     modernLandscapePostersEnabled = modernLandscapePosters,
                     modernHeroFullScreenBackdropEnabled = modernFullScreenBackdrop,
+                    homeBackgroundMode = homeBackgroundMode,
                     alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
                     heroDescriptionAutoScrollEnabled = heroDescriptionAutoScrollEnabled,
                     focusedPosterBackdropExpandEnabled = focusedPosterBackdropExpandEnabled,
@@ -439,7 +445,7 @@ class FolderDetailViewModel @Inject constructor(
         val finalItems = existingItems + newItems
 
         val templateRow = loadedRows.first()
-        val hasMore = sourceTabs.any { tab -> tab.catalogRow?.hasMore == true }
+        val hasMore = sourceTabs.any { tab -> tab.catalogRow?.hasMore == true && !tab.nextPageFailed }
         val mergedRow = templateRow.copy(
             catalogName = "All",
             items = finalItems,
@@ -587,6 +593,7 @@ class FolderDetailViewModel @Inject constructor(
                         posterLabelsEnabled = if (s.homeLayout == HomeLayout.MODERN) s.modernPosterLabelsEnabled else s.posterLabelsEnabled,
                         modernLandscapePostersEnabled = s.modernLandscapePostersEnabled,
                         modernHeroFullScreenBackdropEnabled = s.modernHeroFullScreenBackdropEnabled,
+                        homeBackgroundMode = s.homeBackgroundMode,
                         alwaysShowLandscapeClearlogo = s.alwaysShowLandscapeClearlogo,
                         heroDescriptionAutoScrollEnabled = s.heroDescriptionAutoScrollEnabled,
                         catalogAddonNameEnabled = s.catalogAddonNameEnabled,
@@ -625,6 +632,7 @@ class FolderDetailViewModel @Inject constructor(
                     posterLabelsEnabled = s.posterLabelsEnabled,
                     modernLandscapePostersEnabled = s.modernLandscapePostersEnabled,
                     modernHeroFullScreenBackdropEnabled = s.modernHeroFullScreenBackdropEnabled,
+                    homeBackgroundMode = s.homeBackgroundMode,
                     alwaysShowLandscapeClearlogo = s.alwaysShowLandscapeClearlogo,
                     heroDescriptionAutoScrollEnabled = s.heroDescriptionAutoScrollEnabled,
                     catalogAddonNameEnabled = s.catalogAddonNameEnabled,
@@ -854,7 +862,7 @@ class FolderDetailViewModel @Inject constructor(
         }
     }
 
-    fun loadMoreItems(tabIndex: Int) {
+    fun loadMoreItems(tabIndex: Int, retryFailed: Boolean = false) {
         val state = _uiState.value
         val tab = state.tabs.getOrNull(tabIndex) ?: return
 
@@ -864,14 +872,14 @@ class FolderDetailViewModel @Inject constructor(
             state.tabs.drop(tabOffset).forEachIndexed { index, sourceTab ->
                 val sourceRow = sourceTab.catalogRow ?: return@forEachIndexed
                 if (sourceRow.hasMore && !sourceRow.isLoading) {
-                    loadMoreItems(index + tabOffset)
+                    loadMoreItems(index + tabOffset, retryFailed)
                 }
             }
             return
         }
 
         val row = tab.catalogRow ?: return
-        if (!row.hasMore || row.isLoading) return
+        if (!row.hasMore || row.isLoading || (tab.nextPageFailed && !retryFailed)) return
 
         if (tab.source is TmdbCollectionSource) {
             loadTmdbSourceForTab(tabIndex, tab.source, page = row.currentPage + 1, append = true)
@@ -888,7 +896,8 @@ class FolderDetailViewModel @Inject constructor(
             val tabs = s.tabs.toMutableList()
             if (tabIndex < tabs.size) {
                 tabs[tabIndex] = tabs[tabIndex].copy(
-                    catalogRow = row.copy(isLoading = true)
+                    catalogRow = row.copy(isLoading = true),
+                    nextPageFailed = false
                 )
             }
             s.copy(tabs = tabs)
@@ -939,10 +948,13 @@ class FolderDetailViewModel @Inject constructor(
                             val currentRow = s.tabs.getOrNull(tabIndex)?.catalogRow ?: return@update s
                             val tabs = s.tabs.toMutableList()
                             tabs[tabIndex] = tabs[tabIndex].copy(
-                                catalogRow = currentRow.copy(isLoading = false)
+                                catalogRow = currentRow.copy(isLoading = false),
+                                nextPageFailed = true
                             )
                             s.copy(tabs = tabs)
                         }
+                        rebuildAllTab()
+                        rebuildFollowLayoutState()
                     }
                     NetworkResult.Loading -> {}
                 }
@@ -956,7 +968,7 @@ class FolderDetailViewModel @Inject constructor(
             val row = tab.catalogRow ?: return@indexOfFirst false
             row.catalogId == catalogId && row.addonId == addonId && row.apiType == type
         }
-        if (tabIndex >= 0) loadMoreItems(tabIndex)
+        if (tabIndex >= 0) loadMoreItems(tabIndex, retryFailed = true)
     }
 
     fun selectTab(index: Int) {
@@ -1053,7 +1065,7 @@ class FolderDetailViewModel @Inject constructor(
             _uiState.update { s ->
                 val tabs = s.tabs.toMutableList()
                 val row = tabs.getOrNull(tabIndex)?.catalogRow
-                if (row != null) tabs[tabIndex] = tabs[tabIndex].copy(catalogRow = row.copy(isLoading = true))
+                if (row != null) tabs[tabIndex] = tabs[tabIndex].copy(catalogRow = row.copy(isLoading = true), nextPageFailed = false)
                 s.copy(tabs = tabs)
             }
             rebuildAllTab()
@@ -1096,8 +1108,9 @@ class FolderDetailViewModel @Inject constructor(
                             if (current != null) {
                                 tabs[tabIndex] = current.copy(
                                     isLoading = false,
-                                    error = result.message,
-                                    catalogRow = current.catalogRow?.copy(isLoading = false)
+                                    error = result.message.takeUnless { append },
+                                    catalogRow = current.catalogRow?.copy(isLoading = false),
+                                    nextPageFailed = append
                                 )
                             }
                             s.copy(tabs = tabs)
@@ -1116,7 +1129,7 @@ class FolderDetailViewModel @Inject constructor(
             _uiState.update { s ->
                 val tabs = s.tabs.toMutableList()
                 val row = tabs.getOrNull(tabIndex)?.catalogRow
-                if (row != null) tabs[tabIndex] = tabs[tabIndex].copy(catalogRow = row.copy(isLoading = true))
+                if (row != null) tabs[tabIndex] = tabs[tabIndex].copy(catalogRow = row.copy(isLoading = true), nextPageFailed = false)
                 s.copy(tabs = tabs)
             }
             rebuildAllTab()
@@ -1159,8 +1172,9 @@ class FolderDetailViewModel @Inject constructor(
                             if (current != null) {
                                 tabs[tabIndex] = current.copy(
                                     isLoading = false,
-                                    error = result.message,
-                                    catalogRow = current.catalogRow?.copy(isLoading = false)
+                                    error = result.message.takeUnless { append },
+                                    catalogRow = current.catalogRow?.copy(isLoading = false),
+                                    nextPageFailed = append
                                 )
                             }
                             s.copy(tabs = tabs)
@@ -1422,7 +1436,9 @@ class FolderDetailViewModel @Inject constructor(
                                     logo = meta.logo?.takeIf { it.isNotBlank() } ?: merged.logo,
                                     genres = meta.genres.takeIf { it.isNotEmpty() } ?: merged.genres,
                                     imdbRating = meta.imdbRating ?: merged.imdbRating,
-                                    releaseInfo = meta.releaseInfo?.takeIf { it.isNotBlank() } ?: merged.releaseInfo
+                                    releaseInfo = meta.releaseInfo?.takeIf { it.isNotBlank() } ?: merged.releaseInfo,
+                                    trailerYtIds = meta.trailerYtIds.takeIf { it.isNotEmpty() } ?: merged.trailerYtIds,
+                                    trailerUrls = meta.trailerUrls.takeIf { it.isNotEmpty() } ?: merged.trailerUrls
                                 )
                             }
                         }
@@ -1437,6 +1453,26 @@ class FolderDetailViewModel @Inject constructor(
                         }
                     }
                 }
+            }
+
+            // External meta may bring the addon's trailers the catalog lacked. If the
+            // focused item found none yet, look again now, as the home screen does.
+            val itemWithTrailers = findItemById(item.id)
+            if (itemWithTrailers != null &&
+                (itemWithTrailers.trailerUrls.isNotEmpty() || itemWithTrailers.trailerYtIds.isNotEmpty()) &&
+                item.trailerUrls.isEmpty() && item.trailerYtIds.isEmpty() &&
+                !_trailerPreviewUrls.value.containsKey(item.id) &&
+                activeTrailerPreviewItemId == item.id
+            ) {
+                trailerPreviewNegativeCache.remove(item.id)
+                trailerPreviewLoadingIds.remove(item.id)
+                trailerPreviewRequestVersion++
+                requestTrailerPreview(
+                    itemId = itemWithTrailers.id,
+                    title = itemWithTrailers.name,
+                    releaseInfo = itemWithTrailers.releaseInfo,
+                    apiType = itemWithTrailers.apiType
+                )
             }
 
             // Sync enriched tabs into followLayoutHomeState for FOLLOW_LAYOUT mode.
@@ -1454,14 +1490,25 @@ class FolderDetailViewModel @Inject constructor(
         }
     }
 
+    private fun findItemById(itemId: String): MetaPreview? =
+        _uiState.value.tabs.firstNotNullOfOrNull { tab ->
+            tab.catalogRow?.items?.firstOrNull { it.id == itemId }
+        }
+
     fun requestTrailerPreview(
         itemId: String,
         title: String,
         releaseInfo: String?,
         apiType: String,
-        fallbackYtId: String? = null
+        fallbackYtId: String? = null,
+        fallbackUrl: String? = null
     ) {
         if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
+        // The Modern layout only passes the item id: take the addon's trailers
+        // from the item itself, as the home screen does.
+        val folderItem = if (fallbackYtId == null || fallbackUrl == null) findItemById(itemId) else null
+        val resolvedFallbackYtId = fallbackYtId ?: folderItem?.trailerYtIds?.firstOrNull()
+        val resolvedFallbackUrl = fallbackUrl ?: folderItem?.trailerUrls?.firstOrNull()
         if (activeTrailerPreviewItemId != itemId) {
             activeTrailerPreviewItemId = itemId
             trailerPreviewRequestVersion++
@@ -1492,16 +1539,19 @@ class FolderDetailViewModel @Inject constructor(
                     activeTrailerPreviewItemId == itemId && trailerPreviewRequestVersion == requestVersion
                 if (!isLatestFocusedItem) return@launch
 
-                // Prefer the localized YT id provided by the caller (typically TMDB
-                // enrichment trailers in the user locale) when the direct TMDB videos
-                // lookup didn't find anything for this language and we'd otherwise
-                // fall through to TMDB's en-US fallback.
-                val resolvedSource = if (trailerSource?.videoUrl.isNullOrBlank() && !fallbackYtId.isNullOrBlank()) {
-                    trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
-                        youtubeUrl = "https://www.youtube.com/watch?v=$fallbackYtId",
-                        title = title,
-                        year = extractYear(releaseInfo)
-                    )
+                // When the direct TMDB videos lookup finds nothing, fall back to the
+                // item's own trailers: an addon trailer stream plays its url directly,
+                // otherwise the YT id (addon trailers or localized TMDB enrichment).
+                val resolvedSource = if (trailerSource?.videoUrl.isNullOrBlank()) {
+                    resolvedFallbackUrl?.let { url ->
+                        TrailerPlaybackSource(videoUrl = url)
+                    } ?: resolvedFallbackYtId?.let { ytId ->
+                        trailerService.getTrailerPlaybackSourceFromYouTubeUrl(
+                            youtubeUrl = "https://www.youtube.com/watch?v=$ytId",
+                            title = title,
+                            year = extractYear(releaseInfo)
+                        )
+                    }
                 } else {
                     trailerSource
                 }
@@ -1538,12 +1588,13 @@ class FolderDetailViewModel @Inject constructor(
         val audioUrl = _trailerPreviewAudioUrls.value[itemId]
         val youtubeKey = trailerPreviewYoutubeKeys[itemId]
         if (backgroundTrailerController.beginTransfer(itemId, videoUrl, audioUrl, youtubeKey)) return
-        trailerPlayerPool.beginHandoff(
+        val handedOff = trailerPlayerPool.beginHandoff(
             itemId = itemId,
             videoUrl = videoUrl,
             audioUrl = audioUrl,
             youtubeKey = youtubeKey
         )
+        if (handedOff) trailerPlayerPool.peekHandoff(itemId)?.let(backgroundTrailerController::beginCardTransfer)
     }
 
     private fun extractYear(releaseInfo: String?): String? {

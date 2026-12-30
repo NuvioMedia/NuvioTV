@@ -27,12 +27,14 @@ import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.ListMembershipChanges
+import com.nuvio.tv.domain.model.libraryToggleMessage
 import com.nuvio.tv.core.tracking.TrackingHistoryItem
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.core.tracking.buildTrackingMediaReference
 import com.nuvio.tv.data.simkl.rewatchedCatalogueEpisodesOf
 import com.nuvio.tv.data.simkl.simklHistoryRewatchWasRecorded
+import com.nuvio.tv.core.tracking.mergeTrackingMembershipWithTabs
 import com.nuvio.tv.core.tracking.toggleTrackingMembershipSelection
 import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.MDBListSettings
@@ -62,9 +64,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -168,11 +172,12 @@ class MetaDetailsViewModel @Inject constructor(
         .distinctUntilChanged()
 
     private var idleTimerJob: Job? = null
+    private var listPickerLoadJob: Job? = null
     private var trailerFetchJob: Job? = null
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
-    val lastFocusedEpisodeIdBySeason = androidx.compose.runtime.mutableStateMapOf<Int, String>()
+    val lastFocusedEpisodeIdBySeason = mutableMapOf<Int, String>()
     private var episodeRatingsJob: Job? = null
     private var nextToWatchJob: Job? = null
     private var commentsJob: Job? = null
@@ -223,6 +228,7 @@ class MetaDetailsViewModel @Inject constructor(
         observeRelatedWatchedStatus()
         observeBlurUnwatchedEpisodes()
         observeSeasonPostersEnabled()
+        observeBackgroundMode()
         observeEpisodeOptionsOverlayStyle()
         observeOverallRatingsVisibility()
         observeDetailImdbRatingsVisibility()
@@ -749,6 +755,18 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    private fun observeBackgroundMode() {
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailBackgroundMode
+                .distinctUntilChanged()
+                .collectLatest { mode ->
+                    _uiState.update { state ->
+                        if (state.backgroundMode == mode) state else state.copy(backgroundMode = mode)
+                    }
+                }
+        }
+    }
+
     private fun observeEpisodeOptionsOverlayStyle() {
         viewModelScope.launch {
             layoutPreferenceDataStore.episodeOptionsOverlayStyle
@@ -1142,8 +1160,10 @@ class MetaDetailsViewModel @Inject constructor(
         // Home rows usually fetched this title's ratings already. Showing them with the meta avoids a second
         // layout and draw of the hero when they would land a moment later, which froze a playing trailer.
         val cachedMdbListRatings = if (isServerItem) null else cachedMdbListRatings(enriched)
+        val detailMeta = withHandoffTrailer(enriched)
+        if (trailerHandoffActive) withContext(Dispatchers.Default) { detailMeta.watchableEpisodes() }
         applyMeta(
-            meta = withHandoffTrailer(enriched),
+            meta = detailMeta,
             initialNextToWatch = cachedNextToWatch,
             cachedMdbListRatings = cachedMdbListRatings
         )
@@ -1353,7 +1373,14 @@ class MetaDetailsViewModel @Inject constructor(
             } catch (error: Exception) {
                 Log.w(TAG, "Failed to load more Trakt comments for ${meta.id}: ${error.message}")
                 _uiState.update { current ->
-                    if (current.meta?.id != meta.id) current else current.copy(isCommentsLoadingMore = false)
+                    if (current.meta?.id != meta.id) {
+                        current
+                    } else {
+                        current.copy(
+                            isCommentsLoadingMore = false,
+                            commentsPageCount = current.commentsCurrentPage
+                        )
+                    }
                 }
             }
         }
@@ -2286,7 +2313,8 @@ class MetaDetailsViewModel @Inject constructor(
         val anchoredProgress = resolveNextToWatchLatestProgress(
             latestProgress = latestProgress,
             progressEntries = fallbackProgressMap.values,
-            isResumable = ::shouldResumeProgress
+            isResumable = ::shouldResumeProgress,
+            nextUpFromFurthestEpisode = !isRewatchMode
         )
 
         if (anchoredProgress?.season != null && anchoredProgress.episode != null) {
@@ -2460,12 +2488,7 @@ class MetaDetailsViewModel @Inject constructor(
                 }
                 pendingDefaultLibraryToggle = null
                 _uiState.update { it.copy(defaultLibraryTogglePending = false) }
-                val message = if (wasInLibrary || wasInWatchlist) {
-                    localizedContext.getString(R.string.detail_removed_from_library)
-                } else {
-                    localizedContext.getString(R.string.detail_added_to_library)
-                }
-                showMessage(message)
+                showMessage(localizedContext.libraryToggleMessage(wasInLibrary || wasInWatchlist, result.addedStatus))
             }.onFailure { error ->
                 pendingDefaultLibraryToggle = null
                 _uiState.update { it.copy(defaultLibraryTogglePending = false) }
@@ -2478,20 +2501,29 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun openListPicker() {
-        val meta = _uiState.value.meta ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(pickerPending = true, pickerError = null) }
+        val state = _uiState.value
+        val meta = state.meta ?: return
+        if (state.showListPicker || state.pickerPending) return
+        _uiState.update {
+            it.copy(
+                showListPicker = true,
+                pickerMembership = mergeTrackingMembershipWithTabs(it.libraryListTabs, emptyMap()),
+                pickerPending = true,
+                pickerError = null
+            )
+        }
+        listPickerLoadJob = viewModelScope.launch {
             runCatching {
                 val snapshot = libraryRepository.getMembershipSnapshot(meta.toLibraryEntryInput())
                 _uiState.update {
                     it.copy(
-                        showListPicker = true,
-                        pickerMembership = snapshot.listMembership,
+                        pickerMembership = mergeTrackingMembershipWithTabs(it.libraryListTabs, snapshot.listMembership),
                         pickerPending = false,
                         pickerError = null
                     )
                 }
             }.onFailure { error ->
+                ensureActive()
                 _uiState.update {
                     it.copy(
                         pickerPending = false,
@@ -2557,6 +2589,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun dismissListPicker() {
+        listPickerLoadJob?.cancel()
         pendingDefaultLibraryToggle = null
         _uiState.update {
             it.copy(

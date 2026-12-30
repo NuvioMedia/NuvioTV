@@ -48,6 +48,8 @@ data class TrackingSettingsUiState(
         TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
     val floppyWatchedThresholdPercent: Int =
         TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT,
+    val mdbListWatchedThresholdPercent: Int =
+        TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT,
     val ratingSource: TrackingProviderId? = null,
     val availableRatingSources: List<TrackingProviderId> = emptyList(),
     val isReady: Boolean = false
@@ -71,7 +73,8 @@ internal data class SimklTrackingPreferences(
     val rewatchMode: SimklRewatchMode = SimklRewatchMode.Default,
     val watchedThresholdPercent: Int = TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
     val floppyWatchedThresholdPercent: Int =
-        TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT
+        TraktSettingsDataStore.DEFAULT_FLOPPY_WATCHED_THRESHOLD_PERCENT,
+    val mdbListWatchedThresholdPercent: Int = TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT
 )
 
 /**
@@ -104,6 +107,7 @@ internal fun trackingSettingsUiState(
         simklRewatchMode = simklPreferences.rewatchMode,
         simklWatchedThresholdPercent = simklPreferences.watchedThresholdPercent,
         floppyWatchedThresholdPercent = simklPreferences.floppyWatchedThresholdPercent,
+        mdbListWatchedThresholdPercent = simklPreferences.mdbListWatchedThresholdPercent,
         ratingSource = ratingSource?.takeIf { it in connectedProviderIds },
         availableRatingSources = availableRatingSources(connectedProviderIds),
         isReady = true
@@ -148,13 +152,16 @@ class TrackingSettingsViewModel @Inject constructor(
                 settingsDataStore.simklAnimeIdPreference,
                 settingsDataStore.simklRewatchMode,
                 settingsDataStore.simklWatchedThresholdPercent,
-                settingsDataStore.floppyWatchedThresholdPercent
-            ) { animeIdPreference, rewatchMode, watchedThresholdPercent, floppyWatchedThresholdPercent ->
+                settingsDataStore.floppyWatchedThresholdPercent,
+                settingsDataStore.mdbListWatchedThresholdPercent
+            ) { animeIdPreference, rewatchMode, watchedThresholdPercent, floppyWatchedThresholdPercent,
+                mdbListWatchedThresholdPercent ->
                 SimklTrackingPreferences(
                     animeIdPreference = animeIdPreference,
                     rewatchMode = rewatchMode,
                     watchedThresholdPercent = watchedThresholdPercent,
-                    floppyWatchedThresholdPercent = floppyWatchedThresholdPercent
+                    floppyWatchedThresholdPercent = floppyWatchedThresholdPercent,
+                    mdbListWatchedThresholdPercent = mdbListWatchedThresholdPercent
                 )
             }
             combine(
@@ -258,6 +265,14 @@ class TrackingSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsDataStore.setFloppyWatchedThresholdPercent(
                 coerceFloppyWatchedThresholdPercent(percent)
+            )
+        }
+    }
+
+    fun setMdbListWatchedThresholdPercent(percent: Int) {
+        viewModelScope.launch {
+            settingsDataStore.setMdbListWatchedThresholdPercent(
+                coerceSimklWatchedThresholdPercent(percent)
             )
         }
     }

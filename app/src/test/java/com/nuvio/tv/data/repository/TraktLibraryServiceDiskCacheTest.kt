@@ -11,6 +11,9 @@ import com.nuvio.tv.data.remote.dto.trakt.TraktListItemsMutationResponseDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListMutationCountDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktListSummaryDto
 import com.nuvio.tv.data.remote.dto.trakt.TraktShowDto
+import com.nuvio.tv.data.trakt.TraktSyncActivities
+import com.nuvio.tv.data.trakt.TraktSyncSnapshot
+import com.nuvio.tv.data.trakt.TraktSyncState
 import com.nuvio.tv.domain.model.LibraryEntryInput
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.model.ListMembershipChanges
@@ -18,6 +21,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -32,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -68,6 +73,7 @@ class TraktLibraryServiceDiskCacheTest {
         activeProfileId: MutableStateFlow<Int> = MutableStateFlow(1),
         watchlistShows: suspend () -> Response<List<TraktListItemDto>>,
         personalLists: suspend () -> Response<List<TraktListSummaryDto>> = { Response.success(emptyList()) },
+        syncState: MutableStateFlow<TraktSyncState> = MutableStateFlow(TraktSyncState()),
         traktApiExtra: (TraktApi) -> Unit = {}
     ): TraktLibraryService {
         val appContext = mockk<Context>(relaxed = true) {
@@ -118,7 +124,7 @@ class TraktLibraryServiceDiskCacheTest {
             profileManager = profileManager,
             storage = store,
             syncRepository = mockk(relaxed = true) {
-                every { state } returns kotlinx.coroutines.flow.MutableStateFlow(com.nuvio.tv.data.trakt.TraktSyncState())
+                every { state } returns syncState
             }
         )
     }
@@ -444,5 +450,140 @@ class TraktLibraryServiceDiskCacheTest {
             store.read(1)?.entriesByList?.get(TraktLibraryService.WATCHLIST_KEY).orEmpty()
                 .any { it.id == "tt0000099" }
         )
+    }
+
+    private fun syncState(watchlist: String, lists: String) = TraktSyncState(
+        snapshot = TraktSyncSnapshot(
+            activities = TraktSyncActivities(watchlistUpdatedAt = watchlist, listsUpdatedAt = lists)
+        )
+    )
+
+    private inner class ChangedListsFixture {
+        val store = newStore()
+        val state = MutableStateFlow(syncState("w1", "l1"))
+        val watchlistFetches = AtomicInteger(0)
+        val indexFetches = AtomicInteger(0)
+        val itemFetches = ConcurrentHashMap<String, Int>()
+        @Volatile var watchlist = listOf(showItem("tt0000001", "Watchlist Show"))
+        @Volatile var listDates = mapOf(7L to "a1", 8L to "b1")
+        @Volatile var beforeWatchlist: suspend () -> Unit = {}
+
+        fun start() = createService(
+            store = store,
+            syncState = state,
+            watchlistShows = {
+                watchlistFetches.incrementAndGet()
+                val shows = watchlist
+                beforeWatchlist()
+                Response.success(shows)
+            },
+            personalLists = {
+                indexFetches.incrementAndGet()
+                Response.success(
+                    listDates.map { (id, date) ->
+                        TraktListSummaryDto(
+                            name = "List $id",
+                            type = "personal",
+                            updatedAt = date,
+                            ids = TraktListIdsDto(trakt = id, slug = "list-$id")
+                        )
+                    }
+                )
+            },
+            traktApiExtra = { api ->
+                coEvery {
+                    api.getUserListItems(any(), any(), any(), any(), any(), any(), any(), any(), any())
+                } coAnswers {
+                    val listId = thirdArg<String>()
+                    if (arg<String>(3) == "show") {
+                        itemFetches.merge(listId, 1, Int::plus)
+                        Response.success(listOf(showItem("tt000010$listId", "List Show", rank = listId.toInt())))
+                    } else {
+                        Response.success(emptyList())
+                    }
+                }
+                coEvery { api.addToWatchlist(any(), any()) } returns Response.success(
+                    TraktListItemsMutationResponseDto(added = TraktListMutationCountDto(shows = 1))
+                )
+            }
+        )
+
+        suspend fun awaitStored(watchlistDate: String, listsDate: String) = waitUntil {
+            store.read(1)?.markers?.let {
+                it.watchlistUpdatedAt == watchlistDate && it.listsUpdatedAt == listsDate
+            } == true
+        }
+    }
+
+    @Test
+    fun `restart fetches nothing while the Trakt dates stay the same`() = runBlocking {
+        val fixture = ChangedListsFixture()
+        fixture.start()
+        fixture.awaitStored("w1", "l1")
+
+        val restarted = fixture.start()
+        withTimeout(2_000) { restarted.observeAllItems().first { it.size == 3 } }
+        restarted.ensureFresh()
+
+        assertEquals(1, fixture.watchlistFetches.get())
+        assertEquals(1, fixture.indexFetches.get())
+        assertEquals(mapOf("7" to 1, "8" to 1), fixture.itemFetches.toMap())
+
+        restarted.refreshNow()
+        assertEquals(2, fixture.watchlistFetches.get())
+        assertEquals(mapOf("7" to 2, "8" to 2), fixture.itemFetches.toMap())
+    }
+
+    @Test
+    fun `a changed date fetches only what changed`() = runBlocking {
+        val fixture = ChangedListsFixture()
+        val service = fixture.start()
+        fixture.awaitStored("w1", "l1")
+
+        fixture.watchlist = listOf(showItem("tt0000002", "New Show"))
+        fixture.state.value = syncState("w2", "l1")
+        fixture.awaitStored("w2", "l1")
+        assertEquals(2, fixture.watchlistFetches.get())
+        assertEquals(1, fixture.indexFetches.get())
+
+        fixture.listDates = mapOf(7L to "a1", 8L to "b2")
+        fixture.state.value = syncState("w2", "l2")
+        fixture.awaitStored("w2", "l2")
+        assertEquals(2, fixture.watchlistFetches.get())
+        assertEquals(mapOf("7" to 1, "8" to 2), fixture.itemFetches.toMap())
+        assertEquals(
+            setOf("tt0000002", "tt0000107", "tt0000108"),
+            service.observeAllItems().first().map { it.id }.toSet()
+        )
+    }
+
+    @Test
+    fun `membership does not wait for a refresh and a title added meanwhile is not lost`() = runBlocking {
+        val fixture = ChangedListsFixture()
+        val service = fixture.start()
+        fixture.awaitStored("w1", "l1")
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        fixture.beforeWatchlist = {
+            started.complete(Unit)
+            release.await()
+        }
+        val refresh = launch(Dispatchers.Default) { service.refreshNow() }
+        withTimeout(2_000) { started.await() }
+
+        val added = LibraryEntryInput(itemId = "tt0000099", itemType = "series", title = "Added", imdbId = "tt0000099")
+        withTimeout(1_000) {
+            assertEquals(false, service.getMembershipSnapshot(added).listMembership[TraktLibraryService.WATCHLIST_KEY])
+            service.applyMembershipChanges(
+                added,
+                ListMembershipChanges(mapOf(TraktLibraryService.WATCHLIST_KEY to true))
+            )
+        }
+        fixture.watchlist = fixture.watchlist + showItem("tt0000099", "Added", rank = 2)
+        release.complete(Unit)
+        refresh.join()
+
+        assertEquals(3, fixture.watchlistFetches.get())
+        assertTrue(service.observeAllItems().first().any { it.id == "tt0000099" })
     }
 }

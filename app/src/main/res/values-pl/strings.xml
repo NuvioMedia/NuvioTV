@@ -443,7 +443,12 @@
     <string name="layout_modern_sidebar">Nowoczesny pasek boczny</string>
     <string name="layout_modern_sidebar_sub">Włącz pływającą nawigację boczną.</string>
     <string name="layout_modern_sidebar_blur">Rozmycie nowoczesnego paska bocznego</string>
-    <string name="layout_modern_sidebar_blur_sub">Przełącz efekt rozmycia dla nowoczesnych powierzchni bocznych.</string>
+    <string name="layout_modern_sidebar_blur_sub">Wybierz wygląd nowoczesnego paska bocznego na tle strony.</string>
+    <string name="layout_modern_sidebar_blur_none_desc">Jednolity pasek bez rozmycia.</string>
+    <string name="layout_modern_sidebar_blur_dark">Ciemne szkło</string>
+    <string name="layout_modern_sidebar_blur_dark_desc">Rozmyj i przyciemnij stronę za paskiem.</string>
+    <string name="layout_modern_sidebar_blur_light">Jasne szkło</string>
+    <string name="layout_modern_sidebar_blur_light_desc">Jaśniejsze szkło, które pokazuje więcej strony.</string>
     <string name="layout_show_hero">Pokaż sekcję hero</string>
     <string name="layout_show_hero_sub">Wyświetl karuzelę hero na górze strony głównej.</string>
     <string name="layout_show_discover">Pokaż Odkrywaj w wyszukiwarce</string>
@@ -500,6 +505,14 @@
     <string name="layout_autoplay_trailer_expanded">Auto-odtwarzanie zwiastuna w rozszerzonej karcie</string>
     <string name="layout_fullscreen_hero_backdrop">Pełnoekranowe tło hero</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Rozciągnij tło hero na cały ekran.</string>
+    <string name="layout_background_mode">Tryb tła</string>
+    <string name="layout_background_mode_sub">Wybierz sposób wyświetlania grafiki za stroną.</string>
+    <string name="layout_background_mode_normal">Normalny</string>
+    <string name="layout_background_mode_normal_desc">Użyj standardowego tła aplikacji.</string>
+    <string name="layout_background_mode_cinematic">Kinowe</string>
+    <string name="layout_background_mode_cinematic_desc">Pokaż miękkie rozmyte tło za stroną.</string>
+    <string name="layout_background_mode_dominant_color">Kolor dominujący</string>
+    <string name="layout_background_mode_dominant_color_desc">Dopasuj tło strony do głównego koloru z grafiki tła.</string>
     <string name="layout_autoplay_trailer_sub">Odtwarzaj podgląd zwiastuna dla zaznaczonej treści gdy dostępny.</string>
     <string name="layout_autoplay_trailer_sub_direct_only">Odtwarzaj podgląd zwiastuna dla zaznaczonej treści gdy dostępny. Wymaga addonu meta, który zwraca bezpośrednie strumienie zwiastunów, zwiastuny z YouTube nie są obsługiwane w tej wersji.</string>
     <string name="layout_autoplay_trailer_expanded_sub">Odtwarzaj zwiastun w rozszerzonym tle gdy dostępny.</string>
@@ -2385,7 +2398,6 @@
     <string name="collections_import_error_source_invalid">Kolekcja \"%1$s\", folder \"%2$s\", źródło %3$d: nieprawidłowy format</string>
     <string name="collections_import_error_source_required_fields">Kolekcja \"%1$s\", folder \"%2$s\", źródło %3$d: brak wymaganych pól</string>
     <string name="collections_import_error_sources_array">Kolekcja \"%1$s\", folder \"%2$s\": \"sources\" musi być tablicą</string>
-    <string name="contributor_role_maintainer">Opiekun</string>
     <string name="contributor_role_translator">Tłumacz</string>
     <string name="contributors_error_api_http">Błąd API współtwórców: %1$d</string>
     <string name="contributors_error_api_not_configured">API współtwórców nie jest skonfigurowane.</string>

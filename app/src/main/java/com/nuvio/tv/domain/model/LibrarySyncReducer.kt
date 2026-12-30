@@ -1,5 +1,6 @@
 package com.nuvio.tv.domain.model
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 
 object LibrarySyncReducer {
@@ -29,13 +30,21 @@ object LibrarySyncReducer {
         val current = sanitize(state)
         if (item.id.isBlank() || item.type.isBlank()) return current
 
-        val storedItem = if (item.addedAt == 0L) {
+        val identity = librarySyncIdentity(item.id, item.type)
+        val items = current.items.toItemMap()
+        val existing = items[identity]
+        val datedItem = if (item.addedAt == 0L) {
             item.copy(addedAt = nowEpochMs)
         } else {
             item
         }
-        val identity = librarySyncIdentity(storedItem.id, storedItem.type)
-        val items = current.items.toItemMap()
+        val storedItem = when {
+            datedItem.status == null && existing != null ->
+                datedItem.copy(status = existing.status, statusUpdatedAt = existing.statusUpdatedAt)
+            datedItem.status == null || datedItem.statusUpdatedAt == 0L ->
+                datedItem.copy(status = datedItem.effectiveStatus, statusUpdatedAt = nowEpochMs)
+            else -> datedItem
+        }
         val pendingUpserts = current.pendingUpsertKeys.toKeyMap()
         val pendingDeletes = current.pendingDeleteKeys.toKeyMap()
 
@@ -47,6 +56,33 @@ object LibrarySyncReducer {
             items = items.values.toList(),
             pendingUpsertKeys = pendingUpserts.values.toList(),
             pendingDeleteKeys = pendingDeletes.values.toList(),
+            mutationRevision = current.mutationRevision + 1L
+        )
+    }
+
+    fun setStatusLocal(
+        state: LibrarySyncState,
+        contentId: String,
+        contentType: String,
+        status: TrackingListStatus,
+        statusUpdatedAt: Long
+    ): LibrarySyncState {
+        val current = sanitize(state)
+        val identity = librarySyncIdentity(contentId, contentType)
+        val items = current.items.toItemMap()
+        val existing = items[identity] ?: return current
+        if (existing.status == status || statusUpdatedAt <= existing.statusUpdatedAt) return current
+        val pendingUpserts = current.pendingUpsertKeys.toKeyMap()
+
+        items[identity] = existing.copy(
+            status = status,
+            statusUpdatedAt = statusUpdatedAt
+        )
+        pendingUpserts[identity] = existing.toLibrarySyncKey()
+
+        return current.copy(
+            items = items.values.toList(),
+            pendingUpsertKeys = pendingUpserts.values.toList(),
             mutationRevision = current.mutationRevision + 1L
         )
     }
@@ -109,7 +145,7 @@ object LibrarySyncReducer {
         remoteItems.forEach { remoteItem ->
             if (remoteItem.id.isBlank() || remoteItem.type.isBlank()) return@forEach
             val identity = librarySyncIdentity(remoteItem.id, remoteItem.type)
-            remoteItemsByKey[identity] = remoteItem.withPreservedLogo(localItems[identity])
+            remoteItemsByKey[identity] = remoteItem.withPreservedLocalFields(localItems[identity])
         }
         val pendingUpserts = current.pendingUpsertKeys.toKeyMap()
         val pendingDeletes = current.pendingDeleteKeys.toKeyMap()
@@ -125,7 +161,7 @@ object LibrarySyncReducer {
             pendingDeletes.keys.forEach(remoteItemsByKey::remove)
             pendingUpserts.keys.forEach { identity ->
                 localItems[identity]?.let { localItem ->
-                    remoteItemsByKey[identity] = localItem
+                    remoteItemsByKey[identity] = localItem.withNewerStatusFrom(remoteItemsByKey[identity])
                 }
             }
             localItems.filterValues { ServerItemRef.isServerId(it.id) }.forEach(remoteItemsByKey::putIfAbsent)
@@ -146,7 +182,12 @@ object LibrarySyncReducer {
                 deltaInitialized = true,
                 pendingUpsertKeys = pendingUpserts.values.toList(),
                 pendingDeleteKeys = pendingDeletes.values.toList(),
-                mutationRevision = current.mutationRevision + if (pendingChanged) 1L else 0L
+                mutationRevision = current.mutationRevision + if (pendingChanged) 1L else 0L,
+                snapshotVersion = if (remoteItems.all { it.status != null }) {
+                    LIBRARY_SNAPSHOT_VERSION
+                } else {
+                    current.snapshotVersion
+                }
             ),
             preservedLocalItems =
                 migrateLegacyLocal ||
@@ -168,11 +209,19 @@ object LibrarySyncReducer {
 
         events.sortedBy(LibraryDeltaEvent::eventId).forEach { event ->
             val identity = librarySyncIdentity(event.item.id, event.item.type)
-            if (identity in pendingUpserts || identity in pendingDeletes) return@forEach
+            if (identity in pendingDeletes) return@forEach
+            if (identity in pendingUpserts) {
+                items[identity]?.let { localItem ->
+                    if (event.operation.trim().equals("upsert", ignoreCase = true)) {
+                        items[identity] = localItem.withNewerStatusFrom(event.item)
+                    }
+                }
+                return@forEach
+            }
 
             when (event.operation.trim().lowercase()) {
                 "upsert" -> {
-                    items[identity] = event.item.withPreservedLogo(items[identity])
+                    items[identity] = event.item.withPreservedLocalFields(items[identity])
                     appliedUpserts += 1
                 }
                 "delete" -> {
@@ -240,9 +289,20 @@ private fun kotlin.collections.Collection<LibrarySyncKey>.toKeyMap(): LinkedHash
     return result
 }
 
-private fun SavedLibraryItem.withPreservedLogo(localItem: SavedLibraryItem?): SavedLibraryItem {
-    return if (logo == null && localItem?.logo != null) {
-        copy(logo = localItem.logo)
+private fun SavedLibraryItem.withPreservedLocalFields(localItem: SavedLibraryItem?): SavedLibraryItem {
+    if (localItem == null) return this
+    val withLogo = if (logo == null && localItem.logo != null) copy(logo = localItem.logo) else this
+    return if (status == null && localItem.status != null) {
+        withLogo.copy(status = localItem.status, statusUpdatedAt = localItem.statusUpdatedAt)
+    } else {
+        withLogo
+    }
+}
+
+private fun SavedLibraryItem.withNewerStatusFrom(remoteItem: SavedLibraryItem?): SavedLibraryItem {
+    val remoteStatus = remoteItem?.status ?: return this
+    return if (remoteItem.statusUpdatedAt > statusUpdatedAt) {
+        copy(status = remoteStatus, statusUpdatedAt = remoteItem.statusUpdatedAt)
     } else {
         this
     }
