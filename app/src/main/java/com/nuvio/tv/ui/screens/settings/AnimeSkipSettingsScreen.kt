@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.view.KeyEvent
@@ -43,7 +44,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -208,7 +208,7 @@ private fun AnimeSkipClientIdDialog(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundElevated,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -216,7 +216,7 @@ private fun AnimeSkipClientIdDialog(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             Button(
                 onClick = onClear,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundElevated,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -224,7 +224,7 @@ private fun AnimeSkipClientIdDialog(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             Button(
                 onClick = { if (!validating) viewModel.validateAndSave(value, onSaved) },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )

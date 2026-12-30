@@ -59,6 +59,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.party.PARTY_CODE_ALPHABET
 import com.nuvio.tv.core.party.PARTY_CODE_LENGTH
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.screens.settings.settingsOptionRow
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -266,7 +267,7 @@ private fun KeypadButton(
         modifier = modifier
             .height(44.dp)
             .focusProperties { canFocus = enabled },
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = if (primary) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
             contentColor = NuvioTheme.colors.TextPrimary,
             focusedContainerColor = Color.White,

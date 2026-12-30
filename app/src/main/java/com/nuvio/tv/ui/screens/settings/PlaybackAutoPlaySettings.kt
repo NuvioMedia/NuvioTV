@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.view.KeyEvent
@@ -914,7 +915,7 @@ private fun StreamRegexDialog(
                 ) {
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundElevated,
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -930,7 +931,7 @@ private fun StreamRegexDialog(
                             regex = ""
                             regexError = null
                         },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundElevated,
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -953,7 +954,7 @@ private fun StreamRegexDialog(
                             }
                             onSave(value)
                         },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,

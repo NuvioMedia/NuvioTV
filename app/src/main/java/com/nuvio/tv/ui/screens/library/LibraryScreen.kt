@@ -77,7 +77,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -97,6 +96,7 @@ import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.ui.components.EmptyScreenState
 import com.nuvio.tv.ui.components.GridContentCard
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import com.nuvio.tv.ui.screens.stream.PlayerChoiceDialog
@@ -387,7 +387,7 @@ fun LibraryScreen(
                         Button(
                             onClick = viewModel::refreshCloudLibrary,
                             enabled = !uiState.cloudLibrary.isRefreshing,
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextPrimary
                             )
@@ -760,7 +760,7 @@ private fun LibraryViewModeRow(
                             role = Role.Tab
                             this.selected = selected
                         },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = if (selected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
                         contentColor = NuvioTheme.colors.TextPrimary
                     )
@@ -960,7 +960,7 @@ private fun CloudLibrarySearchRow(
                     onQueryChange("")
                     editing = false
                 },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -1524,7 +1524,7 @@ private fun LibraryActionsRow(
             Button(
                 onClick = onManageLists,
                 enabled = !pending && !isSyncing,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -1535,7 +1535,7 @@ private fun LibraryActionsRow(
         Button(
             onClick = onRefresh,
             enabled = !pending && !isSyncing,
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -1562,7 +1562,7 @@ private fun ConfirmDeleteDialog(
             onClick = onConfirm,
             enabled = !pending,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = Color(0xFF4A2323),
                 contentColor = NuvioTheme.colors.TextPrimary
             )

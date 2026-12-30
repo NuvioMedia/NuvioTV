@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -50,6 +49,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.CustomThemeColors
 import com.nuvio.tv.domain.model.formatHexColor
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.LocalNuvioFocusRingStyle
@@ -241,14 +241,15 @@ internal fun CustomThemeEditor(
                 modifier = Modifier
                     .height(36.dp)
                     .focusRequester(cancelFocusRequester)
-                    .focusProperties { up = hexFocusRequester }
+                    .focusProperties { up = hexFocusRequester },
+                colors = NuvioButtonDefaults.colors()
             ) {
                 Text(stringResource(R.string.action_cancel))
             }
             Button(
                 onClick = { onSave(colors) },
                 modifier = Modifier.height(36.dp).focusProperties { up = hexFocusRequester },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = Color.White,
                     contentColor = Color.Black,
                     focusedContainerColor = Color.White,

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -66,7 +67,7 @@ fun AuthSignInScreen(
             Spacer(modifier = Modifier.height(22.dp))
             Button(
                 onClick = onNavigateToQrSignIn,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                     contentColor = NuvioTheme.colors.OnSecondary,

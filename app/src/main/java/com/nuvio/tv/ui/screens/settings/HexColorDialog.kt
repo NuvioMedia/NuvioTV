@@ -27,12 +27,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.formatHexColor
 import com.nuvio.tv.domain.model.parseHexColor
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -142,7 +142,8 @@ internal fun HexColorEditor(
                                 .then(
                                     if (rowIndex == 0 && columnIndex == 0) Modifier.focusRequester(firstKeyFocusRequester)
                                     else Modifier
-                                )
+                                ),
+                            colors = NuvioButtonDefaults.colors()
                         ) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text(character.toString(), style = MaterialTheme.typography.bodyMedium)
@@ -159,9 +160,10 @@ internal fun HexColorEditor(
         ) {
             Button(
                 onClick = { digits = ""; replaceOnInput = false },
-                modifier = Modifier.weight(1f).height(36.dp).focusRequester(clearFocusRequester)
+                modifier = Modifier.weight(1f).height(36.dp).focusRequester(clearFocusRequester),
+                colors = NuvioButtonDefaults.colors()
             ) { Text(stringResource(R.string.custom_theme_hex_clear)) }
-            Button(onClick = ::delete, modifier = Modifier.weight(1f).height(36.dp)) {
+            Button(onClick = ::delete, modifier = Modifier.weight(1f).height(36.dp), colors = NuvioButtonDefaults.colors()) {
                 Text(stringResource(R.string.custom_theme_hex_delete))
             }
         }
@@ -171,7 +173,8 @@ internal fun HexColorEditor(
         ) {
             Button(
                 onClick = onDismiss,
-                modifier = Modifier.weight(1f).height(36.dp).focusRequester(cancelFocusRequester)
+                modifier = Modifier.weight(1f).height(36.dp).focusRequester(cancelFocusRequester),
+                colors = NuvioButtonDefaults.colors()
             ) {
                 Text(stringResource(R.string.action_cancel))
             }
@@ -179,7 +182,7 @@ internal fun HexColorEditor(
                 onClick = { color?.let(onConfirm) },
                 enabled = color != null,
                 modifier = Modifier.weight(1f).height(36.dp),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = Color.White,
                     contentColor = Color.Black,
                     focusedContainerColor = Color.White,

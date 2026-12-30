@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.content.Intent
@@ -610,7 +611,7 @@ private fun TabErrorState(
                 modifier = Modifier
                     .focusRequester(retryFocusRequester)
                     .focusProperties { start = leftFocusRequester },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                     contentColor = NuvioTheme.colors.OnSecondary,
@@ -1071,7 +1072,7 @@ private fun SponsorDetailsDialog(
                 },
                 enabled = sponsor.channelUrl != null,
                 modifier = Modifier.focusRequester(primaryFocusRequester),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                     contentColor = NuvioTheme.colors.OnSecondary,
@@ -1084,7 +1085,7 @@ private fun SponsorDetailsDialog(
 
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
                     contentColor = NuvioTheme.colors.TextPrimary,
@@ -1144,7 +1145,7 @@ private fun SupporterDetailsDialog(
                     }
                 },
                 modifier = Modifier.focusRequester(primaryFocusRequester),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                     contentColor = NuvioTheme.colors.OnSecondary,
@@ -1157,7 +1158,7 @@ private fun SupporterDetailsDialog(
 
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
                     contentColor = NuvioTheme.colors.TextPrimary,
@@ -1256,7 +1257,7 @@ private fun ContributorDetailsDialog(
                 },
                 enabled = contributor.profileUrl != null,
                 modifier = Modifier.focusRequester(primaryFocusRequester),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                     contentColor = NuvioTheme.colors.OnSecondary,
@@ -1270,7 +1271,7 @@ private fun ContributorDetailsDialog(
             supportLink?.kofiUrl?.let {
                 Button(
                     onClick = { showSupportQr = !showSupportQr },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.BackgroundCard,
                         focusedContainerColor = NuvioTheme.colors.FocusBackground,
                         contentColor = NuvioTheme.colors.TextPrimary,
@@ -1292,7 +1293,7 @@ private fun ContributorDetailsDialog(
 
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
                     contentColor = NuvioTheme.colors.TextPrimary,

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.content.Intent
@@ -395,7 +396,7 @@ internal fun AuthQrLoginPane(
                     onClick = onRefreshOrSignOut,
                     enabled = !uiState.isLoading,
                     modifier = if (focusMainAction) Modifier.focusRequester(initialFocusRequester) else Modifier,
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = AuthSecondaryButtonBackground,
                         focusedContainerColor = Color.White,
                         contentColor = AuthTextPrimary,
@@ -426,7 +427,7 @@ internal fun AuthQrLoginPane(
                 } else {
                     Modifier
                 },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = AuthSecondaryButtonBackground,
                     focusedContainerColor = Color.White,
                     contentColor = AuthTextPrimary,
@@ -492,7 +493,7 @@ private fun AuthEmailLoginForm(
             onClick = submit,
             enabled = canSignIn,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = Color.White,
                 focusedContainerColor = Color.White,
                 contentColor = Color.Black,

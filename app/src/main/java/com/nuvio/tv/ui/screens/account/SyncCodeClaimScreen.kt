@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -112,7 +113,7 @@ fun SyncCodeClaimScreen(
                         viewModel.clearSyncClaimSuccess()
                         onBackPress()
                     },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Secondary,
                         focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                         contentColor = NuvioTheme.colors.OnSecondary,
@@ -180,7 +181,7 @@ fun SyncCodeClaimScreen(
                 Button(
                     onClick = { viewModel.claimSyncCode(code, pin) },
                     enabled = !uiState.isLoading && code.isNotBlank() && pin.length >= 4,
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Secondary,
                         focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                         contentColor = NuvioTheme.colors.OnSecondary,

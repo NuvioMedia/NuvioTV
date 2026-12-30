@@ -15,7 +15,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.EpisodeShuffleSettings
@@ -23,6 +22,7 @@ import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.RandomEpisodePicker
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +106,7 @@ internal fun EpisodeShuffleDialog(
             readyPicker == null -> Text(stringResource(R.string.random_episode_loading))
             allCount == 0 -> {
                 Text(stringResource(R.string.random_episode_empty_subtitle))
-                Button(onClick = onDismiss, modifier = Modifier.focusRequester(focusRequester)) {
+                Button(onClick = onDismiss, modifier = Modifier.focusRequester(focusRequester), colors = NuvioButtonDefaults.colors()) {
                     Text(stringResource(R.string.action_close))
                 }
             }
@@ -120,7 +120,7 @@ internal fun EpisodeShuffleDialog(
                         enabled = include || unwatchedCount > 0,
                         modifier = Modifier.fillMaxWidth()
                             .then(if (include == focusAll) Modifier.focusRequester(focusRequester) else Modifier),
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
