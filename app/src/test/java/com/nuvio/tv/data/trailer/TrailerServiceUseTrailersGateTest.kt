@@ -76,6 +76,37 @@ class TrailerServiceUseTrailersGateTest {
         coVerify(exactly = 0) { tmdbApi.getTvVideos(any(), any(), any()) }
     }
 
+    @Test
+    fun `getTrailerPlaybackSource does not call TMDB when TMDB enrichment is off`() = runTest {
+        val service = newServiceWithUseTrailers(enabled = true, tmdbEnabled = false)
+        val (trailerApi, tmdbApi, extractor) = service.collaborators
+
+        val result = service.target.getTrailerPlaybackSource(
+            title = "Some Movie",
+            year = "2024",
+            tmdbId = "12345",
+            type = "movie"
+        )
+
+        assertNull("Trailer lookup must return null when TMDB enrichment is off", result)
+        coVerify(exactly = 0) { tmdbApi.getMovieVideos(any(), any(), any()) }
+        coVerify(exactly = 0) { tmdbApi.getTvVideos(any(), any(), any()) }
+        coVerify(exactly = 0) { extractor.extractPlaybackSource(any()) }
+        coVerify(exactly = 0) { trailerApi.getTrailer(any(), any(), any()) }
+    }
+
+    @Test
+    fun `getExternalTrailerUrl does not call TMDB when TMDB enrichment is off`() = runTest {
+        val service = newServiceWithUseTrailers(enabled = true, tmdbEnabled = false)
+        val (_, tmdbApi, _) = service.collaborators
+
+        val result = service.target.getExternalTrailerUrl(tmdbId = "12345", type = "movie")
+
+        assertNull("External trailer URL must be null when TMDB enrichment is off", result)
+        coVerify(exactly = 0) { tmdbApi.getMovieVideos(any(), any(), any()) }
+        coVerify(exactly = 0) { tmdbApi.getTvVideos(any(), any(), any()) }
+    }
+
     private data class HarnessedService(
         val target: TrailerService,
         val collaborators: Collaborators
@@ -87,12 +118,12 @@ class TrailerServiceUseTrailersGateTest {
         val extractor: InAppYouTubeExtractor
     )
 
-    private fun newServiceWithUseTrailers(enabled: Boolean): HarnessedService {
+    private fun newServiceWithUseTrailers(enabled: Boolean, tmdbEnabled: Boolean = true): HarnessedService {
         val trailerApi = mockk<TrailerApi>(relaxed = true)
         val tmdbApi = mockk<TmdbApi>(relaxed = true)
         val extractor = mockk<InAppYouTubeExtractor>(relaxed = true)
         val tmdbSettingsDataStore = mockk<TmdbSettingsDataStore> {
-            every { settings } returns MutableStateFlow(TmdbSettings(language = "en", useTrailers = enabled))
+            every { settings } returns MutableStateFlow(TmdbSettings(enabled = tmdbEnabled, language = "en", useTrailers = enabled))
         }
         val tmdbService = mockk<TmdbService> {
             every { apiKey() } returns "tmdb-key"

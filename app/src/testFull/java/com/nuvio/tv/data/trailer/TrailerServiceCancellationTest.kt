@@ -117,7 +117,7 @@ class TrailerServiceCancellationTest {
         val extractor = mockk<InAppYouTubeExtractor>(relaxed = true)
         val tmdbSettingsDataStore = mockk<TmdbSettingsDataStore> {
             every { settings } returns MutableStateFlow(
-                TmdbSettings(language = "en", useTrailers = true)
+                TmdbSettings(enabled = true, language = "en", useTrailers = true)
             )
         }
         val tmdbService = mockk<TmdbService> {

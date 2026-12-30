@@ -99,7 +99,7 @@ class TrailerService(
         // Post-play recommendations bypass this gate because they have no
         // meta-addon trailer to fall back on.
         val tmdbSettings = runCatching { tmdbSettingsDataStore.settings.first() }.getOrNull()
-        if (!ignoreUseTrailersGate && tmdbSettings?.useTrailers != true) {
+        if (!ignoreUseTrailersGate && (tmdbSettings?.enabled != true || !tmdbSettings.useTrailers)) {
             Log.d(TAG, "Trailers disabled in TMDB enrichment settings; skipping lookup")
             return@withContext null
         }
@@ -177,7 +177,7 @@ class TrailerService(
         // Read settings once and use for both the "Disable Trailers" gate and
         // the trailer language. See #1647 for the gate rationale.
         val tmdbSettings = runCatching { tmdbSettingsDataStore.settings.first() }.getOrNull()
-        if (tmdbSettings?.useTrailers != true) {
+        if (tmdbSettings?.enabled != true || !tmdbSettings.useTrailers) {
             return@withContext null
         }
         val mediaType = normalizeTmdbMediaType(type)

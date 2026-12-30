@@ -45,7 +45,7 @@ class TrailerServiceRateLimitTest {
         tmdbApi = tmdbApi,
         inAppYouTubeExtractor = extractor,
         tmdbSettingsDataStore = mockk<TmdbSettingsDataStore> {
-            every { settings } returns MutableStateFlow(TmdbSettings(language = "en", useTrailers = true))
+            every { settings } returns MutableStateFlow(TmdbSettings(enabled = true, language = "en", useTrailers = true))
         },
         tmdbService = mockk<TmdbService> { every { apiKey() } returns "tmdb-key" }
     )
