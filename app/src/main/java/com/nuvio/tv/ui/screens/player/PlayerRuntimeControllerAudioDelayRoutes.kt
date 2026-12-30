@@ -241,20 +241,24 @@ internal fun PlayerRuntimeController.applyBluetoothAudioRouteInPlace(isBluetooth
             // renderer for the new route: it keeps waiting on the old
             // passthrough sink and playback stalls in STATE_BUFFERING
             // indefinitely, even with a full buffer (issue #5362).
-            // Re-prepare at the current position so the renderer rebuilds
+            // Rebuild the player at the current position so the renderer rebuilds
             // against the new policy, the same recovery as restarting the
             // stream manually, but automatic and position-preserving.
             val savedPosition = player.currentPosition
             Log.i(
                 PlayerRuntimeController.TAG,
                 "Bluetooth route change with passthrough format live; " +
-                    "re-preparing player at ${savedPosition}ms for new PCM policy"
+                    "rebuilding player at ${savedPosition}ms for new PCM policy"
             )
+            // A plain prepare() on the same player is not always enough:
+            // the wedged audio renderer/sink survives it on some streams.
+            // Release and reinitialize, exactly like the manual
+            // close-and-reopen recovery, preserving position and pause state.
+            releasePlayer(flushPlaybackState = false)
             if (savedPosition > 0L) {
-                player.seekTo((savedPosition - 1).coerceAtLeast(0L))
+                _uiState.update { it.copy(pendingSeekPosition = savedPosition) }
             }
-            player.prepare()
-            player.playWhenReady = wasPlaying && !userPausedManually
+            reinitializeCurrentStream(startPaused = !wasPlaying || userPausedManually)
         } else if (!wasPlaying || userPausedManually) {
             player.playWhenReady = false
             player.pause()
