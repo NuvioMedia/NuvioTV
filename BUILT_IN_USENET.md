@@ -211,8 +211,9 @@ carry a subtitle before its year, which the year check then judges.
 Each indexer has two title search filters under **Advanced** in the TV and phone editors.
 **Reject conflicting IDs** is on by default. A title search drops a release when any
 reported IMDb, TMDB or TVDB ID disagrees with the known ID from the same catalog,
-even if the release name matches exactly. Results with no comparable IDs still go
-through the usual title, year and episode checks. This applies to Forced Query,
+even if the release name matches exactly. An IMDb ID of `16777215`, which some indexers
+report for every larger ID, only counts against a title whose own ID is smaller.
+Results with no comparable IDs still go through the usual title, year and episode checks. This applies to Forced Query,
 Automatic’s title fallback and the title search in Both.
 
 **Hide ambiguous title matches** is off by default. Enable it to check extra title words on any title
