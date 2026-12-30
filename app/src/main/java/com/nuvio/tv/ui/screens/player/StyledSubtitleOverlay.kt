@@ -40,12 +40,13 @@ private val BITMAP_DEFAULT_VERTICAL_OFFSET = SubtitleStyleSettings().verticalOff
 private const val LUMA_RED = 0.2126f
 private const val LUMA_GREEN = 0.7152f
 private const val LUMA_BLUE = 0.0722f
-private const val BITMAP_GLYPH_ALPHA_THRESHOLD = 180
+private const val BITMAP_GLYPH_ALPHA_THRESHOLD = 80
 private const val BITMAP_MIN_GLYPH_LUMA = 0.25f
-private const val BITMAP_MAX_NORMALIZED_LUMA = 0.98f
-private const val BITMAP_MAX_TINT_GAIN = 2.0f
-private const val BITMAP_SAMPLE_GRID_X = 64
-private const val BITMAP_SAMPLE_GRID_Y = 32
+private const val BITMAP_MIN_GLYPH_ALPHA = 0.31f
+private const val BITMAP_MAX_NORMALIZED_CHANNEL = 0.98f
+private const val BITMAP_MAX_TINT_GAIN = 2.5f
+private const val BITMAP_SAMPLE_GRID_X = 96
+private const val BITMAP_SAMPLE_GRID_Y = 48
 
 internal data class SubtitleBottomPlacement(val paddingPx: Int, val fraction: Float) {
     fun insetPx(heightPx: Int): Float = paddingPx + (heightPx - paddingPx) * fraction
@@ -73,40 +74,58 @@ internal data class BitmapSubtitleRect(
     val bottom: Float get() = top + height
 }
 
+internal data class BitmapGlyphProfile(
+    val peakLuminance: Float = 1f,
+    val peakAlpha: Float = 1f
+)
+
 internal fun isChromaticSubtitleColor(textColor: Int): Boolean {
     val color = Color(textColor)
     return color.red != color.green || color.green != color.blue
 }
 
 /**
- * Estimates the foreground glyph fill luminance (95th percentile of opaque, non-outline pixels)
- * from ARGB samples. Blu-ray PGS bitmaps are commonly mastered in light grey (~70-80% luminance);
- * knowing the fill luminance lets chromatic tinting lift glyphs to full vibrancy while keeping
- * black outlines and anti-aliasing intact.
+ * Estimates the foreground glyph fill luminance and native alpha (80th percentile of non-outline
+ * glyph pixels) from ARGB samples. Blu-ray PGS bitmaps commonly appear light grey either through
+ * lower RGB luminance (~70-80%), lower palette alpha (~55-80%), or both; measuring both lets
+ * chromatic tinting lift glyphs to full text-subtitle vibrancy while keeping black outlines and
+ * transparent backgrounds intact.
  */
-internal fun estimatePeakGlyphLuminance(argbSamples: IntArray): Float {
+internal fun estimateGlyphFillProfile(argbSamples: IntArray): BitmapGlyphProfile {
     val lumas = FloatArray(argbSamples.size)
+    val alphas = FloatArray(argbSamples.size)
     var count = 0
     for (pixel in argbSamples) {
-        val alpha = (pixel ushr 24) and 0xFF
-        if (alpha < BITMAP_GLYPH_ALPHA_THRESHOLD) continue
+        val alphaInt = (pixel ushr 24) and 0xFF
+        if (alphaInt < BITMAP_GLYPH_ALPHA_THRESHOLD) continue
         val r = ((pixel ushr 16) and 0xFF) / 255f
         val g = ((pixel ushr 8) and 0xFF) / 255f
         val b = (pixel and 0xFF) / 255f
         val luma = LUMA_RED * r + LUMA_GREEN * g + LUMA_BLUE * b
         if (luma >= BITMAP_MIN_GLYPH_LUMA) {
-            lumas[count++] = luma
+            lumas[count] = luma
+            alphas[count] = alphaInt / 255f
+            count++
         }
     }
-    if (count == 0) return 1f
+    if (count == 0) return BitmapGlyphProfile()
     lumas.sort(0, count)
-    val index = ((count - 1) * 0.95f).roundToInt().coerceIn(0, count - 1)
-    return lumas[index].coerceIn(BITMAP_MIN_GLYPH_LUMA, 1f)
+    alphas.sort(0, count)
+    val index = ((count - 1) * 0.80f).roundToInt().coerceIn(0, count - 1)
+    return BitmapGlyphProfile(
+        peakLuminance = lumas[index].coerceIn(BITMAP_MIN_GLYPH_LUMA, 1f),
+        peakAlpha = alphas[index].coerceIn(BITMAP_MIN_GLYPH_ALPHA, 1f)
+    )
 }
 
-private fun sampleBitmapPeakGlyphLuminance(bitmap: Bitmap): Float {
-    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return 1f
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) return 1f
+internal fun estimatePeakGlyphLuminance(argbSamples: IntArray): Float =
+    estimateGlyphFillProfile(argbSamples).peakLuminance
+
+private fun sampleBitmapGlyphProfile(bitmap: Bitmap): BitmapGlyphProfile {
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return BitmapGlyphProfile()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+        return BitmapGlyphProfile()
+    }
     return try {
         val stepX = (bitmap.width / BITMAP_SAMPLE_GRID_X).coerceAtLeast(1)
         val stepY = (bitmap.height / BITMAP_SAMPLE_GRID_Y).coerceAtLeast(1)
@@ -123,9 +142,9 @@ private fun sampleBitmapPeakGlyphLuminance(bitmap: Bitmap): Float {
             }
             y += stepY
         }
-        estimatePeakGlyphLuminance(if (i == samples.size) samples else samples.copyOf(i))
+        estimateGlyphFillProfile(if (i == samples.size) samples else samples.copyOf(i))
     } catch (_: IllegalStateException) {
-        1f
+        BitmapGlyphProfile()
     }
 }
 
@@ -137,10 +156,14 @@ private fun sampleBitmapPeakGlyphLuminance(bitmap: Bitmap): Float {
  * - Achromatic dimming/opacity (e.g. HDR brightness or grey): scales RGB directly so any
  *   multi-color native cues keep their original hues while dimming.
  * - Chromatic tints (e.g. yellow, cyan): maps Rec.709 luminance into the target hue and normalises
- *   against [peakLuminance] so light-grey Blu-ray PGS glyphs reach full vibrancy while black
- *   outlines and anti-aliasing remain intact.
+ *   against both [peakLuminance] and [peakAlpha] so light-grey or semi-transparent Blu-ray PGS
+ *   glyphs reach full vibrancy while black outlines and transparent backgrounds remain intact.
  */
-internal fun bitmapSubtitleColorMatrix(textColor: Int, peakLuminance: Float = 1f): FloatArray? {
+internal fun bitmapSubtitleColorMatrix(
+    textColor: Int,
+    peakLuminance: Float = 1f,
+    peakAlpha: Float = 1f
+): FloatArray? {
     val color = Color(textColor)
     if (color.red == 1f && color.green == 1f && color.blue == 1f && color.alpha == 1f) {
         return null
@@ -153,19 +176,24 @@ internal fun bitmapSubtitleColorMatrix(textColor: Int, peakLuminance: Float = 1f
             0f, 0f, 0f, color.alpha, 0f
         )
     }
-    val gain = if (peakLuminance in BITMAP_MIN_GLYPH_LUMA..BITMAP_MAX_NORMALIZED_LUMA) {
+    val lumaGain = if (peakLuminance in BITMAP_MIN_GLYPH_LUMA..BITMAP_MAX_NORMALIZED_CHANNEL) {
         (1f / peakLuminance).coerceIn(1f, BITMAP_MAX_TINT_GAIN)
     } else {
         1f
     }
-    val r = color.red * gain
-    val g = color.green * gain
-    val b = color.blue * gain
+    val alphaGain = if (peakAlpha in BITMAP_MIN_GLYPH_ALPHA..BITMAP_MAX_NORMALIZED_CHANNEL) {
+        (1f / peakAlpha).coerceIn(1f, BITMAP_MAX_TINT_GAIN)
+    } else {
+        1f
+    }
+    val r = color.red * lumaGain
+    val g = color.green * lumaGain
+    val b = color.blue * lumaGain
     return floatArrayOf(
         r * LUMA_RED, r * LUMA_GREEN, r * LUMA_BLUE, 0f, 0f,
         g * LUMA_RED, g * LUMA_GREEN, g * LUMA_BLUE, 0f, 0f,
         b * LUMA_RED, b * LUMA_GREEN, b * LUMA_BLUE, 0f, 0f,
-        0f, 0f, 0f, color.alpha, 0f
+        0f, 0f, 0f, color.alpha * alphaGain, 0f
     )
 }
 
@@ -378,8 +406,12 @@ private fun StyledBitmapSubtitleLayer(
             List(bitmaps.size) { shared }
         } else {
             bitmaps.map { cue ->
-                val peak = sampleBitmapPeakGlyphLuminance(cue.bitmap)
-                bitmapSubtitleColorMatrix(style.textColor, peak)?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
+                val profile = sampleBitmapGlyphProfile(cue.bitmap)
+                bitmapSubtitleColorMatrix(
+                    textColor = style.textColor,
+                    peakLuminance = profile.peakLuminance,
+                    peakAlpha = profile.peakAlpha
+                )?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
             }
         }
     }

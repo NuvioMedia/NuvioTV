@@ -308,6 +308,24 @@ class StyledSubtitlePresenterTest {
         assertEquals(0f, normalizedYellow[9], 0.001f)
         assertEquals(0f, normalizedYellow[14], 0.001f)
 
+        // Semi-transparent light-grey PGS (e.g. 63% alpha, 75% luma) lifts both RGB and alpha to full vibrancy
+        val semiAlpha = 160f / 255f
+        val semiYellow = bitmapSubtitleColorMatrix(
+            textColor = Color.Yellow.toArgb(),
+            peakLuminance = lightGrey,
+            peakAlpha = semiAlpha
+        )!!
+        assertEquals(1f, (semiYellow[0] + semiYellow[1] + semiYellow[2]) * lightGrey, 0.01f)
+        assertEquals(1f, (semiYellow[5] + semiYellow[6] + semiYellow[7]) * lightGrey, 0.01f)
+        assertEquals(1f, semiYellow[18] * semiAlpha, 0.01f)
+        // User 50% opacity still scales cleanly on top of semi-transparent PGS
+        val halfYellow = bitmapSubtitleColorMatrix(
+            textColor = Color.Yellow.copy(alpha = 0.5f).toArgb(),
+            peakLuminance = lightGrey,
+            peakAlpha = semiAlpha
+        )!!
+        assertEquals(0.5f, halfYellow[18] * semiAlpha, 0.01f)
+
         // Achromatic HDR dimming stays diagonal so native multi-color cues keep their hues
         val hdrDimmed = SubtitleStyleSettings(hdrStyleEnabled = true, hdrBrightness = 0)
             .forVideo(isHdrVideo = true)
@@ -319,7 +337,7 @@ class StyledSubtitlePresenterTest {
     }
 
     @Test
-    fun `estimatePeakGlyphLuminance ignores transparent canvas and black outline`() {
+    fun `estimateGlyphFillProfile measures light-grey and semi-transparent PGS fills while ignoring outlines`() {
         val transparent = 0x00000000
         val blackOutline = 0xFF000000.toInt()
         val lightGreyFill = 0xFFBFBFBF.toInt() // 191 / 255 = ~0.749
@@ -333,6 +351,19 @@ class StyledSubtitlePresenterTest {
         assertEquals(191f / 255f, estimatePeakGlyphLuminance(samples), 0.01f)
         assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { transparent }), 0.001f)
         assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { blackOutline }), 0.001f)
+
+        // Semi-transparent Blu-ray PGS (alpha = 160 < 180, RGB = 220) is measured instead of ignored
+        val semiTransparentGrey = (160 shl 24) or (220 shl 16) or (220 shl 8) or 220
+        val semiSamples = IntArray(100) { idx ->
+            when {
+                idx < 60 -> transparent
+                idx < 75 -> blackOutline
+                else -> semiTransparentGrey
+            }
+        }
+        val profile = estimateGlyphFillProfile(semiSamples)
+        assertEquals(220f / 255f, profile.peakLuminance, 0.01f)
+        assertEquals(160f / 255f, profile.peakAlpha, 0.01f)
     }
 
     @Test
@@ -347,5 +378,26 @@ class StyledSubtitlePresenterTest {
         assertFalse(isBitmapSubtitleCodec("text/x-ssa"))
         assertFalse(isBitmapSubtitleCodec("subrip"))
         assertFalse(isBitmapSubtitleCodec(null))
+    }
+
+    @Test
+    fun `isBitmapTextOnlyStyleFocusKey matches font, bold, outline and shadow keys only`() {
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.FontDecrease))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.FontIncrease))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.Bold))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.OutlineToggle))
+        assertTrue(isBitmapTextOnlyStyleFocusKey("${StyleFocusKey.OutlineColorPrefix}:0"))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.ShadowToggle))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.ShadowOpacityDecrease))
+        assertTrue(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.ShadowSizeIncrease))
+
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.DelaySet))
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.FontSizeDecrease))
+        assertFalse(isBitmapTextOnlyStyleFocusKey("${StyleFocusKey.TextColorPrefix}:1"))
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.OpacityDecrease))
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.HdrBrightnessIncrease))
+        assertFalse(isBitmapTextOnlyStyleFocusKey("${StyleFocusKey.BackgroundColorPrefix}:0"))
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.OffsetIncrease))
+        assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.Reset))
     }
 }
