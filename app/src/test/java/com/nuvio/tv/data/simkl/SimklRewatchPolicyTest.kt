@@ -196,10 +196,10 @@ class SimklRewatchPolicyTest {
     }
 
     @Test
-    fun `a stop before the credits is not a finished stop, whatever the user bar`() {
-        // The threshold says 80 and the playback stopped at 85, but the credits start at 93, so the
-        // playback is not over and no rewatch is written for it.
-        val completion = resolvedSimklCompletionPercent(userThresholdPercent = 80.0, contentEndPercent = 93.0)
+    fun `a stop before both the credits and the user bar is not a finished stop`() {
+        // The credits start at 93, before the 95 the user set, so the playback is over from 93 on and
+        // no rewatch is written for a stop before that.
+        val completion = resolvedSimklCompletionPercent(userThresholdPercent = 95.0, contentEndPercent = 93.0)
 
         assertEquals(93.0, completion, 0.0001)
         assertFalse(
@@ -229,14 +229,31 @@ class SimklRewatchPolicyTest {
     }
 
     @Test
-    fun `the credits marker wins`() {
-        // Marker above the user bar: the marker decides, read with the tolerance the player applied.
+    fun `a credits marker past the user bar does not hold a stop back`() {
+        // The marker sits at 99 percent of this release although its credits start earlier, so a stop
+        // during the credits comes before it. The user bar was reached, and that finishes the playback.
+        val completion = simklCompletionThresholdPercent(userThresholdPercent = 80, contentEndPercent = 99.6)
+
+        assertEquals(80.0, completion, 0.0)
+        assertTrue(
+            record(
+                mode = SimklRewatchMode.AUTOMATIC,
+                accountType = "pro",
+                progressPercent = 94.0,
+                completionThresholdPercent = completion,
+            ),
+        )
+    }
+
+    @Test
+    fun `whichever comes first, the credits marker or the user bar, decides`() {
+        // Marker above the user bar: the user bar decides.
         assertEquals(
-            93.0,
+            80.0,
             resolvedSimklCompletionPercent(userThresholdPercent = 80.0, contentEndPercent = 93.0),
             0.0001,
         )
-        // Marker below the user bar but above what Simkl needs: the marker still decides.
+        // Marker below the user bar but above what Simkl needs: the marker decides.
         assertEquals(
             85.0,
             resolvedSimklCompletionPercent(userThresholdPercent = 92.0, contentEndPercent = 85.0),
@@ -285,10 +302,9 @@ class SimklRewatchPolicyTest {
         assertEquals(80.0, resolvedSimklCompletionPercent(Double.NaN, null), 0.0001)
         assertEquals(80.0, resolvedSimklCompletionPercent(Double.POSITIVE_INFINITY, 79.0), 0.0001)
         assertEquals(80.0, resolvedSimklCompletionPercent(Double.NEGATIVE_INFINITY, 79.0), 0.0001)
-        // Only the threshold is replaced. The credits marker is where the content really ends, so a
-        // marker that survives the tolerance decides whatever the threshold was.
-        assertEquals(93.0, resolvedSimklCompletionPercent(Double.POSITIVE_INFINITY, 93.0), 0.0001)
-        assertEquals(93.0, resolvedSimklCompletionPercent(Double.NEGATIVE_INFINITY, 93.0), 0.0001)
+        // The bar that replaces it is a threshold like any other, so a later marker cannot raise it.
+        assertEquals(80.0, resolvedSimklCompletionPercent(Double.POSITIVE_INFINITY, 93.0), 0.0001)
+        assertEquals(80.0, resolvedSimklCompletionPercent(Double.NEGATIVE_INFINITY, 93.0), 0.0001)
         // A marker that cannot be read is dropped and the user bar decides instead.
         assertEquals(90.0, resolvedSimklCompletionPercent(90.0, Double.NaN), 0.0001)
         assertEquals(90.0, resolvedSimklCompletionPercent(90.0, Double.POSITIVE_INFINITY), 0.0001)
@@ -297,7 +313,7 @@ class SimklRewatchPolicyTest {
     @Test
     fun `the completion bar is the whole number a stop is sent with`() {
         // The marker decides and is floored, the way Simkl reads `min_progress`.
-        assertEquals(96.0, simklCompletionThresholdPercent(userThresholdPercent = 85, contentEndPercent = 96.5), 0.0)
+        assertEquals(96.0, simklCompletionThresholdPercent(userThresholdPercent = 100, contentEndPercent = 96.5), 0.0)
         // Without a marker the user's threshold decides.
         assertEquals(95.0, simklCompletionThresholdPercent(userThresholdPercent = 95, contentEndPercent = null), 0.0)
         // A marker under Simkl's own bar cannot be used, so the threshold decides there too.

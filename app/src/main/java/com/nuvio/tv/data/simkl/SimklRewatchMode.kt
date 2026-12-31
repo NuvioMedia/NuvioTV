@@ -58,10 +58,11 @@ internal fun coerceSimklWatchedThresholdPercent(percent: Int): Int = percent.coe
 /**
  * Where a playback counts as finished, in percent, for everything Simkl is told about it.
  *
- * IntroDB carries the credits marker, and that is where the content really ends, so the marker is the
- * completion point whenever there is one: a playback that stopped before it has not finished, whatever
- * percentage the user set as their own floor. The percentage is the fallback, and it is what decides
- * for the items IntroDB knows nothing about.
+ * A playback that reached the percentage the user set is finished. IntroDB carries the credits marker,
+ * where the content really ends, so a playback that reached the credits is finished before that too.
+ *
+ * The marker never asks for more than the user threshold. Markers are submissions, and one that is late
+ * for the release being played would leave an episode stopped during its credits unfinished.
  *
  * The marker arrives already read a few seconds early, the way the player reads it for the tracker
  * (`PlayerContentEndPolicy.CONTENT_END_TOLERANCE_SECONDS`), so this rule reads the number it is given.
@@ -79,7 +80,7 @@ internal fun resolvedSimklCompletionPercent(
         ?: SIMKL_REWATCH_MIN_PROGRESS_PERCENT
     val marker = contentEndPercent?.takeIf { value -> value.isFinite() } ?: return userThreshold
     if (marker < SIMKL_REWATCH_MIN_PROGRESS_PERCENT) return userThreshold
-    return marker
+    return minOf(marker, userThreshold)
 }
 
 /** Simkl merges two watches of the same item this close together, so asking would be pointless. */
