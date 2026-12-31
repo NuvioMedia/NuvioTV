@@ -431,7 +431,7 @@ class UsenetSidecarTest {
                     .header("Authorization", "Bearer $token").build()
                 OkHttpClient().newCall(request).execute().use {
                     assertEquals(200, it.code)
-                    val marks = JSONObject(it.body.string()).getJSONObject("marksMs")
+                    val marks = JSONObject(checkNotNull(it.body).string()).getJSONObject("marksMs")
                     assertEquals("preparation bypassed Fast MKV Startup=$fast", fast, marks.has("warmup_started"))
                 }
             }

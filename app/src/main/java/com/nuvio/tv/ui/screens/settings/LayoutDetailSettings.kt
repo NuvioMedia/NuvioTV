@@ -25,6 +25,11 @@ internal fun LayoutDetailPageSection(
     var showOverlayStyleDialog by rememberSaveable { mutableStateOf(false) }
     var showRatingsDialog by rememberSaveable { mutableStateOf(false) }
 
+    BackgroundModeRow(
+        mode = uiState.detailBackgroundMode,
+        onModeSelected = { onEvent(LayoutSettingsEvent.SetDetailBackgroundMode(it)) }
+    )
+
     SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_episodes))
     SettingsActionRow(
         title = stringResource(R.string.layout_episode_options_overlay),

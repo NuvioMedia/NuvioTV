@@ -12,6 +12,7 @@ import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbEnrichment
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.trailer.TrailerPlaybackSource
+import com.nuvio.tv.domain.model.BackgroundMode
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.HomeImdbRatingsVisibility
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
@@ -71,6 +72,7 @@ private data class LayoutUiPrefs(
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val heroDescriptionAutoScrollEnabled: Boolean = false,
     val modernHeroFullScreenBackdropEnabled: Boolean,
+    val homeBackgroundMode: BackgroundMode = BackgroundMode.NORMAL,
     val homeImdbRatingsVisibility: HomeImdbRatingsVisibility,
     val detailImdbRatingsVisibility: DetailImdbRatingsVisibility = DetailImdbRatingsVisibility.SHOW_ALL,
     val focusedBackdropExpandEnabled: Boolean,
@@ -201,11 +203,13 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
         combine(
             baseLayoutUiPrefsFlow,
             modernLayoutPrefsFlow,
-            layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled
-        ) { basePrefs, modernPrefs, heroDescriptionAutoScrollEnabled ->
+            layoutPreferenceDataStore.heroDescriptionAutoScrollEnabled,
+            layoutPreferenceDataStore.homeBackgroundMode
+        ) { basePrefs, modernPrefs, heroDescriptionAutoScrollEnabled, homeBackgroundMode ->
             basePrefs.copy(
                 modernLandscapePostersEnabled = modernPrefs.landscapePosters,
                 modernHeroFullScreenBackdropEnabled = modernPrefs.fullScreenBackdrop,
+                homeBackgroundMode = homeBackgroundMode,
                 homeImdbRatingsVisibility = modernPrefs.homeImdbRatingsVisibility,
                 alwaysShowLandscapeClearlogo = modernPrefs.alwaysShowLandscapeClearlogo,
                 detailImdbRatingsVisibility = modernPrefs.detailImdbRatingsVisibility,
@@ -263,6 +267,7 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
                         alwaysShowLandscapeClearlogo = prefs.alwaysShowLandscapeClearlogo,
                         heroDescriptionAutoScrollEnabled = prefs.heroDescriptionAutoScrollEnabled,
                         modernHeroFullScreenBackdropEnabled = prefs.modernHeroFullScreenBackdropEnabled,
+                        homeBackgroundMode = prefs.homeBackgroundMode,
                         homeImdbRatingsVisibility = prefs.homeImdbRatingsVisibility,
                         detailImdbRatingsVisibility = prefs.detailImdbRatingsVisibility,
                         focusedPosterBackdropExpandEnabled = prefs.focusedBackdropExpandEnabled,
@@ -858,7 +863,7 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
             // MDBList ratings are handled by batch row prefetch
             // (see HomeViewModelMdbListBatchPrefetch.kt).
 
-            if (tmdbEnrichment == null && externalMeta == null) {
+            if (tmdbEnrichment == null && externalMeta == null && item.id !in enrichmentMergedIds) {
                 addEnrichedPreview(item.id, item)
             }
 
@@ -1010,20 +1015,18 @@ internal fun HomeViewModel.updateCatalogItemsMdbListRatingsBatch(
         if (changed) state.copy(catalogRows = updatedRows) else state
     }
 
-    val existingEnriched = _enrichedPreviews.value
-    val enrichedUpdates = buildMap<String, MetaPreview> {
-        ratingsByItemId.keys.forEach { itemId ->
-            val existing = existingEnriched[itemId] ?: return@forEach
-            val updated = findCatalogItemById(itemId)
-            if (updated != null && updated != existing) {
-                put(itemId, updated)
+    var enrichedUpdates = emptyMap<String, MetaPreview>()
+    _enrichedPreviews.update { current ->
+        enrichedUpdates = buildMap {
+            ratingsByItemId.forEach { (itemId, ratings) ->
+                val existing = current[itemId] ?: return@forEach
+                val updated = mergeItem(existing, ratings)
+                if (updated != existing) put(itemId, updated)
             }
         }
+        if (enrichedUpdates.isEmpty()) current else current + enrichedUpdates
     }
-    if (enrichedUpdates.isNotEmpty()) {
-        _lastEnrichedPreview.value = enrichedUpdates.values.last()
-        _enrichedPreviews.update { current -> current + enrichedUpdates }
-    }
+    enrichedUpdates.values.lastOrNull()?.let { _lastEnrichedPreview.value = it }
 }
 
 internal fun HomeViewModel.updateCatalogItemImdbRating(itemId: String, rating: Float) {
