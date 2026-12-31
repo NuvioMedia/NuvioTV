@@ -141,11 +141,6 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
                     if (isSelected) selectedSubtitleIndex = subtitleTracks.size
 
                     val hasForcedFlag = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
-                    val trackTexts = listOfNotNull(format.label, format.language, format.id)
-                    val nameHintForced = trackTexts.any { it.contains("forced", ignoreCase = true) }
-                    val isSongsAndSigns = trackTexts.any {
-                        it.contains("songs", ignoreCase = true) && it.contains("sign", ignoreCase = true)
-                    }
 
                     subtitleTracks.add(
                         TrackInfo(
@@ -155,7 +150,12 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
                             trackId = format.id,
                             codec = CustomDefaultTrackNameProvider.formatNameFromMime(format.sampleMimeType)
                                 ?: CustomDefaultTrackNameProvider.formatNameFromMime(format.codecs),
-                            isForced = hasForcedFlag || nameHintForced || isSongsAndSigns,
+                            isForced = PlayerSubtitleUtils.isForcedTrack(
+                                label = format.label,
+                                language = format.language,
+                                trackId = format.id,
+                                hasForcedFlag = hasForcedFlag
+                            ),
                             isSelected = isSelected
                         )
                     )
@@ -1399,7 +1399,7 @@ private fun findBestForcedSubtitleTrackIndex(
     target: String,
     selectedAudioTrack: TrackInfo?
 ): Int {
-    // isForced is set from both the ExoPlayer SELECTION_FLAG_FORCED and name/label/id containing "forced"
+    // isForced is set from both the ExoPlayer SELECTION_FLAG_FORCED and names such as "Forced" or "FRC"
     val directMatch = subtitleTracks.indexOfFirst { track ->
         track.isForced &&
             subtitleTrackMatchesLanguage(track, target) &&
@@ -1523,9 +1523,7 @@ internal fun selectedAudioLanguageTarget(track: TrackInfo): String? {
 }
 
 private fun addonSubtitleIsForced(subtitle: Subtitle): Boolean {
-    return listOf(subtitle.id, subtitle.url, subtitle.addonName).any {
-        it.contains("forced", ignoreCase = true)
-    }
+    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName, subtitle.label).any(PlayerSubtitleUtils::nameIndicatesForced)
 }
 
 private fun addonSubtitleMatchesLanguage(subtitle: Subtitle, target: String): Boolean {
@@ -1714,7 +1712,10 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         val isPrimarySatisfied = primaryTarget != null && currentSelectedLang != null &&
             PlayerSubtitleUtils.matchesLanguageCode(currentSelectedLang, primaryTarget)
         val hasBetterAddonMatch = !isPrimarySatisfied && primaryTarget != null &&
-            state.addonSubtitles.any { PlayerSubtitleUtils.matchesLanguageCode(it.lang, primaryTarget) }
+            state.addonSubtitles.any {
+                (!state.subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(it)) &&
+                    PlayerSubtitleUtils.matchesLanguageCode(it.lang, primaryTarget)
+            }
 
         if (!hasBetterAddonMatch) return
     }
@@ -1789,7 +1790,8 @@ internal fun PlayerRuntimeController.tryAutoSelectPreferredSubtitleFromAvailable
         if (matchedTargetPosition > 0 && addonSubtitlesLoaded) {
             val primaryTarget = targets.first()
             val primaryAddonMatch = state.addonSubtitles.firstOrNull { subtitle ->
-                PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, primaryTarget)
+                (!useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
+                    PlayerSubtitleUtils.matchesLanguageCode(subtitle.lang, primaryTarget)
             }
             if (primaryAddonMatch != null) {
                 autoSubtitleSelected = true

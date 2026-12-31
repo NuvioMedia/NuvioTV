@@ -81,6 +81,22 @@ object PlayerSubtitleUtils {
         return LANGUAGE_OVERRIDES[stripped]?.lowercase()
     }
 
+    // "FRC"/"FORC" only count as whole words; "forcé" is covered because é ends the word.
+    private val forcedNamePattern =
+        Regex("""forced|forzat|forzad|forçad|erzwungen|(?:^|[^a-z0-9])(?:frc|forc)(?:[^a-z0-9]|$)""")
+
+    fun nameIndicatesForced(name: String): Boolean =
+        forcedNamePattern.containsMatchIn(name.lowercase(Locale.ROOT))
+
+    /** Only [label] is checked for abbreviations: "frc" is also the Cajun French language code. */
+    fun isForcedTrack(label: String?, language: String?, trackId: String?, hasForcedFlag: Boolean): Boolean =
+        hasForcedFlag ||
+            listOfNotNull(label, language, trackId).any {
+                it.contains("forced", ignoreCase = true) ||
+                    (it.contains("songs", ignoreCase = true) && it.contains("sign", ignoreCase = true))
+            } ||
+            (label != null && nameIndicatesForced(label))
+
     fun isUnknownLanguage(language: String?): Boolean {
         if (language.isNullOrBlank()) return true
         return normalizeLanguageCode(language) in UNKNOWN_LANGUAGE_CODES
