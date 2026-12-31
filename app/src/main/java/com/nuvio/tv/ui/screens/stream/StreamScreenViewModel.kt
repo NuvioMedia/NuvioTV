@@ -160,6 +160,8 @@ class StreamScreenViewModel @Inject constructor(
     private val manualSelection: Boolean = savedStateHandle.get<String>("manualSelection")
         ?.toBooleanStrictOrNull()
         ?: false
+    private val incognito: Boolean = savedStateHandle.get<String>("incognito")
+        ?.toBooleanStrictOrNull() == true
     private val streamCacheKey: String = "${contentType.lowercase()}|$videoId"
     private val partyKey: String = com.nuvio.tv.core.party.partyMediaKey(
         metaType = contentType,
@@ -1563,7 +1565,7 @@ class StreamScreenViewModel @Inject constructor(
                 )
                 StreamSidecarSubtitles.set(result.url, stream.subtitles)
                 // Save resolved URL to cache for reuse last link
-                if (!result.url.isNullOrBlank()) {
+                if (!incognito && !result.url.isNullOrBlank()) {
                     pendingCacheSaveJob = viewModelScope.launch {
                         streamLinkCacheDataStore.save(
                             contentKey = streamCacheKey,
@@ -1741,6 +1743,7 @@ class StreamScreenViewModel @Inject constructor(
      * only preparation; the player owns the actual start and the answer is kept for its stop.
      */
     suspend fun preparePlayback(playbackInfo: StreamPlaybackInfo, progressPercent: Double) {
+        if (incognito) return
         val item = buildScrobbleItem(playbackInfo) ?: return
         trackingScrobbleCoordinator.preparePlayback(item, progressPercent)
     }
@@ -1751,12 +1754,13 @@ class StreamScreenViewModel @Inject constructor(
      * to whether a rewatch should be offered, and building the item must not cancel stream loads.
      */
     suspend fun preparePlaybackForStream(progressPercent: Double) {
+        if (incognito) return
         val item = buildCurrentMediaScrobbleItem() ?: return
         trackingScrobbleCoordinator.preparePlayback(item, progressPercent)
     }
 
     fun rememberPlayedPlugin(bingeGroup: String?) {
-        pluginManager.recordPluginProviderPlay(bingeGroup)
+        if (!incognito) pluginManager.recordPluginProviderPlay(bingeGroup)
     }
 
     fun onInternalPlayerLaunching(playbackInfo: StreamPlaybackInfo) {
@@ -1936,7 +1940,7 @@ class StreamScreenViewModel @Inject constructor(
         StreamSidecarSubtitles.set(playbackUrlFor(playbackInfo), stream.subtitles)
 
         val url = playbackInfo.url
-        if (saveLastLink && !url.isNullOrBlank() && !playbackInfo.isExternal) {
+        if (!incognito && saveLastLink && !url.isNullOrBlank() && !playbackInfo.isExternal) {
             pendingCacheSaveJob = viewModelScope.launch {
                 streamLinkCacheDataStore.save(
                     contentKey = streamCacheKey,
@@ -1965,6 +1969,7 @@ class StreamScreenViewModel @Inject constructor(
 
     /** Only built-in releases: their providers are rebuilt from today's settings when reused. */
     private fun saveUsenetLastLink(stream: Stream) {
+        if (incognito) return
         val nzbUrl = stream.nzbUrl ?: return
         if (stream.builtInUsenetRank == null) return
         pendingCacheSaveJob = viewModelScope.launch {
@@ -1995,11 +2000,13 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private suspend fun persistBingeGroupForPlayback(playbackInfo: StreamPlaybackInfo) {
+        if (incognito) return
         val cid = playbackInfo.contentId?.takeIf { it.isNotBlank() } ?: return
         bingeGroupCacheDataStore.replace(cid, playbackInfo.bingeGroup, playbackInfo.filename, playbackInfo.infoHash)
     }
 
     fun persistBingeGroupForStream(stream: Stream) {
+        if (incognito) return
         val cid = contentId?.takeIf { it.isNotBlank() } ?: return
         val bg = stream.behaviorHints?.bingeGroup
         val fn = stream.behaviorHints?.filename
@@ -2264,8 +2271,12 @@ class StreamScreenViewModel @Inject constructor(
             episode = playbackInfo.episode,
             episodeTitle = playbackInfo.episodeTitle,
             year = playbackInfo.year,
-            profileId = playbackInfo.profileId
+            profileId = playbackInfo.profileId,
+            incognito = incognito
         )
+        if (incognito) {
+            android.widget.Toast.makeText(context, R.string.incognito_notice, android.widget.Toast.LENGTH_LONG).show()
+        }
 
         var launched = false
         try {

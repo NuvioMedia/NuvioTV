@@ -213,6 +213,8 @@
     <string name="episodes_play">Play</string>
     <string name="episodes_open_comments">Open episode comments</string>
     <string name="play_manually">Play manually</string>
+    <string name="play_incognito">Play incognito</string>
+    <string name="incognito_notice">Incognito: this playback won\'t be saved to your history</string>
     <string name="episodes_season_actions">Season actions</string>
 
     <string name="detail_added_to_library">Added to library</string>

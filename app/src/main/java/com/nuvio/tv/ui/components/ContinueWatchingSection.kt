@@ -1205,6 +1205,16 @@ fun ContinueWatchingOptionsDialog(
             ) {
                 Text(stringResource(R.string.play_manually))
             }
+            Button(
+                onClick = { com.nuvio.tv.core.player.IncognitoLaunch.run(onPlayManually) },
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.play_incognito))
+            }
         }
 
         if (item is ContinueWatchingItem.InProgress && isPlayEnabled) {

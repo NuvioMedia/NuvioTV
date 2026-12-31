@@ -565,6 +565,11 @@ private fun PlaybackNavHost(
         composable(
             route = Screen.Stream.route,
             arguments = listOf(
+                navArgument("incognito") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "false"
+                },
                 navArgument("videoId") { type = NavType.StringType },
                 navArgument("contentType") { type = NavType.StringType },
                 navArgument("title") {
@@ -672,6 +677,7 @@ private fun PlaybackNavHost(
             val startFromBeginning = streamArgs
                 ?.getString("startFromBeginning")
                 ?.toBooleanStrictOrNull() == true
+            val incognito = streamArgs?.getString("incognito")?.toBooleanStrictOrNull() == true
             StreamScreen(
                 startFromBeginning = startFromBeginning,
                 restoreSourceSelection = restoreSourceSelection,
@@ -751,6 +757,7 @@ private fun PlaybackNavHost(
                                 audioDelayMs = playbackInfo.audioDelayMs,
                                 audioDelayLanguage = playbackInfo.audioDelayLanguage,
                                 clearKeys = playbackInfo.clearKeys,
+                                incognito = incognito,
                                 streamType = playbackInfo.streamType
                             )
                         )
@@ -796,6 +803,7 @@ private fun PlaybackNavHost(
                                 audioDelayMs = playbackInfo.audioDelayMs,
                                 audioDelayLanguage = playbackInfo.audioDelayLanguage,
                                 clearKeys = playbackInfo.clearKeys,
+                                incognito = incognito,
                                 fromLinkCache = playbackInfo.fromLinkCache,
                                 streamType = playbackInfo.streamType
                             )
@@ -810,6 +818,11 @@ private fun PlaybackNavHost(
         composable(
             route = Screen.Player.route,
             arguments = listOf(
+                navArgument("incognito") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = "false"
+                },
                 navArgument("streamUrl") { type = NavType.StringType },
                 navArgument("title") {
                     type = NavType.StringType
@@ -1124,7 +1137,8 @@ private fun PlaybackNavHost(
                                         manualSelection = true,
                                         returnToDetailOnBack = returnToDetailOnBack,
                                         returnToHomeOnBack = returnToHomeOnBack,
-                                        profileId = args?.getString("profileId")?.toIntOrNull()
+                                        profileId = args?.getString("profileId")?.toIntOrNull(),
+                                        incognito = args?.getString("incognito")?.toBooleanStrictOrNull() == true
                                     )
                                 ) {
                                     popUpTo(Screen.Stream.route) { inclusive = true }
@@ -1172,7 +1186,8 @@ private fun PlaybackNavHost(
                             runtime = null,
                             returnToDetailOnBack = returnToDetailOnBack,
                             returnToHomeOnBack = returnToHomeOnBack,
-                            profileId = args?.getString("profileId")?.toIntOrNull()
+                            profileId = args?.getString("profileId")?.toIntOrNull(),
+                            incognito = args?.getString("incognito")?.toBooleanStrictOrNull() == true
                         )
                         navController.navigate(route) {
                             popUpTo(Screen.Player.route) { inclusive = true }
@@ -1319,7 +1334,8 @@ private fun PlaybackNavHost(
                                 returnToHomeOnBack = args?.getString("returnToHomeOnBack")
                                     ?.toBooleanStrictOrNull() == true,
                                 contentLanguage = args?.getString("contentLanguage"),
-                                profileId = args?.getString("profileId")?.toIntOrNull()
+                                profileId = args?.getString("profileId")?.toIntOrNull(),
+                                incognito = args?.getString("incognito")?.toBooleanStrictOrNull() == true
                             )
                             // The earlier episode's Stream screen goes too, so Back from this list
                             // does not reach it.

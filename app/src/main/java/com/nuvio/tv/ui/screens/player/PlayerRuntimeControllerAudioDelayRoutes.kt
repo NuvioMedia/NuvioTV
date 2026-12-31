@@ -77,6 +77,7 @@ internal suspend fun PlayerRuntimeController.applyStoredAudioDelayForCurrentRout
 }
 
 internal fun PlayerRuntimeController.persistAudioDelayForCurrentRoute(delayMs: Int) {
+    if (isIncognito) return
     if (!rememberAudioDelayPerDeviceEnabled) return
 
     val route = AudioOutputRouteDetector.detect(context) ?: currentAudioOutputRoute ?: return

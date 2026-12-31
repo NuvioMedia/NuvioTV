@@ -3511,6 +3511,7 @@ private fun MetaDetailsContent(
                 subtitle = nextToWatch?.displayText ?: stringResource(R.string.hero_play),
                 onDismiss = { showHeroPlayOptionsDialog = false },
                 showPlayManually = showManualPlayOption,
+                showPlayIncognito = true,
                 onPlayManually = {
                     showHeroPlayOptionsDialog = false
                     heroPlayManualClick()

@@ -22,6 +22,7 @@ fun PlayManualOverrideDialog(
     subtitle: String?,
     onDismiss: () -> Unit,
     showPlayManually: Boolean = true,
+    showPlayIncognito: Boolean = false,
     onPlayManually: () -> Unit,
     showStartFromBeginning: Boolean = false,
     onStartFromBeginning: () -> Unit = {}
@@ -49,6 +50,18 @@ fun PlayManualOverrideDialog(
                 )
             ) {
                 Text(stringResource(R.string.play_manually))
+            }
+            if (showPlayIncognito) {
+                Button(
+                    onClick = { com.nuvio.tv.core.player.IncognitoLaunch.run(onPlayManually) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.colors(
+                        containerColor = NuvioTheme.colors.BackgroundCard,
+                        contentColor = NuvioTheme.colors.TextPrimary
+                    )
+                ) {
+                    Text(stringResource(R.string.play_incognito))
+                }
             }
         }
 

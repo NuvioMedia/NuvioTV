@@ -44,7 +44,8 @@ internal data class PlayerNavigationArgs(
     /** The source was picked by auto source selection (or reused from the link cache). */
     val autoPlayNav: Boolean = false,
     val streamType: String? = null,
-    val clearKeys: String? = null
+    val clearKeys: String? = null,
+    val incognito: Boolean = false
 ) {
     val torrentTrackers: List<String>
         get() {
@@ -92,6 +93,7 @@ internal data class PlayerNavigationArgs(
                 filename = decodedOrNull("filename"),
                 videoHash = savedStateHandle.get<String>("videoHash")?.takeIf { it.isNotEmpty() },
                 videoSize = savedStateHandle.get<String>("videoSize")?.toLongOrNull(),
+                incognito = savedStateHandle.get<String>("incognito")?.toBooleanStrictOrNull() == true,
                 startFromBeginning = savedStateHandle.get<String>("startFromBeginning")?.toBooleanStrictOrNull() == true,
                 addonName = decodedOrNull("addonName"),
                 addonLogo = decodedOrNull("addonLogo"),

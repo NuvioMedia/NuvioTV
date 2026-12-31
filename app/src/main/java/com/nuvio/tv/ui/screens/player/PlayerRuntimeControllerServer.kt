@@ -25,10 +25,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun PlayerRuntimeController.reportServerPlayback() {
     val url = currentStreamUrl
     if (url != reportedServerUrl) {
+        if (isIncognito) serverPlayback.mute(reportedServerUrl)
         serverPlayback.stop(reportedServerUrl)
         reportedServerUrl = url.takeIf(serverPlayback::isServerSource)
         refreshServerTracks()
     }
+    if (isIncognito) serverPlayback.mute(reportedServerUrl)
     val state = _uiState.value
     serverPlayback.onPlaybackSnapshot(
         url = reportedServerUrl,
@@ -40,6 +42,7 @@ internal fun PlayerRuntimeController.reportServerPlayback() {
 }
 
 internal fun PlayerRuntimeController.stopServerPlayback() {
+    if (isIncognito) serverPlayback.mute(reportedServerUrl ?: currentStreamUrl)
     serverPlayback.stop(reportedServerUrl ?: currentStreamUrl)
     reportedServerUrl = null
 }

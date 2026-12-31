@@ -21,9 +21,13 @@ internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {
             ?: com.nuvio.tv.core.player.StreamFallbackHandoff.take(key, profileId, currentStreamUrl)
     }
 
+    if (isIncognito) {
+        android.widget.Toast.makeText(context, com.nuvio.tv.R.string.incognito_notice, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     val bg = navigationArgs.bingeGroup
     val cid = contentId
-    if (cid != null && bg != null) {
+    if (!isIncognito && cid != null && bg != null) {
         scope.launch(kotlinx.coroutines.NonCancellable) {
             val existingFilename = bingeGroupCacheDataStore.getFilename(cid)
             val existingInfoHash = bingeGroupCacheDataStore.getInfoHash(cid)

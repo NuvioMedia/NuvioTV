@@ -377,7 +377,8 @@ class PlayerViewModel @Inject constructor(
             episode = controller.currentEpisode,
             episodeTitle = controller.currentEpisodeTitle,
             year = controller.year,
-            profileId = controller.profileId
+            profileId = controller.profileId,
+            incognito = controller.isIncognito
         )
         val headers = controller.getCurrentHeaders()
         // Capture already-loaded addon subtitles before handing off. Preparation stays in the

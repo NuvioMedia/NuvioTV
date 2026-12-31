@@ -96,6 +96,11 @@ class ServerPlayback internal constructor(
         playback.onSnapshot(positionMs, isPlaying, isLoading)
     }
 
+    /** Drops every later report for this source, the stop included. */
+    fun mute(url: String?) {
+        url?.let { synchronized(lock) { active[it] } }?.muted = true
+    }
+
     fun stop(url: String?) {
         val playback = url?.let { synchronized(lock) { active.remove(it) } } ?: return
         playback.stop()
@@ -135,6 +140,8 @@ class ServerPlayback internal constructor(
     ) {
         val label = "${provider.id} item ${playback.target.item.itemId}"
         private val events = Channel<ServerPlaybackEvent>(Channel.UNLIMITED)
+        @Volatile
+        var muted = false
         var started = false
             private set
         var lastPositionMs = 0L
@@ -198,6 +205,7 @@ class ServerPlayback internal constructor(
         private fun send(type: ServerPlaybackEventType, positionMs: Long, isPaused: Boolean) {
             lastReportAtMs = clock()
             lastReportPositionMs = positionMs
+            if (muted) return
             events.trySend(ServerPlaybackEvent(type, positionMs, isPaused))
         }
     }

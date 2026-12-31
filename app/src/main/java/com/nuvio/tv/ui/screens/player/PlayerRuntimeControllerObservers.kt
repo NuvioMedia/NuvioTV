@@ -57,7 +57,7 @@ internal suspend fun PlayerRuntimeController.fetchAddonSubtitlesNow(
             currentVideoHash = result.hash
             if (currentVideoSize == null) currentVideoSize = result.fileSize
             val key = streamCacheKey
-            if (key != null) {
+            if (key != null && !isIncognito) {
                 val state = _uiState.value
                 val torrentInfoHash = currentInfoHash
                 if (isTorrentStream && torrentInfoHash != null) {
