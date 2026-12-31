@@ -1,0 +1,7 @@
+--- a/libavcodec/dca_xll.c
++++ b/libavcodec/dca_xll.c
+@@ -1281,3 +1281,3 @@ static int combine_residual_frame(DCAXllDecoder *s, DCAXllChSet *c)
+         av_log(s->avctx, AV_LOG_ERROR, "Residual encoded channels are present without core\n");
+-        return AVERROR(EINVAL);
++        return AVERROR_INVALIDDATA;
+     }
