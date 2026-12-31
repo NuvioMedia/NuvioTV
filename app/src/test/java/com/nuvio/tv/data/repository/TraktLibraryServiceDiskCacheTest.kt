@@ -545,6 +545,8 @@ class TraktLibraryServiceDiskCacheTest {
         val fixture = ChangedListsFixture()
         val service = fixture.start()
         fixture.awaitStored("w1", "l1")
+        // Dates are observed separately from the first fetch, and a change made before that is missed.
+        withTimeout(2_000) { fixture.state.subscriptionCount.first { it > 0 } }
 
         fixture.watchlist = listOf(showItem("tt0000002", "New Show"))
         fixture.state.value = syncState("w2", "l1")
