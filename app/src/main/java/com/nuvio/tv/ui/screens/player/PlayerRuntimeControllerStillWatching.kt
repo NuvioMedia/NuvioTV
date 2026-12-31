@@ -5,7 +5,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val STILL_WATCHING_COUNTDOWN_SECONDS = 60
+private const val STILL_WATCHING_COUNTDOWN_SECONDS = 30 * 60
 private const val STILL_WATCHING_COUNTDOWN_TICK_MS = 1_000L
 
 internal fun shouldEnterStillWatchingPrompt(
@@ -46,7 +46,7 @@ internal fun PlayerRuntimeController.enterStillWatchingPromptMode() {
                 }
             }
             if (_uiState.value.postPlayMode is PostPlayMode.StillWatching) {
-                exitFromStillWatching()
+                onStillWatchingTimedOut()
             }
         } finally {
             if (stillWatchingPromptJob === coroutineContext.job) {
@@ -60,12 +60,15 @@ internal fun PlayerRuntimeController.enterStillWatchingPromptMode() {
 internal fun PlayerRuntimeController.onStillWatchingContinue() {
     stillWatchingPromptJob?.cancel()
     stillWatchingPromptJob = null
+    stillWatchingAnsweredVideoId = currentVideoId
+    saveWatchProgress()
     consecutiveAutoPlayCount = 0
     _uiState.update { it.copy(postPlayMode = null) }
     playNextEpisode(userInitiated = true)
 }
 
 internal fun PlayerRuntimeController.onDismissStillWatchingPrompt() {
+    stillWatchingAnsweredVideoId = currentVideoId
     exitFromStillWatching()
 }
 
@@ -73,4 +76,33 @@ internal fun PlayerRuntimeController.exitFromStillWatching() {
     consecutiveAutoPlayCount = 0
     resetPostPlayOverlayState(clearEpisode = true)
     _uiState.update { it.copy(pendingExitReason = PlayerExitReason.StillWatchingPrompt) }
+}
+
+/**
+ * True while this episode may still end in an unanswered "Still watching?" prompt. It must not be
+ * recorded as watched until the viewer shows they are there.
+ */
+internal fun PlayerRuntimeController.holdsCompletionForStillWatching(): Boolean {
+    if (stillWatchingAnsweredVideoId == currentVideoId) return false
+    val next = _uiState.value.nextEpisode ?: return false
+    return shouldEnterStillWatchingPrompt(
+        stillWatchingEnabled = stillWatchingEnabledSetting,
+        autoPlayNextEpisodeEnabled = streamAutoPlayNextEpisodeEnabledSetting,
+        nextEpisodeHasAired = next.hasAired,
+        consecutiveAutoPlayCount = consecutiveAutoPlayCount,
+        threshold = stillWatchingEpisodeThresholdSetting
+    )
+}
+
+/** Nobody answered: keep the episode half watched, so Continue Watching resumes from its middle. */
+private fun PlayerRuntimeController.onStillWatchingTimedOut() {
+    val duration = maxOf(currentPlaybackDurationMs(), lastKnownDuration)
+    if (duration > 0L) {
+        emitScrobbleStop(progressPercent = 50f)
+        saveWatchProgressInternal(position = duration / 2, duration = duration)
+        serverPlayback.stopAt(reportedServerUrl ?: currentStreamUrl, duration / 2)
+        // Everything saved from here on, the release included, would report the end again.
+        stillWatchingTimedOut = true
+    }
+    exitFromStillWatching()
 }
