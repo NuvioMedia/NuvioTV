@@ -174,7 +174,8 @@ internal class DolbyVisionMatroskaTransformer(
             )
         }
 
-        if (stripRpuOnly) {
+        // HDR10+ filtering can also route ordinary HEVC tracks through this method.
+        if (profile != null && stripRpuOnly) {
             if (profile == 5) {
                 if (!shouldStripDv5Rpu(sample, sampleLength, nalUnitLengthFieldLength)) {
                     if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {

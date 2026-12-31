@@ -290,11 +290,12 @@ object DoviBridge {
      * Processes an HEVC video sample in native C++ layer.
      * Optionally converts or strips Dolby Vision RPUs, zeroes non-zero L5 offsets, and strips HDR10+ SEIs.
      * Returns the size of the rewritten sample, or 0 if no changes were made.
-     * If the output buffer was too small, grows the buffer and retries once.
+     * A negative size requests a retry with an [outBuffer] of at least that many bytes.
      */
     fun processVideoSampleNonAllocating(
         sample: ByteArray,
         sampleLen: Int,
+        outBuffer: ByteArray,
         nalFormat: Int, // 0 for Annex-B, 1 for Length-Delimited
         nalLengthFieldLength: Int,
         convertDovi: Boolean,
@@ -306,13 +307,13 @@ object DoviBridge {
     ): Int {
         if (!isAvailable() || sampleLen <= 0) return 0
 
-        var packed = runCatching {
+        val packed = runCatching {
             nativeProcessVideoSample(
                 sample = sample,
                 sampleLen = sampleLen,
                 nalFormat = nalFormat,
                 nalLengthFieldLength = nalLengthFieldLength,
-                outBuffer = rpuOutBuffer,
+                outBuffer = outBuffer,
                 convertDovi = convertDovi,
                 doviMode = doviMode,
                 doviProfile = doviProfile,
@@ -323,29 +324,7 @@ object DoviBridge {
         }.onFailure { Log.w(TAG, "nativeProcessVideoSample failed: ${it.message}") }
             .getOrDefault(0L)
 
-        var written = packed.toInt()
-        if (written < 0) {
-            val required = -written
-            rpuOutBuffer = ByteArray(maxOf(required, rpuOutBuffer.size * 2))
-            packed = runCatching {
-                nativeProcessVideoSample(
-                    sample = sample,
-                    sampleLen = sampleLen,
-                    nalFormat = nalFormat,
-                    nalLengthFieldLength = nalLengthFieldLength,
-                    outBuffer = rpuOutBuffer,
-                    convertDovi = convertDovi,
-                    doviMode = doviMode,
-                    doviProfile = doviProfile,
-                    stripDoviRpu = stripDoviRpu,
-                    stripHdr10Plus = stripHdr10Plus,
-                    zeroDoviLevel5 = zeroDoviLevel5
-                )
-            }.onFailure { Log.w(TAG, "nativeProcessVideoSample retry failed: ${it.message}") }
-                .getOrDefault(0L)
-            written = packed.toInt()
-        }
-
+        val written = packed.toInt()
         if (written >= 0) {
             val rpuCalls = (packed ushr 32) and 0xFFFFL
             val rpuSuccesses = (packed ushr 48) and 0xFFFFL
