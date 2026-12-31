@@ -3,6 +3,8 @@ package com.nuvio.tv.data.repository
 import android.content.Context
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.remote.api.AddonApi
+import com.nuvio.tv.data.remote.dto.MetaDto
+import com.nuvio.tv.data.remote.dto.MetaResponseDto
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.AddonResource
 import com.nuvio.tv.domain.model.ContentType
@@ -21,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A meta lookup that produced no result has to say why. An addon answering "no such item" is a
@@ -31,6 +34,36 @@ import java.io.IOException
 class MetaRepositoryNotFoundClassificationTest {
 
     private val contentId = "tt0944947"
+
+    @Test
+    fun `an immediate transport failure leaves each lookup path ready for a retry`() = runTest {
+        val calls = AtomicInteger()
+        val recovered = MetaDto(id = contentId, type = "movie", name = "Recovered")
+        val api = apiAnswering {
+            if (calls.getAndIncrement() % 2 == 0) throw IOException("offline")
+            Response.success(MetaResponseDto(meta = recovered))
+        }
+        val source = addon("a")
+        val repository = newRepository(api, source)
+        val lookups = mapOf(
+            "getMeta" to repository.getMeta(source.baseUrl, "movie", contentId),
+            "getMetaFromAllAddons" to repository.getMetaFromAllAddons("movie", contentId),
+            "getMetaFromPrimaryAddon" to repository.getMetaFromPrimaryAddon("movie", contentId)
+        )
+
+        val rounds = 25
+        repeat(rounds) {
+            for ((name, lookup) in lookups) {
+                // Only clear the previous success. The retry must work without clearing the failure.
+                repository.clearCache()
+                assertTrue("$name should report the failure", lookup.last() is NetworkResult.Error)
+                val result = lookup.last()
+                assertTrue("$name should retry immediately", result is NetworkResult.Success)
+                assertEquals(recovered.name, (result as NetworkResult.Success).data.name)
+            }
+        }
+        assertEquals(rounds * lookups.size * 2, calls.get())
+    }
 
     @Test
     fun `every addon reporting the item missing is final`() = runTest {
