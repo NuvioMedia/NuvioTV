@@ -92,7 +92,8 @@ internal class DolbyVisionExtractorsFactory(
                 )
             )
         }
-        val transformRequested = config.active || stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
+        val transformRequested = config.active || config.stripProfile8ToHdr10 ||
+            stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
         val isMp4 = extractor is Mp4Extractor || extractor is FragmentedMp4Extractor
         if (!isMp4 && extractor !is TsExtractor) return extractor
         // TS delivers sampleData before format() and does not signal Dolby Vision.
@@ -203,7 +204,9 @@ internal data class DolbyVisionConversionConfig(
     val preserveMapping: Boolean = false,
     val dv5Enabled: Boolean = false,
     /** True when the user explicitly chose "Convert to DV8.1" (not AUTO). */
-    val manualDv81: Boolean = false
+    val manualDv81: Boolean = false,
+    /** Fire TV AUTO can strip Profile 8 while still converting Profile 7. */
+    val stripProfile8ToHdr10: Boolean = false
 ) {
     /** Manual mode-2 default with per-RPU fallback to mode 1 (not for AUTO / forced). */
     val allowMode2Fallback: Boolean get() = manualDv81 && forcedMode !in 0..4
@@ -215,8 +218,11 @@ internal data class DolbyVisionConversionConfig(
      */
     val convertDv5Rpu: Boolean get() = forcedMode in 0..4 || (dv5Enabled && manualDv81)
 
-    fun strippedCodecs(codecs: String?, stripDvRpu: Boolean): String? {
-        if (!stripDvRpu || codecs.isNullOrBlank()) return null
+    fun shouldStripDv(profile: Int?, stripDvRpu: Boolean): Boolean =
+        stripDvRpu || (stripProfile8ToHdr10 && profile == 8)
+
+    fun strippedCodecs(codecs: String?, profile: Int?, stripDvRpu: Boolean): String? {
+        if (!shouldStripDv(profile, stripDvRpu) || codecs.isNullOrBlank()) return null
         val trimmed = codecs.trim()
         return Regex("(?i)^(dvhe|dvh1)\\.[0-9]+\\.[0-9]+")
             .replace(trimmed) { "hvc1.2.4.L153.B0" }
@@ -466,7 +472,7 @@ private class NativeOptimizedVideoTrackOutput(
         profile = parseDvProfile(format.codecs)
         converting = config.active && config.shouldConvert(profile)
 
-        val strippedCodecs = config.strippedCodecs(format.codecs, stripDvRpu)
+        val strippedCodecs = config.strippedCodecs(format.codecs, profile, stripDvRpu)
         shouldStripDovi = strippedCodecs != null
         val codecsToUse = strippedCodecs ?: if (converting) rewriteDvCodecString(format.codecs) else format.codecs
 

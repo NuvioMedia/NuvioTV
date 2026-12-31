@@ -1008,8 +1008,12 @@ internal fun PlayerRuntimeController.initializePlayer(
             // (MP4/fMP4/TS); MKV goes through the vendored extractor. Pass-through for non-DV.
             val stripDvRpuEnabled = playerSettings.dv7HandlingMode == Dv7HandlingMode.STRIP_DV ||
                     effectiveDv7Mode == Dv7HandlingMode.HDR10_BASE_LAYER
-            if (stripDvRpuEnabled) {
-                Log.i(PlayerRuntimeController.TAG, "DV_RPU_STRIP: enabled — will remove DV RPU NALs")
+            val stripProfile8ToHdr10 = dv7AutoResult?.stripProfile8ToHdr10 == true
+            if (stripDvRpuEnabled || stripProfile8ToHdr10) {
+                Log.i(
+                    PlayerRuntimeController.TAG,
+                    "DV_RPU_STRIP: enabled mode=$effectiveDv7Mode stripP8ToHdr10=$stripProfile8ToHdr10"
+                )
             }
             val stripHdr10PlusSei = playerSettings.stripHdr10PlusSei
             if (stripHdr10PlusSei) {
@@ -1037,7 +1041,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                             preserveMapping = playerSettings.dv7ToDv81PreserveMappingEnabled &&
                                     manualDv81Selected,
                             dv5Enabled = playerSettings.dv5ToDv81Enabled,
-                            manualDv81 = manualDv81Selected && !dv7Mode1Forced
+                            manualDv81 = manualDv81Selected && !dv7Mode1Forced,
+                            stripProfile8ToHdr10 = stripProfile8ToHdr10
                         ),
                         stripDvRpu = stripDvRpuEnabled,
                         stripHdr10PlusSei = stripHdr10PlusSei,

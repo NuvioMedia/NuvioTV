@@ -282,6 +282,71 @@ class DolbyVisionHdr10PlusTest {
         }
     }
 
+    @Test
+    fun stripProfile8ToHdr10StripsOnlyProfile8AndLeavesProfile7AndProfile5Intact() {
+        val sample = byteArrayOf(0, 0, 0, 1, 0x7C, 1, 0x19, 8)
+        val config = DolbyVisionConversionConfig(active = true, stripProfile8ToHdr10 = true)
+
+        val sink = mockk<TrackOutput>(relaxed = true)
+        val extractor = mockk<Mp4Extractor>()
+        val output = slot<ExtractorOutput>()
+        every { extractor.init(capture(output)) } returns Unit
+        val delegate = mockk<ExtractorOutput>()
+        every { delegate.track(1, C.TRACK_TYPE_VIDEO) } returns sink
+        DolbyVisionExtractorsFactory(
+            delegate = ExtractorsFactory { arrayOf(extractor) },
+            config = config,
+            stripHdr10PlusSei = false
+        ).createExtractors().single().init(delegate)
+        val track = output.captured.track(1, C.TRACK_TYPE_VIDEO)
+
+        val emittedFormats = mutableListOf<Format>()
+        every { sink.format(capture(emittedFormats)) } returns Unit
+
+        mockkObject(DoviBridge) {
+            val calls = mutableListOf<Triple<Int, Boolean, Boolean>>()
+            every {
+                DoviBridge.processVideoSampleNonAllocating(
+                    any(), sample.size, any(), 0, 4, any(), any(), any(), any(), false, false
+                )
+            } answers {
+                calls += Triple(arg<Int>(7), arg<Boolean>(5), arg<Boolean>(8))
+                0
+            }
+
+            track.format(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setCodecs("dvhe.08.06").build())
+            track.sampleData(ParsableByteArray(sample), sample.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
+            track.sampleMetadata(1000L, 0, sample.size, 0, null)
+
+            track.format(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setCodecs("dvhe.07.06").build())
+            track.sampleData(ParsableByteArray(sample), sample.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
+            track.sampleMetadata(2000L, 0, sample.size, 0, null)
+
+            track.format(Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setCodecs("dvhe.05.06").build())
+            track.sampleData(ParsableByteArray(sample), sample.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
+            track.sampleMetadata(3000L, 0, sample.size, 0, null)
+
+            assertEquals(MimeTypes.VIDEO_H265, emittedFormats[0].sampleMimeType)
+            assertEquals("hvc1.2.4.L153.B0", emittedFormats[0].codecs)
+            assertEquals(MimeTypes.VIDEO_DOLBY_VISION, emittedFormats[1].sampleMimeType)
+            assertEquals("dvhe.08.06", emittedFormats[1].codecs)
+            assertEquals(MimeTypes.VIDEO_DOLBY_VISION, emittedFormats[2].sampleMimeType)
+            assertEquals("dvhe.05.06", emittedFormats[2].codecs)
+            assertEquals(
+                listOf(
+                    Triple(8, false, true),
+                    Triple(7, true, false)
+                ),
+                calls
+            )
+        }
+
+        val mkv = DolbyVisionMatroskaTransformer(config = config)
+        assertEquals("hvc1.2.4.L153.B0", mkv.onDolbyVisionCodecString("dvhe.08.06", null))
+        assertEquals("dvhe.08.06", mkv.onDolbyVisionCodecString("dvhe.07.06", null))
+        assertEquals(null, mkv.onDolbyVisionCodecString("dvhe.05.06", null))
+    }
+
     private fun videoTrack(
         extractor: Extractor,
         sink: TrackOutput,

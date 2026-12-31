@@ -68,6 +68,14 @@ object DolbyVisionBaseLayerPolicy {
                 Decision.STRIP_AND_TONEMAP -> true
                 else -> false
             }
+
+        val stripProfile8ToHdr10: Boolean
+            get() = decision == Decision.CONVERT_TO_DV81 &&
+                isAmazonFireTv &&
+                hdrCapsKnown &&
+                !displayDv &&
+                displayHdr10 &&
+                !displayHdr10Plus
     }
 
     fun resolveFromCapabilities(

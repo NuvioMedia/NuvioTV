@@ -139,7 +139,7 @@ public final class DolbyVisionCompatibility {
     return tsDolbyVisionNalTransformer;
   }
 
-  private static boolean isHevcCodecsString(@Nullable String codecs) {
+  static boolean isHevcCodecsString(@Nullable String codecs) {
     if (codecs == null) {
       return false;
     }
