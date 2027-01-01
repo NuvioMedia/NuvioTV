@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.core.plugin.PluginManager
 import com.nuvio.tv.data.local.DeviceLocalPlayerPreferences
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
@@ -60,6 +62,7 @@ class PlaybackSettingsViewModel @Inject constructor(
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val zeroDoviLevel5: Flow<Boolean> = deviceLocalPlayerPreferences.zeroDoviLevel5
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
+    val playbackExpandedSections: Flow<Set<String>> = deviceLocalPlayerPreferences.playbackExpandedSections
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
     val torrentCacheState: StateFlow<TorrentCacheState> = torrentService.cacheState
@@ -198,6 +201,12 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setReleaseDecoderOnBackground(enabled: Boolean) {
         deviceLocalPlayerPreferences.setReleaseDecoderOnBackground(enabled)
+    }
+
+    internal fun togglePlaybackExpandedSection(section: PlaybackSection) {
+        viewModelScope.launch {
+            deviceLocalPlayerPreferences.togglePlaybackExpandedSection(section.name)
+        }
     }
 
     suspend fun setSkipIntroEnabled(enabled: Boolean) {

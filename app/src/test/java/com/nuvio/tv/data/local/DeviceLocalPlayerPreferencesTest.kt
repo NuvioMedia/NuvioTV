@@ -109,4 +109,18 @@ class DeviceLocalPlayerPreferencesTest {
         assertTrue(preferences.playerStatsHudButtonEnabled.first())
         assertFalse(preferences.playerStatsHudActive.first())
     }
+
+    @Test
+    fun playbackExpandedSectionsPersistOnDevice() = runTest {
+        assertTrue(preferences.playbackExpandedSections.first().isEmpty())
+
+        preferences.togglePlaybackExpandedSection("PLAYER")
+        assertEquals(setOf("PLAYER"), preferences.playbackExpandedSections.first())
+
+        preferences.togglePlaybackExpandedSection("STREAM_SELECTION")
+        assertEquals(setOf("PLAYER", "STREAM_SELECTION"), preferences.playbackExpandedSections.first())
+
+        preferences.togglePlaybackExpandedSection("PLAYER")
+        assertEquals(setOf("STREAM_SELECTION"), preferences.playbackExpandedSections.first())
+    }
 }

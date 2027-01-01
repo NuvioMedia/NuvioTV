@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nuvio.tv.ui.screens.player.AspectMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,6 +28,7 @@ import javax.inject.Singleton
  *  - playerStatsHudButtonEnabled  (whether stats overlay button is available in stream info)
  *  - playerStatsHudActive  (whether playback stats HUD is turned on by the user)
  *  - releaseDecoderOnBackground  (free the hardware decoder when the app leaves the foreground)
+ *  - playbackExpandedSections  (which Playback settings sections the user left expanded)
  */
 @Singleton
 class DeviceLocalPlayerPreferences @Inject constructor(
@@ -47,6 +49,7 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     private val playerStatsHudButtonEnabledKey = booleanPreferencesKey("player_stats_hud_enabled")
     private val playerStatsHudActiveKey = booleanPreferencesKey("player_stats_hud_active")
     private val releaseDecoderOnBackgroundKey = booleanPreferencesKey("release_decoder_on_background")
+    private val playbackExpandedSectionsKey = stringSetPreferencesKey("playback_expanded_sections")
 
     val aspectMode: Flow<AspectMode> = store.data.map { prefs ->
         prefs[aspectModeKey]?.let {
@@ -133,6 +136,22 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     suspend fun setReleaseDecoderOnBackground(enabled: Boolean) {
         store.edit { prefs ->
             prefs[releaseDecoderOnBackgroundKey] = enabled
+        }
+    }
+
+    val playbackExpandedSections: Flow<Set<String>> = store.data.map { prefs ->
+        prefs[playbackExpandedSectionsKey] ?: emptySet()
+    }
+
+    suspend fun togglePlaybackExpandedSection(section: String) {
+        store.edit { prefs ->
+            val current = prefs[playbackExpandedSectionsKey] ?: emptySet()
+            val updated = if (section in current) current - section else current + section
+            if (updated.isEmpty()) {
+                prefs.remove(playbackExpandedSectionsKey)
+            } else {
+                prefs[playbackExpandedSectionsKey] = updated
+            }
         }
     }
 }

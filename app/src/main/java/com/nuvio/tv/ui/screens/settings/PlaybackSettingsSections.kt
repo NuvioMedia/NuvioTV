@@ -36,10 +36,13 @@ internal fun PlaybackSettingsSections(
     onOpenDialog: (PlaybackDialog) -> Unit,
     onMemorySettingChanged: () -> Unit,
     onClearTorrentCache: () -> Unit,
-    initialFocusRequester: FocusRequester? = null
+    initialFocusRequester: FocusRequester? = null,
+    expandedSections: Set<String>? = null,
+    onToggleSection: ((PlaybackSection) -> Unit)? = null
 ) {
     val sections = visiblePlaybackSections(playerSettings)
-    var expandedSections by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var localExpandedSections by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val activeExpandedSections = expandedSections ?: localExpandedSections.toSet()
     val listState = rememberLazyListState()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -50,17 +53,21 @@ internal fun PlaybackSettingsSections(
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
         ) {
             items(items = sections, key = { it.name }) { section ->
-                val expanded = section.name in expandedSections
+                val expanded = section.name in activeExpandedSections
                 SettingsCollapsibleSection(
                     title = stringResource(section.title),
                     description = stringResource(section.description),
                     icon = section.icon,
                     expanded = expanded,
                     onToggle = {
-                        expandedSections = if (expanded) {
-                            expandedSections - section.name
+                        if (onToggleSection != null) {
+                            onToggleSection(section)
                         } else {
-                            expandedSections + section.name
+                            localExpandedSections = if (expanded) {
+                                localExpandedSections - section.name
+                            } else {
+                                localExpandedSections + section.name
+                            }
                         }
                     },
                     focusRequester = if (section == sections.first()) initialFocusRequester else null,
