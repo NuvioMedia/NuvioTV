@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil.DecoderQueryException
+import com.nuvio.tv.core.player.FlacMaxInputSizeUtil
 
 internal class PlaybackSpeedAwareAudioRenderer(
     private val rendererContext: Context,
@@ -124,6 +125,31 @@ internal class PlaybackSpeedAwareAudioRenderer(
             )
         }
         return MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)
+    }
+
+    override fun getCodecMaxInputSize(
+        codecInfo: MediaCodecInfo,
+        format: Format,
+        streamFormats: Array<Format>
+    ): Int {
+        var maxInputSize = super.getCodecMaxInputSize(codecInfo, format, streamFormats)
+        if (MimeTypes.AUDIO_FLAC == format.sampleMimeType) {
+            val flacMax = FlacMaxInputSizeUtil.computeMaxInputSizeForFormat(format)
+            if (flacMax != Format.NO_VALUE) {
+                maxInputSize =
+                    if (maxInputSize == Format.NO_VALUE) flacMax else maxOf(maxInputSize, flacMax)
+            }
+            for (streamFormat in streamFormats) {
+                if (MimeTypes.AUDIO_FLAC == streamFormat.sampleMimeType) {
+                    val streamFlacMax = FlacMaxInputSizeUtil.computeMaxInputSizeForFormat(streamFormat)
+                    if (streamFlacMax != Format.NO_VALUE) {
+                        maxInputSize =
+                            if (maxInputSize == Format.NO_VALUE) streamFlacMax else maxOf(maxInputSize, streamFlacMax)
+                    }
+                }
+            }
+        }
+        return maxInputSize
     }
 
     override fun shouldUseBypass(format: Format): Boolean {
