@@ -80,6 +80,53 @@ class BluetoothAudioRoutePolicyTest {
     }
 
     @Test
+    fun `watch party keeps pcm across 1x returns and subsequent nudges`() {
+        val listener = RecordingListener()
+        val (sink, eac3) = configuredEac3Sink(listener)
+        sink.setKeepPcmAtUnitSpeed(true)
+
+        // Passthrough stays active in a party until a speed nudge actually happens.
+        assertFalse(sink.shouldForcePcmForFormat(eac3))
+        assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(eac3))
+
+        sink.setPlaybackParameters(PlaybackParameters(1.05f))
+        assertEquals(1, listener.capabilityChanges)
+        assertTrue(sink.shouldForcePcmForFormat(eac3))
+
+        // Returning to 1x and nudging again never switches back to passthrough.
+        sink.setPlaybackParameters(PlaybackParameters(1f))
+        sink.setPlaybackParameters(PlaybackParameters(0.95f))
+        sink.setPlaybackParameters(PlaybackParameters(1f))
+        assertEquals(1, listener.capabilityChanges)
+        assertTrue(sink.shouldForcePcmForFormat(eac3))
+
+        // Leaving the party does not stall active 1x playback, and solo speed reset restores passthrough.
+        sink.setKeepPcmAtUnitSpeed(false)
+        assertEquals(1, listener.capabilityChanges)
+        sink.setPlaybackParameters(PlaybackParameters(1.25f))
+        sink.setPlaybackParameters(PlaybackParameters(1f))
+        assertEquals(2, listener.capabilityChanges)
+        assertFalse(sink.shouldForcePcmForFormat(eac3))
+    }
+
+    @Test
+    fun `speed changes never release bluetooth or recovery pcm`() {
+        val eac3 = mime(MimeTypes.AUDIO_E_AC3)
+        val bluetooth = PlaybackSpeedAwareAudioSink(AlwaysSupportedDelegateSink())
+        bluetooth.setBluetoothForcePcm(true)
+        val recovery = PlaybackSpeedAwareAudioSink(AlwaysSupportedDelegateSink(), initialForcePcm = true)
+        for (sink in listOf(bluetooth, recovery)) {
+            val listener = RecordingListener()
+            sink.setListener(listener)
+            sink.configure(eac3, 0, null)
+            sink.setPlaybackParameters(PlaybackParameters(1.25f))
+            sink.setPlaybackParameters(PlaybackParameters(1f))
+            assertEquals(0, listener.capabilityChanges)
+            assertTrue(sink.shouldForcePcmForFormat(eac3))
+        }
+    }
+
+    @Test
     fun `bluetooth connect or disconnect never asks to reinitialize the player`() {
         assertEquals(
             BluetoothRoutePlaybackAction.UPDATE_SINK_IN_PLACE,
@@ -265,6 +312,24 @@ class BluetoothAudioRoutePolicyTest {
             .setChannelCount(6)
             .setSampleRate(48_000)
             .build()
+    }
+
+    private fun configuredEac3Sink(listener: AudioSink.Listener): Pair<PlaybackSpeedAwareAudioSink, Format> {
+        val eac3 = mime(MimeTypes.AUDIO_E_AC3)
+        val sink = PlaybackSpeedAwareAudioSink(AlwaysSupportedDelegateSink())
+        sink.setListener(listener)
+        sink.configure(eac3, 0, null)
+        return sink to eac3
+    }
+
+    private class RecordingListener : AudioSink.Listener {
+        var capabilityChanges = 0
+        override fun onAudioCapabilitiesChanged() {
+            capabilityChanges += 1
+        }
+        override fun onPositionDiscontinuity() = Unit
+        override fun onUnderrun(bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) = Unit
+        override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) = Unit
     }
 
     private class AlwaysSupportedDelegateSink : ForwardingAudioSink(NoOpBaseSink())
