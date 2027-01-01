@@ -1097,7 +1097,7 @@
     <string name="autoplay_threshold_pct_desc">Mostrar por porcentaje de reproducción cuando no esté disponible marca de tiempo de outro.</string>
     <string name="autoplay_threshold_min_desc">Mostrar estos minutos antes del final del episodio cuando no esté disponible marca de tiempo de outro.</string>
     <string name="autoplay_regex_matches">Coincide con nombre de transmisión/título/descripción/complemento/url. Ejemplo: 4K|2160p|Remux</string>
-    <string name="autoplay_regex_presets">Presets</string>
+    <string name="autoplay_regex_presets">Predefinidos</string>
     <string name="autoplay_invalid_regex">Patrón regex inválido</string>
 
     <string name="layout_title">Configuración de diseño</string>
@@ -1134,6 +1134,14 @@
     <string name="layout_modern_sidebar_blur_sub">Cambia efecto de desenfoque para superficies de barra lateral moderna.</string>
     <string name="layout_fullscreen_hero_backdrop">Fondo destacado a pantalla completa</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Expande el fondo destacado para llenar toda la pantalla.</string>
+    <string name="layout_background_mode">Modo de fondo</string>
+    <string name="layout_background_mode_sub">Elige cómo aparecen las imágenes detrás de la página.</string>
+    <string name="layout_background_mode_normal">Normal</string>
+    <string name="layout_background_mode_normal_desc">Usar el fondo estándar de la aplicación.</string>
+    <string name="layout_background_mode_cinematic">Cinematográfico</string>
+    <string name="layout_background_mode_cinematic_desc">Mostrar un fondo suavemente desenfocado detrás de la página.</string>
+    <string name="layout_background_mode_dominant_color">Color dominante</string>
+    <string name="layout_background_mode_dominant_color_desc">Ajustar el fondo de la página al color principal de la imagen de fondo.</string>
     <string name="layout_classic_focus_gradient">Degradado de elemento enfocado</string>
     <string name="layout_classic_focus_gradient_sub">Combina los colores de la ilustración con el lado derecho del inicio Clásico.</string>
     <string name="layout_show_hero">Mostrar sección destacada</string>
@@ -2920,7 +2928,7 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="collections_editor_tmdb_default_network">Red de TMDB</string>
     <string name="collections_editor_tmdb_default_discover">Descubrir de TMDB</string>
     <string name="collections_editor_tmdb_movie_collection">Colección de películas de TMDB</string>
-    <string name="collections_editor_tmdb_mode_presets">Presets</string>
+    <string name="collections_editor_tmdb_mode_presets">Predefinidos</string>
     <string name="collections_editor_tmdb_mode_public_list">Lista pública</string>
     <string name="collections_editor_tmdb_mode_production">Productora</string>
     <string name="collections_editor_tmdb_mode_network">Red</string>
@@ -3062,15 +3070,15 @@ Utilizas esta función bajo tu entera responsabilidad. P2P se puede desactivar e
     <string name="collection_editor_choice_both">Ambos</string>
     <string name="collection_editor_resolved_trakt_list">Lista de Trakt resuelta</string>
     <string name="collection_editor_trakt_search_placeholder">Buscar título, URL de Trakt o ID de lista</string>
-    <string name="collection_editor_trakt_name_placeholder">Weekend Watch, Award Winners</string>
+    <string name="collection_editor_trakt_name_placeholder">Para el fin de semana, Películas premiadas</string>
     <string name="collection_editor_folder_count_one">%1$d elemento</string>
     <string name="collection_editor_folder_count_other">%1$d elementos</string>
     <string name="collections_editor_delete_folder_title">¿Eliminar carpeta?</string>
     <string name="collections_editor_delete_folder_subtitle">Esto eliminará permanentemente \"%1$s\" y su contenido.</string>
-    <string name="collections_editor_tmdb_movie_title_placeholder">Marvel Movies, Netflix Originals, Pixar</string>
-    <string name="collections_editor_tmdb_tv_title_placeholder">Best Action Movies, Korean Dramas, 2024 Animation</string>
-    <string name="collections_editor_tmdb_person_title_placeholder">Tom Hanks Movies, Favorite Actors</string>
-    <string name="collections_editor_tmdb_director_title_placeholder">Christopher Nolan Movies, Favorite Directors</string>
+    <string name="collections_editor_tmdb_movie_title_placeholder">Películas de Marvel, Originales de Netflix, Pixar</string>
+    <string name="collections_editor_tmdb_tv_title_placeholder">Mejores películas de acción, Dramas coreanos, Animación de 2024</string>
+    <string name="collections_editor_tmdb_person_title_placeholder">Películas de Tom Hanks, Actores favoritos</string>
+    <string name="collections_editor_tmdb_director_title_placeholder">Películas de Christopher Nolan, Directores favoritos</string>
     <string name="collections_editor_tmdb_keywords_placeholder">9715 para superhéroe</string>
     <string name="collections_editor_tmdb_without_keywords_placeholder">9715</string>
     <string name="collections_editor_tmdb_companies_placeholder">420 para Marvel Studios</string>
