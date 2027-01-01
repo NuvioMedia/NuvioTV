@@ -9,6 +9,8 @@
     <string name="rating_saved">Rating saved</string>
     <string name="rating_removed">Rating removed</string>
     <string name="rating_failed">Couldn\'t update your rating on %1$s</string>
+    <string name="rating_saved_partially">Rating saved, but couldn\'t update it on %1$s</string>
+    <string name="rating_removed_partially">Rating removed, but couldn\'t update it on %1$s</string>
     <string name="rating_remove">Remove</string>
     <string name="tracking_ratings_title">Ratings</string>
     <string name="tracking_ratings_subtitle">Where your ratings are saved and shown from</string>
@@ -17,4 +19,7 @@
     <string name="tracking_ratings_simkl_description">Rate movies and shows. Rating a title that isn\'t in your Simkl lists adds it to them.</string>
     <string name="tracking_ratings_mdblist_description">Rate movies, shows and episodes.</string>
     <string name="tracking_ratings_trakt_description">Rate movies, shows and episodes.</string>
+    <string name="tracking_ratings_all_services_title">Rate on all connected services</string>
+    <string name="tracking_ratings_all_services_subtitle">Also save your ratings to your other connected services. They\'re still shown from %1$s.</string>
+    <string name="tracking_ratings_all_services_simkl_note">Rating a title that isn\'t in your Simkl lists adds it to them.</string>
 </resources>

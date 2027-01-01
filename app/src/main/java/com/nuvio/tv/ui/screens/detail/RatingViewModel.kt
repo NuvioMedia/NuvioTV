@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 data class RatingResult(
     val saved: Boolean,
     val removed: Boolean,
-    val provider: TrackingProviderId?
+    val failed: List<TrackingProviderId>
 )
 
 @HiltViewModel
@@ -43,16 +43,15 @@ class RatingViewModel @Inject constructor(
     fun rate(
         media: TrackingMediaReference,
         rating: Int?,
-        provider: TrackingProviderId?,
         onFinished: () -> Unit
     ) {
         viewModelScope.launch {
-            val saved = try {
+            val write = try {
                 ratings.rate(media, rating)
             } finally {
                 onFinished()
             }
-            _results.emit(RatingResult(saved = saved, removed = rating == null, provider = provider))
+            _results.emit(RatingResult(saved = write.saved, removed = rating == null, failed = write.failed))
         }
     }
 }
