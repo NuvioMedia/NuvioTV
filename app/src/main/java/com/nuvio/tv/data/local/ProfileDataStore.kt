@@ -123,8 +123,10 @@ class ProfileDataStore @Inject constructor(
         }
     }
 
-    suspend fun replaceAllProfiles(profiles: List<UserProfile>) {
+    suspend fun replaceAllProfiles(profiles: List<UserProfile>, isCurrentAccount: () -> Boolean) {
         dataStore.edit { prefs ->
+            // A sign-out can clear this store while the remote replacement is waiting for its turn.
+            check(isCurrentAccount()) { "Account changed before publishing profiles" }
             val normalizedProfiles = normalizeProfiles(profiles)
             prefs[profilesJsonKey] = serializeProfiles(normalizedProfiles)
             val activeId = prefs[activeProfileIdKey] ?: 1

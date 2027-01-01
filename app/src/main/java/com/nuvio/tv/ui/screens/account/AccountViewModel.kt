@@ -687,12 +687,12 @@ class AccountViewModel @Inject constructor(
             providerCredentialSyncService.syncFromRemote(profileId).getOrElse { throw it }
 
             addonRepository.isSyncingFromRemote = true
-            val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
-            addonRepository.reconcileWithRemoteAddonUrls(
-                remoteUrls = remoteAddonUrls,
-                removeMissingLocal = true
-            )
-            addonRepository.isSyncingFromRemote = false
+            try {
+                val remote = addonSyncService.getRemoteAddons(profileId).getOrThrow()
+                checkNotNull(addonRepository.reconcileWithRemoteAddonUrls(remote)) { "Account or profile changed during addon sync" }
+            } finally {
+                addonRepository.isSyncingFromRemote = false
+            }
 
             val isTraktConnected = traktAuthDataStore.isEffectivelyAuthenticated.first()
             val shouldUseSupabaseWatchProgressSync = watchProgressSyncService.shouldUseSupabaseWatchProgressSync(profileId)

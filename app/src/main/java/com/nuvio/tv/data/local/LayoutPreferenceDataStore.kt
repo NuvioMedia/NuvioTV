@@ -1017,22 +1017,27 @@ class LayoutPreferenceDataStore @Inject constructor(
         }
     }
 
-    internal suspend fun getHomeCatalogSettingsState(): LocalHomeCatalogSettingsState {
-        return readHomeCatalogSettingsState(store().data.first())
+    internal suspend fun getHomeCatalogSettingsState(profileId: Int = profileManager.activeProfileId.value): LocalHomeCatalogSettingsState {
+        return readHomeCatalogSettingsState(store(profileId).data.first())
     }
 
     internal suspend fun exportCatalogSettingsToSyncPayload(
+        profileId: Int,
         addons: List<Addon>,
         collections: List<Collection>
     ): SyncHomeCatalogPayload {
         return buildHomeCatalogSyncPayload(
             addons = addons,
             collections = collections,
-            localState = getHomeCatalogSettingsState()
+            localState = getHomeCatalogSettingsState(profileId)
         )
     }
 
-    suspend fun applyCatalogSettingsFromRemote(payload: SyncHomeCatalogPayload) {
+    internal suspend fun applyCatalogSettingsFromRemote(
+        profileId: Int,
+        payload: SyncHomeCatalogPayload,
+        isCurrent: () -> Boolean
+    ): Boolean {
         val sortedItems = payload.items.sortedBy { it.order }
         val remoteOrderKeys = sortedItems.map { item ->
             if (item.isCollection) homeCollectionKey(item.collectionId)
@@ -1048,7 +1053,9 @@ class LayoutPreferenceDataStore @Inject constructor(
             key to item.customTitle
         }.filterValues { it.isNotBlank() }
 
-        store().edit { prefs ->
+        var applied = false
+        store(profileId).edit { prefs ->
+            if (!isCurrent() || profileManager.isProfileDeleted(profileId)) return@edit
             val local = readHomeCatalogSettingsState(prefs)
             val orderKeys = remoteOrderKeys.withLocalServerKeys(local.orderKeys)
             val disabledKeys = remoteDisabledKeys + local.disabledKeys.filter(ServerCatalog::isServerKey)
@@ -1069,7 +1076,9 @@ class LayoutPreferenceDataStore @Inject constructor(
             } else {
                 prefs.remove(customCatalogTitlesKey)
             }
+            applied = true
         }
+        return applied
     }
 
     private fun readHomeCatalogSettingsState(prefs: Preferences): LocalHomeCatalogSettingsState {

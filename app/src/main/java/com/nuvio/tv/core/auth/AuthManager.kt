@@ -12,6 +12,7 @@ import com.nuvio.tv.data.remote.supabase.DeviceLoginStartResult
 import com.nuvio.tv.data.remote.supabase.TvLoginExchangeResult
 import com.nuvio.tv.data.remote.supabase.TvLoginPollResult
 import com.nuvio.tv.data.remote.supabase.TvLoginStartResult
+import com.nuvio.tv.domain.model.AccountSession
 import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.ServerConfiguration
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -73,6 +74,36 @@ private data class SessionRefreshOutcome(
     val error: Throwable? = null
 )
 
+/** Loading can occur during token refresh. Only sign-out or changing users ends the session. */
+internal class AuthSessionState {
+    private var lastUserId: String? = null
+    private var generation = 0L
+    private val mutableState = MutableStateFlow<AuthState>(AuthState.Loading)
+    val state: StateFlow<AuthState> = mutableState.asStateFlow()
+
+    // Local commits may finish during a token refresh. This identity never authorizes an RPC.
+    @Synchronized
+    fun localSession(): AccountSession? = lastUserId?.let { AccountSession(it, generation) }
+
+    @Synchronized
+    fun authenticated(userId: String, email: String) {
+        if (lastUserId != userId) generation++
+        lastUserId = userId
+        mutableState.value = AuthState.FullAccount(userId, email, generation)
+    }
+
+    @Synchronized
+    fun signedOut() {
+        lastUserId = null
+        mutableState.value = AuthState.SignedOut
+    }
+
+    @Synchronized
+    fun loading() {
+        mutableState.value = AuthState.Loading
+    }
+}
+
 @Singleton
 class AuthManager @Inject constructor(
     private val auth: Auth,
@@ -90,8 +121,9 @@ class AuthManager @Inject constructor(
     private val sessionValidator = AuthSessionValidator(auth)
     private val authHttpClient = if (serverConfiguration.isCustom) customServerHttpClient else httpClient
 
-    private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
-    val authState: StateFlow<AuthState> = _authState.asStateFlow()
+    private val sessions = AuthSessionState()
+    val authState: StateFlow<AuthState> = sessions.state
+    internal val localSession: AccountSession? get() = sessions.localSession()
 
     private var cachedEffectiveUserId: String? = null
     private var cachedEffectiveUserSourceUserId: String? = null
@@ -117,7 +149,7 @@ class AuthManager @Inject constructor(
                             if (user.email.isNullOrBlank()) {
                                 clearInvalidRemoteSession()
                             } else if (validateAuthenticatedSession(force = false)) {
-                                _authState.value = AuthState.FullAccount(userId = user.id, email = user.email!!)
+                                sessions.authenticated(user.id, user.email!!)
                                 authSessionNoticeDataStore.markNuvioAuthenticated()
                             }
                         } else {
@@ -127,7 +159,7 @@ class AuthManager @Inject constructor(
                     is SessionStatus.NotAuthenticated -> {
                         val session = auth.currentSessionOrNull()
                         val refreshToken = session?.refreshToken?.takeIf { it.isNotBlank() }
-                        Log.d(TAG, "SessionStatus.NotAuthenticated refreshTokenPresent=${refreshToken != null} authState=${_authState.value.nameForLog()}")
+                        Log.d(TAG, "SessionStatus.NotAuthenticated refreshTokenPresent=${refreshToken != null} authState=${authState.value.nameForLog()}")
                         if (refreshToken != null) {
                             scope.launch {
                                 val outcome = refreshCurrentSessionSerialized(
@@ -146,7 +178,7 @@ class AuthManager @Inject constructor(
                     }
                     is SessionStatus.Initializing -> {
                         Log.d(TAG, "SessionStatus.Initializing")
-                        _authState.value = AuthState.Loading
+                        sessions.loading()
                     }
                     else -> Log.d(TAG, "SessionStatus.${status.javaClass.simpleName}")
                 }
@@ -155,7 +187,7 @@ class AuthManager @Inject constructor(
     }
 
     val isAuthenticated: Boolean
-        get() = _authState.value is AuthState.FullAccount
+        get() = authState.value is AuthState.FullAccount
 
     internal fun hostedAccessToken(userId: String): String? {
         if (serverConfiguration.isCustom || currentUserId != userId) return null
@@ -164,7 +196,7 @@ class AuthManager @Inject constructor(
     }
 
     val currentUserId: String?
-        get() = when (val state = _authState.value) {
+        get() = when (val state = authState.value) {
             is AuthState.FullAccount -> state.userId
             else -> null
         }
@@ -276,18 +308,18 @@ class AuthManager @Inject constructor(
         }
         cachedEffectiveUserId = null
         cachedEffectiveUserSourceUserId = null
-        _authState.value = AuthState.SignedOut
+        sessions.signedOut()
         accountLocalDataResetService.clearAfterSignOut()
     }
 
     suspend fun prepareForServerSwitch(): Result<Unit> {
-        val hadSession = auth.currentSessionOrNull() != null || _authState.value is AuthState.FullAccount
+        val hadSession = auth.currentSessionOrNull() != null || authState.value is AuthState.FullAccount
         sessionValidator.reset()
         val sessionClearResult = runCatching { auth.clearSession() }
         if (sessionClearResult.isFailure) return sessionClearResult
         cachedEffectiveUserId = null
         cachedEffectiveUserSourceUserId = null
-        _authState.value = AuthState.SignedOut
+        sessions.signedOut()
         authSessionNoticeDataStore.markNuvioExplicitLogout()
         if (hadSession) accountLocalDataResetService.clearAfterSignOut()
         return Result.success(Unit)
@@ -302,7 +334,7 @@ class AuthManager @Inject constructor(
         sessionValidator.reset()
         cachedEffectiveUserId = null
         cachedEffectiveUserSourceUserId = null
-        _authState.value = AuthState.SignedOut
+        sessions.signedOut()
         if (authSessionNoticeDataStore.markUnexpectedNuvioLogoutIfNeeded()) {
             accountLocalDataResetService.clearAfterSignOut()
         }
@@ -341,7 +373,7 @@ class AuthManager @Inject constructor(
                             sessionValidator.markCurrentSessionValidated()
                             true
                         } else {
-                            _authState.value !is AuthState.SignedOut
+                            authState.value !is AuthState.SignedOut
                         }
                     }
                 }
