@@ -785,4 +785,22 @@ class NewznabProtocolTest {
         assertFalse(NewznabProtocol.sameName("Suits LA", "Suits"))
         assertFalse(NewznabProtocol.sameName(null, "Suits"))
     }
+
+    @Test fun `a free-text search asks the generic search over movie and TV categories`() {
+        val own = indexer.copy(movieCategories = "2000,2100", tvCategories = "5000, 2100")
+        val url = NewznabProtocol.queryUrl(own, "  UFC 310: Pantoja vs. Asakura ", NewznabCapabilities(), offset = 100)!!
+        assertEquals("search", url.queryParameter("t"))
+        // Spelled the way release names are; the query is not a title, so no year or episode is added.
+        assertEquals("UFC 310 Pantoja vs Asakura", url.queryParameter("q"))
+        assertEquals("2000,2100,5000", url.queryParameter("cat"))
+        assertEquals("100", url.queryParameter("offset"))
+        assertEquals("1", url.queryParameter("extended"))
+        assertEquals("secret &+key", url.queryParameter("apikey"))
+        assertEquals("value", url.queryParameter("custom"))
+        assertNull(url.queryParameter("imdbid"))
+        assertEquals("2000,5000", NewznabProtocol.queryUrl(indexer, "Concert", NewznabCapabilities())!!.queryParameter("cat"))
+        // Without a generic search, or a word to search for, there is nothing to ask.
+        assertNull(NewznabProtocol.queryUrl(indexer, "Concert", NewznabCapabilities(searchAvailable = false)))
+        assertNull(NewznabProtocol.queryUrl(indexer, " - : ", NewznabCapabilities()))
+    }
 }

@@ -13,6 +13,7 @@ import com.nuvio.tv.core.plugin.resolvePluginSeasonEpisode
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.core.usenet.UsenetQuery
 import com.nuvio.tv.core.usenet.UnplayableReleases
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
@@ -120,6 +121,9 @@ class StreamRepositoryImpl @Inject constructor(
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
         val sourceConfiguration = captureSourceConfiguration()
         val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
+        // A free-text Usenet search names no title: only the indexers are asked.
+        val usenetQuery = UsenetQuery.of(videoId)
+        val ownSourcesOnly = isNativeServerRequest || usenetQuery != null
         val requestKey = buildStreamSearchRequestKey(
             sourceConfiguration,
             type,
@@ -141,13 +145,13 @@ class StreamRepositoryImpl @Inject constructor(
                     videoId = videoId,
                     season = season,
                     episode = episode,
-                    addons = if (isNativeServerRequest) emptyList() else sourceConfiguration.addons,
+                    addons = if (ownSourcesOnly) emptyList() else sourceConfiguration.addons,
                     debridSettings = sourceConfiguration.debridSettings,
                     usenetSources = if (isNativeServerRequest) UsenetSourceConfiguration() else sourceConfiguration.usenetSources,
-                    hasCompatiblePlugins = !isNativeServerRequest &&
+                    hasCompatiblePlugins = !ownSourcesOnly &&
                         sourceConfiguration.pluginsEnabled &&
                         sourceConfiguration.enabledScrapers.any { scraper -> scraper.supportsType(type) },
-                    serverSources = if (continuePluginOnly) {
+                    serverSources = if (continuePluginOnly || usenetQuery != null) {
                         emptyList()
                     } else {
                         serverStreams.sources(type, videoId, season, episode, forceRefresh,
@@ -156,7 +160,8 @@ class StreamRepositoryImpl @Inject constructor(
                     priorityBingeGroup = priorityBingeGroup,
                     preferredPluginOnly = preferredPluginOnly,
                     continuePluginOnly = continuePluginOnly,
-                    contentId = contentId
+                    contentId = contentId,
+                    usenetQuery = usenetQuery
                 )
             }.map { result ->
                 // Cached results predate releases tried since: label and arrange them on every delivery.
@@ -261,7 +266,8 @@ class StreamRepositoryImpl @Inject constructor(
         priorityBingeGroup: String?,
         preferredPluginOnly: Boolean,
         continuePluginOnly: Boolean,
-        contentId: String? = null
+        contentId: String? = null,
+        usenetQuery: String? = null
     ): Flow<NetworkResult<List<AddonStreams>>> = flow {
         emit(NetworkResult.Loading)
 
@@ -298,8 +304,13 @@ class StreamRepositoryImpl @Inject constructor(
                 launch {
                     try {
                         if (!usenetSources.ready) return@launch
-                        builtInUsenetService.search(usenetSources, type, videoId, season, episode, contentId,
-                            debridSettings).collect { result ->
+                        val usenetSearch = if (usenetQuery != null) {
+                            builtInUsenetService.searchQuery(usenetSources, usenetQuery, debridSettings)
+                        } else {
+                            builtInUsenetService.search(usenetSources, type, videoId, season, episode, contentId,
+                                debridSettings)
+                        }
+                        usenetSearch.collect { result ->
                             result.groups?.let { resultChannel.send(StreamSourceUpdate.Usenet(it)) }
                             result.failure?.let {
                                 attemptedFailures += StreamAttemptFailure(usenetAddonName,

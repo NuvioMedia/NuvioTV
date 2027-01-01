@@ -157,6 +157,19 @@ class NewznabClient internal constructor(
     }
 
     /**
+     * A free-text search's releases ([UsenetQuery]), read like [search]'s up to [results]. Reading every
+     * page is left to searches of one title: a query as broad as an event series would spend a
+     * request per page through years of uploads, so it reads the default count, the newest.
+     * Empty when the indexer has no generic search.
+     */
+    suspend fun query(indexer: UsenetIndexer, query: String, caps: NewznabCapabilities,
+        results: Int = UsenetSourceConfiguration.DEFAULT_INDEXER_RESULTS): List<UsenetRelease> {
+        val url = NewznabProtocol.queryUrl(indexer, query, caps) ?: return emptyList()
+        val limit = results.takeIf { it > 0 } ?: UsenetSourceConfiguration.DEFAULT_INDEXER_RESULTS
+        return pages(indexer, url, caps, limit, kind = null) { NewznabProtocol.queryUrl(indexer, query, caps, it) }
+    }
+
+    /**
      * Checks the endpoint and the API key with live requests. Caps alone prove nothing about
      * the key, since many indexers serve them publicly; a one-result search uses it.
      */
@@ -199,10 +212,16 @@ class NewznabClient internal constructor(
      * the next; without one, a full page does. An empty page ends the search.
      */
     private suspend fun pages(indexer: UsenetIndexer, url: HttpUrl, request: UsenetSearchRequest,
-        caps: NewznabCapabilities, results: Int, wholeSeason: Boolean = false): List<UsenetRelease> {
+        caps: NewznabCapabilities, results: Int, wholeSeason: Boolean = false): List<UsenetRelease> =
+        pages(indexer, url, caps, results, if (request.series) ContentKind.SHOW else ContentKind.MOVIE) { offset ->
+            NewznabProtocol.searchUrl(indexer, request, caps, offset, wholeSeason)
+        }
+
+    /** [urlAt] gives the URL of the page at an offset after the first, [url]. */
+    private suspend fun pages(indexer: UsenetIndexer, url: HttpUrl, caps: NewznabCapabilities, results: Int,
+        kind: ContentKind?, urlAt: (Int) -> HttpUrl?): List<UsenetRelease> {
         require(results >= 0) { "Invalid fetch limit" }
         val limit = caps.limit.coerceIn(1, 100)
-        val kind = if (request.series) ContentKind.SHOW else ContentKind.MOVIE
         val releases = mutableListOf<UsenetRelease>()
         val seenUrls = hashSetOf<String>()
         val seenPages = hashSetOf<List<Byte>>()
@@ -210,8 +229,7 @@ class NewznabClient internal constructor(
         while (results == 0 || offset < results) {
             currentCoroutineContext().ensureActive()
             val pageSize = if (results == 0) limit else minOf(limit, results - offset)
-            val next = (if (offset == 0) url else
-                NewznabProtocol.searchUrl(indexer, request, caps, offset, wholeSeason) ?: break)
+            val next = (if (offset == 0) url else urlAt(offset) ?: break)
                 .newBuilder().setQueryParameter("limit", pageSize.toString()).build()
             val answer = try {
                 request(indexer, next, kind = kind) { xml ->
@@ -600,13 +618,7 @@ class BuiltInUsenetService @Inject constructor(
                     val (indexer, result) = received.getOrNull() ?: break
                     log("${indexer.name} answered: ${result.getOrNull()?.size ?: "failed"}")
                     if (result.isFailure) {
-                        // Never display raw exception messages: network/parser errors can contain keys.
-                        val cooldown = result.exceptionOrNull() as? IndexerCooldownException
-                        emit(BuiltInUsenetResult(failure = if (cooldown != null) {
-                            text(R.string.usenet_indexer_search_paused, "%1\$s: indexer limit reached, paused until %2\$s.",
-                                indexer.name, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(cooldown.until)))
-                        } else text(R.string.usenet_indexer_search_failed,
-                            "%1\$s: indexer search failed. Check the API URL, key and limits.", indexer.name)))
+                        emit(BuiltInUsenetResult(failure = failureText(indexer, result.exceptionOrNull())))
                     } else {
                         releases += result.getOrThrow().map { it.copy(indexerId = indexer.id, indexerName = indexer.name) }
                         if (releases.any { it.packSeasons.isNotEmpty() }) seasonLookup?.start()
@@ -637,8 +649,102 @@ class BuiltInUsenetService @Inject constructor(
         }
     }
 
+    /** Why [indexer] listed nothing. Never a raw exception message: network and parser errors can hold keys. */
+    private fun failureText(indexer: UsenetIndexer, error: Throwable?): String {
+        val cooldown = error as? IndexerCooldownException
+        return if (cooldown != null) {
+            text(R.string.usenet_indexer_search_paused, "%1\$s: indexer limit reached, paused until %2\$s.",
+                indexer.name, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(cooldown.until)))
+        } else text(R.string.usenet_indexer_search_failed,
+            "%1\$s: indexer search failed. Check the API URL, key and limits.", indexer.name)
+    }
+
+    /**
+     * A free-text search of the enabled indexers ([UsenetQuery]), for releases no catalog lists: a
+     * sports event, a concert. No title, year or episode checks them, since the query alone chose
+     * them; the filters, duplicates, ranking, indexer fallback and the wait for every indexer's answer
+     * apply as to any search. Each result plays as a single file.
+     */
+    fun searchQuery(config: UsenetSourceConfiguration, query: String,
+        debridSettings: DebridSettings? = null): Flow<BuiltInUsenetResult> = flow {
+        val text = query.trim()
+        if (!config.ready || text.isEmpty()) return@flow
+        val templates = debridSettings?.takeIf { config.useStreamFormatter }
+        val profile = config.ranking.profile()
+        val sizeBadges = try { badgeSettings?.settings?.first()?.showFileSizeBadges == true }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+        val servers = config.providers.filter { it.enabled }.map { it.serverUrl() }
+        val releases = mutableListOf<UsenetRelease>()
+        fun outcomes(): Map<String, ListedOutcome> = releases.associate {
+            val posted = it.publishedAt.takeIf { at -> at > 0 }
+            val known = unplayable?.outcome(it.nzbUrl, it.title, it.size, servers, posted) ?: ReleaseOutcome()
+            it.nzbUrl to ListedOutcome(known.failed, known.played, unplayable?.sibling(it.title, servers, posted))
+        }
+        fun arranged(outcomes: Map<String, ListedOutcome>): List<UsenetRelease> {
+            val ranks = outcomes.mapValues { (_, it) ->
+                outcomeRank(it.failed || it.sibling?.blank == true, it.played, config.availableFirst)
+            }
+            return NewznabProtocol.arrange(
+                if (config.hideDuplicates) NewznabProtocol.withoutDuplicates(releases, config) else releases,
+                config) { ranks[it.nzbUrl] ?: 1 }
+        }
+        suspend fun show() {
+            val outcomes = outcomes()
+            val arranged = arranged(outcomes)
+            if (arranged.isEmpty()) return
+            emit(BuiltInUsenetResult(groups = arranged.mapIndexed { rank, release ->
+                val outcome = outcomes.getValue(release.nzbUrl)
+                release.toStream(config, series = false, outcome.failed, outcome.played, sibling = outcome.sibling,
+                    profile = profile, sizeBadge = sizeBadges, rank = rank, templates = templates)
+            }.groupBy { it.addonGroupName }.map { (name, streams) -> AddonStreams(name, null, streams) }))
+        }
+        val enabled = config.indexers.filter { it.enabled }
+        val tiers = if (config.indexerFallback) enabled.groupBy { it.priority }.toSortedMap().values else listOf(enabled)
+        coroutineScope {
+            for (tier in tiers) {
+                val results = Channel<Pair<UsenetIndexer, Result<List<UsenetRelease>>>>(Channel.UNLIMITED)
+                val jobs = tier.map { indexer ->
+                    launch {
+                        val result = try {
+                            Result.success(client.query(indexer, text, client.capabilities(indexer), config.indexerResults(indexer)))
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Result.failure(e) }
+                        countSearch(indexer, null, result)
+                        results.send(indexer to result)
+                    }
+                }
+                launch { jobs.joinAll(); results.close() }
+                val wait = if (config.progressiveResults) null else async { delay(COMPLETE_RESULTS_WAIT_MS) }
+                var waiting = wait != null
+                while (true) {
+                    val event = select<Any> {
+                        results.onReceiveCatching { it }
+                        if (waiting) wait?.onAwait { WAIT_OVER }
+                    }
+                    if (event === WAIT_OVER) {
+                        waiting = false
+                        show()
+                        continue
+                    }
+                    @Suppress("UNCHECKED_CAST")
+                    val received = event as ChannelResult<Pair<UsenetIndexer, Result<List<UsenetRelease>>>>
+                    val (indexer, result) = received.getOrNull() ?: break
+                    result.onFailure { emit(BuiltInUsenetResult(failure = failureText(indexer, it))) }
+                    result.onSuccess { found ->
+                        releases += found.map { it.copy(indexerId = indexer.id, indexerName = indexer.name) }
+                        if (!waiting) show()
+                    }
+                }
+                wait?.cancel()
+                if (waiting) show()
+                if (tier === tiers.last() || arranged(outcomes()).isNotEmpty()) break
+            }
+        }
+    }
+
     /** One search of [indexer] in its statistics; its releases count for it once downloaded or played. */
-    private fun countSearch(indexer: UsenetIndexer, kind: ContentKind, result: Result<List<UsenetRelease>>) {
+    private fun countSearch(indexer: UsenetIndexer, kind: ContentKind?, result: Result<List<UsenetRelease>>) {
         val stats = stats ?: return
         val key = indexer.id
         result.onSuccess { found ->

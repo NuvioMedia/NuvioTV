@@ -141,6 +141,8 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private val videoId: String = savedStateHandle["videoId"] ?: ""
+    /** Set for a free-text Usenet search, whose results belong to no title. */
+    private val usenetQuery: String? = com.nuvio.tv.core.usenet.UsenetQuery.of(videoId)
     private val contentType: String = savedStateHandle["contentType"] ?: ""
     private val title: String = savedStateHandle["title"] ?: ""
     private val poster: String? = savedStateHandle.getOptionalString("poster")
@@ -153,17 +155,23 @@ class StreamScreenViewModel @Inject constructor(
     private val genres: String? = savedStateHandle.getOptionalString("genres")
     private val year: String? = savedStateHandle.getOptionalString("year")
     private val contentId: String? = savedStateHandle.getOptionalString("contentId")
+    /**
+     * The title's id for its meta, watch progress and tracking: the explicit content id, else the
+     * video id's. Null for a free-text Usenet search, which no catalog or tracker knows.
+     */
+    private val mediaContentId: String? = if (usenetQuery != null) null else contentId ?: videoId.substringBefore(":")
     private val contentName: String? = savedStateHandle.getOptionalString("contentName")
     private val contentLanguage: String? = savedStateHandle.getOptionalString("contentLanguage")
     private val playbackProfileId: Int = savedStateHandle.get<String>("profileId")?.toIntOrNull()
         ?: profileManager.activeProfileId.value
-    private val manualSelection: Boolean = savedStateHandle.get<String>("manualSelection")
+    // A free-text search's results are picked by hand: nothing names the release to start.
+    private val manualSelection: Boolean = (savedStateHandle.get<String>("manualSelection")
         ?.toBooleanStrictOrNull()
-        ?: false
+        ?: false) || usenetQuery != null
     private val streamCacheKey: String = "${contentType.lowercase()}|$videoId"
     private val partyKey: String = com.nuvio.tv.core.party.partyMediaKey(
         metaType = contentType,
-        metaId = contentId ?: videoId.substringBefore(":"),
+        metaId = mediaContentId ?: videoId,
         season = season,
         episode = episode
     )
@@ -205,8 +213,10 @@ class StreamScreenViewModel @Inject constructor(
     )
     val uiState: StateFlow<StreamScreenUiState> = _uiState.asStateFlow()
     val watchProgress = run {
-        val id = contentId ?: videoId.substringBefore(":")
-        if (season != null && episode != null) {
+        val id = mediaContentId
+        if (id == null) {
+            kotlinx.coroutines.flow.flowOf(null)
+        } else if (season != null && episode != null) {
             watchProgressRepository.getEpisodeProgress(id, season, episode, playbackProfileId)
         } else {
             watchProgressRepository.getProgress(id, playbackProfileId)
@@ -535,7 +545,7 @@ class StreamScreenViewModel @Inject constructor(
                                 infoHash = cached.infoHash,
                                 ytId = null,
                                 headers = cached.headers,
-                                contentId = contentId ?: videoId.substringBefore(":"),
+                                contentId = mediaContentId,
                                 contentType = contentType,
                                 contentName = contentName ?: title,
                                 poster = poster,
@@ -577,9 +587,11 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             val isNativeServerRequest = serverStreams.isNativeRequest(videoId)
-            val serverSourceNames = serverStreams.sources(contentType, videoId, season, episode).map { it.name }
+            // A free-text Usenet search asks only the indexers: no addon, plugin or media server chip.
+            val serverSourceNames = if (usenetQuery != null) emptyList()
+                else serverStreams.sources(contentType, videoId, season, episode).map { it.name }
             val preferredServerNames = serverStreams.preferredSourceNames(contentType, videoId)
-            val installedAddons = if (isNativeServerRequest) {
+            val installedAddons = if (isNativeServerRequest || usenetQuery != null) {
                 emptyList()
             } else {
                 addonRepository.getInstalledAddons().first().enabledAddons()
@@ -798,7 +810,7 @@ class StreamScreenViewModel @Inject constructor(
                 installedAddons = installedAddons,
                 directDebridSourceNames = directDebridSourceNames,
                 serverSourceNames = serverSourceNames,
-                includePlugins = !isNativeServerRequest,
+                includePlugins = !isNativeServerRequest && usenetQuery == null,
                 alreadySucceededNames = alreadySucceededNames
             )
 
@@ -1279,7 +1291,7 @@ class StreamScreenViewModel @Inject constructor(
 
     private fun loadMissingMetaDetailsIfNeeded() {
         val requiresMetadataLookup = genres.isNullOrBlank() || year.isNullOrBlank() || runtime == null
-        val metaId = contentId ?: videoId.substringBefore(":")
+        val metaId = mediaContentId ?: return
         if (metaId.isBlank() || contentType.isBlank()) return
 
         viewModelScope.launch {
@@ -1511,7 +1523,9 @@ class StreamScreenViewModel @Inject constructor(
                 pendingUsenetPlayback.replace(requireNotNull(resolved.url))
                 releaseResolveOverlay()
                 // The session link ends with its session: the release itself is kept for reuse.
-                getStreamForPlayback(resolved, saveLastLink = false).also { if (saveLastLink) saveUsenetLastLink(stream) }
+                getStreamForPlayback(resolved, saveLastLink = false).also {
+                    if (saveLastLink && usenetQuery == null) saveUsenetLastLink(stream)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
                 usenetSelectionStarted = false
@@ -1899,7 +1913,8 @@ class StreamScreenViewModel @Inject constructor(
         cancelStreamsLoad()
         val playbackInfo = StreamPlaybackInfo(
             url = stream.getStreamUrl(),
-            title = _uiState.value.title,
+            // A free-text search's result is named by its release: the query only found it.
+            title = usenetQuery?.let { stream.title?.takeIf { title -> title.isNotBlank() } } ?: _uiState.value.title,
             streamName = stream.name ?: stream.addonName,
             year = year,
             isExternal = stream.isExternal(),
@@ -1907,7 +1922,7 @@ class StreamScreenViewModel @Inject constructor(
             infoHash = stream.getEffectiveInfoHash(),
             ytId = stream.ytId,
             headers = stream.behaviorHints?.proxyHeaders?.request,
-            contentId = contentId ?: videoId.substringBefore(":"),  // Use explicit contentId or extract from videoId
+            contentId = mediaContentId,
             contentType = contentType,
             contentName = contentName ?: title,
             poster = poster,
@@ -1936,7 +1951,7 @@ class StreamScreenViewModel @Inject constructor(
         StreamSidecarSubtitles.set(playbackUrlFor(playbackInfo), stream.subtitles)
 
         val url = playbackInfo.url
-        if (saveLastLink && !url.isNullOrBlank() && !playbackInfo.isExternal) {
+        if (saveLastLink && usenetQuery == null && !url.isNullOrBlank() && !playbackInfo.isExternal) {
             pendingCacheSaveJob = viewModelScope.launch {
                 streamLinkCacheDataStore.save(
                     contentKey = streamCacheKey,
@@ -2251,7 +2266,8 @@ class StreamScreenViewModel @Inject constructor(
         // Will be set to real timestamp right before the player intent is sent.
         externalPlayerLaunchTimeMs = Long.MAX_VALUE
 
-        val contentId = playbackInfo.contentId ?: videoId.substringBefore(":")
+        // A free-text search keeps its own video id, which no tracker, meta or progress knows.
+        val contentId = playbackInfo.contentId ?: mediaContentId ?: videoId
         val metadata = com.nuvio.tv.core.player.ExternalPlaybackMetadata(
             contentId = contentId,
             contentType = playbackInfo.contentType ?: "movie",
@@ -2452,7 +2468,7 @@ class StreamScreenViewModel @Inject constructor(
      */
     private fun buildCurrentMediaScrobbleItem(): TrackingMediaReference? =
         buildScrobbleItem(
-            contentId = contentId ?: videoId.substringBefore(":"),
+            contentId = mediaContentId,
             contentType = contentType,
             videoId = videoId,
             title = contentName ?: title,

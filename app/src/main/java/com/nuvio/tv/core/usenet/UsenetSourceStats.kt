@@ -268,7 +268,7 @@ class UsenetSourceStats internal constructor(
     }
 
     @Synchronized
-    fun indexerSearch(key: String, kind: ContentKind, outcome: SearchOutcome, releases: Int = 0) = countIndexer(key, kind) {
+    fun indexerSearch(key: String, kind: ContentKind?, outcome: SearchOutcome, releases: Int = 0) = countIndexer(key, kind) {
         when (outcome) {
             SearchOutcome.ANSWERED -> it.copy(searches = it.searches + 1, releases = it.releases + releases.coerceAtLeast(0),
                 emptySearches = it.emptySearches + if (releases <= 0) 1 else 0)
