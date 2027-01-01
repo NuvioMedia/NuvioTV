@@ -157,6 +157,12 @@ class AuthManager @Inject constructor(
     val isAuthenticated: Boolean
         get() = _authState.value is AuthState.FullAccount
 
+    internal fun hostedAccessToken(userId: String): String? {
+        if (serverConfiguration.isCustom || currentUserId != userId) return null
+        val session = auth.currentSessionOrNull() ?: return null
+        return session.accessToken.takeIf { session.user?.id == userId && it.isNotBlank() }
+    }
+
     val currentUserId: String?
         get() = when (val state = _authState.value) {
             is AuthState.FullAccount -> state.userId

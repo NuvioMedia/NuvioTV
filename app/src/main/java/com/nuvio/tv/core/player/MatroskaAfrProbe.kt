@@ -467,4 +467,85 @@ internal object MatroskaAfrProbe {
     fun buildSegmentUnknownSize(payload: ByteArray): ByteArray {
         return elementIdBytes(ID_SEGMENT) + encodeUnknownSizeVint8() + payload
     }
+
+    private const val ID_TRACK_ENTRY = 0xAEL
+    private const val ID_TRACK_TYPE = 0x83L
+    private const val ID_CODEC_ID = 0x86L
+    private const val ID_CODEC_PRIVATE = 0x63A2L
+    private const val ID_VIDEO = 0xE0L
+    private const val ID_FLAG_INTERLACED = 0x9AL
+    private const val TRACK_TYPE_VIDEO = 1L
+    private const val FLAG_INTERLACED_YES = 1L
+
+    private inline fun forEachChild(bytes: ByteArray, start: Long, end: Long, action: (EbmlElement) -> Unit) {
+        var pos = start
+        while (pos < end) {
+            val child = readElement(bytes, pos) ?: return
+            if (child.unknownSize) return
+            val childEnd = child.endExclusiveOrNull() ?: return
+            if (childEnd > end) return
+            action(child)
+            pos = childEnd
+        }
+    }
+
+    private fun elementBytes(bytes: ByteArray, element: EbmlElement): ByteArray? {
+        if (element.unknownSize || element.dataSize <= 0L) return null
+        val start = element.dataOffset
+        val end = element.dataOffset + element.dataSize
+        if (start < 0L || end > bytes.size) return null
+        return bytes.copyOfRange(start.toInt(), end.toInt())
+    }
+
+    fun parseVideoInterlaceFromHead(bytes: ByteArray): Boolean = videoInterlaceFromHead(bytes) == true
+
+    /**
+     * Whether the first video track in a Matroska head is interlaced: from its H.264 or MPEG-2 setup data when
+     * the head carries it, else from FlagInterlaced. Null when the head has no complete video TrackEntry.
+     */
+    fun videoInterlaceFromHead(bytes: ByteArray): Boolean? {
+        if (bytes.size < 4) return null
+        val limit = bytes.size.toLong()
+        val ebml = readElement(bytes, 0L) ?: return null
+        if (ebml.id != ID_EBML) return null
+        val ebmlEnd = ebml.endExclusiveOrNull() ?: return null
+        if (ebmlEnd > limit) return null
+        val segment = readElement(bytes, ebmlEnd) ?: return null
+        if (segment.id != ID_SEGMENT) return null
+        val segEnd = (segment.endExclusiveOrNull() ?: limit).coerceAtMost(limit)
+
+        var tracks: EbmlElement? = null
+        forEachChild(bytes, segment.dataOffset, segEnd) { child ->
+            if (child.id == ID_TRACKS) tracks = child
+        }
+        val tracksEl = tracks ?: return null
+
+        var result: Boolean? = null
+        forEachChild(bytes, tracksEl.dataOffset, tracksEl.dataOffset + tracksEl.dataSize) { entry ->
+            if (entry.id != ID_TRACK_ENTRY || result != null) return@forEachChild
+            var type: Long? = null
+            var codecId: String? = null
+            var codecPrivate: ByteArray? = null
+            var flagInterlaced: Long? = null
+            forEachChild(bytes, entry.dataOffset, entry.dataOffset + entry.dataSize) { field ->
+                when (field.id) {
+                    ID_TRACK_TYPE -> type = readElementInteger(bytes, field)
+                    ID_CODEC_ID -> codecId = elementBytes(bytes, field)
+                        ?.toString(Charsets.US_ASCII)?.trimEnd { it.code == 0 }
+                    ID_CODEC_PRIVATE -> codecPrivate = elementBytes(bytes, field)
+                    ID_VIDEO -> forEachChild(bytes, field.dataOffset, field.dataOffset + field.dataSize) { v ->
+                        if (v.id == ID_FLAG_INTERLACED) flagInterlaced = readElementInteger(bytes, v)
+                    }
+                }
+            }
+            if (type != TRACK_TYPE_VIDEO) return@forEachChild
+            val setup = codecPrivate
+            result = when {
+                setup != null && codecId == "V_MPEG4/ISO/AVC" -> VideoInterlace.avcConfigIsInterlaced(setup)
+                setup != null && codecId == "V_MPEG2" -> VideoInterlace.mpeg2IsInterlaced(setup)
+                else -> flagInterlaced == FLAG_INTERLACED_YES
+            }
+        }
+        return result
+    }
 }

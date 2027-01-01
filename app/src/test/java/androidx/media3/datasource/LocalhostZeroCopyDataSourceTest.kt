@@ -7,15 +7,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.nio.ByteBuffer
 import kotlin.concurrent.thread
 
 class LocalhostZeroCopyDataSourceTest {
 
+    private val loopback = InetAddress.getLoopbackAddress()
+
+    private fun ServerSocket.respond(vararg chunks: String) = thread {
+        accept().use { client ->
+            val reader = client.getInputStream().bufferedReader()
+            while (true) {
+                if (reader.readLine().isNullOrEmpty()) break
+            }
+            val output = client.getOutputStream()
+            chunks.forEach { output.write(it.toByteArray()) }
+            output.flush()
+        }
+    }
+
     @Test
     fun testOpenAndReadZeroCopy() {
-        val serverSocket = ServerSocket(0)
+        val serverSocket = ServerSocket(0, 1, loopback)
         val port = serverSocket.localPort
 
         val expectedData = "Hello, zero-copy socket loopback data pipeline!"
@@ -24,26 +39,10 @@ class LocalhostZeroCopyDataSourceTest {
                 "Connection: close\r\n" +
                 "\r\n"
 
-        thread {
-            try {
-                val client = serverSocket.accept()
-                val reader = client.getInputStream().bufferedReader()
-                while (true) {
-                    val line = reader.readLine()
-                    if (line.isNullOrEmpty()) break
-                }
-                val out = client.getOutputStream()
-                out.write(responseHeaders.toByteArray())
-                out.write(expectedData.toByteArray())
-                out.flush()
-                client.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        serverSocket.respond(responseHeaders, expectedData)
 
         val mockUri = mockk<Uri>()
-        every { mockUri.host } returns "127.0.0.1"
+        every { mockUri.host } returns loopback.hostAddress
         every { mockUri.port } returns port
         every { mockUri.path } returns "/stream.mp4"
         every { mockUri.query } returns null
@@ -75,7 +74,7 @@ class LocalhostZeroCopyDataSourceTest {
 
     @Test
     fun testCaseInsensitiveContentLengthAndPartialContent() {
-        val serverSocket = ServerSocket(0)
+        val serverSocket = ServerSocket(0, 1, loopback)
         val port = serverSocket.localPort
 
         val expectedData = "Partial payload"
@@ -84,26 +83,10 @@ class LocalhostZeroCopyDataSourceTest {
                 "Connection: close\r\n" +
                 "\r\n"
 
-        thread {
-            try {
-                val client = serverSocket.accept()
-                val reader = client.getInputStream().bufferedReader()
-                while (true) {
-                    val line = reader.readLine()
-                    if (line.isNullOrEmpty()) break
-                }
-                val out = client.getOutputStream()
-                out.write(responseHeaders.toByteArray())
-                out.write(expectedData.toByteArray())
-                out.flush()
-                client.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        serverSocket.respond(responseHeaders, expectedData)
 
         val mockUri = mockk<Uri>()
-        every { mockUri.host } returns "127.0.0.1"
+        every { mockUri.host } returns loopback.hostAddress
         every { mockUri.port } returns port
         every { mockUri.path } returns "/stream.mp4"
         every { mockUri.query } returns null
@@ -133,7 +116,7 @@ class LocalhostZeroCopyDataSourceTest {
 
     @Test
     fun testExcessBytesHandling() {
-        val serverSocket = ServerSocket(0)
+        val serverSocket = ServerSocket(0, 1, loopback)
         val port = serverSocket.localPort
 
         // 15 bytes of body
@@ -142,21 +125,10 @@ class LocalhostZeroCopyDataSourceTest {
                 "Content-Length: ${expectedData.length}\r\n" +
                 "\r\n"
 
-        thread {
-            try {
-                val client = serverSocket.accept()
-                val out = client.getOutputStream()
-                val fullPayload = responseHeaders.toByteArray() + expectedData.toByteArray()
-                out.write(fullPayload)
-                out.flush()
-                client.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        serverSocket.respond(responseHeaders + expectedData)
 
         val mockUri = mockk<Uri>()
-        every { mockUri.host } returns "127.0.0.1"
+        every { mockUri.host } returns loopback.hostAddress
         every { mockUri.port } returns port
         every { mockUri.path } returns "/stream.mp4"
         every { mockUri.query } returns null
@@ -186,27 +158,17 @@ class LocalhostZeroCopyDataSourceTest {
 
     @Test
     fun testHttpError404() {
-        val serverSocket = ServerSocket(0)
+        val serverSocket = ServerSocket(0, 1, loopback)
         val port = serverSocket.localPort
 
         val responseHeaders = "HTTP/1.1 404 Not Found\r\n" +
                 "Content-Length: 0\r\n" +
                 "\r\n"
 
-        thread {
-            try {
-                val client = serverSocket.accept()
-                val out = client.getOutputStream()
-                out.write(responseHeaders.toByteArray())
-                out.flush()
-                client.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+        serverSocket.respond(responseHeaders)
 
         val mockUri = mockk<Uri>()
-        every { mockUri.host } returns "127.0.0.1"
+        every { mockUri.host } returns loopback.hostAddress
         every { mockUri.port } returns port
         every { mockUri.path } returns "/stream.mp4"
         every { mockUri.query } returns null

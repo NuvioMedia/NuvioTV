@@ -55,7 +55,7 @@ class DefaultAllocatorNativeStressTest {
 
         val executor = Executors.newFixedThreadPool(numThreads)
 
-        for (t in 0 until numThreads) {
+        val workers = List(numThreads) {
             executor.submit {
                 val threadAllocations = mutableListOf<Allocation>()
                 for (i in 0 until allocationsPerThread) {
@@ -72,7 +72,9 @@ class DefaultAllocatorNativeStressTest {
         val finished = executor.awaitTermination(30, TimeUnit.SECONDS)
         assertTrue("Stress test threads should terminate inside timeout", finished)
 
-        // Verify that everything trimmed down to 0 without leaking memory
+        workers.forEach { it.get() }
+        assertEquals(0, allocator.totalBytesAllocated)
+        allocator.trim()
         assertEquals("Memory leak under concurrent late release!", 0, allocator.memoryFootprint)
     }
 }

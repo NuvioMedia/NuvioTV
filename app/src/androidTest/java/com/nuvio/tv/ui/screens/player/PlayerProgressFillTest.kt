@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
@@ -11,13 +12,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.nuvio.tv.data.repository.SkipInterval
+import com.nuvio.tv.ui.theme.NuvioTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +31,46 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PlayerProgressFillTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun skipIntroFillsFromLeftInLtr() = checkSkipIntroFill(LayoutDirection.Ltr)
+
+    @Test
+    fun skipIntroFillsFromRightInRtl() = checkSkipIntroFill(LayoutDirection.Rtl)
+
+    private fun checkSkipIntroFill(direction: LayoutDirection) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NuvioTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    SkipIntroButton(
+                        interval = SkipInterval(1.0, 60.0, "intro", "introdb"),
+                        dismissed = false, controlsVisible = false, canFocus = false,
+                        onSkip = {}, onDismiss = {}, modifier = Modifier.testTag("skip")
+                    )
+                }
+            }
+        }
+        fun sampleBar(): List<Float> {
+            compose.waitForIdle()
+            val pixels = compose.onNodeWithTag("skip").captureToImage().toPixelMap()
+            return listOf(0.15f, 0.5f, 0.85f).map { fraction ->
+                val x = if (direction == LayoutDirection.Ltr) fraction else 1f - fraction
+                pixels[(pixels.width * x).toInt(), pixels.height - 2].red
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(SKIP_INTRO_AUTO_HIDE_TIMEOUT_MS / 4L)
+        val early = sampleBar()
+        compose.mainClock.advanceTimeBy(SKIP_INTRO_AUTO_HIDE_TIMEOUT_MS / 2L)
+        val late = sampleBar()
+        // The darker fill reaches the middle but neither end changes during this interval.
+        assertTrue(early[0] < early[1])
+        assertEquals(early[1], early[2], 0.03f)
+        assertEquals(early[0], late[0], 0.03f)
+        assertEquals(late[0], late[1], 0.03f)
+        assertEquals(early[2], late[2], 0.03f)
+    }
 
     @Test
     fun changingProgressRedrawsWithoutRecompositionOrRemeasure() {

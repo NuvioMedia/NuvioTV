@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">Címalapú keresés szűrői</string>
+    <string name="usenet_indexer_advanced_description">Címegyeztetés, kategóriák, időkorlát és User-Agentek</string>
     <string name="usenet_reject_conflicting_ids">Ütköző azonosítók elutasítása</string>
     <string name="usenet_reject_conflicting_ids_hint">Elrejti a címalapú keresés találatait, ha a jelentett IMDb-, TMDB- vagy TVDB-azonosító eltér ugyanannak a katalógusnak egy ismert azonosítójától.</string>
     <string name="usenet_strict_title_matching">Kétes címegyezések elrejtése</string>
@@ -33,7 +33,7 @@
     <string name="usenet_addon_name_format_hint">Írj be saját szöveget, vagy szúrj be változókat az indexelő adatainak használatához.</string>
     <string name="usenet_addon_name_template">Találatcímke-sablon</string>
     <string name="usenet_addon_name_insert_variable">Változó beszúrása</string>
-    <string name="usenet_addon_name_preview">Példa előnézet: %1$s</string>
+    <string name="usenet_addon_name_preview">Példa előnézete: %1$s</string>
     <string name="usenet_indexer_variable_custom_name">A Nuvióban megadott név</string>
     <string name="usenet_indexer_variable_name">Az indexelő vagy az NZBHydra2 által jelentett név</string>
     <string name="usenet_indexer_variable_aggregator">NZBHydra2, ha az szolgáltatta a találatot</string>
@@ -110,7 +110,7 @@
     <string name="usenet_show_release_names">Kiadásnevek megjelenítése</string>
     <string name="usenet_show_release_names_description">Minden találat kiadásnevét megjeleníti a részletei felett. Elrejtve a kiadói csoport a részletek végén látható.</string>
     <string name="usenet_stream_formatter">Debrid-formázás használata</string>
-    <string name="usenet_stream_formatter_description">Minden találatot a Csatlakoztatott szolgáltatások → Formázás alatti sablonokkal jelenít meg, a Debrid forrásokhoz hasonlóan, a szokásos adatok helyett.</string>
+    <string name="usenet_stream_formatter_description">Az egyes találatok a szokásos részletek helyett a Csatlakoztatott szolgáltatások → Formázás sablonjaival jelennek meg, ahogy a Debrid-forrásoknál.</string>
     <string name="usenet_hide_duplicates_description">Minden kiadás csak egyszer jelenik meg. Elsőbbséget az egyező nyelvű példányok kapnak, utána a legmagasabb prioritású indexelő.</string>
     <string name="usenet_provider_test">Szolgáltató tesztelése</string>
     <string name="usenet_provider_test_running">Csatlakozás a szolgáltatóhoz...</string>
@@ -164,7 +164,7 @@
     <string name="usenet_phone_qr_instruction">Olvasd be ezt a QR-kódot egy azonos hálózaton lévő telefonnal a Usenet-források, a kiegészítő nevének és a találatcímkék szerkesztéséhez.</string>
     <string name="usenet_phone_saved_on_tv">Mentve telefonról: %1$s</string>
     <string name="usenet_phone_intro">Válassz egy forrást vagy rendezési profilt, majd a Mentéssel alkalmazd a módosításokat a tévén. A mentett jelszavak és API-kulcsok itt soha nem jelennek meg: hagyd üresen a mezőt, ha meg akarod tartani őket.</string>
-    <string name="usenet_phone_providers">SZOLGÁLTATÓK</string>
+    <string name="usenet_phone_providers">Szolgáltatók</string>
     <string name="usenet_phone_indexers">Indexelők</string>
     <string name="usenet_phone_formatter">Formázó</string>
     <string name="usenet_phone_choose_variable">Válassz változót</string>
@@ -180,10 +180,22 @@
     <string name="usenet_search_user_agent">Keresési/API User-Agent</string>
     <string name="usenet_search_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az indexelőkeresésekhez, a képességellenőrzésekhez és a kapcsolattesztekhez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
     <string name="usenet_download_user_agent">NZB-letöltési User-Agent</string>
-    <string name="usenet_download_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az NZB-k letöltésekor (grab). A kiegészítő saját User-Agentje elsőbbséget élvez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
+    <string name="usenet_download_user_agent_description">Ezzel a névvel azonosítja magát a Nuvio az NZB-k letöltésekor (grab). Az indexelő vagy a kiegészítő saját User-Agentje elsőbbséget élvez. Csak akkor módosítsd, ha egy indexelő mást kér.</string>
     <string name="usenet_user_agent_default">%1$s (alapértelmezett)</string>
     <string name="usenet_user_agent_invalid">Egysoros, egyszerű szöveget adj meg, legfeljebb 256 karakterrel.</string>
     <string name="usenet_user_agent_reset">Visszaállítás alapértelmezettre</string>
+    <string name="usenet_user_agent_global">Globális beállítás (%1$s)</string>
+    <string name="usenet_user_agent_use_global">Globális beállítás használata</string>
+    <string name="usenet_indexer_search_user_agent_description">Ezt küldi ennek az indexelőnek a keresésekhez, a képességellenőrzésekhez és a tesztekhez. Hagyd a globális beállításon, hacsak ez az indexelő nem kér mást.</string>
+    <string name="usenet_indexer_download_user_agent_description">Ezt küldi ennek az indexelőnek az NZB-k letöltésekor. Hagyd a globális beállításon, hacsak ez az indexelő nem kér mást.</string>
+    <string name="usenet_indexer_movie_categories">Filmkategóriák</string>
+    <string name="usenet_indexer_tv_categories">Sorozatkategóriák</string>
+    <string name="usenet_indexer_categories_hint">Newznab-kategóriaszámok vesszővel elválasztva. Ha üresen hagyod, filmeknél a(z) %1$s, sorozatoknál a(z) %2$s kategóriában keres. Add hozzá az indexelő saját kategóriáit, ha egyes kiadásokat ezeken kívül tárol.</string>
+    <string name="usenet_indexer_categories_invalid">Vesszővel elválasztott kategóriaszámokat adj meg, például: 2000,2100.</string>
+    <string name="usenet_indexer_timeout">Kérés időkorlátja</string>
+    <string name="usenet_indexer_timeout_description">Ennyi ideig tarthat egy kérés ehhez az indexelőhöz, mielőtt sikertelennek minősül.</string>
+    <string name="usenet_indexer_timeout_default">Alapértelmezett (%1$d mp)</string>
+    <string name="usenet_seconds">%1$d mp</string>
     <string name="usenet_section_providers">NNTP-szolgáltatók</string>
     <string name="usenet_section_indexers">Newznab-indexelők</string>
     <string name="usenet_section_none">Még nincs hozzáadva</string>
@@ -235,7 +247,7 @@
     <string name="usenet_stats_outcomes">Lejátszva / nem elérhető</string>
     <string name="usenet_stats_since">Kezdete</string>
     <string name="usenet_stats_played_chart">Lejátszott kiadások</string>
-    <string name="usenet_stats_reset">Statisztika visszaállítása</string>
+    <string name="usenet_stats_reset">Statisztika nullázása</string>
     <string name="usenet_stats_reset_desc">Minden szolgáltató és indexelő számlálóinak törlése</string>
     <string name="usenet_stats_reset_confirm">Törlöd az összes szolgáltató és indexelő statisztikáját? Ez nem vonható vissza.</string>
     <string name="usenet_stats_reset_action">Törlés</string>
@@ -262,7 +274,7 @@
     <string name="usenet_filter_preferred_hint">Válaszd ki az előre sorolandó értékeket, majd állítsd be a preferenciasorrendjüket.</string>
     <string name="usenet_filter_resolution">Felbontás</string>
     <string name="usenet_filter_quality">Minőség</string>
-    <string name="usenet_filter_encode">Kódek</string>
+    <string name="usenet_filter_encode">Kodek</string>
     <string name="usenet_filter_visual">Videócímkék</string>
     <string name="usenet_filter_audio">Hangcímkék</string>
     <string name="usenet_filter_channel">Hangcsatornák</string>

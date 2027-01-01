@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -84,11 +85,12 @@ class HomeEnrichmentRepositoryBoundaryTest {
         // The failed lookup came back as a codeless Error, so the item was never marked prefetched
         // and the focus gate let it through again.
         awaitAtLeast(metaCalls, 2)
-        assertEquals(
-            "the resolved item should now be cached",
-            true,
-            itemId in viewModel.prefetchedExternalMetaIds
-        )
+        // The request is counted before its result is stored.
+        val cached = withTimeoutOrNull(5_000) {
+            while (itemId !in viewModel.prefetchedExternalMetaIds) delay(25)
+            true
+        }
+        assertEquals("the resolved item should now be cached", true, cached)
     }
 
     private suspend fun focusAndSettle(viewModel: HomeViewModel, item: MetaPreview) {

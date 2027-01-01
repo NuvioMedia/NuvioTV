@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.profileManagerMock
 import com.nuvio.tv.core.calendar.CalendarRepository
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
@@ -15,6 +16,8 @@ import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.EpisodeShuffle
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.WatchProgressRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -152,17 +155,38 @@ class HomeLibraryPremieresStartupTest {
         assertEquals(0, subscriptions.get())
     }
 
+    @Test
+    fun `premiere enrichments built before a switch are not saved for the profile that became active`() = runBlocking {
+        val activeProfile = MutableStateFlow(1)
+        val cwCache = mockk<ContinueWatchingEnrichmentCache>(relaxed = true) {
+            every { cacheCleared } returns MutableStateFlow(0)
+            coEvery { getPremiereEnrichments(any()) } coAnswers { activeProfile.value = 2; emptyList() }
+        }
+        val aired = Instant.now().minusSeconds(24 * 3_600L).toString()
+        val premiere = CalendarSeries(
+            "tt-premiere", "series", "Premiere Show",
+            episodes = listOf(CalendarEpisode("tt-premiere:1:1", 1, 1, released = aired)),
+            fetchedAt = System.currentTimeMillis(), nextRefreshAt = System.currentTimeMillis() + 86_400_000L
+        )
+        val viewModel = newViewModel(MutableStateFlow(listOf(premiere)), profileManager = profileManagerMock(activeProfile, MutableStateFlow(false)), cwEnrichmentCache = cwCache)
+        viewModel.libraryPremiereEnrichmentStarted = true
+        viewModel.cwMetaCache["series:tt-premiere"] = CwMetaSummary(
+            "tt-premiere", "Premiere Show", null, null, "https://logo.example/premiere.png", "A show", listOf("Drama"),
+            "2026", null, null, null, listOf(CwVideoSummary("tt-premiere:1:1", "Pilot", aired, null, 1, 1, "The first one"))
+        )
+
+        withTimeout(5_000) { viewModel.libraryPremiereCardsFlow().first { cards -> cards.any { it.info.logo == "https://logo.example/premiere.png" } } }
+
+        coVerify(exactly = 0) { cwCache.savePremiereEnrichments(any(), 2) }
+        coVerify(exactly = 0) { cwCache.savePremiereEnrichments(any(), null) }
+    }
+
     private fun newViewModel(
         premieresFlow: Flow<List<CalendarSeries>>,
-        showPremieresInCw: Flow<Boolean> = MutableStateFlow(true)
+        showPremieresInCw: Flow<Boolean> = MutableStateFlow(true),
+        profileManager: ProfileManager = profileManagerMock(MutableStateFlow(1), MutableStateFlow(false)),
+        cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk(relaxed = true) { every { cacheCleared } returns MutableStateFlow(0) }
     ): HomeViewModel {
-        val profileManager = mockk<ProfileManager>(relaxed = true) {
-            every { activeProfileReady } returns MutableStateFlow(false)
-            every { activeProfileId } returns MutableStateFlow(1)
-        }
-        val cwEnrichmentCache = mockk<ContinueWatchingEnrichmentCache>(relaxed = true) {
-            every { cacheCleared } returns MutableStateFlow(0)
-        }
         val episodeShuffleStore = mockk<EpisodeShuffleStore>(relaxed = true) {
             every { profiles } returns MutableStateFlow(EpisodeShuffleProfile(profileId = 1))
         }

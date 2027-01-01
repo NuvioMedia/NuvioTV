@@ -31,6 +31,36 @@ class StreamAutoPlaySelectorTest {
     }
 
     @Test
+    fun `orderAddonStreams puts the watched addon before installed order and servers`() {
+        val server = addonStreams("Server")
+        val addonA = addonStreams("AddonA")
+        val addonB = addonStreams("AddonB")
+
+        val ordered = StreamAutoPlaySelector.orderAddonStreams(
+            streams = listOf(server, addonA, addonB),
+            installedOrder = listOf("AddonA", "AddonB"),
+            preferredNames = setOf("Server"),
+            firstAddonName = "AddonB"
+        )
+
+        assertEquals(listOf(addonB, server, addonA), ordered)
+    }
+
+    @Test
+    fun `orderAddonStreams keeps the usual order when the watched addon has not answered`() {
+        val addonA = addonStreams("AddonA")
+        val addonB = addonStreams("AddonB")
+
+        val ordered = StreamAutoPlaySelector.orderAddonStreams(
+            streams = listOf(addonB, addonA),
+            installedOrder = listOf("AddonA", "AddonB"),
+            firstAddonName = "Missing"
+        )
+
+        assertEquals(listOf(addonA, addonB), ordered)
+    }
+
+    @Test
     fun `bingeGroup-first selects matching stream before first stream mode`() {
         val first = stream(
             addonName = "AddonA",

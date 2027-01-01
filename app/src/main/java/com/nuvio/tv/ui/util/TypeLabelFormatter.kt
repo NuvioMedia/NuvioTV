@@ -16,7 +16,14 @@ fun formatAddonTypeLabel(value: String): String {
 fun localizedContentType(context: Context, contentType: String?): String = when (contentType?.lowercase()?.trim()) {
     "movie" -> context.getString(R.string.type_movie)
     "series" -> context.getString(R.string.type_series)
-    "tv" -> "TV"
+    "tv" -> context.getString(R.string.type_tv)
+    "anime" -> context.getString(R.string.type_anime)
+    "channel" -> context.getString(R.string.type_channel)
+    "radio" -> context.getString(R.string.type_radio)
+    "music" -> context.getString(R.string.type_music)
+    "podcast", "podcasts" -> context.getString(R.string.type_podcast)
+    "other" -> context.getString(R.string.type_other)
+    "unknown" -> context.getString(R.string.type_unknown)
     else -> contentType?.let { formatAddonTypeLabel(it) } ?: ""
 }
 

@@ -46,7 +46,9 @@ class SimklLibraryService @Inject constructor(
     override fun observeMembershipLookup(): Flow<LibraryMembershipLookup> =
         syncRepository.projection.map { projection ->
             LibraryMembershipLookup { itemId, itemType ->
-                projection.membershipKey(itemId, itemType.normalizedContentType()) != null
+                projection.membershipKey(itemId, itemType.normalizedContentType())
+                    ?.let(::simklLibraryStatusDefinition)
+                    ?.let { definition -> definition.status != SimklListStatus.DROPPED } == true
             }
         }.onStart { syncRepository.refreshAsync(TrackingRefreshIntent.AUTOMATIC) }
 

@@ -393,7 +393,6 @@
     <string name="settings_layout">Rozvržení</string>
     <string name="settings_content_discovery">Obsah a objevování</string>
     <string name="settings_content_discovery_subtitle">Doplňky, pluginy, katalogy a zdroje objevování</string>
-    <string name="settings_content_discovery_addons_subtitle">Spravovat doplňky, pořadí katalogů a kolekce</string>
     <string name="settings_content_discovery_plugins_subtitle">Spravovat repozitáře a poskytovatele streamů</string>
     <string name="settings_plugins">Pluginy</string>
     <string name="settings_plugins_subtitle">Repozitáře a poskytovatelé</string>
@@ -2533,7 +2532,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Překladatel</string>
-    <string name="contributor_role_maintainer">Správce</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Prázdné tělo odpovědi</string>

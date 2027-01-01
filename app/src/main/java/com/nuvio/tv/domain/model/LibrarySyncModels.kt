@@ -1,5 +1,7 @@
 package com.nuvio.tv.domain.model
 
+const val LIBRARY_SNAPSHOT_VERSION = 1
+
 data class LibrarySyncKey(
     val contentId: String,
     val contentType: String
@@ -17,10 +19,14 @@ data class LibrarySyncState(
     val deltaInitialized: Boolean = false,
     val pendingUpsertKeys: List<LibrarySyncKey> = emptyList(),
     val pendingDeleteKeys: List<LibrarySyncKey> = emptyList(),
-    val mutationRevision: Long = 0L
+    val mutationRevision: Long = 0L,
+    val snapshotVersion: Int = LIBRARY_SNAPSHOT_VERSION
 ) {
     val hasPendingMutations: Boolean
         get() = pendingUpsertKeys.isNotEmpty() || pendingDeleteKeys.isNotEmpty()
+
+    val needsSnapshot: Boolean
+        get() = !deltaInitialized || snapshotVersion < LIBRARY_SNAPSHOT_VERSION
 }
 
 data class LibrarySnapshotApplyResult(

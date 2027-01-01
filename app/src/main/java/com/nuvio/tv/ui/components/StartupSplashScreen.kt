@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -44,55 +45,58 @@ fun StartupSplashScreen(
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         if (!profileBackgroundUrl.isNullOrBlank()) {
-            val imageData: Any = if (profileBackgroundUrl.startsWith("file:")) {
-                java.io.File(java.net.URI(profileBackgroundUrl))
-            } else {
-                profileBackgroundUrl
-            }
-            val request = ImageRequest.Builder(LocalContext.current)
-                .data(imageData)
-                .crossfade(false)
-            if (backgroundCacheKey != null) {
-                request.memoryCacheKey(backgroundCacheKey)
-                    .diskCacheKey(backgroundCacheKey)
-                    .placeholderMemoryCacheKey(backgroundCacheKey)
+            val context = LocalContext.current
+            val imageRequest = remember(context, profileBackgroundUrl, backgroundCacheKey) {
+                val imageData: Any = if (profileBackgroundUrl.startsWith("file:")) {
+                    java.io.File(java.net.URI(profileBackgroundUrl))
+                } else {
+                    profileBackgroundUrl
+                }
+                val request = ImageRequest.Builder(context)
+                    .data(imageData)
+                    .crossfade(false)
+                if (backgroundCacheKey != null) {
+                    request.memoryCacheKey(backgroundCacheKey)
+                        .diskCacheKey(backgroundCacheKey)
+                        .placeholderMemoryCacheKey(backgroundCacheKey)
+                }
+                request.build()
             }
             AsyncImage(
-                model = request.build(),
+                model = imageRequest,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
         } else if (!skipGradient) {
-            val baseBg = Color(0xFF121212)
-            val baseBgElevated = NuvioPrimitives.neutral875
-            val gradientTop = lerp(baseBgElevated, avatarColor, 0.3f)
-            val gradientMid = lerp(baseBg, avatarColor, 0.14f)
-            val halfFadeStrong = avatarColor.copy(alpha = 0.26f)
-            val halfFadeSoft = avatarColor.copy(alpha = 0.08f)
+            val (verticalBrush, horizontalBrush) = remember(avatarColor) {
+                val baseBg = Color(0xFF121212)
+                val baseBgElevated = NuvioPrimitives.neutral875
+                val gradientTop = lerp(baseBgElevated, avatarColor, 0.3f)
+                val gradientMid = lerp(baseBg, avatarColor, 0.14f)
+                val halfFadeStrong = avatarColor.copy(alpha = 0.26f)
+                val halfFadeSoft = avatarColor.copy(alpha = 0.08f)
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to gradientTop,
+                        0.42f to gradientMid,
+                        1f to baseBg
+                    )
+                ) to Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0f to halfFadeStrong,
+                        0.45f to halfFadeSoft,
+                        0.72f to Color.Transparent,
+                        1f to Color.Transparent
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to gradientTop,
-                                0.42f to gradientMid,
-                                1f to baseBg
-                            )
-                        )
-                    )
-                    .background(
-                        brush = Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0f to halfFadeStrong,
-                                0.45f to halfFadeSoft,
-                                0.72f to Color.Transparent,
-                                1f to Color.Transparent
-                            )
-                        )
-                    )
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .background(brush = verticalBrush)
+                    .background(brush = horizontalBrush)
             )
         }
 

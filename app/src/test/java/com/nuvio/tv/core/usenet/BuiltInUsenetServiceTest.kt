@@ -46,6 +46,25 @@ class BuiltInUsenetServiceTest {
         coVerify { client.search(direct, any(), any(), 100) }
     }
 
+    @Test fun `an indexer's own download agent goes with its listed releases only`() = runTest {
+        val own = UsenetIndexer(id = "own", name = "Own", apiUrl = "https://own.test/api", downloadUserAgent = " DownloadClient/2.0 ")
+        val plain = UsenetIndexer(id = "plain", name = "Plain", apiUrl = "https://plain.test/api")
+        val config = UsenetSourceConfiguration(enabled = true,
+            providers = listOf(UsenetProvider(name = "News", host = "news.test")), indexers = listOf(own, plain))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        coEvery { client.search(own, any(), any(), any()) } returns listOf(
+            UsenetRelease("Show.S01E03.1080p-A", "https://own.test/nzb/1", indexerId = own.id))
+        coEvery { client.search(plain, any(), any(), any()) } returns listOf(
+            UsenetRelease("Show.S01E03.720p-B", "https://plain.test/nzb/2", indexerId = plain.id))
+        val streams = BuiltInUsenetService(client, mockk(), mockk()).search(config, "series", "tt123:1:3", null, null)
+            .toList().mapNotNull { it.groups }.last().flattenInSearchOrder()
+        assertEquals(mapOf("User-Agent" to "DownloadClient/2.0"),
+            streams.single { it.nzbUrl == "https://own.test/nzb/1" }.behaviorHints?.proxyHeaders?.request)
+        // Without its own, the engine sends the global download User-Agent.
+        assertNull(streams.single { it.nzbUrl == "https://plain.test/nzb/2" }.behaviorHints?.proxyHeaders)
+    }
+
     @Test fun `failed indexer does not cancel good results and episode suffixes are resolved`() = runTest {
         val good = UsenetIndexer(id = "good", name = "Good", apiUrl = "https://good.test/api")
         val bad = UsenetIndexer(id = "bad", name = "Bad", apiUrl = "https://bad.test/api")
@@ -88,6 +107,17 @@ class BuiltInUsenetServiceTest {
         // With no provider enabled there is nothing to open it with.
         assertNull(BuiltInUsenetService.restoredStream("https://a.test/nzb/1", "A", null, null, null,
             config.copy(providers = config.providers.map { it.copy(enabled = false) })))
+    }
+
+    @Test fun `a reused release takes its indexer's download agent as it is today`() {
+        val indexer = UsenetIndexer(id = "i1", name = "A", apiUrl = "https://a.test", apiKey = "0123456789abcdef")
+        val config = UsenetSourceConfiguration(enabled = true, indexers = listOf(indexer),
+            providers = listOf(UsenetProvider(name = "News", host = "news.test")))
+        val kept = BuiltInUsenetService.withoutApiKeys("https://a.test/api?t=get&id=1&apikey=0123456789abcdef", config)
+        assertNull(BuiltInUsenetService.restoredStream(kept, "A", null, null, null, config)!!.behaviorHints?.proxyHeaders)
+        val changed = config.copy(indexers = listOf(indexer.copy(downloadUserAgent = "OtherClient/3.0")))
+        assertEquals(mapOf("User-Agent" to "OtherClient/3.0"), BuiltInUsenetService.restoredStream(kept, "A", null, null, null,
+            changed)!!.behaviorHints?.proxyHeaders?.request)
     }
 
     @Test fun `a kept release link holds no API key and opens with today's`() {

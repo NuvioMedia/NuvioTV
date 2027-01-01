@@ -218,6 +218,7 @@
     <string name="detail_added_to_library">Ajouté à la bibliothèque.</string>
     <string name="cd_in_library">Dans la bibliothèque</string>
     <string name="detail_removed_from_library">Retiré de la bibliothèque.</string>
+    <string name="library_added_to_status">Ajouté à «&#160;%1$s&#160;».</string>
     <string name="detail_episode_marked_watched">Épisode marqué comme vu.</string>
     <string name="detail_episode_marked_unwatched">Épisode marqué comme non vu.</string>
     <string name="detail_episode_marked_rewatched">Épisode marqué comme revu.</string>
@@ -489,7 +490,9 @@
     <string name="settings_layout">Disposition</string>
     <string name="settings_content_discovery">Contenu et découverte</string>
     <string name="settings_content_discovery_subtitle">Addons, plugins, catalogues et sources de découverte</string>
-    <string name="settings_content_discovery_addons_subtitle">Gérer les addons, l’ordre des catalogues et les collections.</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Installer, supprimer et ordonner vos addons.</string>
+    <string name="settings_content_discovery_section_sources">Sources</string>
+    <string name="settings_content_discovery_section_home">Accueil</string>
     <string name="settings_content_discovery_plugins_subtitle">Gérer les dépôts et les fournisseurs de flux.</string>
     <string name="settings_plugins">Plugins</string>
     <string name="settings_plugins_subtitle">Dépôts et fournisseurs</string>
@@ -1899,7 +1902,7 @@
     <string name="addon_refresh_default_subtitle">Récupérer les dernières modifications des addons pour le profil actuel.</string>
     <string name="addon_refresh_done_subtitle">Addons actualisés à l’instant.</string>
     <string name="addon_pending_collections_updated">Collections mises à jour.</string>
-    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles</string>
+    <string name="addon_pending_collections_replace">%1$d collection(s) remplaceront les collections actuelles.</string>
     <string name="addon_confirm_total_addons">Total des addons&#160;: %1$d</string>
     <string name="addon_confirm_total_catalogs">Total des catalogues&#160;: %1$d</string>
     <string name="addon_catalogs_types">Catalogues&#160;: %1$d – Types&#160;: %2$s</string>
@@ -2018,6 +2021,8 @@
     <string name="player_error_title">Erreur de lecture</string>
     <string name="player_go_back">Retour</string>
     <string name="player_switch_to_mpv">Passer au lecteur mpv</string>
+    <string name="player_play_without_audio">Lire quand même sans audio</string>
+    <string name="player_audio_unavailable_hint">La piste audio de ce flux ne peut pas être déchiffrée, car sa clé DRM est manquante. Vous pouvez toujours regarder la vidéo sans audio.</string>
     <string name="player_report_issue">Signaler un problème</string>
     <string name="player_report_issue_sending">Envoi du rapport de lecture…</string>
     <string name="player_report_issue_sending_button">Envoi en cours…</string>
@@ -3276,7 +3281,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Traducteur</string>
-    <string name="contributor_role_maintainer">Mainteneur</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Réponse vide</string>
@@ -3617,11 +3621,33 @@
     <string name="autosync_label_synced">Synchronisé automatiquement</string>
     <string name="autosync_status_title">État de la synchronisation automatique</string>
     <string name="autosync_status_synced">Synchronisé</string>
+    <string name="autosync_status_partial">Synchronisé partiellement</string>
     <string name="autosync_status_not_needed">Non nécessaire</string>
     <string name="autosync_status_in_progress">En cours</string>
     <string name="autosync_status_no_fit">Peut ne pas correspondre</string>
     <string name="autosync_status_no_reference">Aucun sous-titre intégré</string>
     <string name="autosync_status_failed">Échoué</string>
+    <string name="autosync_status_disabled">Désactivé</string>
+    <string name="subtitle_sync_panel_title">Synchronisation des sous-titres</string>
+    <string name="subtitle_sync_force_audio">Synchroniser avec l’audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignorer les sous-titres intégrés et aligner ce sous-titre sur les dialogues.</string>
+    <string name="subtitle_sync_use_embedded">Synchroniser avec les sous-titres intégrés</string>
+    <string name="subtitle_sync_use_embedded_desc">Revenir au minutage aligné sur les sous-titres intégrés à la vidéo.</string>
+    <string name="subtitle_sync_disable">Désactiver la synchronisation automatique</string>
+    <string name="subtitle_sync_disable_desc">Afficher ce sous-titre avec son minutage d’origine.</string>
+    <string name="subtitle_sync_enable">Activer la synchronisation automatique</string>
+    <string name="subtitle_sync_enable_desc">Synchroniser de nouveau ce sous-titre.</string>
+    <string name="subtitle_sync_stat_source">Synchronisé avec</string>
+    <string name="subtitle_sync_source_embedded">Sous-titres intégrés</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Décalage actuel</string>
+    <string name="subtitle_sync_stat_offset_kept">Décalage mesuré (non appliqué)</string>
+    <string name="subtitle_sync_stat_speed">Correction de vitesse</string>
+    <string name="subtitle_sync_stat_segments">Parties avec des décalages différents</string>
+    <string name="subtitle_sync_stat_coverage">Lignes correspondantes</string>
+    <string name="subtitle_sync_stat_user_delay">Votre délai</string>
+    <string name="player_subtitles_turned_on">Sous-titres activés.</string>
+    <string name="player_subtitles_turned_off">Sous-titres désactivés.</string>
     <string name="stream_resume_from_time">Reprendre à %1$s</string>
     <string name="stream_resume_from_percent">Reprendre à %1$d&#160;%%</string>
     <string name="player_disc_titles">Titres du disque</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="usenet_title_search_filters">Filtres de recherche par titre</string>
+    <string name="usenet_indexer_advanced_description">Correspondance des titres, catégories, délai d’expiration et User-Agents</string>
     <string name="usenet_reject_conflicting_ids">Rejeter les ID en conflit</string>
     <string name="usenet_reject_conflicting_ids_hint">Masque les résultats d’une recherche par titre lorsqu’un ID IMDb, TMDB ou TVDB indiqué contredit un ID connu du même catalogue.</string>
     <string name="usenet_strict_title_matching">Masquer les correspondances de titre ambiguës</string>
@@ -180,10 +180,22 @@
     <string name="usenet_search_user_agent">User-Agent de recherche/API</string>
     <string name="usenet_search_user_agent_description">Nom sous lequel Nuvio se présente lors des recherches auprès des indexeurs, des vérifications de capacités et des tests de connexion. Ne le modifiez que si un indexeur en demande un autre.</string>
     <string name="usenet_download_user_agent">User-Agent de téléchargement NZB</string>
-    <string name="usenet_download_user_agent_description">Nom sous lequel Nuvio se présente lors du téléchargement des NZB (grabs). Le User-Agent propre à un addon est prioritaire. Ne le modifiez que si un indexeur en demande un autre.</string>
+    <string name="usenet_download_user_agent_description">Nom sous lequel Nuvio se présente lors du téléchargement des NZB (grabs). Le User-Agent propre à un indexeur ou à un addon est prioritaire. Ne le modifiez que si un indexeur en demande un autre.</string>
     <string name="usenet_user_agent_default">%1$s (par défaut)</string>
     <string name="usenet_user_agent_invalid">Utilisez du texte brut sur une seule ligne, 256 caractères maximum.</string>
     <string name="usenet_user_agent_reset">Rétablir la valeur par défaut</string>
+    <string name="usenet_user_agent_global">Paramètre global (%1$s)</string>
+    <string name="usenet_user_agent_use_global">Utiliser le paramètre global</string>
+    <string name="usenet_indexer_search_user_agent_description">Envoyé à cet indexeur pour les recherches, les vérifications de capacités et les tests. Conservez le paramètre global, sauf si cet indexeur en demande un autre.</string>
+    <string name="usenet_indexer_download_user_agent_description">Envoyé lors du téléchargement des NZB de cet indexeur. Conservez le paramètre global, sauf si cet indexeur en demande un autre.</string>
+    <string name="usenet_indexer_movie_categories">Catégories de films</string>
+    <string name="usenet_indexer_tv_categories">Catégories de séries</string>
+    <string name="usenet_indexer_categories_hint">Numéros de catégories Newznab, séparés par des virgules. Laissez vide pour rechercher %1$s pour les films et %2$s pour les séries. Ajoutez les catégories propres à un indexeur lorsqu’il classe certaines releases en dehors des catégories par défaut.</string>
+    <string name="usenet_indexer_categories_invalid">Utilisez des numéros de catégories séparés par des virgules, par exemple 2000,2100.</string>
+    <string name="usenet_indexer_timeout">Délai d’expiration des requêtes</string>
+    <string name="usenet_indexer_timeout_description">Durée maximale que peut prendre chaque requête vers cet indexeur avant d’être considérée comme échouée.</string>
+    <string name="usenet_indexer_timeout_default">Par défaut (%1$d s)</string>
+    <string name="usenet_seconds">%1$d s</string>
     <string name="usenet_section_providers">Fournisseurs NNTP</string>
     <string name="usenet_section_indexers">Indexeurs Newznab</string>
     <string name="usenet_section_none">Aucun ajouté pour l’instant</string>

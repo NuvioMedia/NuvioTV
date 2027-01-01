@@ -4,6 +4,8 @@ import com.nuvio.tv.domain.model.ProxyHeaders
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBadge
 import com.nuvio.tv.domain.model.StreamBehaviorHints
+import com.nuvio.tv.domain.model.toStreamAudioDelayLanguage
+import com.nuvio.tv.domain.model.toStreamAudioDelayMs
 import com.nuvio.tv.domain.model.toStreamClearKeys
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -57,6 +59,9 @@ data class PartyStream(
     val badges: List<StreamBadge> = emptyList(),
     // Guests need the host's ClearKey pairs to play the same stream.
     @SerialName("clear_keys") val clearKeys: String? = null,
+    // The stream's own delay hint, never the host's device delay or manual tweak.
+    @SerialName("audio_delay_ms") val audioDelayMs: Int? = null,
+    @SerialName("audio_delay_language") val audioDelayLanguage: String? = null,
 ) {
     fun toStream(): Stream = Stream(
         name = name,
@@ -74,6 +79,8 @@ data class PartyStream(
             proxyHeaders = ProxyHeaders(request = headers, response = responseHeaders),
             videoSize = videoSize,
             filename = filename,
+            audioDelayMs = audioDelayMs.toStreamAudioDelayMs(),
+            audioDelayLanguage = audioDelayLanguage.toStreamAudioDelayLanguage(),
             clearKeys = clearKeys.toStreamClearKeys(),
         ),
         addonName = addonName,

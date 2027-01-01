@@ -2,9 +2,12 @@ package com.nuvio.tv.core.sync
 
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.tracking.TrackingProgressProvider
 import com.nuvio.tv.core.tracking.TrackingProgressProviderRegistry
+import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchProgressPreferences
+import com.nuvio.tv.data.local.WatchProgressSource
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
@@ -104,6 +107,36 @@ class WatchStateSyncServiceTest {
     }
 
     @Test
+    fun `progress snapshot leaves local entries alone when the source changes during the pull`() = runTest {
+        val postgrest = mockk<Postgrest>()
+        val preferences = mockk<WatchProgressPreferences>(relaxed = true)
+        val settings = mockk<TraktSettingsDataStore>()
+        var source = WatchProgressSource.NUVIO_SYNC
+        coEvery { settings.getWatchProgressSource(1) } answers { source }
+        coEvery { postgrest.rpc(any(), any<JsonObject>()) } coAnswers {
+            source = WatchProgressSource.TRAKT
+            throw IllegalStateException("offline")
+        }
+        val trakt = mockk<TrackingProgressProvider>(relaxed = true) {
+            every { providerId } returns TrackingProviderId.TRAKT
+            every { isAuthenticated } returns MutableStateFlow(true)
+        }
+        val service = progressService(
+            postgrest,
+            preferences,
+            mockk(relaxed = true),
+            settings = settings,
+            providers = setOf(trakt)
+        )
+
+        val result = service.syncSnapshotFromRemote(1).getOrThrow()
+
+        assertEquals(false, result.usedSnapshot)
+        coVerify(exactly = 0) { preferences.mergeRemoteEntries(any(), any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { preferences.setDeltaState(any(), any(), any()) }
+    }
+
+    @Test
     fun `watched push sends only pending mutations to the requested profile`() = runTest {
         val postgrest = mockk<Postgrest>()
         val preferences = mockk<WatchedItemsPreferences>(relaxed = true)
@@ -138,7 +171,9 @@ class WatchStateSyncServiceTest {
         postgrest: Postgrest,
         preferences: WatchProgressPreferences,
         mutationStore: WatchStateMutationStore,
-        canRefreshJwt: Boolean = false
+        canRefreshJwt: Boolean = false,
+        settings: TraktSettingsDataStore = mockk(relaxed = true),
+        providers: Set<TrackingProgressProvider> = emptySet()
     ): WatchProgressSyncService {
         val authManager = mockk<AuthManager>(relaxed = true)
         coEvery { authManager.refreshSessionIfJwtExpired(any()) } returns canRefreshJwt
@@ -146,8 +181,8 @@ class WatchStateSyncServiceTest {
             authManager = authManager,
             postgrest = postgrest,
             watchProgressPreferences = preferences,
-            trackingProviderRegistry = TrackingProgressProviderRegistry(emptySet()),
-            traktSettingsDataStore = mockk(relaxed = true),
+            trackingProviderRegistry = TrackingProgressProviderRegistry(providers),
+            traktSettingsDataStore = settings,
             profileManager = profileManager(),
             syncClientIdentity = syncClientIdentity(),
             mutationStore = mutationStore

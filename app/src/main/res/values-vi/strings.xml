@@ -216,7 +216,9 @@
     <string name="episodes_season_actions">Thao tác với mùa phim</string>
 
     <string name="detail_added_to_library">Đã thêm vào thư viện</string>
+    <string name="cd_in_library">Trong thư viện</string>
     <string name="detail_removed_from_library">Đã xóa khỏi thư viện</string>
+    <string name="library_added_to_status">Đã thêm vào %1$s</string>
     <string name="detail_episode_marked_watched">Đã đánh dấu đã xem tập này</string>
     <string name="detail_episode_marked_unwatched">Đã đánh dấu chưa xem tập này</string>
     <string name="detail_episode_marked_rewatched">Đã đánh dấu tập phim đã xem lại</string>
@@ -488,7 +490,9 @@
     <string name="settings_layout">Bố cục</string>
     <string name="settings_content_discovery">Nội dung &amp; Khám phá</string>
     <string name="settings_content_discovery_subtitle">Tiện ích, trình mở rộng, danh mục và nguồn khám phá</string>
-    <string name="settings_content_discovery_addons_subtitle">Quản lý tiện ích, thứ tự danh mục và bộ sưu tập</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Cài đặt, xóa và sắp xếp các tiện ích</string>
+    <string name="settings_content_discovery_section_sources">Nguồn</string>
+    <string name="settings_content_discovery_section_home">Trang chủ</string>
     <string name="settings_content_discovery_plugins_subtitle">Quản lý kho lưu trữ và nhà cung cấp luồng phát</string>
     <string name="settings_plugins">Trình mở rộng</string>
     <string name="settings_plugins_subtitle">Kho lưu trữ và nhà cung cấp</string>
@@ -512,7 +516,7 @@
     <string name="tracking_simkl_anime_id_kitsu">Ưu tiên Kitsu</string>
     <string name="tracking_simkl_anime_id_tvdb">Ưu tiên TVDB</string>
     <string name="settings_tracking_completion_title">Ngưỡng đã xem</string>
-    <string name="settings_tracking_completion_subtitle">Phần trăm phát lại cần thiết để đánh dấu đã xem một nội dung. Ưu tiên điểm đánh dấu danh đề kết thúc khi có sẵn.</string>
+    <string name="settings_tracking_completion_subtitle">Phần trăm phát lại cần thiết để đánh dấu đã xem một nội dung. Ưu tiên mốc đánh dấu danh đề kết thúc khi có sẵn.</string>
     <string name="settings_tracking_completion_value">%1$s%%</string>
     <string name="settings_tracking_rewatch_title">Theo dõi xem lại</string>
     <string name="settings_tracking_rewatch_subtitle">Ghi nhận các lần xem lại nội dung đã xong hơn 2 ngày trước thành các phiên xem lại riêng biệt trên Simkl, và theo dõi các lần xem đang diễn ra trong Tiếp tục xem.</string>
@@ -670,7 +674,7 @@
     <string name="advanced_compose_highlighter">Bộ tô sáng Compose</string>
     <string name="advanced_compose_highlighter_subtitle">Nhấp nháy viền quanh các thành phần giao diện đang được tái cấu trúc để gỡ lỗi hiệu năng.</string>
     <string name="advanced_clear_cw_cache">Xóa bộ nhớ đệm Tiếp tục xem</string>
-    <string name="advanced_clear_cw_cache_subtitle">Xóa ảnh thu nhỏ, tiêu đề và dữ liệu bổ sung đã lưu trong bộ nhớ đệm của mục Tiếp tục xem.</string>
+    <string name="advanced_clear_cw_cache_subtitle">Xóa ảnh thu nhỏ, tiêu đề và dữ liệu bổ sung đã lưu trong bộ nhớ đệm của mục Tiếp tục xem và kiểm tra lại lịch phát sóng.</string>
     <string name="advanced_clear_cw_cache_done">Đã xóa bộ nhớ đệm</string>
     <string name="advanced_remember_last_profile">Nhớ hồ sơ gần nhất</string>
     <string name="advanced_remember_last_profile_subtitle">Nhớ hồ sơ được chọn lần cuối khi khởi động</string>
@@ -828,7 +832,7 @@
     <string name="autoplay_fallback_next_source_blocked_by_engine_switch">Tắt tự động chuyển lõi trình phát khi phát lại lỗi để sử dụng tùy chọn này.</string>
     <string name="player_error_source_startup_timeout">Nguồn phát đã không khởi chạy trong vòng %1$d giây.</string>
     <string name="playback_release_decoder_on_background">Giải phóng bộ giải mã trong nền</string>
-    <string name="playback_release_decoder_on_background_sub">Giải phóng bộ giải mã video khi Nuvio chuyển sang nền. Bật tùy chọn này nếu phát lại bị lỗi bộ giải mã sau khi quay lại ứng dụng. Trình phát sẽ tải lại khi quay lại, kể cả sau khi trình bảo vệ màn hình hoạt động.</string>
+    <string name="playback_release_decoder_on_background_sub">Giải phóng bộ giải mã video khi Nuvio chuyển sang nền. Bật nếu phát lại lỗi bộ giải mã sau khi quay lại ứng dụng. Trình phát sẽ tải lại khi quay lại, kể cả sau khi hiện trình bảo vệ màn hình.</string>
     <string name="playback_external_forward_subtitles">Chuyển phụ đề sang trình phát bên ngoài</string>
     <string name="playback_external_forward_subtitles_sub">Tải phụ đề bằng ngôn ngữ ưu tiên từ các tiện ích rồi chuyển sang trình phát bên ngoài.</string>
     <string name="playback_external_send_skip_segments">Gửi mốc thời gian phần giới thiệu và đoạn kết</string>
@@ -1122,7 +1126,20 @@
     <string name="layout_modern_sidebar">Thanh bên hiện đại</string>
     <string name="layout_modern_sidebar_sub">Bật thanh điều hướng nổi.</string>
     <string name="layout_modern_sidebar_blur">Làm mờ Thanh bên Hiện đại</string>
-    <string name="layout_modern_sidebar_blur_sub">Bật/tắt hiệu ứng làm mờ thanh bên trong giao diện Hiện đại.</string>
+    <string name="layout_modern_sidebar_blur_sub">Chọn cách thanh bên hiện đại hiển thị trên trang.</string>
+    <string name="layout_modern_sidebar_blur_none_desc">Thanh bên nền đặc và không làm mờ.</string>
+    <string name="layout_modern_sidebar_blur_dark">Kính tối</string>
+    <string name="layout_modern_sidebar_blur_dark_desc">Làm mờ và tối trang phía sau thanh bên.</string>
+    <string name="layout_modern_sidebar_blur_light">Kính sáng</string>
+    <string name="layout_modern_sidebar_blur_light_desc">Kính sáng hơn giúp hiển thị trang rõ hơn.</string>
+    <string name="layout_background_mode">Chế độ nền</string>
+    <string name="layout_background_mode_sub">Chọn cách hiển thị hình ảnh phía sau trang.</string>
+    <string name="layout_background_mode_normal">Bình thường</string>
+    <string name="layout_background_mode_normal_desc">Sử dụng nền ứng dụng tiêu chuẩn.</string>
+    <string name="layout_background_mode_cinematic">Điện ảnh</string>
+    <string name="layout_background_mode_cinematic_desc">Hiển thị phông nền mờ nhẹ phía sau trang.</string>
+    <string name="layout_background_mode_dominant_color">Màu chủ đạo</string>
+    <string name="layout_background_mode_dominant_color_desc">Khớp nền trang với màu chính từ phông nền.</string>
     <string name="layout_fullscreen_hero_backdrop">Phông nền Khu vực Nổi bật toàn màn hình</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Mở rộng phông nền Khu vực Nổi bật để lấp đầy toàn bộ màn hình.</string>
     <string name="layout_classic_focus_gradient">Dải màu chuyển tiếp mục đang chọn</string>
@@ -1316,6 +1333,8 @@
     <!-- Custom Poster Web Page -->
     <string name="layout_always_show_landscape_clearlogo">Luôn dùng phông nền kèm logo cho poster ngang</string>
     <string name="layout_always_show_landscape_clearlogo_sub">Bỏ qua poster ngang từ tiện ích và thay thế bằng phông nền có chèn lớp phủ logo trong suốt.</string>
+    <string name="layout_show_library_badge">Hiển thị nhãn \"Trong thư viện\"</string>
+    <string name="layout_show_library_badge_sub">Đánh dấu poster các nội dung trong thư viện của bạn bằng biểu tượng dấu trang.</string>
     <string name="layout_hero_description_auto_scroll">Tự động cuộn phần mô tả</string>
     <string name="layout_hero_description_auto_scroll_sub">Cuộn chậm các phần mô tả dài trên Trang chủ thay vì cắt ngắn.</string>
     <string name="web_custom_poster_title">Nguồn poster tùy chỉnh</string>
@@ -2015,6 +2034,8 @@
     <string name="player_error_title">Lỗi phát lại</string>
     <string name="player_go_back">Quay lại</string>
     <string name="player_switch_to_mpv">Chuyển sang trình phát MPV</string>
+    <string name="player_play_without_audio">Phát không có âm thanh</string>
+    <string name="player_audio_unavailable_hint">Âm thanh của luồng này không thể giải mã vì thiếu khóa DRM. Bạn vẫn có thể xem video không có âm thanh.</string>
     <string name="player_report_issue">Báo cáo lỗi</string>
     <string name="player_report_issue_sending">Đang gửi báo cáo phát lại...</string>
     <string name="player_report_issue_sending_button">Đang gửi...</string>
@@ -2042,6 +2063,7 @@
     <string name="stream_info_filename">Tên tệp</string>
     <string name="stream_info_size">Dung lượng</string>
     <string name="stream_info_codec">Codec</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
     <string name="stream_info_resolution">Độ phân giải</string>
     <string name="stream_info_frame_rate">Tốc độ khung hình</string>
     <string name="stream_info_bitrate">Bitrate</string>
@@ -3272,7 +3294,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Người dịch</string>
-    <string name="contributor_role_maintainer">Người bảo trì</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Nội dung phản hồi trống</string>
@@ -3613,11 +3634,33 @@
     <string name="autosync_label_synced">Đã tự động đồng bộ</string>
     <string name="autosync_status_title">Trạng thái tự động đồng bộ</string>
     <string name="autosync_status_synced">Đã đồng bộ</string>
+    <string name="autosync_status_partial">Đã đồng bộ một phần</string>
     <string name="autosync_status_not_needed">Không cần thiết</string>
     <string name="autosync_status_in_progress">Đang tiến hành</string>
     <string name="autosync_status_no_fit">Có thể không khớp</string>
     <string name="autosync_status_no_reference">Không có phụ đề nhúng</string>
     <string name="autosync_status_failed">Không thành công</string>
+    <string name="autosync_status_disabled">Đã tắt</string>
+    <string name="subtitle_sync_panel_title">Đồng bộ phụ đề</string>
+    <string name="subtitle_sync_force_audio">Đồng bộ theo âm thanh</string>
+    <string name="subtitle_sync_force_audio_desc">Bỏ qua phụ đề nhúng và khớp phụ đề này với lời thoại</string>
+    <string name="subtitle_sync_use_embedded">Đồng bộ theo phụ đề nhúng</string>
+    <string name="subtitle_sync_use_embedded_desc">Quay lại mốc thời gian đã khớp với phụ đề trong video</string>
+    <string name="subtitle_sync_disable">Tắt tự động đồng bộ</string>
+    <string name="subtitle_sync_disable_desc">Hiển thị phụ đề theo thời gian gốc</string>
+    <string name="subtitle_sync_enable">Bật tự động đồng bộ</string>
+    <string name="subtitle_sync_enable_desc">Đồng bộ lại phụ đề này</string>
+    <string name="subtitle_sync_stat_source">Đã đồng bộ theo</string>
+    <string name="subtitle_sync_source_embedded">Phụ đề nhúng</string>
+    <string name="subtitle_sync_source_audio">Âm thanh</string>
+    <string name="subtitle_sync_stat_offset">Độ lệch hiện tại</string>
+    <string name="subtitle_sync_stat_offset_kept">Độ lệch đo được (chưa áp dụng)</string>
+    <string name="subtitle_sync_stat_speed">Hiệu chỉnh tốc độ</string>
+    <string name="subtitle_sync_stat_segments">Các phần có độ lệch khác nhau</string>
+    <string name="subtitle_sync_stat_coverage">Số dòng đã khớp</string>
+    <string name="subtitle_sync_stat_user_delay">Độ trễ của bạn</string>
+    <string name="player_subtitles_turned_on">Đã bật phụ đề</string>
+    <string name="player_subtitles_turned_off">Đã tắt phụ đề</string>
     <string name="stream_resume_from_time">Xem tiếp từ %1$s</string>
     <string name="stream_resume_from_percent">Xem tiếp từ %1$d%%</string>
     <string name="player_disc_titles">Nội dung đĩa</string>

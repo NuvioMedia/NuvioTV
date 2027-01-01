@@ -16,6 +16,20 @@ class MdbListHistoryService @Inject constructor(
     suspend fun add(scope: MdbListAuthScope, items: Collection<TrackingHistoryItem>): TrackingMutationResult =
         change(scope, items.toList(), remove = false)
 
+    suspend fun addMissing(scope: MdbListAuthScope, items: Collection<TrackingHistoryItem>): TrackingMutationResult {
+        if (items.size < 2) return add(scope, items)
+        sync.refresh(TrackingRefreshIntent.AUTOMATIC)
+        val snapshot = sync.ensureLoaded() ?: return add(scope, items)
+        val projection = sync.currentProjection().takeIf { it !== MdbListProgressProjection.Empty }
+        val index = projection?.mediaIndex ?: MdbListMediaIndex(snapshot)
+        val missing = items.filterNot { item ->
+            val target = snapshot.mutationTarget(item.media, projection, index) ?: return@filterNot false
+            snapshot.watched.any(target::matches) && snapshot.playback.none(target::covers)
+        }
+        if (missing.isEmpty()) return TrackingMutationResult(0)
+        return add(scope, missing)
+    }
+
     suspend fun remove(scope: MdbListAuthScope, items: Collection<TrackingMediaReference>): TrackingMutationResult =
         change(scope, items.map { TrackingHistoryItem(it) }, remove = true)
 
@@ -58,10 +72,15 @@ class MdbListHistoryService @Inject constructor(
                     }
                     snapshot.watched.filterNot { record -> confirmedTargets.any { it.matches(record) } } + receipt.confirmed
                 }
+                val playback = if (remove) snapshot.playback else snapshot.playback.filterNot { session ->
+                    changes.any { change -> change.target.covers(session) }
+                }
                 val next = snapshot.copy(
                     watched = watched,
+                    playback = playback,
                     invalidatedBuckets = snapshot.invalidatedBuckets +
-                        if (receipt.needsSnapshot) setOf(MdbListSyncBucket.WATCHED) else emptySet()
+                        (if (receipt.needsSnapshot) setOf(MdbListSyncBucket.WATCHED) else emptySet()) +
+                        (if (playback.size != snapshot.playback.size) setOf(MdbListSyncBucket.PLAYBACK) else emptySet())
                 ).normalizeMedia()
                 next to TrackingMutationResult(
                     attemptedCount = batch.size,
@@ -73,4 +92,15 @@ class MdbListHistoryService @Inject constructor(
         if (sync.currentSnapshot()?.invalidatedBuckets?.isNotEmpty() == true) sync.refreshAsync(TrackingRefreshIntent.INVALIDATED)
         return TrackingMutationResult(items.size, failed)
     }
+}
+
+internal fun MdbListMutationTarget.covers(session: MdbListPlayback): Boolean = when (type) {
+    MdbListItemType.SHOW -> session.type == MdbListItemType.EPISODE &&
+        media.ids.matches(session.media.ids) && (season == null || season == session.season)
+    MdbListItemType.EPISODE -> session.type == MdbListItemType.EPISODE && media.ids.matches(session.media.ids) && (
+        (episodeTmdbId != null && episodeTmdbId == session.episodeTmdbId) ||
+            (episodeTvdbId != null && episodeTvdbId == session.episodeTvdbId) ||
+            (season == session.season && episode == session.episode)
+        )
+    else -> matches(session)
 }

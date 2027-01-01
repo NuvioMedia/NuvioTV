@@ -73,7 +73,7 @@ fun CompanyLogosSection(
     onCompanyClick: (MetaCompany) -> Unit = {},
     restoreCompanyId: Int? = null,
     restoreFocusToken: Int = 0,
-    lastFocusedCompanyId: Int? = null,
+    lastFocusedCompanyId: () -> Int? = { null },
     onLastFocusedCompanyIdChange: (Int) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onCompanyFocused: (revealOverflowPx: Float) -> Unit = {},
@@ -95,12 +95,13 @@ fun CompanyLogosSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
-    val lastFocusedRequester = remember(lastFocusedCompanyId, companies, restoreCompanyId) {
-        when {
-            lastFocusedCompanyId == null -> firstItemFocusRequester
-            lastFocusedCompanyId == restoreCompanyId -> restoreFocusRequester
-            lastFocusedCompanyId == companies.firstOrNull()?.tmdbId -> firstItemFocusRequester
-            else -> itemFocusRequesters.getOrPut(lastFocusedCompanyId) { FocusRequester() }
+    fun lastFocusedRequester(): FocusRequester {
+        val lastFocusedId = lastFocusedCompanyId()
+        return when {
+            lastFocusedId == null -> firstItemFocusRequester
+            lastFocusedId == restoreCompanyId -> restoreFocusRequester
+            lastFocusedId == companies.firstOrNull()?.tmdbId -> firstItemFocusRequester
+            else -> itemFocusRequesters.getOrPut(lastFocusedId) { FocusRequester() }
         }
     }
     LaunchedEffect(companies) {
@@ -170,7 +171,7 @@ fun CompanyLogosSection(
                 .focusRestorer {
                     when {
                         restorePending -> restoreFocusRequester
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),

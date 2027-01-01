@@ -45,11 +45,33 @@ internal fun parseEpisodeReleaseInstant(
     zoneId: ZoneId = ZoneId.systemDefault()
 ): Instant? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-
-    return parseExplicitReleaseInstant(value)
-        ?: runCatching { LocalDateTime.parse(value).atZone(zoneId).toInstant() }.getOrNull()
+    val key = ReleaseInstantKey(value, zoneId)
+    synchronized(releaseInstantCache) {
+        releaseInstantCache[key]?.let { return it.instant }
+    }
+    // A yyyy-MM-dd value is too short to include an ISO time.
+    val timestamp = if (value.length == 10) null else {
+        parseExplicitReleaseInstant(value)
+            ?: runCatching { LocalDateTime.parse(value).atZone(zoneId).toInstant() }.getOrNull()
+    }
+    val instant = timestamp
         ?: runCatching { LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant() }.getOrNull()
         ?: parseEmbeddedReleaseDate(value)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
+    synchronized(releaseInstantCache) {
+        releaseInstantCache[key] = ParsedReleaseInstant(instant)
+    }
+    return instant
+}
+
+private const val RELEASE_INSTANT_CACHE_SIZE = 4096
+
+private data class ReleaseInstantKey(val value: String, val zoneId: ZoneId)
+
+private class ParsedReleaseInstant(val instant: Instant?)
+
+private val releaseInstantCache = object : LinkedHashMap<ReleaseInstantKey, ParsedReleaseInstant>(256, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ReleaseInstantKey, ParsedReleaseInstant>?): Boolean =
+        size > RELEASE_INSTANT_CACHE_SIZE
 }
 
 /**

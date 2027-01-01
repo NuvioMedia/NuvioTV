@@ -22,12 +22,12 @@ enum class TrackingSeekScrobblePolicy {
  */
 internal const val TRACKING_COMPLETION_BAR_PERCENT = 80.0
 
-enum class TrackingListStatus(val wireValue: String) {
-    WATCHING("watching"),
-    PLAN_TO_WATCH("plantowatch"),
-    ON_HOLD("hold"),
-    COMPLETED("completed"),
-    DROPPED("dropped");
+enum class TrackingListStatus(val wireValue: String, val supportedContentTypes: Set<String>) {
+    WATCHING("watching", setOf("series", "anime")),
+    PLAN_TO_WATCH("plantowatch", setOf("movie", "series", "anime")),
+    ON_HOLD("hold", setOf("series", "anime")),
+    COMPLETED("completed", setOf("movie", "series", "anime")),
+    DROPPED("dropped", setOf("movie", "series", "anime"));
 
     companion object {
         fun fromWireValue(value: String?): TrackingListStatus? =

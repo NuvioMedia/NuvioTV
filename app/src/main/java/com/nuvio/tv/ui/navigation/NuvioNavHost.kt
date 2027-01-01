@@ -52,6 +52,8 @@ import com.nuvio.tv.ui.screens.player.PlayerExitReason
 import com.nuvio.tv.ui.screens.player.PlayerScreen
 import com.nuvio.tv.ui.screens.player.PostPlayRecommendation
 import com.nuvio.tv.ui.screens.player.playerBackOpensCurrentEpisodeStreams
+import com.nuvio.tv.ui.screens.player.playerEpisodeChangedInPlace
+import com.nuvio.tv.ui.screens.player.playerErrorBackOpensCurrentEpisodeStreams
 import com.nuvio.tv.ui.screens.party.PartyScreen
 import com.nuvio.tv.ui.screens.plugin.PluginScreen
 import com.nuvio.tv.ui.screens.search.DiscoverScreen
@@ -67,6 +69,8 @@ import com.nuvio.tv.ui.screens.settings.TrackingSettingsScreen
 import com.nuvio.tv.ui.screens.settings.TmdbSettingsScreen
 import com.nuvio.tv.ui.screens.stream.StreamScreen
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
+import com.nuvio.tv.ui.screens.home.contentId
+import com.nuvio.tv.ui.screens.home.contentType
 import com.nuvio.tv.ui.screens.account.AuthQrSignInScreen
 import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import com.nuvio.tv.ui.screens.profile.ProfileSelectionMode
@@ -129,6 +133,11 @@ private fun PlaybackNavHost(
             !controller.isPinned(HOME_HERO_TRAILER_OWNER)
     }
 
+    fun coversPreviousScreen(route: String): Boolean {
+        return (route.startsWith("detail/") || route.startsWith("folder_detail/")) &&
+            backgroundTrailerController?.activeRequest == null
+    }
+
     fun isStreamToPlayer(from: String, to: String): Boolean {
         return from.startsWith("stream/") && to.startsWith("player/")
     }
@@ -180,7 +189,7 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav) {
                 ExitTransition.None
-            } else if (isLeavingFramedHeroTrailer()) {
+            } else if (isLeavingFramedHeroTrailer() || coversPreviousScreen(to)) {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium), targetAlpha = 1f)
             } else {
                 fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
@@ -194,6 +203,8 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isPlayerToStream(from, to) && isAutoPlayNav) {
                 EnterTransition.None
+            } else if (coversPreviousScreen(from)) {
+                fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium), initialAlpha = 1f)
             } else {
                 fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
             }
@@ -300,6 +311,17 @@ private fun PlaybackNavHost(
                         )
                     )
                 },
+                onContinueWatchingDetails = { item ->
+                    val episode = (item as? ContinueWatchingItem.NextUp)?.info
+                    navController.navigate(
+                        Screen.Detail.createRoute(
+                            itemId = item.contentId(),
+                            itemType = item.contentType(),
+                            heroBackdropUrl = HeroBackdropState.consumeAndClear(),
+                            entryEpisodeFocus = episode?.let { DetailEntryEpisodeFocus(it.videoId, it.season, it.episode) }
+                        )
+                    )
+                },
                 onContinueWatchingClick = onContinueWatchingClick@{ item ->
                     if (!playbackAvailability.canStream(item)) {
                         Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
@@ -368,6 +390,21 @@ private fun PlaybackNavHost(
                     nullable = true
                     defaultValue = null
                 },
+                navArgument("entryVideoId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("entrySeason") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("entryEpisode") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
                 navArgument("playOnLoad") {
                     type = NavType.StringType
                     nullable = true
@@ -405,8 +442,14 @@ private fun PlaybackNavHost(
             val heroBackdropUrl = detailArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() }
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
+            val entryEpisodeFocus = DetailEntryEpisodeFocus.fromRouteArgs(
+                videoId = detailArgs?.getString("entryVideoId"),
+                season = detailArgs?.getString("entrySeason"),
+                episode = detailArgs?.getString("entryEpisode")
+            )
             DetailChildHost(parentNavController = navController) { childNav ->
             MetaDetailsScreen(
+                entryEpisodeFocus = entryEpisodeFocus,
                 returnFocusSeason = returnFocusSeason,
                 returnFocusEpisode = returnFocusEpisode,
                 returnFocusAllowSeasonAdvance = returnFocusAllowSeasonAdvance,
@@ -987,8 +1030,12 @@ private fun PlaybackNavHost(
                     val args = backStackEntry.arguments
                     val initialSeason = args?.getString("season")?.toIntOrNull()
                     val initialEpisode = args?.getString("episode")?.toIntOrNull()
-                    val episodeChangedInPlace = (currentSeason != null || currentEpisode != null) &&
-                        (currentSeason != initialSeason || currentEpisode != initialEpisode)
+                    val episodeChangedInPlace = playerEpisodeChangedInPlace(
+                        initialSeason = initialSeason,
+                        initialEpisode = initialEpisode,
+                        currentSeason = currentSeason,
+                        currentEpisode = currentEpisode
+                    )
                     val returnToDetailOnBack = args?.getString("returnToDetailOnBack")
                         ?.toBooleanStrictOrNull() == true
                     val returnToHomeOnBack = args?.getString("returnToHomeOnBack")
@@ -1226,11 +1273,25 @@ private fun PlaybackNavHost(
                     )
                 },
                 onOpenPartyMedia = ::openPartyMedia,
-                onPlaybackErrorBack = {
-                    val returnedToStream = popBackToStream()
+                onPlaybackErrorBack = { currentVideoId, currentSeason, currentEpisode ->
+                    val args = backStackEntry.arguments
+                    // After the player moved on to another episode, the Stream screen below it
+                    // still lists the episode playback started with. Going back there plays that
+                    // episode again: a Stream screen created anew, as after the app was killed in
+                    // the background, starts its episode's reused link by itself.
+                    val openCurrentEpisode = playerErrorBackOpensCurrentEpisodeStreams(
+                        currentVideoId = currentVideoId,
+                        episodeChangedInPlace = playerEpisodeChangedInPlace(
+                            initialSeason = args?.getString("season")?.toIntOrNull(),
+                            initialEpisode = args?.getString("episode")?.toIntOrNull(),
+                            currentSeason = currentSeason,
+                            currentEpisode = currentEpisode
+                        )
+                    )
+                    val returnedToStream = !openCurrentEpisode && popBackToStream()
                     if (!returnedToStream) {
-                        val args = backStackEntry.arguments
-                        val videoId = args?.getString("videoId").orEmpty()
+                        val videoId = currentVideoId?.takeIf { openCurrentEpisode }
+                            ?: args?.getString("videoId").orEmpty()
                         val contentType = args?.getString("contentType").orEmpty()
                         val title = args?.getString("title").orEmpty()
 
@@ -1244,9 +1305,9 @@ private fun PlaybackNavHost(
                                 poster = args?.getString("poster"),
                                 backdrop = args?.getString("backdrop"),
                                 logo = args?.getString("logo"),
-                                season = args?.getString("season")?.toIntOrNull(),
-                                episode = args?.getString("episode")?.toIntOrNull(),
-                                episodeName = args?.getString("episodeTitle"),
+                                season = if (openCurrentEpisode) currentSeason else args?.getString("season")?.toIntOrNull(),
+                                episode = if (openCurrentEpisode) currentEpisode else args?.getString("episode")?.toIntOrNull(),
+                                episodeName = args?.getString("episodeTitle")?.takeUnless { openCurrentEpisode },
                                 genres = null,
                                 year = args?.getString("year"),
                                 contentId = args?.getString("contentId"),
@@ -1257,11 +1318,20 @@ private fun PlaybackNavHost(
                                     ?.toBooleanStrictOrNull() == true,
                                 returnToHomeOnBack = args?.getString("returnToHomeOnBack")
                                     ?.toBooleanStrictOrNull() == true,
+                                contentLanguage = args?.getString("contentLanguage"),
                                 profileId = args?.getString("profileId")?.toIntOrNull()
                             )
+                            // The earlier episode's Stream screen goes too, so Back from this list
+                            // does not reach it.
+                            val earlierEpisodeStreams = openCurrentEpisode &&
+                                navController.currentBackStack.value.any {
+                                    it.destination.route?.startsWith("stream/") == true
+                                }
 
                             navController.navigate(route) {
-                                popUpTo(Screen.Player.route) { inclusive = true }
+                                popUpTo(if (earlierEpisodeStreams) Screen.Stream.route else Screen.Player.route) {
+                                    inclusive = true
+                                }
                                 launchSingleTop = true
                             }
                         }
@@ -1320,9 +1390,7 @@ private fun PlaybackNavHost(
                         Screen.Detail.createRoute(
                             itemId = info.contentId,
                             itemType = info.contentType,
-                            returnFocusSeason = info.season,
-                            returnFocusEpisode = info.episode,
-                            returnFocusAllowSeasonAdvance = false
+                            entryEpisodeFocus = DetailEntryEpisodeFocus(info.videoId, info.season, info.episode)
                         )
                     )
                 }
@@ -1367,6 +1435,8 @@ private fun PlaybackNavHost(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
                 onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
+                onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
+                onNavigateToCollections = { navController.navigate(Screen.Collections.route) },
                 onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
                 onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
                 onNavigateToSupportersContributors = {
@@ -1456,9 +1526,7 @@ private fun PlaybackNavHost(
         composable(Screen.AddonManager.route) {
             AddonManagerScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
-                onBackPress = { navController.popBackStack() },
-                onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
-                onNavigateToCollections = { navController.navigate(Screen.Collections.route) }
+                onBackPress = { navController.popBackStack() }
             )
         }
 

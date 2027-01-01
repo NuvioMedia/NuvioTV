@@ -16,7 +16,16 @@ data class TraktLibraryDiskSnapshot(
     val version: Int,
     val updatedAtMs: Long = 0L,
     val listTabs: List<CachedTraktListTab> = emptyList(),
-    val entriesByList: Map<String, List<CachedTraktLibraryEntry>> = emptyMap()
+    val entriesByList: Map<String, List<CachedTraktLibraryEntry>> = emptyMap(),
+    val markers: TraktLibraryMarkers = TraktLibraryMarkers()
+)
+
+@Serializable
+data class TraktLibraryMarkers(
+    val watchlistUpdatedAt: String? = null,
+    val listsUpdatedAt: String? = null,
+    val listUpdatedAt: Map<String, String> = emptyMap(),
+    val fullRefreshAtMs: Long = 0L
 )
 
 @Serializable

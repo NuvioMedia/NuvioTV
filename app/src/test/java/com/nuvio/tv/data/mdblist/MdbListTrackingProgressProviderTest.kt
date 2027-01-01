@@ -2,6 +2,7 @@ package com.nuvio.tv.data.mdblist
 
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.repository.EpisodeMappingEntry
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
@@ -10,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -118,7 +120,8 @@ class MdbListTrackingProgressProviderTest {
         }
         return MdbListTrackingProgressProvider(
             harness.repository, MdbListScrobbleService(harness.http.api, harness.repository), episodeMappings,
-            harness.http.store, profiles, layout
+            harness.http.store, profiles, layout,
+            mockk<TraktSettingsDataStore> { every { mdbListWatchedThresholdPercent } returns flowOf(80) }
         )
     }
 }

@@ -13,9 +13,11 @@ data class SimklLibraryStatusDefinition(
     val key: String,
     val title: String,
     val trackingStatus: TrackingListStatus,
-    val supportedContentTypes: Set<String>,
     val isMembershipDestination: Boolean = true
-)
+) {
+    val supportedContentTypes: Set<String>
+        get() = trackingStatus.supportedContentTypes
+}
 
 data class SimklLibraryProjection(
     val items: List<LibraryEntry>,
@@ -28,37 +30,32 @@ val simklLibraryStatusDefinitions = listOf(
         SimklListStatus.WATCHING,
         "simkl:status:watching",
         "Watching",
-        TrackingListStatus.WATCHING,
-        setOf("series", "anime")
+        TrackingListStatus.WATCHING
     ),
     SimklLibraryStatusDefinition(
         SimklListStatus.PLAN_TO_WATCH,
         "simkl:status:plantowatch",
         "Plan to Watch",
-        TrackingListStatus.PLAN_TO_WATCH,
-        setOf("movie", "series", "anime")
+        TrackingListStatus.PLAN_TO_WATCH
     ),
     SimklLibraryStatusDefinition(
         SimklListStatus.ON_HOLD,
         "simkl:status:hold",
         "On Hold",
-        TrackingListStatus.ON_HOLD,
-        setOf("series", "anime")
+        TrackingListStatus.ON_HOLD
     ),
     SimklLibraryStatusDefinition(
         SimklListStatus.COMPLETED,
         "simkl:status:completed",
         "Completed",
         TrackingListStatus.COMPLETED,
-        setOf("movie", "series", "anime"),
         isMembershipDestination = false
     ),
     SimklLibraryStatusDefinition(
         SimklListStatus.DROPPED,
         "simkl:status:dropped",
         "Dropped",
-        TrackingListStatus.DROPPED,
-        setOf("movie", "series", "anime")
+        TrackingListStatus.DROPPED
     )
 )
 
@@ -83,7 +80,8 @@ fun SimklSyncSnapshot.toSimklLibraryProjection(): SimklLibraryProjection {
             trackingProviderId = TrackingProviderId.SIMKL.storageId,
             selectionGroup = SIMKL_STATUS_SELECTION_GROUP,
             supportedContentTypes = definition.supportedContentTypes,
-            isMembershipDestination = definition.isMembershipDestination
+            isMembershipDestination = definition.isMembershipDestination,
+            status = definition.trackingStatus
         )
     }
     return SimklLibraryProjection(

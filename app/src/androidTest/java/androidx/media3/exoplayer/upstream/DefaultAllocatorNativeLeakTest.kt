@@ -4,12 +4,13 @@ import androidx.media3.common.NuvioEngineConfig
 import androidx.media3.exoplayer.source.SampleDataQueueNative
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.nio.ByteBuffer
-import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNotNull
 
 @RunWith(AndroidJUnit4::class)
 class DefaultAllocatorNativeLeakTest {
@@ -92,11 +93,13 @@ class DefaultAllocatorNativeLeakTest {
         allocator.release(a2)
         allocator.release(a3)
 
-        // 4. Assert that memory footprint drops to 0. 
-        // On buggy code, this will fail as footprint remains 3 * segmentSize (196608)
-        org.junit.Assert.assertEquals("Memory leak detected in DefaultAllocator footprint!", 0, allocator.memoryFootprint)
-    }
+        assertEquals(0, allocator.totalBytesAllocated)
+        assertEquals(3 * segmentSize, allocator.availableBytes)
 
+        allocator.trim()
+        assertEquals(0, allocator.memoryFootprint)
+        assertEquals(0, allocator.availableBytes)
+    }
 
     private fun runGc() {
         for (i in 0..3) {

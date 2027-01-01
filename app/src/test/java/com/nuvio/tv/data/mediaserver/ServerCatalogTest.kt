@@ -11,6 +11,7 @@ import com.nuvio.tv.domain.model.supportsExtra
 import com.nuvio.tv.domain.repository.AddonRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -22,11 +23,13 @@ import org.junit.Test
 
 class ServerCatalogTest {
     private val installedAddons = MutableStateFlow<List<Addon>>(emptyList())
+    private val installedAddonsReady = MutableStateFlow(true)
     private val context = mockk<Context> {
         every { getString(any()) } returns "Continue watching"
     }
     private val addonRepository = mockk<AddonRepository> {
         every { getInstalledAddons() } returns installedAddons
+        every { installedAddonsLoaded } returns installedAddonsReady
     }
 
     private fun catalog(
@@ -161,6 +164,36 @@ class ServerCatalogTest {
         assertEquals(listOf("tmdb:278", "tmdb:550", ServerItemRef(connection.id, "2").encode()), mapped.map { it.id })
         assertEquals("tt0111161", mapped.first().imdbId)
         assertEquals("Item 0", mapped.first().name)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun catalogMetadataWaitsForInstalledAddonsBeforeMappingWhileNativeStaysImmediate() = runTest {
+        val provider = FakeServerProvider().apply {
+            indexedIds["0"] = TrackingExternalIds(imdb = "tt0111161", tmdb = 278)
+        }
+        installedAddonsReady.value = false
+        installedAddons.value = emptyList()
+        val (catalog, repository, connection) = catalog(provider)
+
+        // Native server row must NOT wait on installedAddonsLoaded.
+        val nativeRow = catalog.page(connection, FakeServerProvider.MOVIE_LIBRARY.id, skip = 0)
+        assertTrue(ServerItemRef.isServerId(nativeRow.items.first().id))
+
+        // Metadata-mapped server row waits for installedAddonsLoaded so meta addons map the right ID.
+        repository.setCatalogMetadata(connection.id, true)
+        val deferred = async {
+            catalog.page(connection, FakeServerProvider.MOVIE_LIBRARY.id, skip = 0)
+        }
+        testScheduler.runCurrent()
+        assertFalse("Metadata server row must wait until installedAddonsLoaded is true", deferred.isCompleted)
+
+        installedAddons.value = listOf(metaAddon("cinemeta", listOf("tt")))
+        installedAddonsReady.value = true
+        testScheduler.runCurrent()
+
+        val mapped = deferred.await()
+        assertEquals("tt0111161", mapped.items.first().id)
     }
 
     @Test

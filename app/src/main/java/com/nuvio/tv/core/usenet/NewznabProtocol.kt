@@ -177,7 +177,7 @@ object NewznabProtocol {
             if (!wholeSeason) builder.setQueryParameter("ep", request.episode.toString())
         }
         return builder.setQueryParameter("extended", "1")
-            .setQueryParameter("cat", if (request.series) "5000" else "2000")
+            .setQueryParameter("cat", indexer.categories(request.series))
             .setQueryParameter("limit", caps.limit.coerceIn(1, 100).toString())
             .setQueryParameter("offset", offset.toString()).build()
     }
