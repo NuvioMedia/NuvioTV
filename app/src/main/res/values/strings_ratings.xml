@@ -17,4 +17,7 @@
     <string name="tracking_ratings_simkl_description">Rate movies and shows. Rating a title that isn\'t in your Simkl lists adds it to them.</string>
     <string name="tracking_ratings_mdblist_description">Rate movies, shows and episodes.</string>
     <string name="tracking_ratings_trakt_description">Rate movies, shows and episodes.</string>
+    <string name="tracking_ratings_after_watching_title">Rate after watching</string>
+    <string name="tracking_ratings_after_watching_subtitle">When you finish a movie or an episode you haven\'t rated yet, ask for a rating on its page.</string>
+    <string name="rating_episode_subtitle">%1$s · %2$s</string>
 </resources>
