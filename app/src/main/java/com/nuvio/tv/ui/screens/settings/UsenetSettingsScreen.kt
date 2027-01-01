@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,6 +17,8 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,14 +28,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.tv.material3.Text
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.core.server.UsenetPhoneBackupStatus
 import com.nuvio.tv.ui.screens.addon.QrCodeOverlay
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 
 internal enum class UsenetSettingsSection(
     @param:StringRes val title: Int,
@@ -58,8 +67,29 @@ internal fun UsenetSettingsContent(
     val indexerStatuses by sourcesViewModel.indexerStatuses.collectAsStateWithLifecycle()
     val stats by sourcesViewModel.stats.collectAsStateWithLifecycle()
     val phoneSetup by sourcesViewModel.phoneSetup.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, sourcesViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_START) {
+                sourcesViewModel.phoneSetup.value?.backups?.setForeground(event == Lifecycle.Event.ON_START)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            sourcesViewModel.stopPhoneSetup()
+        }
+    }
     val providerTune by sourcesViewModel.providerTune.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    var exporting by remember(sources.profileId, sources.loaded) { mutableStateOf<Boolean?>(null) }
+    val exportFocus = remember { FocusRequester() }
+    val importFocus = remember { FocusRequester() }
+    var returnFocus by remember(sources.profileId) { mutableStateOf<FocusRequester?>(null) }
+    LaunchedEffect(returnFocus) {
+        returnFocus?.requestFocusAfterFrames()
+        returnFocus = null
+    }
     // Opens what still has to be set up; everything else starts closed.
     var expandedNames by rememberSaveable(sources.profileId, sources.loaded) {
         mutableStateOf(buildList {
@@ -122,6 +152,9 @@ internal fun UsenetSettingsContent(
                     modifier = Modifier.onFocusChanged { playbackHasFocus = it.hasFocus }
                 )
             }
+            if (sources.loaded) item(key = "usenet_backup") {
+                UsenetBackupActions(exportFocus, importFocus, onExport = { exporting = true }, onImport = { exporting = false })
+            }
             item(key = "usenet_diagnostics") {
                 // Only the header: the reports stay separate lazy items so the remote can reach each one.
                 val open = UsenetSettingsSection.DIAGNOSTICS in expanded
@@ -144,14 +177,39 @@ internal fun UsenetSettingsContent(
             }
         }
         SettingsVerticalScrollIndicators(state = listState)
+        exporting?.let { export ->
+            key(sources.profileId, export) {
+                UsenetBackupFlow(export, sources.profileId, sourcesViewModel) {
+                    exporting = null
+                    returnFocus = if (export) exportFocus else importFocus
+                }
+            }
+        }
         phoneSetup?.let { setup ->
-            QrCodeOverlay(
-                qrBitmap = setup.qrCode,
-                serverUrl = setup.url,
-                instruction = stringResource(R.string.usenet_phone_qr_instruction),
-                onClose = sourcesViewModel::stopPhoneSetup,
-                status = setup.lastSaved?.let { stringResource(R.string.usenet_phone_saved_on_tv, it) }
-            )
+            val backup by setup.backups.ui.collectAsStateWithLifecycle()
+            val request = backup.request
+            if (request != null) {
+                // The same server keeps serving this phone. Do not display another QR or the session token.
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
+                key(request) { UsenetPhoneBackupFlow(request, sourcesViewModel) }
+            } else {
+                val status = when (backup.status) {
+                    UsenetPhoneBackupStatus.READY -> R.string.usenet_phone_editor_backup_ready
+                    UsenetPhoneBackupStatus.DOWNLOADED -> R.string.usenet_phone_editor_backup_downloaded
+                    UsenetPhoneBackupStatus.IMPORTED -> R.string.usenet_phone_editor_backup_imported
+                    UsenetPhoneBackupStatus.CANCELED -> R.string.usenet_phone_editor_backup_canceled
+                    UsenetPhoneBackupStatus.FAILED -> R.string.usenet_phone_editor_backup_failed
+                    else -> if (backup.expired) R.string.usenet_phone_editor_backup_expired else null
+                }
+                QrCodeOverlay(
+                    qrBitmap = setup.qrCode,
+                    serverUrl = null,
+                    instruction = stringResource(R.string.usenet_phone_qr_instruction),
+                    onClose = sourcesViewModel::stopPhoneSetup,
+                    status = status?.let { stringResource(it) }
+                        ?: setup.lastSaved?.let { stringResource(R.string.usenet_phone_saved_on_tv, it) }
+                )
+            }
         }
     }
 }

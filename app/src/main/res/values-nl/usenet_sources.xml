@@ -161,7 +161,7 @@
     <string name="usenet_indexer_left_as_of">%1$s (per %2$s)</string>
     <string name="usenet_phone_setup">Instellen vanaf telefoon</string>
     <string name="usenet_phone_setup_description">Typ serveradressen, wachtwoorden en API-sleutels op je telefoon in plaats van met de afstandsbediening.</string>
-    <string name="usenet_phone_qr_instruction">Scan deze QR-code met een telefoon op hetzelfde netwerk om Usenet-providers en -indexers toe te voegen of te bewerken.</string>
+    <string name="usenet_phone_qr_instruction">Scan deze code op een vertrouwd wifi-netwerk om Usenet te bewerken of back-ups over te zetten vanaf je telefoon.</string>
     <string name="usenet_phone_saved_on_tv">Opgeslagen vanaf telefoon: %1$s</string>
     <string name="usenet_phone_intro">Kies een bron of sorteerprofiel en kies daarna Opslaan om je wijzigingen op de tv toe te passen. Opgeslagen wachtwoorden en API-sleutels worden hier nooit getoond: laat ze leeg om ze te behouden.</string>
     <string name="usenet_phone_providers">Providers</string>

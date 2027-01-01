@@ -18,7 +18,7 @@ class UsenetSettingsTest {
         val context = mockk<Context>()
         val preferences = mockk<SharedPreferences>()
         val editor = mockk<SharedPreferences.Editor>()
-        every { context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE) } returns preferences
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns preferences
         every { preferences.getString(any(), any()) } answers { values[firstArg()] as? String ?: secondArg() }
         every { preferences.getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
         every { preferences.getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }
@@ -65,7 +65,7 @@ class UsenetSettingsTest {
         val context = mockk<Context>()
         val preferences = mockk<SharedPreferences>()
         val editor = mockk<SharedPreferences.Editor>()
-        every { context.getSharedPreferences("usenet_performance", Context.MODE_PRIVATE) } returns preferences
+        every { context.getSharedPreferences(any(), Context.MODE_PRIVATE) } returns preferences
         every { preferences.getString(any(), any()) } answers { values[firstArg()] as? String ?: secondArg() }
         every { preferences.getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
         every { preferences.getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }

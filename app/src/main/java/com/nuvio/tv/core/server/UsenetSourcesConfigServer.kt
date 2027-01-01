@@ -5,6 +5,7 @@ import com.nuvio.tv.core.streams.StreamRankingPreset
 import com.nuvio.tv.core.streams.StreamRankingPresets
 import com.nuvio.tv.core.streams.StreamRankingSettings
 import com.nuvio.tv.core.usenet.ProviderTestResult
+import com.nuvio.tv.core.usenet.UsenetBackup
 import com.nuvio.tv.core.usenet.UsenetCriterion
 import com.nuvio.tv.core.usenet.options
 import com.nuvio.tv.core.usenet.titleRes
@@ -18,6 +19,7 @@ import com.nuvio.tv.core.usenet.normalizeUsenetAddonNameFormat
 import com.nuvio.tv.core.usenet.replaceOrAdd
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlinx.serialization.Serializable
@@ -34,33 +36,57 @@ interface UsenetPhoneSetup {
     fun testIndexer(indexer: UsenetIndexer): Boolean
 }
 
+/** Scoped to one live phone setup session. The controller handles TV approval and request expiry. */
+internal interface UsenetPhoneBackups {
+    fun requestExport(includeCredentials: Boolean): String?
+    fun requestImport(file: ByteArray): String?
+    fun status(requestId: String): UsenetPhoneBackupStatus?
+    /** Atomically consumes the download, or returns null when no approved bytes are available. */
+    fun download(requestId: String): ByteArray?
+}
+
+internal enum class UsenetPhoneBackupStatus(val wireName: String) {
+    WAITING("waiting"), READY("ready"), IMPORTED("imported"), DOWNLOADED("downloaded"),
+    CANCELED("canceled"), FAILED("failed")
+}
+
 /**
  * Lets a phone on the same network add or edit built-in Usenet sources. Every request needs the
  * random token from the QR code, so only someone who can see the TV screen gets in. Passwords and
  * API keys are never sent back to the phone; leaving one blank keeps the saved value.
  */
-class UsenetSourcesConfigServer(
+internal class UsenetSourcesConfigServer(
     private val setup: UsenetPhoneSetup,
     private val page: () -> String,
     private val text: (Int) -> String,
     private val logo: () -> ByteArray? = { null },
-    port: Int = 8100
+    port: Int = 8100,
+    private val backups: UsenetPhoneBackups? = null
 ) : NanoHTTPD(port) {
     val token: String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     override fun serve(session: IHTTPSession): Response {
+        if (session.uri == BACKUP_PATH || session.uri.startsWith("$BACKUP_PATH/")) {
+            return serveBackup(session).privatePhoneResponse().apply { closeConnection(true) }
+        }
         // The page and logo hold no data; the page reads the token from the QR code's link.
         if (session.method == Method.GET && session.uri == "/") {
             return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", page())
+                .privatePhoneResponse()
+                .apply {
+                    // The linked editor is self-contained, including every transfer it starts.
+                    addHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; " +
+                        "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; " +
+                        "frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+                }
         }
         if (session.method == Method.GET && session.uri == "/logo.png") return serveLogo()
         // Read the whole body before any answer: an unread body would corrupt the next request on this connection.
         val body = read(session) ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Request too large")
             .apply { closeConnection(true) }
-        val given = session.headers[TOKEN_HEADER]
-        if (given == null || !MessageDigest.isEqual(given.toByteArray(), token.toByteArray())) {
-            return error(Response.Status.FORBIDDEN, R.string.usenet_phone_link_expired)
+        if (!authorized(session)) {
+            return error(Response.Status.FORBIDDEN, R.string.usenet_phone_link_expired).privatePhoneResponse()
         }
         return when {
             session.method == Method.GET && session.uri == "/api/sources" -> serveSources()
@@ -73,8 +99,105 @@ class UsenetSourcesConfigServer(
             session.method == Method.POST && session.uri == "/api/providers/test" -> testProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers/test" -> testIndexer(body)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
+        }.privatePhoneResponse()
+    }
+
+    private fun Response.privatePhoneResponse() = apply {
+        addHeader("Cache-Control", "no-store")
+        addHeader("Referrer-Policy", "no-referrer")
+        addHeader("X-Content-Type-Options", "nosniff")
+        addHeader("X-Frame-Options", "DENY")
+    }
+
+    private fun authorized(session: IHTTPSession): Boolean {
+        val given = session.headers[TOKEN_HEADER] ?: return false
+        return given.length == token.length &&
+            MessageDigest.isEqual(given.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun serveBackup(session: IHTTPSession): Response {
+        if (!authorized(session)) return backupReply(Response.Status.FORBIDDEN)
+        val controller = backups ?: return backupReply(Response.Status.NOT_FOUND)
+        val expected = when (session.uri) {
+            "$BACKUP_PATH/export/settings", "$BACKUP_PATH/export/credentials", "$BACKUP_PATH/import" -> Method.POST
+            "$BACKUP_PATH/status", "$BACKUP_PATH/download" -> Method.GET
+            else -> return backupReply(Response.Status.NOT_FOUND)
+        }
+        if (session.method != expected) return backupReply(Response.Status.METHOD_NOT_ALLOWED).apply {
+            addHeader("Allow", expected.name)
+        }
+        val headers = session.headers
+        if ("transfer-encoding" in headers || "content-encoding" in headers) {
+            return backupReply(Response.Status.BAD_REQUEST)
+        }
+        val rawLength = headers["content-length"]
+        val length = if (rawLength == null) null else rawLength
+            .takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()
+            ?: return backupReply(Response.Status.BAD_REQUEST)
+        val uploading = session.uri == "$BACKUP_PATH/import"
+        if (!uploading && length != null && length != 0L) return backupReply(Response.Status.BAD_REQUEST)
+
+        return try {
+            when (session.uri) {
+                "$BACKUP_PATH/export/settings" -> backupAccepted(controller.requestExport(false))
+                "$BACKUP_PATH/export/credentials" -> backupAccepted(controller.requestExport(true))
+                "$BACKUP_PATH/import" -> {
+                    if (headers["content-type"] != "application/octet-stream") {
+                        return backupReply(Response.Status.UNSUPPORTED_MEDIA_TYPE)
+                    }
+                    if (length == null) return backupReply(Response.Status.LENGTH_REQUIRED)
+                    if (length > UsenetBackup.MAX_FILE_BYTES) return backupReply(Response.Status.PAYLOAD_TOO_LARGE)
+                    if (length == 0L) return backupReply(Response.Status.BAD_REQUEST)
+                    val bytes = readBackupBytes(session, length.toInt()) ?: return backupReply(Response.Status.BAD_REQUEST)
+                    backupAccepted(controller.requestImport(bytes))
+                }
+                else -> {
+                    val id = headers[BACKUP_REQUEST_HEADER]?.takeIf(BACKUP_REQUEST_ID::matches)
+                        ?: return backupReply(Response.Status.NOT_FOUND)
+                    if (session.uri == "$BACKUP_PATH/status") {
+                        val status = controller.status(id) ?: return backupReply(Response.Status.NOT_FOUND)
+                        ok(json.encodeToString(BackupStatus(status.wireName)))
+                    } else {
+                        val bytes = controller.download(id) ?: return backupReply(Response.Status.NOT_FOUND)
+                        if (bytes.size !in 1..UsenetBackup.MAX_FILE_BYTES) {
+                            return backupReply(Response.Status.INTERNAL_ERROR)
+                        }
+                        newFixedLengthResponse(Response.Status.OK, "application/json", ByteArrayInputStream(bytes), bytes.size.toLong())
+                            .apply { addHeader("Content-Disposition", "attachment; filename=\"nuvio-usenet.json\"") }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Callback exceptions must not send opaque backup contents or details back to the phone.
+            backupReply(Response.Status.INTERNAL_ERROR)
         }
     }
+
+    private fun readBackupBytes(session: IHTTPSession, length: Int): ByteArray? {
+        val bytes = ByteArray(length)
+        var offset = 0
+        try {
+            while (offset < length) {
+                val count = session.inputStream.read(bytes, offset, length - offset)
+                if (count <= 0) return null
+                offset += count
+            }
+        } catch (_: IOException) {
+            return null
+        }
+        return bytes
+    }
+
+    private fun backupAccepted(id: String?): Response = when {
+        id == null -> backupReply(Response.Status.CONFLICT)
+        !BACKUP_REQUEST_ID.matches(id) -> backupReply(Response.Status.INTERNAL_ERROR)
+        else -> newFixedLengthResponse(Response.Status.ACCEPTED, JSON, json.encodeToString(BackupAccepted(id)))
+    }
+
+    private fun backupReply(status: Response.Status) = newFixedLengthResponse(status, MIME_PLAINTEXT, "")
+
+    @Serializable private data class BackupAccepted(val requestId: String)
+    @Serializable private data class BackupStatus(val status: String)
 
     private fun serveLogo(): Response {
         val bytes = logo() ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
@@ -232,6 +355,9 @@ class UsenetSourcesConfigServer(
 
     companion object {
         const val TOKEN_HEADER = "x-setup-token"
+        const val BACKUP_REQUEST_HEADER = "x-backup-request"
+        private const val BACKUP_PATH = "/api/backup"
+        private val BACKUP_REQUEST_ID = Regex("[0-9a-f]{32}")
         const val ADD_PARAM = "a"
         const val ADD_PROVIDER = "provider"
         const val ADD_INDEXER = "indexer"
@@ -246,11 +372,12 @@ class UsenetSourcesConfigServer(
             text: (Int) -> String,
             logo: () -> ByteArray? = { null },
             startPort: Int = 8100,
-            maxAttempts: Int = 10
+            maxAttempts: Int = 10,
+            backups: UsenetPhoneBackups? = null
         ): UsenetSourcesConfigServer? {
             for (port in startPort until startPort + maxAttempts) {
                 try {
-                    return UsenetSourcesConfigServer(setup, page, text, logo, port).apply { start(SOCKET_READ_TIMEOUT, false) }
+                    return UsenetSourcesConfigServer(setup, page, text, logo, port, backups).apply { start(SOCKET_READ_TIMEOUT, false) }
                 } catch (_: Exception) {
                     // Port in use, try the next one.
                 }

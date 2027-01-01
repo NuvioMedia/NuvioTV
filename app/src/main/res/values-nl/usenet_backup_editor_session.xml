@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_phone_editor_backup_ready">De back-up staat klaar. Download deze op je telefoon.</string>
+    <string name="usenet_phone_editor_backup_downloaded">De back-up is naar je telefoon verstuurd.</string>
+    <string name="usenet_phone_editor_backup_imported">Usenet-instellingen geïmporteerd.</string>
+    <string name="usenet_phone_editor_backup_canceled">Overdracht van de back-up geannuleerd.</string>
+    <string name="usenet_phone_editor_backup_failed">Deze Usenet-back-up kon niet worden overgezet. Probeer het opnieuw op je telefoon.</string>
+    <string name="usenet_phone_editor_backup_expired">Het back-upverzoek is verlopen. Start een nieuw verzoek op je telefoon.</string>
+</resources>

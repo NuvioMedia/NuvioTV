@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_export_title">Usenet-instellingen exporteren</string>
+    <string name="usenet_backup_settings_only">Alleen instellingen</string>
+    <string name="usenet_backup_settings_only_description">Gewone JSON met zoeken, filters, rangschikking en afspelen. Geen providers, indexers of inloggegevens.</string>
+    <string name="usenet_backup_include_credentials">Inclusief inloggegevens</string>
+    <string name="usenet_backup_include_credentials_description">Versleutelde back-up van alle Usenet-instellingen, inclusief providers, indexers, inloggegevens en API-sleutels.</string>
+    <string name="usenet_backup_create_passphrase">Beveilig je back-up</string>
+    <string name="usenet_backup_enter_passphrase">Usenet-back-up ontgrendelen</string>
+    <string name="usenet_backup_passphrase_create_hint">Gebruik minstens %1$d tekens. Je hebt deze wachtzin nodig om de back-up te importeren.</string>
+    <string name="usenet_backup_passphrase_enter_hint">Voer de wachtzin in waarmee je deze back-up hebt beveiligd.</string>
+    <string name="usenet_backup_passphrase">Wachtzin</string>
+    <string name="usenet_backup_passphrase_confirm">Bevestig de wachtzin</string>
+    <string name="usenet_backup_passphrase_length">Voer een wachtzin van %1$d–%2$d tekens in.</string>
+    <string name="usenet_backup_passphrase_mismatch">De wachtzinnen komen niet overeen.</string>
+    <string name="usenet_backup_passphrase_failed">De back-up kan niet worden ontgrendeld. De wachtzin is mogelijk onjuist of het bestand is beschadigd.</string>
+    <string name="usenet_backup_choose_location">Locatie kiezen</string>
+    <string name="usenet_backup_unlock">Ontgrendelen</string>
+    <string name="usenet_backup_import_title">Usenet-instellingen importeren?</string>
+    <string name="usenet_backup_import_settings">Vervangt de zoek-, filter- en rangschikkingsinstellingen voor Usenet in dit profiel en de Usenet-afspeelinstellingen op dit apparaat.</string>
+    <string name="usenet_backup_import_keep_sources">Je bestaande providers, indexers en inloggegevens blijven ongewijzigd.</string>
+    <string name="usenet_backup_import_credentials">Vervangt de opgeslagen bronnen en inloggegevens van dit profiel. In de back-up: %1$s, %2$s.</string>
+    <string name="usenet_backup_import_private_network">Deze back-up vraagt toegang tot privénetwerkadressen. Schakel dit alleen in voor vertrouwde servers.</string>
+    <string name="usenet_backup_disables_private_network">Hiermee schakel je ook de toegang tot zelfgehoste servers op deze tv uit.</string>
+    <string name="usenet_backup_import_needs_activation">Schakel Ingebouwde Usenet na het importeren in om deze instellingen te gebruiken.</string>
+    <string name="usenet_backup_import_with_credentials">Vervang ook de providers, indexers en inloggegevens van dit profiel.</string>
+</resources>

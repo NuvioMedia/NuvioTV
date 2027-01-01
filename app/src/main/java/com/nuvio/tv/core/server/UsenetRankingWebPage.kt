@@ -150,6 +150,7 @@ const rankingOperators = { IS: ${j(R.string.usenet_ranking_is)}, IS_NOT: ${j(R.s
  CONTAINS: ${j(R.string.usenet_ranking_contains)}, MATCHES: ${j(R.string.usenet_ranking_matches)},
  AT_LEAST: ${j(R.string.usenet_ranking_at_least)}, AT_MOST: ${j(R.string.usenet_ranking_at_most)} };
 let rankingState = null, rankingDraft = null, rankingCustomDraft = null, rankingExpandRule = null;
+let rankingChanged = false;
 const rankingClone = value => JSON.parse(JSON.stringify(value));
 const rankingCsv = value => String(value || '').split(',').map(s => s.trim()).filter(Boolean);
 function rankingOptions(values, selected) {
@@ -231,24 +232,32 @@ const filterText = {
  smallest: ${j(R.string.usenet_sort_smallest)}, oldest: ${j(R.string.usenet_sort_oldest)}
 };
 ${context.assets.open("usenet/filters.js").bufferedReader().use { it.readText() }}
-async function loadRanking() {
+async function loadRanking(preserveDrafts = false) {
  rankingState = await api('/api/ranking');
- loadFilterDraft();
+ // Filters and ranking share a Save button, but editing one must not freeze the other.
+ if (!preserveDrafts || !filtersChanged) loadFilterDraft();
+ $('rankingResults').replaceChildren();
+ if (preserveDrafts && rankingChanged) return;
+ rankingChanged = false;
  rankingDraft = rankingClone(rankingState.profile);
  rankingCustomDraft = rankingState.settings.custom ? rankingClone(rankingState.settings.custom) : null;
  $('rankingPreferredLanguage').innerHTML = rankingState.languages.map(l => '<option value="' + l.code + '">' + escapeHtml(l.name) + '</option>').join('');
  $('rankingPreferredLanguage').value = rankingState.settings.preferredLanguage;
  $('rankingPreset').innerHTML = rankingState.presets.map(p => '<option value="' + p.id + '">' + escapeHtml(p.name) + '</option>').join('') + '<option value="CUSTOM">' + escapeHtml(rankingText.custom) + '</option>';
  $('rankingPreset').value = rankingState.settings.preset;
- $('rankingDirty').textContent = '';
+ $('rankingDirty').textContent = filtersChanged ? rankingText.draft : '';
  renderRanking();
+}
+function markRankingChanged() {
+ rankingChanged = true;
+ $('rankingDirty').textContent = rankingText.draft;
+ $('rankingResults').replaceChildren();
 }
 function markRankingDraft() {
  $('rankingPreset').value = 'CUSTOM';
  $('rankingQuickPreferences').hidden = true;
  $('rankingDescription').textContent = rankingText.customDesc;
- $('rankingDirty').textContent = rankingText.draft;
- $('rankingResults').replaceChildren();
+ markRankingChanged();
 }
 function rankingSettings() {
  if (!rankingState) throw new Error(rankingText.invalid);
@@ -267,8 +276,7 @@ function rankingPresetDraft(selected) {
 $('rankingPreferredLanguage').onchange = () => {
  if (!rankingState || ['ORIGINAL', 'CUSTOM'].includes($('rankingPreset').value)) return;
  rankingDraft = rankingPresetDraft($('rankingPreset').value);
- $('rankingDirty').textContent = rankingText.draft;
- $('rankingResults').replaceChildren();
+ markRankingChanged();
  renderRanking();
 };
 $('rankingPreset').onchange = () => {
@@ -277,8 +285,7 @@ $('rankingPreset').onchange = () => {
  if (selected === 'CUSTOM') rankingDraft = rankingClone(rankingCustomDraft || rankingState.presets.find(p => p.id === 'BALANCED').profile);
  else rankingDraft = rankingPresetDraft(selected);
  $('rankingRules').replaceChildren();
- $('rankingDirty').textContent = rankingText.draft;
- $('rankingResults').replaceChildren();
+ markRankingChanged();
  renderRanking();
 };
 $('panel-ranking').addEventListener('input', event => {

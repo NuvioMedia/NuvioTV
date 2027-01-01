@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_export_title">Export Usenet settings</string>
+    <string name="usenet_backup_settings_only">Settings only</string>
+    <string name="usenet_backup_settings_only_description">Plain JSON with search, filters, ranking and playback. No providers, indexers or credentials.</string>
+    <string name="usenet_backup_include_credentials">Include credentials</string>
+    <string name="usenet_backup_include_credentials_description">Encrypted backup of all Usenet settings, including providers, indexers, logins and API keys.</string>
+    <string name="usenet_backup_create_passphrase">Protect your backup</string>
+    <string name="usenet_backup_enter_passphrase">Unlock Usenet backup</string>
+    <string name="usenet_backup_passphrase_create_hint">Use at least %1$d characters. You’ll need this passphrase to import the backup.</string>
+    <string name="usenet_backup_passphrase_enter_hint">Enter the passphrase you used to protect this backup.</string>
+    <string name="usenet_backup_passphrase">Passphrase</string>
+    <string name="usenet_backup_passphrase_confirm">Confirm passphrase</string>
+    <string name="usenet_backup_passphrase_length">Enter a passphrase with %1$d–%2$d characters.</string>
+    <string name="usenet_backup_passphrase_mismatch">The passphrases don’t match.</string>
+    <string name="usenet_backup_passphrase_failed">Couldn’t unlock the backup. The passphrase may be wrong or the file may be damaged.</string>
+    <string name="usenet_backup_choose_location">Choose location</string>
+    <string name="usenet_backup_unlock">Unlock</string>
+    <string name="usenet_backup_import_title">Import Usenet settings?</string>
+    <string name="usenet_backup_import_settings">Replaces this profile’s Usenet search, filter and ranking settings, and this device’s Usenet playback settings.</string>
+    <string name="usenet_backup_import_keep_sources">Your existing providers, indexers and credentials stay unchanged.</string>
+    <string name="usenet_backup_import_credentials">Replaces this profile’s saved sources and credentials. In the backup: %1$s, %2$s.</string>
+    <string name="usenet_backup_import_private_network">This backup requests access to private network addresses. Turn this on only for trusted servers.</string>
+    <string name="usenet_backup_disables_private_network">This also turns off access to self-hosted servers on this TV.</string>
+    <string name="usenet_backup_import_needs_activation">Turn on Built-in Usenet after importing to use these settings.</string>
+    <string name="usenet_backup_import_with_credentials">Replace this profile’s providers, indexers and credentials along with its settings.</string>
+</resources>

@@ -32,8 +32,9 @@ class UsenetStartupBenchmarkTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(InstrumentationRegistry.getArguments().getString("startupBenchmark") == "true")
         val context = instrumentation.targetContext
-        val prefs = context.getSharedPreferences("usenet_performance", android.content.Context.MODE_PRIVATE)
-        val previous = prefs.all
+        val prefs = UsenetSettings.playbackPreferences(context)
+        val toggles = listOf("profile", "readAhead", "maxConnections", "prewarmOnLaunch", "allowPrivateNetwork", "fastMkvStartup")
+        val previous = toggles.associateWith { prefs.all[it] }
         val client = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
         val sidecar = UsenetSidecar.get(context)
         val output = File(context.getExternalFilesDir(null), "startup-benchmark.jsonl")
@@ -130,8 +131,9 @@ class UsenetStartupBenchmarkTest {
             }
         } finally {
             instrumentation.runOnMainSync { surface?.release(); texture?.release() }
-            val edit = prefs.edit().clear()
+            val edit = prefs.edit()
             previous.forEach { (key, value) -> when (value) {
+                null -> edit.remove(key)
                 is Boolean -> edit.putBoolean(key,value)
                 is Int -> edit.putInt(key,value)
                 is String -> edit.putString(key,value)

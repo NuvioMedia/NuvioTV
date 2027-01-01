@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_backup_editor_tv_title">Usenet-back-up naar je telefoon?</string>
+    <string name="usenet_backup_editor_tv_settings">De gekoppelde telefoon vraagt om een back-up met alleen instellingen. Die bevat geen providers, indexers, inloggegevens of API-sleutels.</string>
+    <string name="usenet_backup_editor_tv_allow">Export toestaan</string>
+    <string name="usenet_backup_editor_tv_prepare">Back-up voorbereiden</string>
+</resources>

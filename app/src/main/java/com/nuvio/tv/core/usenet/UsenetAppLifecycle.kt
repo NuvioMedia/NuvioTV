@@ -11,7 +11,7 @@ class UsenetAppLifecycle : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) {
         started++
         UsenetSidecar.onAppForegrounded()
-        if (started == 1 && activity.getSharedPreferences("usenet_performance", android.content.Context.MODE_PRIVATE)
+        if (started == 1 && UsenetSettings.playbackPreferences(activity)
                 .getBoolean("prewarmOnLaunch", false)) UsenetSidecar.get(activity).prewarm()
     }
     override fun onActivityStopped(activity: Activity) {
