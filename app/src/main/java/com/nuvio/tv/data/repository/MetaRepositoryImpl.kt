@@ -157,8 +157,7 @@ class MetaRepositoryImpl @Inject constructor(
         // supportedCandidateType only ever returns one of these two, so every
         // metaCache entry written for this addon and title sits under one of two
         // keys. Check both, in the order it would pick them, before resolving
-        // the addon, so a cache hit skips the cold-start wait below. Only metaCache
-        // needs this: addonMetaCache is already canonical via metaLookupCacheKey.
+        // the addon, so a cache hit skips the cold-start wait below.
         val probeTypes = listOf(requestedType, inferredType)
             .filter { it.isNotBlank() }
             .distinct()
@@ -212,8 +211,11 @@ class MetaRepositoryImpl @Inject constructor(
                         val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
                         val ttlMs = parseMaxAgeMs(response.headers()["Cache-Control"])
                         val cached = CachedMeta(meta, System.currentTimeMillis() + ttlMs)
+                        // Only this addon's entry. addonMetaCache holds the answer of the
+                        // addon getMetaFromAllAddons would pick; filling it from whichever
+                        // addon was asked here (a catalog addon, say) made later opens from
+                        // Continue Watching or search show that addon's text instead.
                         metaCache[cacheKey] = cached
-                        addonMetaCache[metaLookupCacheKey(requestedType, id)] = cached
                         meta
                     } else {
                         null
