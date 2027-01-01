@@ -137,6 +137,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val homeBackgroundModeKey = stringPreferencesKey("home_background_mode")
     private val detailBackgroundModeKey = stringPreferencesKey("detail_background_mode")
     private val hideUnreleasedContentKey = booleanPreferencesKey("hide_unreleased_content")
+    private val homeWatchlistRowEnabledKey = booleanPreferencesKey("home_watchlist_row_enabled")
     private val showFullReleaseDateKey = booleanPreferencesKey("show_full_release_date")
     private val memoryOnlyVerticalScrollKey = booleanPreferencesKey("memory_only_vertical_scroll")
     private val smoothBringIntoViewEnabledKey = booleanPreferencesKey("smooth_bring_into_view_enabled")
@@ -474,6 +475,10 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val hideUnreleasedContent: Flow<Boolean> = profileFlow { prefs ->
         prefs[hideUnreleasedContentKey] ?: false
+    }
+
+    val homeWatchlistRowEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[homeWatchlistRowEnabledKey] ?: false
     }
 
     val showFullReleaseDate: Flow<Boolean> = profileFlow { prefs ->
@@ -968,6 +973,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setHideUnreleasedContent(enabled: Boolean) {
         store().edit { prefs ->
             prefs[hideUnreleasedContentKey] = enabled
+        }
+    }
+
+    suspend fun setHomeWatchlistRowEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[homeWatchlistRowEnabledKey] = enabled
         }
     }
 
