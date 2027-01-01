@@ -4,7 +4,6 @@ package com.nuvio.tv.ui.screens.settings
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -369,14 +368,11 @@ internal fun ColorOption(
             containerColor = Color.Transparent
         ),
         border = CardDefaults.border(
+            border = Border.None,
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(3.dp),
                 shape = CircleShape
-            ),
-            border = if (isSelected) Border(
-                border = BorderStroke(3.dp, NuvioTheme.colors.Primary),
-                shape = CircleShape
-            ) else Border.None
+            )
         ),
         shape = CardDefaults.shape(shape = CircleShape),
         scale = CardDefaults.scale(focusedScale = 1.15f)

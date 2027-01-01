@@ -14,7 +14,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
@@ -64,28 +63,11 @@ internal fun DebugMemberTierCard(
                             role = Role.RadioButton
                             this.selected = selected
                         },
-                    colors = CardDefaults.colors(
-                        containerColor = if (selected) {
-                            NuvioTheme.colors.Secondary.copy(alpha = 0.2f)
-                        } else {
-                            NuvioTheme.colors.BackgroundCard
-                        },
-                        focusedContainerColor = NuvioTheme.colors.FocusBackground
+                    colors = settingsOptionCardColors(
+                        isSelected = selected,
+                        baseColor = NuvioTheme.colors.BackgroundCard
                     ),
-                    border = CardDefaults.border(
-                        border = if (selected) {
-                            Border(
-                                border = NuvioTheme.focusRing.border(NuvioTheme.spacing.hairline),
-                                shape = shape
-                            )
-                        } else {
-                            Border.None
-                        },
-                        focusedBorder = Border(
-                            border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                            shape = shape
-                        )
-                    ),
+                    border = settingsOptionCardBorder(shape),
                     shape = CardDefaults.shape(shape),
                     scale = CardDefaults.scale(focusedScale = 1.04f)
                 ) {
