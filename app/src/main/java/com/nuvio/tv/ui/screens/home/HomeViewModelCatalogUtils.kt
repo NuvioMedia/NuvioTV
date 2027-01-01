@@ -165,6 +165,7 @@ internal fun HomeViewModel.clearCatalogData() {
         pendingLazyCatalogs.clear()
         placeholderDescriptors.clear()
     }
+    clearHeldCatalogRowRefreshes()
     lazyLoadRequestedKeys.clear()
 }
 

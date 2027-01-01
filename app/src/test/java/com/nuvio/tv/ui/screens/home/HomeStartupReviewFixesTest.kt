@@ -291,6 +291,166 @@ class HomeStartupReviewFixesTest {
     }
 
     @Test
+    fun `a restructured refresh held back for the focused row is applied once focus leaves it`() = runHomeTest {
+        val oldRow = testRow("addon1", "cat1", listOf(testItem("a"), testItem("b"), testItem("c")))
+        val freshRow = testRow("addon1", "cat1", listOf(testItem("b"), testItem("c"), testItem("d")))
+        var response = oldRow
+        val viewModel = homeWithSingleRow(
+            row = oldRow,
+            layout = HomeLayout.MODERN,
+            catalogRepository = fakeCatalogRepository {
+                flowOf(NetworkResult.Loading, NetworkResult.Success(response))
+            }
+        )
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+
+        // The row still holds focus when the return-to-Home refresh lands.
+        viewModel.setLiveFocusedRowKey(oldRow.stableKey())
+        response = freshRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+
+        assertEquals(
+            "focused row is not rebuilt under the focus ring",
+            listOf("a", "b", "c"),
+            viewModel.rowItemIds("cat1")
+        )
+        assertEquals(listOf("a", "b", "c"), viewModel.visibleRowItemIds("cat1"))
+
+        // Moving focus to another row applies the held page.
+        viewModel.setLiveFocusedRowKey("other_row")
+        advance(200)
+
+        assertEquals(listOf("b", "c", "d"), viewModel.rowItemIds("cat1"))
+        assertEquals(listOf("b", "c", "d"), viewModel.visibleRowItemIds("cat1"))
+        assertTrue(viewModel.heldCatalogRowRefreshes.isEmpty())
+    }
+
+    @Test
+    fun `a prepend held back for the focused row in Classic is applied once focus leaves it`() = runHomeTest {
+        val oldRow = testRow("addon1", "cat1", listOf(testItem("b"), testItem("c")))
+        val freshRow = testRow("addon1", "cat1", listOf(testItem("a"), testItem("b"), testItem("c")))
+        var response = oldRow
+        val viewModel = homeWithSingleRow(
+            row = oldRow,
+            layout = HomeLayout.CLASSIC,
+            catalogRepository = fakeCatalogRepository {
+                flowOf(NetworkResult.Loading, NetworkResult.Success(response))
+            }
+        )
+
+        viewModel.setLiveFocusedRowKey(oldRow.stableKey())
+        response = freshRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+        assertEquals(listOf("b", "c"), viewModel.rowItemIds("cat1"))
+
+        viewModel.setLiveFocusedRowKey("other_row")
+        advance(200)
+
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+        assertEquals(listOf("a", "b", "c"), viewModel.visibleRowItemIds("cat1"))
+    }
+
+    @Test
+    fun `a later refresh that matches the row again drops the held page`() = runHomeTest {
+        val oldRow = testRow("addon1", "cat1", listOf(testItem("a"), testItem("b"), testItem("c")))
+        val restructuredRow = testRow("addon1", "cat1", listOf(testItem("b"), testItem("c")))
+        var response = oldRow
+        val viewModel = homeWithSingleRow(
+            row = oldRow,
+            layout = HomeLayout.MODERN,
+            catalogRepository = fakeCatalogRepository {
+                flowOf(NetworkResult.Loading, NetworkResult.Success(response))
+            }
+        )
+
+        viewModel.setLiveFocusedRowKey(oldRow.stableKey())
+        response = restructuredRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+
+        // The addon is back to what the row already shows, so the older held page is obsolete.
+        response = oldRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+        assertTrue(viewModel.heldCatalogRowRefreshes.isEmpty())
+
+        viewModel.setLiveFocusedRowKey("other_row")
+        advance(200)
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+        assertEquals(listOf("a", "b", "c"), viewModel.visibleRowItemIds("cat1"))
+    }
+
+    @Test
+    fun `a user-requested refresh replaces the focused row and drops the held page`() = runHomeTest {
+        val oldRow = testRow("addon1", "cat1", listOf(testItem("a"), testItem("b"), testItem("c")))
+        val restructuredRow = testRow("addon1", "cat1", listOf(testItem("b"), testItem("c")))
+        val userRefreshedRow = testRow("addon1", "cat1", listOf(testItem("x"), testItem("y")))
+        var response = oldRow
+        val viewModel = homeWithSingleRow(
+            row = oldRow,
+            layout = HomeLayout.MODERN,
+            catalogRepository = fakeCatalogRepository {
+                flowOf(NetworkResult.Loading, NetworkResult.Success(response))
+            }
+        )
+
+        viewModel.setLiveFocusedRowKey(oldRow.stableKey())
+        response = restructuredRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+
+        response = userRefreshedRow
+        viewModel.refreshVisibleCatalogsPipeline(requestedByUser = true)
+        advance(200)
+        assertEquals(listOf("x", "y"), viewModel.rowItemIds("cat1"))
+        assertTrue(viewModel.heldCatalogRowRefreshes.isEmpty())
+
+        viewModel.setLiveFocusedRowKey("other_row")
+        advance(200)
+        assertEquals(listOf("x", "y"), viewModel.rowItemIds("cat1"))
+        assertEquals(listOf("x", "y"), viewModel.visibleRowItemIds("cat1"))
+    }
+
+    @Test
+    fun `a full catalog reload drops refresh results held for the previous rows`() = runHomeTest {
+        val oldRow = testRow("addon1", "cat1", listOf(testItem("a"), testItem("b"), testItem("c")))
+        val restructuredRow = testRow("addon1", "cat1", listOf(testItem("b"), testItem("c")))
+        val reloadedRow = testRow("addon1", "cat1", listOf(testItem("x"), testItem("y")))
+        var response = oldRow
+        val viewModel = homeWithSingleRow(
+            row = oldRow,
+            layout = HomeLayout.MODERN,
+            catalogRepository = fakeCatalogRepository {
+                flowOf(NetworkResult.Loading, NetworkResult.Success(response))
+            }
+        )
+
+        viewModel.setLiveFocusedRowKey(oldRow.stableKey())
+        response = restructuredRow
+        viewModel.refreshVisibleCatalogsPipeline()
+        advance(200)
+        assertEquals(listOf("a", "b", "c"), viewModel.rowItemIds("cat1"))
+
+        response = reloadedRow
+        viewModel.loadAllCatalogsPipeline(
+            listOf(testAddon("addon1", listOf("cat1"))),
+            installedAddonsLoaded = true
+        )
+        advance(200)
+        assertEquals(listOf("x", "y"), viewModel.rowItemIds("cat1"))
+        assertTrue(viewModel.heldCatalogRowRefreshes.isEmpty())
+
+        viewModel.setLiveFocusedRowKey("other_row")
+        advance(200)
+        assertEquals(listOf("x", "y"), viewModel.rowItemIds("cat1"))
+        assertEquals(listOf("x", "y"), viewModel.visibleRowItemIds("cat1"))
+    }
+
+    @Test
     fun `catalog loads waiting for layout preferences keep the loader and leave no stale pending state`() =
         runHomeTest {
             val gates = catalogGates("cat3")
@@ -876,6 +1036,30 @@ class HomeStartupReviewFixesTest {
         synchronized(catalogStateLock) { catalogOrder.add(rowKey) }
         replaceCatalogRow(rowKey, row)
     }
+
+    private fun TestScope.homeWithSingleRow(
+        row: CatalogRow,
+        layout: HomeLayout,
+        catalogRepository: CatalogRepository
+    ): HomeViewModel {
+        val viewModel = newViewModel(catalogRepository = catalogRepository)
+        viewModel.addonsCache = listOf(testAddon("addon1", listOf(row.catalogId)))
+        viewModel._uiState.value = HomeUiState(
+            homeLayout = layout,
+            layoutPreferencesReady = true,
+            isLoading = false
+        )
+        viewModel.putCatalogRow(row)
+        viewModel.scheduleUpdateCatalogRows(immediate = true)
+        advance(0)
+        return viewModel
+    }
+
+    private fun HomeViewModel.rowItemIds(catalogId: String): List<String> =
+        readCatalogRow(key(catalogId))?.items?.map { it.id }.orEmpty()
+
+    private fun HomeViewModel.visibleRowItemIds(catalogId: String): List<String> =
+        _uiState.value.catalogRows.first { it.catalogId == catalogId }.items.map { it.id }
 
     private fun HomeViewModel.addPlaceholder(catalogId: String) = synchronized(catalogStateLock) {
         placeholderDescriptors.add(
