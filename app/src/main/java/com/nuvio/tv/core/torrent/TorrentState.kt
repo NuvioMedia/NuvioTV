@@ -16,6 +16,8 @@ sealed class TorrentState {
 
     data class Streaming(
         val localUrl: String,
+        val infoHash: String,
+        val fileIndex: Int,
         val downloadSpeed: Long,
         val uploadSpeed: Long,
         val peers: Int,

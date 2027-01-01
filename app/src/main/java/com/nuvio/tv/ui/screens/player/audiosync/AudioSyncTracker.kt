@@ -142,7 +142,8 @@ internal class AudioSyncTracker(
      * lock can come from sampled spots far from the playhead; until playback hears it agree, an
      * offset change near the playhead is more likely a wrong lock than a scene the release cut.
      */
-    private var liveConfirmed = false
+    var liveConfirmed = false
+        private set
 
     /** Known audio when the lock was last re-checked against everything heard. */
     private var revalidatedFrames = 0
@@ -168,12 +169,12 @@ internal class AudioSyncTracker(
      * Takes a mapping found elsewhere (speech recognition, a remembered result) as the confirmed
      * lock; from here on this tracker only refines it and watches for jumps.
      */
-    fun adopt(adopted: SubtitleSyncModel) {
+    fun adopt(adopted: SubtitleSyncModel, confirmedByPlayback: Boolean = true) {
         model = adopted
         provisionalModel = null
         pendingJump = null
-        // Found by recognition or remembered: trusted as if playback had confirmed it.
-        liveConfirmed = true
+        // A remembered lock from distant samples may still need a full correction.
+        liveConfirmed = confirmedByPlayback
         agreeingRuns = 0
         disagreeingRuns = 0
     }

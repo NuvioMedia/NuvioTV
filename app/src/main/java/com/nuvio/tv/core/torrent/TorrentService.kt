@@ -193,6 +193,8 @@ class TorrentService @Inject constructor(
                 generation = generation,
                 state = TorrentState.Streaming(
                     localUrl = stream.url,
+                    infoHash = canonicalHash,
+                    fileIndex = stream.fileIndex,
                     downloadSpeed = initial.downloadRateBytesPerSecond,
                     uploadSpeed = initial.uploadRateBytesPerSecond,
                     peers = initial.connectedPeers,

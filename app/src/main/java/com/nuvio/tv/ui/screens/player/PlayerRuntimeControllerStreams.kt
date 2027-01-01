@@ -641,7 +641,7 @@ private fun PlayerRuntimeController.applySelectedStreamState(
     currentStreamUrl = playbackRequest.url
     currentHeaders = playbackRequest.headers
     currentClearKeys = stream.behaviorHints?.clearKeys
-    currentFilename = stream.behaviorHints?.filename ?: streamFilenameFromUrl(playbackRequest.url)
+    updateStreamFilename(stream.behaviorHints?.filename, playbackRequest.url)
     currentStreamResponseHeaders = stream.behaviorHints?.proxyHeaders?.response.orEmpty()
     currentStreamMimeType = PlayerMediaSourceFactory.inferMimeType(
         url = playbackRequest.url,
@@ -740,7 +740,7 @@ internal fun PlayerRuntimeController.handleStreamRedirect(requestedUrl: String, 
             PlayerRuntimeController.TAG,
             "Stream redirected to another listed release, now showing ${target.name ?: target.addonName}"
         )
-        currentFilename = target.behaviorHints?.filename
+        updateStreamFilename(target.behaviorHints?.filename)
         currentVideoHash = target.behaviorHints?.videoHash
         currentVideoSize = target.behaviorHints?.videoSize
         currentStreamBingeGroup = target.behaviorHints?.bingeGroup
@@ -1195,7 +1195,7 @@ private fun PlayerRuntimeController.switchToTorrentSourceStream(
     clearChapterSkipState()
     recomputeMergedSkipIntervals()
     applyStreamMetadata(stream)
-    currentFilename = stream.behaviorHints?.filename
+    updateStreamFilename(stream.behaviorHints?.filename)
     showStreamSourceIndicator(stream)
     resetPostPlayOverlayState(clearEpisode = false)
     launchTorrentSourceStream(stream, infoHash, loadSavedProgress = true)
@@ -1887,7 +1887,7 @@ private fun PlayerRuntimeController.switchToEpisodeStreamCommon(
     releasePlayer(flushPlaybackState = false)
 
     applyStreamMetadata(stream)
-    currentFilename = stream.behaviorHints?.filename
+    updateStreamFilename(stream.behaviorHints?.filename)
 
     persistedTrackPreference = null
     subtitleDisabledByPersistedPreference = false
