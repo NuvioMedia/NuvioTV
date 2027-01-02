@@ -22,7 +22,7 @@ class TrailerServicePlaybackPolicyTest {
         val extractor = mockk<InAppYouTubeExtractor>()
         val tmdbService = mockk<TmdbService>()
         val settingsStore = mockk<TmdbSettingsDataStore> {
-            every { settings } returns MutableStateFlow(TmdbSettings(useTrailers = true))
+            every { settings } returns MutableStateFlow(TmdbSettings(enabled = true, useTrailers = true))
         }
         val service = TrailerService(trailerApi, tmdbApi, extractor, settingsStore, tmdbService)
 

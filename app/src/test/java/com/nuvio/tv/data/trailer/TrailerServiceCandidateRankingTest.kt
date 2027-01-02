@@ -101,7 +101,7 @@ class TrailerServiceCandidateRankingTest {
         val tmdbApi = mockk<TmdbApi>()
         val extractor = mockk<InAppYouTubeExtractor>(relaxed = true)
         val tmdbSettingsDataStore = mockk<TmdbSettingsDataStore> {
-            every { settings } returns MutableStateFlow(TmdbSettings(language = "hi", useTrailers = true))
+            every { settings } returns MutableStateFlow(TmdbSettings(enabled = true, language = "hi", useTrailers = true))
         }
         val tmdbService = mockk<TmdbService> {
             every { apiKey() } returns "tmdb-key"
@@ -150,7 +150,7 @@ class TrailerServiceCandidateRankingTest {
         val tmdbApi = mockk<TmdbApi>()
         val extractor = mockk<InAppYouTubeExtractor>(relaxed = true)
         val tmdbSettingsDataStore = mockk<TmdbSettingsDataStore> {
-            every { settings } returns MutableStateFlow(TmdbSettings(language = "hi", useTrailers = true))
+            every { settings } returns MutableStateFlow(TmdbSettings(enabled = true, language = "hi", useTrailers = true))
         }
         val tmdbService = mockk<TmdbService> {
             every { apiKey() } returns "tmdb-key"
