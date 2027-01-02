@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import com.nuvio.tv.data.local.AudioOutputChannels
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Debounce window so flapping add/remove events coalesce into one route decision. */
@@ -19,9 +20,11 @@ internal enum class BluetoothRoutePlaybackAction {
 }
 
 /**
- * Bluetooth connect/disconnect must never rebuild the player: that restarts video from a
+ * Bluetooth connect/disconnect should not rebuild the player: that restarts video from a
  * seek point and shows the loading overlay. Update PCM/passthrough (Exo) or stereo/delay
- * (MPV) on the live engine instead.
+ * (MPV) on the live engine instead. The one exception is an encoded passthrough format
+ * live on the Exo sink, where the in-place policy flip stalls playback (#5362); there
+ * the player is re-prepared at the current position.
  */
 internal fun decideBluetoothRoutePlaybackAction(
     wasBluetooth: Boolean,
@@ -233,7 +236,31 @@ internal fun PlayerRuntimeController.applyBluetoothAudioRouteInPlace(isBluetooth
     sink?.notifyAudioProcessingRequirementChanged()
     _exoPlayer?.let { player ->
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
-        if (!wasPlaying || userPausedManually) {
+        if (sink?.currentFormatIsPassthroughCandidate() == true) {
+            // The live format is encoded passthrough (e.g. E-AC-3 over HDMI).
+            // Flipping the PCM policy in place never reconfigures the audio
+            // renderer for the new route: it keeps waiting on the old
+            // passthrough sink and playback stalls in STATE_BUFFERING
+            // indefinitely, even with a full buffer (issue #5362).
+            // Rebuild the player at the current position so the renderer rebuilds
+            // against the new policy, the same recovery as restarting the
+            // stream manually, but automatic and position-preserving.
+            val savedPosition = player.currentPosition
+            Log.i(
+                PlayerRuntimeController.TAG,
+                "Bluetooth route change with passthrough format live; " +
+                    "rebuilding player at ${savedPosition}ms for new PCM policy"
+            )
+            // A plain prepare() on the same player is not always enough:
+            // the wedged audio renderer/sink survives it on some streams.
+            // Release and reinitialize, exactly like the manual
+            // close-and-reopen recovery, preserving position and pause state.
+            releasePlayer(flushPlaybackState = false)
+            if (savedPosition > 0L) {
+                _uiState.update { it.copy(pendingSeekPosition = savedPosition) }
+            }
+            reinitializeCurrentStream(startPaused = !wasPlaying || userPausedManually)
+        } else if (!wasPlaying || userPausedManually) {
             player.playWhenReady = false
             player.pause()
         }
