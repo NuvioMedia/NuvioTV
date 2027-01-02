@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultAllocator
@@ -21,6 +22,7 @@ import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.data.trailer.InAppYouTubeExtractor
+import com.nuvio.tv.data.trailer.TrailerSubtitleParserFactory
 import com.nuvio.tv.data.trailer.TrailerSubtitleTrack
 import com.nuvio.tv.data.trailer.pickTrailerSubtitle
 import com.nuvio.tv.ui.screens.player.SdhFilteringTextOutput
@@ -385,6 +387,9 @@ class TrailerPlayerPool @Inject constructor(
             }
         }
         return ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context).setSubtitleParserFactory(TrailerSubtitleParserFactory())
+            )
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .setBandwidthMeter(
