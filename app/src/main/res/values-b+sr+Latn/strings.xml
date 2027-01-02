@@ -1316,7 +1316,7 @@
     <string name="layout_show_library_badge">Prikaži oznaku \"U biblioteci\"</string>
     <string name="layout_show_library_badge_sub">Označi postere naslova iz vaše biblioteke oznakom obeleživača.</string>
     <string name="layout_hero_description_auto_scroll">Automatsko pomeranje opisa</string>
-    <string name="layout_hero_description_auto_scroll_sub">Polako pomeraj duge opise na Početnoj umesto da budu odsečeni.</string>
+    <string name="layout_hero_description_auto_scroll_sub">Polako pomeraj duge opise na Početnoj i stranicama glumaca umesto da budu odsečeni.</string>
     <string name="web_custom_poster_title">Prilagođeni izvor postera</string>
     <string name="web_custom_poster_subtitle">Nalepite šablon URL-a postera ispod i pritisnite Sačuvaj.</string>
     <string name="web_custom_poster_label">Šablon URL-a</string>
@@ -2540,6 +2540,7 @@
     <string name="cast_detail_retry">Pokušaj ponovo</string>
     <string name="cast_detail_filmography">Filmografija</string>
     <string name="cast_detail_filter_all">Sve</string>
+    <string name="cast_detail_known_from">Već odgledano</string>
     <string name="cast_detail_born">Rođen/a: %1$s</string>
     <string name="cast_detail_born_died">Rođen/a: %1$s — †%2$s</string>
     <string name="cast_detail_age">starost %1$d god.</string>
