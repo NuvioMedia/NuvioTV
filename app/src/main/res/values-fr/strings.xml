@@ -6,6 +6,13 @@
     <string name="type_series">Série</string>
     <string name="type_series_plural">Séries</string>
     <string name="type_unknown">Inconnu</string>
+    <string name="type_tv">TV</string>
+    <string name="type_anime">Animé</string>
+    <string name="type_channel">Chaîne</string>
+    <string name="type_radio">Radio</string>
+    <string name="type_music">Musique</string>
+    <string name="type_podcast">Podcast</string>
+    <string name="type_other">Autre</string>
 
     <string name="web_manage_addons_title">Gérer les addons</string>
     <string name="web_manage_addons_subtitle">Gérer les addons, les catalogues et les collections.</string>
@@ -1126,9 +1133,22 @@
     <string name="layout_modern_sidebar">Barre latérale moderne</string>
     <string name="layout_modern_sidebar_sub">Activer la navigation par barre latérale flottante.</string>
     <string name="layout_modern_sidebar_blur">Flou de la barre latérale moderne</string>
-    <string name="layout_modern_sidebar_blur_sub">Activer ou désactiver l’effet de flou sur les surfaces de la barre latérale moderne.</string>
+    <string name="layout_modern_sidebar_blur_sub">Choisissez comment la barre latérale moderne apparaît par-dessus la page.</string>
+    <string name="layout_modern_sidebar_blur_none_desc">Afficher une barre latérale opaque, sans flou.</string>
+    <string name="layout_modern_sidebar_blur_dark">Verre sombre</string>
+    <string name="layout_modern_sidebar_blur_dark_desc">Flouter la page derrière la barre latérale et l’assombrir.</string>
+    <string name="layout_modern_sidebar_blur_light">Verre clair</string>
+    <string name="layout_modern_sidebar_blur_light_desc">Afficher un verre plus lumineux qui laisse davantage voir la page.</string>
     <string name="layout_fullscreen_hero_backdrop">Arrière-plan du hero en plein écran</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Étendre l’arrière-plan du hero pour remplir tout l’écran.</string>
+    <string name="layout_background_mode">Mode d’arrière-plan</string>
+    <string name="layout_background_mode_sub">Choisissez comment les visuels apparaissent derrière la page.</string>
+    <string name="layout_background_mode_normal">Normal</string>
+    <string name="layout_background_mode_normal_desc">Utiliser l’arrière-plan standard de l’application.</string>
+    <string name="layout_background_mode_cinematic">Cinématographique</string>
+    <string name="layout_background_mode_cinematic_desc">Afficher un fond légèrement flou derrière la page.</string>
+    <string name="layout_background_mode_dominant_color">Couleur dominante</string>
+    <string name="layout_background_mode_dominant_color_desc">Adapter l’arrière-plan de la page à la couleur principale du fond.</string>
     <string name="layout_classic_focus_gradient">Dégradé de l’élément sélectionné</string>
     <string name="layout_classic_focus_gradient_sub">Fondre les couleurs du visuel sur la droite de l’accueil classique.</string>
     <string name="layout_show_hero">Afficher la section hero</string>
