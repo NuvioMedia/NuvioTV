@@ -41,6 +41,7 @@ object PlayerSubtitleUtils {
         }
 
         if (containsAny("portuguese", "portugues")) {
+            if (containsAny("mozambique", "moçambique", "(mz)")) return "pt-mz"
             if (containsAny("brazil", "brasil", "brazilian", "brasileiro", "pt br", "ptbr", "pob", "(br)")) {
                 return "pt-br"
             }
@@ -116,9 +117,9 @@ object PlayerSubtitleUtils {
         normalizedLanguage: String,
         normalizedTarget: String
     ): Boolean {
-        // Exact regional targets: "pt" should not match "pt-br", "es" should not match "es-419"
+        // Mozambique shares the Portuguese group. Brazilian Portuguese stays separate.
         if (normalizedTarget == "pt") {
-            return normalizedLanguage == "pt"
+            return normalizedLanguage == "pt" || normalizedLanguage == "pt-mz"
         }
         if (normalizedTarget == "es") {
             return normalizedLanguage == "es"

@@ -30,6 +30,7 @@ internal val LANGUAGE_OVERRIDES = mapOf(
     "pt-pt" to "pt",
     "pt_pt" to "pt",
     "por" to "pt",
+    "pom" to "pt-MZ",
     "pt-br" to "pt-BR",
     "pt_br" to "pt-BR",
     "br" to "pt-BR",
