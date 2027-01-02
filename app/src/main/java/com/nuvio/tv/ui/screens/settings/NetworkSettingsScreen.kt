@@ -70,6 +70,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.Dv7HandlingMode
 import com.nuvio.tv.data.local.InternalPlayerEngine
+import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.domain.model.ExperienceMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -593,6 +594,33 @@ fun AdvancedSettingsContent(
                         )
                     }
                 )
+            }
+        }
+
+        item(key = "network_settings") {
+            SettingsGroupCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = stringResource(R.string.advanced_section_network)
+            ) {
+                SettingsToggleRow(
+                    title = stringResource(R.string.advanced_ipv4_only),
+                    subtitle = stringResource(R.string.advanced_ipv4_only_subtitle),
+                    checked = uiState.ipv4Only,
+                    onToggle = {
+                        viewModel.onEvent(
+                            AdvancedSettingsEvent.SetIpv4Only(!uiState.ipv4Only)
+                        )
+                    },
+                    expandSubtitleOnFocus = true
+                )
+                val usesOtherPlayer = dvPlayerSettings.playerPreference != PlayerPreference.INTERNAL ||
+                    dvPlayerSettings.internalPlayerEngine != InternalPlayerEngine.EXOPLAYER
+                if (uiState.ipv4Only && usesOtherPlayer) {
+                    SettingsNote(
+                        text = stringResource(R.string.advanced_ipv4_only_other_players),
+                        tone = SettingsNoteTone.Warning
+                    )
+                }
             }
         }
 
