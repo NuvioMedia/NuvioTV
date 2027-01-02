@@ -2206,6 +2206,7 @@
     <string name="still_watching_title">Are you still watching?</string>
     <string name="still_watching_continue">Play</string>
     <string name="still_watching_exit">Exit</string>
+    <string name="still_watching_closing_in">Closing in %1$s</string>
     <string name="still_watching_countdown">Stopping in %1$d</string>
     <string name="still_watching_setting_title">Are You Still Watching?</string>
     <string name="still_watching_setting_sub">Prompt after consecutive auto-played episodes.</string>

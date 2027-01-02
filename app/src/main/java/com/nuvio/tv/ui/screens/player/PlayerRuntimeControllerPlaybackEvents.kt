@@ -998,6 +998,10 @@ internal fun PlayerRuntimeController.saveWatchProgressInternal(
     syncRemote: Boolean = true,
     naturalEnd: Boolean = false
 ) {
+    if (stillWatchingTimedOut) return
+    if (holdsCompletionForStillWatching() &&
+        (naturalEnd || (duration > 0L && position * 100 >= duration * TRACKING_COMPLETION_BAR_PERCENT))
+    ) return
     // Another title of the disc, an extra, is not the item's progress.
     if (isPlayingDiscExtra()) return
     if (contentType.equals("cloud", ignoreCase = true)) {
@@ -1131,6 +1135,7 @@ internal fun PlayerRuntimeController.emitAddonPlayerEvent(
     action: AddonPlayerAction,
     resend: Boolean = false
 ) {
+    if (stillWatchingTimedOut) return
     if (isShortPlaceholderStream()) return
     val positionMs = currentPlaybackPositionMs() ?: 0L
     val durationMs = currentPlaybackDurationMs().takeIf { it > 0 } ?: lastKnownDuration
@@ -1292,6 +1297,10 @@ internal fun PlayerRuntimeController.emitScrobbleStartAboveCompletionBar(progres
 }
 
 internal fun PlayerRuntimeController.emitScrobbleStop(progressPercent: Float? = null) {
+    if (stillWatchingTimedOut) return
+    if (holdsCompletionForStillWatching() &&
+        (progressPercent ?: currentPlaybackProgressPercent()) >= TRACKING_COMPLETION_BAR_PERCENT
+    ) return
     logScrobbleDiagnostic("stop_evaluated", "providedProgress=${progressPercent ?: "none"}")
     if (isShortPlaceholderStream()) {
         logScrobbleDiagnostic("stop_skipped", "reason=short_placeholder")
@@ -1417,6 +1426,7 @@ internal fun PlayerRuntimeController.emitScrobblePause(progressPercent: Float? =
 
 internal fun PlayerRuntimeController.emitCompletionScrobbleStop(progressPercent: Float) {
     if (progressPercent < TRACKING_COMPLETION_BAR_PERCENT || hasSentCompletionScrobbleForCurrentItem) return
+    if (holdsCompletionForStillWatching()) return
     hasSentCompletionScrobbleForCurrentItem = true
     emitScrobbleStop(progressPercent = progressPercent)
 }
@@ -1486,6 +1496,8 @@ internal fun PlayerRuntimeController.emitSeekScrobbleRestart(progressPercent: Fl
 
 internal fun PlayerRuntimeController.flushPlaybackSnapshotForSwitchOrExit() {
     logScrobbleDiagnostic("flush_switch_or_exit")
+    // Leaving or switching is the viewer acting, so the episode counts as usual.
+    stillWatchingAnsweredVideoId = currentVideoId
     emitStopScrobbleForCurrentProgress()
     saveWatchProgress()
 }
