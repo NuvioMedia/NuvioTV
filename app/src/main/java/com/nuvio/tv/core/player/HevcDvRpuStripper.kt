@@ -8,8 +8,9 @@ internal class ExposedByteArrayOutputStream(size: Int) : java.io.ByteArrayOutput
 }
 
 /**
- * Strips Dolby Vision RPU NAL units (HEVC NAL type 62) from an HEVC bitstream
- * on-the-fly, leaving the HDR10/HDR10+ base layer intact.
+ * Strips Dolby Vision RPU (HEVC NAL type 62) and enhancement-layer (NAL type 63
+ * or nuh_layer_id > 0) NAL units from an HEVC bitstream on-the-fly, leaving the
+ * HDR10/HDR10+ base layer intact.
  */
 @UnstableApi
 internal object HevcDvRpuStripper {
@@ -18,8 +19,9 @@ internal object HevcDvRpuStripper {
     private const val NAL_TYPE_DV_EL = 63
 
     /**
-     * Rewrites a length-delimited (MP4/fMP4) sample directly into a reusable
-     * ExposedByteArrayOutputStream, removing any NAL unit whose type is 62 (DV RPU).
+     * Rewrites a length-delimited (MP4/fMP4/MKV) sample directly into a reusable
+     * ExposedByteArrayOutputStream, removing Dolby Vision RPU (type 62) and
+     * enhancement-layer (type 63 or nuh_layer_id > 0) NAL units.
      * Returns true if anything was stripped, false otherwise.
      */
     fun stripRpuLengthDelimited(
@@ -50,7 +52,7 @@ internal object HevcDvRpuStripper {
                 }
             val isRpu = nalType == NAL_TYPE_DV_RPU
             val isEnhancementLayer =
-                layerId > 0
+                layerId > 0 || nalType == NAL_TYPE_DV_EL
             val shouldDrop = isRpu || isEnhancementLayer
             if (shouldDrop) {
                 changed = true
@@ -62,7 +64,7 @@ internal object HevcDvRpuStripper {
             }
             pos = nalStart + nalSize
         }
-        return changed
+        return changed && out.size() > 0
     }
 
     private fun readLengthField(
