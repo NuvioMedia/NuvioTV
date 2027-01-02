@@ -91,9 +91,22 @@ class MdbListTrackingScrobblerTest {
     }
 
     @Test
-    fun `a playback resumed below the threshold reaches MDBList without a session`() = runTest {
+    fun `a content end marker above the user threshold does not hold the stop back`() = runTest {
         val service = mockk<MdbListScrobbleService>(relaxed = true)
         val scrobbler = scrobbler(service, thresholdPercent = 80)
+
+        scrobbler.scrobble(
+            TrackingScrobbleAction.STOP,
+            event(94.0, playbackId = 7L).copy(contentEndPercent = 99.6)
+        )
+
+        coVerify(exactly = 1) { service.scrobble(any(), TrackingScrobbleAction.STOP, any(), 80) }
+    }
+
+    @Test
+    fun `a playback resumed below the threshold reaches MDBList without a session`() = runTest {
+        val service = mockk<MdbListScrobbleService>(relaxed = true)
+        val scrobbler = scrobbler(service, thresholdPercent = 95)
         val resumed = event(100.0, playbackId = 9L).copy(
             contentEndPercent = 94.0,
             sessionless = true,

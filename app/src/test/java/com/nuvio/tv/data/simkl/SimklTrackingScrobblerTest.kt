@@ -342,7 +342,7 @@ class SimklTrackingScrobblerTest {
     @Test
     fun `the threshold Simkl is told is a whole number`() = runBlocking {
         connect()
-        settingsDataStore.setSimklWatchedThresholdPercent(95)
+        settingsDataStore.setSimklWatchedThresholdPercent(100)
         val result = scrobbleResult(outcome = SimklScrobbleOutcome.SCROBBLE, progress = 96.0)
         accountAnswers(result)
 
