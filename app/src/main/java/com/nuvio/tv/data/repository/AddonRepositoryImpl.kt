@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -90,8 +89,8 @@ class AddonRepositoryImpl(
     }
 
     private val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+    @Volatile
     private var syncJob: Job? = null
-    var isSyncingFromRemote = false
 
     private fun canonicalizeUrl(url: String): String {
         val trimmed = url.trim().trimEnd('/')
@@ -111,19 +110,15 @@ class AddonRepositoryImpl(
     private fun normalizeUrl(url: String): String = canonicalizeUrl(url).lowercase()
 
     private fun triggerRemoteSync() {
-        if (isSyncingFromRemote) {
-            Log.d(TAG, "triggerRemoteSync: skipped (syncing from remote)")
-            return
-        }
-        if (!authManager.isAuthenticated) {
-            Log.d(TAG, "triggerRemoteSync: skipped (not authenticated, state=${authManager.authState.value})")
-            return
-        }
+        val accountId = authManager.currentUserId
+        if (accountId.isNullOrBlank()) return
+        val profileId = preferences.effectiveProfileId()
         Log.d(TAG, "triggerRemoteSync: scheduling push in 500ms")
         syncJob?.cancel()
         syncJob = syncScope.launch {
             delay(500)
-            val result = addonSyncService.pushToRemote()
+            if (authManager.currentUserId != accountId) return@launch
+            val result = addonSyncService.pushToRemote(profileId, allowEmpty = true)
             Log.d(TAG, "triggerRemoteSync: push result=${result.isSuccess} ${result.exceptionOrNull()?.message ?: ""}")
         }
     }
@@ -387,63 +382,37 @@ class AddonRepositoryImpl(
         triggerRemoteSync()
     }
 
-    suspend fun reconcileWithRemoteAddonUrls(
-        remoteUrls: List<String>,
-        removeMissingLocal: Boolean = true
-    ) {
-        val normalizedRemote = remoteUrls
-            .map { canonicalizeUrl(it) }
-            .filter { it.isNotBlank() }
-            .distinctBy { normalizeUrl(it) }
-        val remoteSet = normalizedRemote.map { normalizeUrl(it) }.toSet()
+    suspend fun pullFromRemote(): Int {
+        val profileId = preferences.effectiveProfileId()
+        val pendingPush = syncJob
+        pendingPush?.join()
+        val local = preferences.readForSync(profileId)
+        val remote = addonSyncService.getRemoteAddons(profileId, verifyEmpty = local.urls.isNotEmpty())
+        check(syncJob === pendingPush) { "Local add-ons changed during sync" }
 
-        val initialLocalUrls = preferences.installedAddonUrls.first()
-        val initialLocalSet = initialLocalUrls.map { normalizeUrl(it) }.toSet()
-        val shouldRemoveMissingLocal = if (removeMissingLocal && normalizedRemote.isEmpty() && initialLocalUrls.isNotEmpty()) {
-            Log.w(
-                TAG,
-                "reconcileWithRemoteAddonUrls: remote list empty while local has ${initialLocalUrls.size} entries; preserving local addons"
-            )
-            false
-        } else {
-            removeMissingLocal
+        val localByUrl = local.urls.associateBy(::normalizeUrl)
+        val urls = mutableListOf<String>()
+        val names = mutableMapOf<String, String>()
+        val enabledStates = mutableMapOf<String, Boolean>()
+        val remoteKeys = mutableSetOf<String>()
+        for (addon in remote) {
+            val key = normalizeUrl(addon.url)
+            if (!remoteKeys.add(key)) continue
+            val url = canonicalizeUrl(localByUrl[key] ?: addon.url)
+            urls.add(url)
+            if (!addon.name.isNullOrBlank()) names[url] = addon.name
+            enabledStates[url] = addon.enabled
         }
+        preferences.replaceFromRemote(profileId, local, AddonPreferences.Snapshot(urls, names, enabledStates))
 
-     
-        val localByNormalized = linkedMapOf<String, String>()
-        initialLocalUrls.forEach { url ->
-            localByNormalized.putIfAbsent(normalizeUrl(url), canonicalizeUrl(url))
+        val removedAny = local.urls
+            .filter { normalizeUrl(it) !in remoteKeys }
+            .fold(false) { removed, url -> removeCachedManifest(canonicalizeUrl(url)) || removed }
+        if (removedAny) {
+            persistManifestCacheToDisk()
+            bumpManifestCacheRevision()
         }
-
-        val remoteOrdered = normalizedRemote.map { remote ->
-            localByNormalized[normalizeUrl(remote)] ?: remote
-        }
-
-        val finalList = if (shouldRemoveMissingLocal) {
-            remoteOrdered
-        } else {
-            val extras = initialLocalUrls
-                .map { canonicalizeUrl(it) }
-                .filter { normalizeUrl(it) !in remoteSet }
-            remoteOrdered + extras
-        }
-
-        if (shouldRemoveMissingLocal) {
-            val removedAny = initialLocalUrls
-                .filter { normalizeUrl(it) !in remoteSet }
-                .map { canonicalizeUrl(it) }
-                .fold(false) { removed, url -> removeCachedManifest(url) || removed }
-            if (removedAny) {
-                persistManifestCacheToDisk()
-                bumpManifestCacheRevision()
-            }
-        }
-
-
-        val currentCanonical = initialLocalUrls.map { canonicalizeUrl(it) }
-        if (finalList != currentCanonical) {
-            preferences.setAddonOrder(finalList)
-        }
+        return urls.size
     }
 
     private fun placeholderAddon(

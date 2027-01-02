@@ -28,6 +28,7 @@ import com.nuvio.tv.data.local.LibraryPreferences
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TraktAuthDataStore
 import com.nuvio.tv.data.local.WatchProgressPreferences
+import com.nuvio.tv.data.remote.supabase.SyncOverviewResponse
 import com.nuvio.tv.data.repository.AddonRepositoryImpl
 import com.nuvio.tv.data.repository.LibraryRepositoryImpl
 import com.nuvio.tv.data.repository.WatchProgressRepositoryImpl
@@ -35,8 +36,6 @@ import com.nuvio.tv.domain.model.AuthState
 import com.nuvio.tv.domain.model.ServerConfiguration
 import com.nuvio.tv.domain.repository.SyncRepository
 import io.github.jan.supabase.postgrest.Postgrest
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -460,22 +459,6 @@ class AccountViewModel @Inject constructor(
         }
     }
 
-    @Serializable
-    private data class SyncOverviewResponse(
-        val addons: Map<String, Int> = emptyMap(),
-        val plugins: Map<String, Int> = emptyMap(),
-        @SerialName("library_items") val libraryItems: Map<String, Int> = emptyMap(),
-        @SerialName("watch_progress") val watchProgress: Map<String, Int> = emptyMap(),
-        @SerialName("watched_items") val watchedItems: Map<String, Int> = emptyMap(),
-        val profiles: Map<String, ProfileInfo> = emptyMap()
-    ) {
-        @Serializable
-        data class ProfileInfo(
-            val name: String,
-            val color: String
-        )
-    }
-
     fun loadSyncOverview() {
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncOverviewLoading = true) }
@@ -668,7 +651,7 @@ class AccountViewModel @Inject constructor(
         profileSettingsSyncService.pushCurrentProfileToRemote()
         providerCredentialSyncService.syncFromRemote(profileId)
         pluginSyncService.pushToRemote()
-        addonSyncService.pushToRemote()
+        addonSyncService.pushToRemote(profileId, allowEmpty = false)
         watchProgressSyncService.pushToRemote(profileId)
         librarySyncService.pushToRemote(profileId)
         watchedItemsSyncService.pushToRemote(profileId)
@@ -686,13 +669,7 @@ class AccountViewModel @Inject constructor(
             profileSettingsSyncService.pullCurrentProfileFromRemote()
             providerCredentialSyncService.syncFromRemote(profileId).getOrElse { throw it }
 
-            addonRepository.isSyncingFromRemote = true
-            val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
-            addonRepository.reconcileWithRemoteAddonUrls(
-                remoteUrls = remoteAddonUrls,
-                removeMissingLocal = true
-            )
-            addonRepository.isSyncingFromRemote = false
+            addonRepository.pullFromRemote()
 
             val isTraktConnected = traktAuthDataStore.isEffectivelyAuthenticated.first()
             val shouldUseSupabaseWatchProgressSync = watchProgressSyncService.shouldUseSupabaseWatchProgressSync(profileId)
@@ -762,7 +739,6 @@ class AccountViewModel @Inject constructor(
             return Result.success(Unit)
         } catch (e: Exception) {
             pluginManager.isSyncingFromRemote = false
-            addonRepository.isSyncingFromRemote = false
             watchProgressRepository.isSyncingFromRemote = false
             libraryRepository.isSyncingFromRemote = false
             return Result.failure(e)

@@ -5,14 +5,15 @@ import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.AddonPreferences
 import com.nuvio.tv.data.remote.supabase.SupabaseAddon
+import com.nuvio.tv.data.remote.supabase.SyncOverviewResponse
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.query.Count
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.addJsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,20 +40,15 @@ class AddonSyncService @Inject constructor(
      * Push local addon URLs to Supabase via RPC.
      * Uses a SECURITY DEFINER function to handle RLS for linked devices.
      */
-    suspend fun pushToRemote(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun pushToRemote(profileId: Int, allowEmpty: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val activeProfile = profileManager.activeProfile
-            val profileId = profileManager.activeProfileId.value
-            Log.d(TAG, "pushToRemote: activeProfile=${activeProfile?.id} isPrimary=${activeProfile?.isPrimary} usesPrimaryAddons=${activeProfile?.usesPrimaryAddons} profileId=$profileId")
-
-            if (activeProfile != null && !activeProfile.isPrimary && activeProfile.usesPrimaryAddons) {
-                Log.d(TAG, "Profile ${activeProfile.id} uses primary addons, skipping push")
+            val profile = profileManager.profiles.value.firstOrNull { it.id == profileId }
+            if (profile == null || (!profile.isPrimary && profile.usesPrimaryAddons)) {
                 return@withContext Result.success(Unit)
             }
 
-            val localUrls = addonPreferences.installedAddonUrls.first()
-            val userSetNames = addonPreferences.userSetNames.first()
-            val enabledStates = addonPreferences.addonEnabledStates.first()
+            val (localUrls, userSetNames, enabledStates) = addonPreferences.readForSync(profileId)
+            if (!allowEmpty && localUrls.isEmpty()) return@withContext Result.success(Unit)
             Log.d(TAG, "pushToRemote: localUrls count=${localUrls.size} for profile $profileId")
 
             val params = buildJsonObject {
@@ -86,49 +82,41 @@ class AddonSyncService @Inject constructor(
         }
     }
 
-    suspend fun getRemoteAddonUrls(): Result<List<String>> = withContext(Dispatchers.IO) {
-        try {
-            val effectiveUserId = authManager.getEffectiveUserId(fallbackToOwnIdOnFailure = false)
-                ?: return@withContext Result.failure(
-                    IllegalStateException("Unable to resolve sync owner for addon sync")
-                )
-
-            val activeProfile = profileManager.activeProfile
-            val profileId = if (activeProfile != null && !activeProfile.isPrimary && activeProfile.usesPrimaryAddons) 1
-                            else profileManager.activeProfileId.value
-
-            val remoteAddons = withJwtRefreshRetry {
-                postgrest.from("addons")
-                    .select { filter {
-                        eq("user_id", effectiveUserId)
-                        eq("profile_id", profileId)
-                    } }
-                    .decodeList<SupabaseAddon>()
-            }
-
-            val nameMap = mutableMapOf<String, String>()
-            val enabledMap = mutableMapOf<String, Boolean>()
-            remoteAddons.forEach { addon ->
-                val canonicalUrl = canonicalizeUrl(addon.url)
-                if (!addon.name.isNullOrBlank()) {
-                    nameMap[canonicalUrl] = addon.name
-                }
-                enabledMap[canonicalUrl] = addon.enabled
-            }
-            if (remoteAddons.isNotEmpty()) {
-                addonPreferences.setUserSetNames(nameMap)
-                addonPreferences.setAddonEnabledStates(enabledMap)
-            }
-
-            Result.success(
-                remoteAddons
-                .sortedBy { it.sortOrder }
-                .map { it.url }
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to get remote addon URLs", e)
-            Result.failure(e)
+    internal suspend fun getRemoteAddons(
+        profileId: Int,
+        verifyEmpty: Boolean
+    ): List<SupabaseAddon> = withContext(Dispatchers.IO) {
+        val accountId = authManager.currentUserId
+        val ownerId = checkNotNull(authManager.getEffectiveUserId(fallbackToOwnIdOnFailure = false)) {
+            "Unable to resolve sync owner for addon sync"
         }
+        val response = withJwtRefreshRetry {
+            postgrest.from("addons").select {
+                filter {
+                    eq("user_id", ownerId)
+                    eq("profile_id", profileId)
+                }
+                count(Count.EXACT)
+            }
+        }
+        val addons = response.decodeList<SupabaseAddon>()
+        response.countOrNull()?.let { total ->
+            check(total == addons.size.toLong()) { "Incomplete add-on list for profile $profileId" }
+        }
+        check(addons.all { it.userId == ownerId && it.profileId == profileId && canonicalizeUrl(it.url).isNotBlank() }) {
+            "Invalid add-on list for profile $profileId"
+        }
+        if (addons.isEmpty() && verifyEmpty) {
+            val overview = withJwtRefreshRetry {
+                postgrest.rpc("get_sync_overview").decodeAs<SyncOverviewResponse>()
+            }
+            val key = profileId.toString()
+            check(key in overview.profiles && (overview.addons[key] ?: 0) == 0) {
+                "Could not confirm empty add-on list for profile $profileId"
+            }
+        }
+        check(accountId == authManager.currentUserId) { "Account changed during add-on sync" }
+        addons.sortedBy { it.sortOrder }
     }
 
     private fun canonicalizeUrl(url: String): String {
