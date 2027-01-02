@@ -254,7 +254,7 @@ class AddonManagerViewModel @Inject constructor(
         return runCatching {
             val current = usenetSourceSettings.read(profileId)
             val updated = change(current)
-            if (updated != current) usenetSourceSettings.update(updated, profileId)
+            if (updated != current) usenetSourceSettings.update(updated, profileId, expected = current)
             if (profileManager.activeProfileId.value == profileId) {
                 _uiState.update { it.copy(builtInUsenet = updated.toBuiltInUsenetRow()) }
             }

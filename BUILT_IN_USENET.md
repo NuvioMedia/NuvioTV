@@ -7,7 +7,7 @@ this source. Existing addon sources can still be used alongside it.
 The first time a profile turns it on, here or on its row among the addons, a
 notice explains that searches and downloads go directly from the device with
 the user's own accounts: indexers and providers see the device's IP address,
-keys and logins stay in the profile, and every search uses API hits on each
+keys and logins stay on the device unless you enable sync, and every search uses API hits on each
 enabled indexer. **Turn on** accepts it and enables the source; **Cancel**
 leaves it off. It is not shown again in that profile, and switching off never
 asks.
@@ -41,6 +41,34 @@ lower-priority provider keeps one connection for failover, plus whatever the
 higher ones cannot use.
 For a private/local NNTP server, enable **Allow self-hosted servers** in the
 performance settings.
+
+## Sync across devices
+
+Sign in, select a profile and turn on **Sync Usenet settings** on the device
+where you have already set up Usenet. On another supported device, select the
+same profile and turn on sync there too. Each device asks for permission
+before connecting. Existing setups stay local until you opt in.
+
+Sync includes providers and indexers, usernames, passwords, API keys, complete
+URLs, connection allowances, priorities, search settings, filters, ranking and
+labels. The account server stores an encrypted copy and can decrypt it to
+return it to devices using this profile. Only use a server you trust.
+Searches, NZB downloads and streaming still go directly from your device to
+your indexers and providers.
+
+If both devices already have different settings, **Keep mine** replaces the
+cloud copy with this TV’s setup. **Use cloud copy** replaces the TV’s setup.
+The same choice appears if two devices change their settings while offline.
+Changes made through phone setup count as edits on the TV.
+
+Each device keeps its own first-use acknowledgement, placement among addons,
+playback and performance settings, private network access, cache and statistics.
+You may need to turn on **Search built-in indexers** the first time you use a
+new device. Some clients support fewer search options than the TV.
+
+Turning off sync disconnects this device and leaves the cloud copy available.
+**Delete cloud copy** removes the saved configuration from the server. Other
+devices stop syncing when they receive the deletion and keep their local copies.
 
 ## Set up from phone
 
@@ -128,8 +156,8 @@ indexer** to check an indexer's capabilities and API key: after the
 capabilities, it makes a one-result search (one API hit), because many indexers
 serve capabilities without checking the key. Each source can be edited,
 disabled, deleted, reprioritized or reordered. Credentials are stored as AES-GCM
-ciphertext protected by Android Keystore, separately for each profile. They
-are device-local and are not included in account/profile synchronization.
+ciphertext protected by Android Keystore, separately for each profile.
+Sharing them across devices requires turning on **Sync Usenet settings**.
 
 ### Tune connections
 

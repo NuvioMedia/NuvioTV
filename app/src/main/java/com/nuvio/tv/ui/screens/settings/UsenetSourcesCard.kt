@@ -66,6 +66,7 @@ internal fun UsenetSourcesCard(
     globalDownloadAgent: String = NUVIO_USER_AGENT,
     setUpFromPhone: ((String?) -> Unit)? = null,
     phoneSetupOpen: Boolean = false,
+    syncControls: @Composable () -> Unit = {},
     expanded: Set<UsenetSettingsSection> = UsenetSettingsSection.entries.toSet(),
     onToggleSection: (UsenetSettingsSection) -> Unit = {},
     takeEntryFocus: () -> Boolean = { false }
@@ -140,6 +141,7 @@ internal fun UsenetSourcesCard(
             if (configuration.enabled && !configuration.ready) {
                 SettingsNote(stringResource(R.string.usenet_sources_needed), tone = SettingsNoteTone.Warning)
             }
+            syncControls()
             if (setUpFromPhone != null) SettingsActionRow(title = stringResource(R.string.usenet_phone_setup),
                 subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = { phoneEntry = phoneRow; setUpFromPhone(null) },
                 modifier = Modifier.focusRequester(phoneRow))

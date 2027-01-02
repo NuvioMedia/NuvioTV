@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.core.usenet.UsenetSourceSettings
 import com.nuvio.tv.data.remote.supabase.SupabaseProfileLockState
 import com.nuvio.tv.data.remote.supabase.SupabaseProfile
 import com.nuvio.tv.data.remote.supabase.SupabaseProfilePinVerifyResult
@@ -47,6 +48,7 @@ class ProfileSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val postgrest: Postgrest,
     private val profileManager: ProfileManager,
+    private val usenetSettings: UsenetSourceSettings,
     private val syncClientIdentity: SyncClientIdentity
 ) {
     private val pullMutex = Mutex()
@@ -127,6 +129,12 @@ class ProfileSyncService @Inject constructor(
                 }
 
                 if (profiles.isNotEmpty()) {
+                    check((authManager.authState.value as? AuthState.FullAccount)?.userId == userId)
+                    if (userId != null) {
+                        remote.forEach { entry ->
+                            usenetSettings.reconcileProfile(entry.profileIndex, entry.id)
+                        }
+                    }
                     profileManager.replaceAllProfiles(profiles)
                     Log.d(TAG, "Merged ${profiles.size} remote profiles into local store")
                 }
