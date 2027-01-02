@@ -43,7 +43,7 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
 ) {
     fun isStale() = !afrPreflightGate.isCurrent(preflightToken)
     if (isStale()) return
-    mpvDelayStartAfterAfrSwitch = false
+    afrDisplaySwitched = false
 
     if (frameRateMatchingMode == FrameRateMatchingMode.OFF) {
         _uiState.update {
@@ -108,6 +108,7 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
             }
 
             if (isStale()) return
+            afrSwitchRequestedAtElapsed = SystemClock.elapsedRealtime()
             val result = FrameRateUtils.matchFrameRateAndWait(
                 activity = activity,
                 frameRate = targetFrameRate,
@@ -120,7 +121,7 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
             if (result != null) {
                 val switchedDisplayMode = initialDisplayModeId != null &&
                     initialDisplayModeId != result.appliedMode.modeId
-                mpvDelayStartAfterAfrSwitch = switchedDisplayMode
+                afrDisplaySwitched = switchedDisplayMode
 
                 _uiState.update {
                     it.copy(
@@ -247,6 +248,7 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
         }
 
         if (isStale()) return
+        afrSwitchRequestedAtElapsed = SystemClock.elapsedRealtime()
         val result = FrameRateUtils.matchFrameRateAndWait(
             activity = activity,
             frameRate = targetFrameRate,
@@ -259,7 +261,7 @@ internal suspend fun PlayerRuntimeController.runAfrPreflightIfEnabled(
         if (result != null) {
             val switchedDisplayMode = initialDisplayModeId != null &&
                 initialDisplayModeId != result.appliedMode.modeId
-            mpvDelayStartAfterAfrSwitch = switchedDisplayMode
+            afrDisplaySwitched = switchedDisplayMode
 
             _uiState.update {
                 it.copy(
