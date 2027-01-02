@@ -262,7 +262,11 @@ object NewznabProtocol {
             UsenetRelease(title, url.toString(),
                 (attributes["size"]?.lastOrNull()?.toLongOrNull() ?: enclosure?.getAttribute("length")?.toLongOrNull() ?: 0).coerceAtLeast(0),
                 published, indexer.id, indexer.name,
-                passworded = attributes["password"]?.lastOrNull()?.lowercase() in setOf("1", "2", "true", "yes"),
+                passworded = listOf("password", "passworded", "haspassword").any { name ->
+                    attributes[name]?.lastOrNull()?.trim()?.lowercase()?.let { value ->
+                        value.isNotEmpty() && value !in setOf("0", "false", "no")
+                    } == true
+                },
                 audioLanguages = NewznabLanguages.parse(attributes["language"].orEmpty()),
                 subtitleLanguages = NewznabLanguages.parse(attributes["subs"].orEmpty()),
                 indexerMetadata = metadata, imdbId = catalogId("imdb"), tmdbId = catalogId("tmdb"), tvdbId = catalogId("tvdb"))
@@ -755,9 +759,11 @@ object NewznabProtocol {
         val copyOrder = UsenetResultOrder(config, seasonEpisodes).comparator?.then(byIndexer) ?: byIndexer
         fun name(release: UsenetRelease) =
             release.title.lowercase(Locale.ROOT).replace(NON_WORD, " ").trim()
-        return releases.groupBy(::name).values.map { copies ->
+        // A passworded copy is a different playback proposition from an open copy of the same
+        // release, so while passworded releases are shown it is never deduped away.
+        return releases.groupBy { name(it) to (config.showPasswordedNzbs && it.passworded) }.values.map { copies ->
             if (copies.size == 1) return@map copies.first()
-            // A preferred copy hidden by a filter (no size, passworded) must not hide the others.
+            // A preferred copy hidden by a filter (no size, or passworded while those are hidden) must not hide the others.
             copies.filter { arrange(listOf(it), config, now, seasonEpisodes, series).isNotEmpty() }.ifEmpty { copies }
                 .minWith(copyOrder)
         }
@@ -776,7 +782,7 @@ object NewznabProtocol {
         val priority = config.indexers.associate { it.id to it.priority }
         val preferences = UsenetResultOrder(config, seasonEpisodes)
         val filtered = releases.filter {
-            if (it.passworded) return@filter false
+            if (it.passworded && !config.showPasswordedNzbs) return@filter false
             if (preferences.includes(it)) return@filter true
             if (!preferences.allows(it)) return@filter false
             (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
@@ -798,7 +804,13 @@ object NewznabProtocol {
                     mediaType = if (series) "series" else "movie"), release.nzbUrl,
                     reliability = rank(release), indexerOrder = priority[release.indexerId] ?: Int.MAX_VALUE)
             }
-            return StreamRankingEngines.get(profile).rank(candidates, now, preferences.comparator).take(config.resultLimit).map {
+            val ranked = StreamRankingEngines.get(profile).rank(candidates, now, preferences.comparator)
+            // The result limit must not silently cut the very releases the user asked to see.
+            val kept = ranked.take(config.resultLimit).mapTo(mutableSetOf()) { it.candidate.value.nzbUrl }
+            if (config.showPasswordedNzbs) ranked.forEach {
+                if (it.candidate.value.passworded) kept += it.candidate.value.nzbUrl
+            }
+            return ranked.filter { it.candidate.value.nzbUrl in kept }.map {
                 onScored?.invoke(it)
                 it.candidate.value
             }
@@ -816,7 +828,15 @@ object NewznabProtocol {
         }
         return filtered.sortedWith(compareBy(rank).then(preferences.comparator?.then(primary) ?: primary).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
-            .distinctBy { it.nzbUrl }.take(config.resultLimit)
+            .distinctBy { it.nzbUrl }.takeWithPassworded(config)
+    }
+
+    /** Passworded releases that passed every filter are appended past the result limit, in order. */
+    private fun List<UsenetRelease>.takeWithPassworded(config: UsenetSourceConfiguration): List<UsenetRelease> {
+        val taken = take(config.resultLimit)
+        if (!config.showPasswordedNzbs) return taken
+        val takenUrls = taken.mapTo(mutableSetOf()) { it.nzbUrl }
+        return taken + filter { it.passworded && it.nzbUrl !in takenUrls }
     }
 
     private fun document(xml: String): Element {

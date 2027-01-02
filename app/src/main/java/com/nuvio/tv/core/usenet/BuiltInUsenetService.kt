@@ -550,7 +550,8 @@ class BuiltInUsenetService @Inject constructor(
                 suspend fun show() {
                     val outcomes = outcomes()
                     val arranged = arranged(outcomes)
-                    log("show ${arranged.size} results")
+                    log("show ${arranged.size} results passworded=${arranged.count { it.passworded }} " +
+                        "showPassworded=${config.showPasswordedNzbs}")
                     if (arranged.isNotEmpty()) {
                         val groups = arranged.mapIndexed { rank, release ->
                             val outcome = outcomes.getValue(release.nzbUrl)
@@ -598,7 +599,8 @@ class BuiltInUsenetService @Inject constructor(
                     @Suppress("UNCHECKED_CAST")
                     val received = event as ChannelResult<Pair<UsenetIndexer, Result<List<UsenetRelease>>>>
                     val (indexer, result) = received.getOrNull() ?: break
-                    log("${indexer.name} answered: ${result.getOrNull()?.size ?: "failed"}")
+                    log("${indexer.name} answered: ${result.getOrNull()?.size ?: "failed"} " +
+                        "passworded=${result.getOrNull()?.count { it.passworded } ?: 0}")
                     if (result.isFailure) {
                         // Never display raw exception messages: network/parser errors can contain keys.
                         val cooldown = result.exceptionOrNull() as? IndexerCooldownException
@@ -627,7 +629,11 @@ class BuiltInUsenetService @Inject constructor(
                     if (factsChangeList()) show()
                 }
                 // A lower priority is searched only when this one listed nothing; after the last, nothing is.
-                if (tier === tiers.last() || arranged(outcomes()).isNotEmpty()) break
+                // With passworded releases shown, a tier answering only open copies must not stop the
+                // search before a lower tier that carries the passworded ones is asked.
+                val arrangedNow = arranged(outcomes())
+                if (tier === tiers.last() || (arrangedNow.isNotEmpty() &&
+                        (!config.showPasswordedNzbs || arrangedNow.any { it.passworded }))) break
             }
             titleMetadata.cancel()
             metadata.cancel()
@@ -895,6 +901,7 @@ class BuiltInUsenetService @Inject constructor(
             badges = listOfNotNull(
                 UNAVAILABLE_BADGE.takeIf { failed },
                 AVAILABLE_BADGE.takeIf { played && !failed },
+                PASSWORD_BADGE.takeIf { passworded },
                 sibling?.takeIf { !failed && !played }?.let(::siblingBadge),
                 SEASON_PACK_BADGE.takeIf { pack },
                 blurayLabel?.let {
@@ -1044,6 +1051,11 @@ class BuiltInUsenetService @Inject constructor(
         private val AVAILABLE_BADGE = StreamBadge(name = AVAILABLE_LABEL, tagColor = "#198754",
             textColor = "#FFFFFF", tagStyle = StreamBadge.STYLE_LABEL)
 
+        /** On a release the indexer marks passworded; playback needs the password in the NZB head. */
+        const val PASSWORD_LABEL = "PASSWORD"
+        private val PASSWORD_BADGE = StreamBadge(name = PASSWORD_LABEL, tagColor = "#B02A37",
+            textColor = "#FFFFFF", tagStyle = StreamBadge.STYLE_LABEL)
+
         /**
          * On an untried release whose upload's other episode failed ("E02 FAILED") or played
          * ("E02 PLAYED"): episodes posted together are usually removed, or kept, together.
@@ -1060,6 +1072,7 @@ class BuiltInUsenetService @Inject constructor(
         fun badgeText(name: String): Pair<Int, Int?>? = when (name) {
             UNAVAILABLE_LABEL -> R.string.usenet_badge_unavailable to null
             AVAILABLE_LABEL -> R.string.usenet_badge_available to null
+            PASSWORD_LABEL -> R.string.usenet_badge_password to null
             SEASON_PACK_LABEL -> R.string.usenet_badge_season_pack to null
             else -> SIBLING_LABEL.matchEntire(name)?.let { match ->
                 val episode = match.groupValues[1].toIntOrNull() ?: return@let null

@@ -263,7 +263,9 @@ class NewznabProtocolTest {
         val candidates = listOf(firstCopy, match)
         assertEquals(listOf(match), NewznabProtocol.withoutDuplicates(candidates, config))
         assertEquals(listOf(firstCopy), NewznabProtocol.withoutDuplicates(candidates, config.copy(preferredSubtitleLanguage = "zh")))
-        assertEquals(listOf(firstCopy), NewznabProtocol.withoutDuplicates(listOf(firstCopy, match.copy(passworded = true)), config))
+        // Shown passworded copies are never deduped away behind an open copy.
+        assertEquals(listOf(firstCopy, match.copy(passworded = true)),
+            NewznabProtocol.withoutDuplicates(listOf(firstCopy, match.copy(passworded = true)), config))
     }
 
     @Test fun `repeated releases keep the highest priority copy that passes the filters`() {
@@ -273,9 +275,52 @@ class NewznabProtocolTest {
         val repeat = UsenetRelease("show s01e01 1080p grp", "https://b/1", indexerId = low.id)
         val other = UsenetRelease("Show.S01E01.720p-GRP", "https://b/2", indexerId = low.id)
         assertEquals(listOf(preferred, other), NewznabProtocol.withoutDuplicates(listOf(repeat, preferred, other), config))
-        // A passworded preferred copy is filtered out later; the repeat must survive instead.
-        assertEquals(listOf(repeat, other),
-            NewznabProtocol.withoutDuplicates(listOf(preferred.copy(passworded = true), repeat, other), config))
+        // Shown, the passworded preferred copy and the open repeat both survive.
+        assertEquals(listOf(preferred.copy(passworded = true), repeat, other),
+            NewznabProtocol.withoutDuplicates(listOf(preferred.copy(passworded = true), repeat, other),
+                config.copy(showPasswordedNzbs = true)))
+        // Hidden, a passworded preferred copy is filtered out later; the repeat must survive instead.
+        assertEquals(listOf(repeat, other), NewznabProtocol.withoutDuplicates(
+            listOf(preferred.copy(passworded = true), repeat, other), config.copy(showPasswordedNzbs = false)))
+    }
+
+    @Test fun `passworded releases are hidden by default and shown only when chosen`() {
+        val gb = 1L shl 30
+        val locked = UsenetRelease("Movie.2020.2160p", "https://test/locked", size = 6 * gb,
+            indexerId = indexer.id, passworded = true)
+        val open = UsenetRelease("Movie.2020.1080p", "https://test/open", size = 4 * gb, indexerId = indexer.id)
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer))
+        assertEquals(false, config.showPasswordedNzbs)
+        assertEquals(listOf(open), NewznabProtocol.arrange(listOf(locked, open), config))
+        val shown = config.copy(showPasswordedNzbs = true)
+        assertEquals(listOf(locked, open), NewznabProtocol.arrange(listOf(locked, open), shown))
+        // Showing them does not exempt them from the other filters.
+        assertEquals(emptyList<UsenetRelease>(),
+            NewznabProtocol.arrange(listOf(locked), shown.copy(maxSizeGb = 5)))
+        // The result limit never cuts a shown passworded release.
+        val smallLocked = locked.copy(title = "Movie.2020.720p", size = 2 * gb)
+        assertEquals(listOf(open, smallLocked),
+            NewznabProtocol.arrange(listOf(open, smallLocked), shown.copy(maxResults = 1, sort = UsenetSort.LARGEST)))
+        // A passworded copy survives dedupe next to an open copy of the same release.
+        val repeat = locked.copy(nzbUrl = "https://test/repeat", passworded = false)
+        assertEquals(listOf(repeat, locked), NewznabProtocol.withoutDuplicates(listOf(repeat, locked), shown))
+        // Settings saved before the option existed keep hiding them.
+        assertEquals(false, Json.decodeFromString<UsenetSourceConfiguration>("""{"sort":"LARGEST"}""").showPasswordedNzbs)
+    }
+
+    @Test fun `password attribute variants mark a release passworded`() {
+        fun item(title: String, attr: String, value: String) =
+            "<item><title>$title</title><link>/$title</link><newznab:attr name=\"$attr\" value=\"$value\"/></item>"
+        val page = NewznabProtocol.releases("""
+            <rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>
+            ${item("A", "password", "2")}
+            ${item("B", "passworded", "true")}
+            ${item("C", "haspassword", "yes")}
+            ${item("D", "password", "0")}
+            ${item("E", "password", "false")}
+            </channel></rss>
+        """.trimIndent(), indexer)
+        assertEquals(listOf(true, true, true, false, false), page.releases.map { it.passworded })
     }
 
     @Test fun `direct indexer variables use advertised metadata and strip credentials from the website`() {
@@ -312,7 +357,7 @@ class NewznabProtocolTest {
     @Test fun `sort filters duplicates and is stable regardless of response order`() {
         val now = 1800000000000L
         val gb = 1L shl 30
-        val config = UsenetSourceConfiguration(indexers = listOf(indexer), maxResults = 2, minResolution = 720, maxSizeGb = 10, maxAgeDays = 30)
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer), maxResults = 2, minResolution = 720, maxSizeGb = 10, maxAgeDays = 30, showPasswordedNzbs = false)
         val releases = listOf(
             UsenetRelease("Good.1080p", "https://test/1", 4 * gb, now, "one"),
             UsenetRelease("Good.2160p", "https://test/2", 5 * gb, now, "one"),

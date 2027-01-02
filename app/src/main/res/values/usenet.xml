@@ -118,6 +118,7 @@
     <string name="usenet_size_pack">%1$s (whole pack)</string>
     <string name="usenet_badge_unavailable">UNAVAILABLE</string>
     <string name="usenet_badge_available">AVAILABLE</string>
+    <string name="usenet_badge_password">PASSWORD</string>
     <string name="usenet_badge_season_pack">SEASON PACK</string>
     <string name="usenet_badge_episode_failed">E%1$02d FAILED</string>
     <string name="usenet_badge_episode_played">E%1$02d PLAYED</string>
