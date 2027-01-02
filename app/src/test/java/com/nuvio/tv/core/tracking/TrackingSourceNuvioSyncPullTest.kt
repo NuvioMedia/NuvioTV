@@ -2,7 +2,6 @@ package com.nuvio.tv.core.tracking
 
 import android.os.SystemClock
 import com.nuvio.tv.core.auth.AuthManager
-import com.nuvio.tv.core.sync.AddonSyncService
 import com.nuvio.tv.core.sync.CollectionSyncService
 import com.nuvio.tv.core.sync.HomeCatalogSettingsSyncService
 import com.nuvio.tv.core.sync.ProfileSettingsSyncService
@@ -113,9 +112,6 @@ class TrackingSourceNuvioSyncPullTest {
     private fun startupSync() = StartupSyncService(
         authManager = auth,
         pluginSyncService = mockk(relaxed = true),
-        addonSyncService = mockk<AddonSyncService>(relaxed = true) {
-            coEvery { getRemoteAddonUrls() } returns Result.success(emptyList())
-        },
         collectionSyncService = mockk<CollectionSyncService>(relaxed = true) {
             coEvery { pullFromRemote() } returns Result.success(false)
         },

@@ -27,7 +27,7 @@ class AddonPreferences @Inject constructor(
         private const val FEATURE = "addon_preferences"
     }
 
-    private fun effectiveProfileId(): Int {
+    internal fun effectiveProfileId(): Int {
         val active = profileManager.activeProfile
         return if (active != null && active.usesPrimaryAddons) 1 else profileManager.activeProfileId.value
     }
@@ -64,34 +64,20 @@ class AddonPreferences @Inject constructor(
     }
 
     val installedAddonUrls: Flow<List<String>> = effectiveProfileIdFlow.flatMapLatest { pid ->
-        factory.get(pid, FEATURE).data.map { preferences ->
-            val json = preferences[orderedUrlsKey]
-            if (json != null) {
-                parseUrlList(json)
-            } else {
-                val legacySet = preferences[legacyUrlsKey] ?: getDefaultAddons()
-                legacySet.toList()
-            }
-        }
+        store(pid).data.map(::getCurrentList)
     }
 
     val addonEnabledStates: Flow<Map<String, Boolean>> = effectiveProfileIdFlow.flatMapLatest { pid ->
-        factory.get(pid, FEATURE).data.map { preferences ->
-            preferences[addonEnabledStatesKey]
-                ?.let(::parseEnabledStateMap)
-                .orEmpty()
-        }
+        store(pid).data.map(::getCurrentEnabledStates)
     }
 
     suspend fun ensureMigrated() {
-        val ds = store()
-        val prefs = ds.data.first()
-        if (prefs[orderedUrlsKey] == null) {
-            val legacySet = prefs[legacyUrlsKey] ?: getDefaultAddons()
-            ds.edit { preferences ->
+        store().edit { preferences ->
+            val legacySet = preferences[legacyUrlsKey] ?: return@edit
+            if (preferences[orderedUrlsKey] == null) {
                 preferences[orderedUrlsKey] = gson.toJson(legacySet.toList())
-                preferences.remove(legacyUrlsKey)
             }
+            preferences.remove(legacyUrlsKey)
         }
     }
 
@@ -169,13 +155,35 @@ class AddonPreferences @Inject constructor(
         return changed
     }
 
-    suspend fun setAddonEnabledStates(states: Map<String, Boolean>) {
-        val active = profileManager.activeProfile
-        if (active != null && !active.isPrimary && active.usesPrimaryAddons) return
-        store().edit { preferences ->
-            preferences[addonEnabledStatesKey] = gson.toJson(
-                states.mapKeys { (url, _) -> canonicalizeUrl(url) }
-            )
+    internal data class Snapshot(
+        val urls: List<String>,
+        val names: Map<String, String>,
+        val enabledStates: Map<String, Boolean>
+    )
+
+    private fun snapshot(preferences: Preferences) = Snapshot(
+        getCurrentList(preferences),
+        preferences[userSetNamesKey]?.let(::parseNameMap).orEmpty(),
+        getCurrentEnabledStates(preferences)
+    )
+
+    internal suspend fun readForSync(profileId: Int): Snapshot =
+        snapshot(store(profileId).data.first())
+
+    internal suspend fun replaceFromRemote(
+        profileId: Int,
+        previous: Snapshot,
+        incoming: Snapshot
+    ) {
+        store(profileId).edit { preferences ->
+            check(profileId == effectiveProfileId() && snapshot(preferences) == previous) {
+                "Add-on list changed during sync"
+            }
+            if (previous == incoming) return@edit
+            preferences[orderedUrlsKey] = gson.toJson(incoming.urls)
+            preferences.remove(legacyUrlsKey)
+            preferences[userSetNamesKey] = gson.toJson(incoming.names)
+            preferences[addonEnabledStatesKey] = gson.toJson(incoming.enabledStates)
         }
     }
 
@@ -184,17 +192,16 @@ class AddonPreferences @Inject constructor(
         return if (json != null) {
             parseUrlList(json)
         } else {
-            val legacySet = preferences[legacyUrlsKey] ?: getDefaultAddons()
-            legacySet.toList()
+            preferences[legacyUrlsKey].orEmpty().toList()
         }
     }
 
     private fun parseUrlList(json: String): List<String> {
         return try {
             val type = object : TypeToken<List<String>>() {}.type
-            gson.fromJson(json, type) ?: getDefaultAddons().toList()
+            gson.fromJson(json, type) ?: emptyList()
         } catch (e: Exception) {
-            getDefaultAddons().toList()
+            emptyList()
         }
     }
 
@@ -202,14 +209,6 @@ class AddonPreferences @Inject constructor(
         factory.get(pid, FEATURE).data.map { preferences ->
             val json = preferences[userSetNamesKey]
             if (json != null) parseNameMap(json) else emptyMap()
-        }
-    }
-
-    suspend fun setUserSetNames(names: Map<String, String>) {
-        store().edit { preferences ->
-            preferences[userSetNamesKey] = gson.toJson(
-                names.mapKeys { (url, _) -> canonicalizeUrl(url) }
-            )
         }
     }
 
@@ -237,9 +236,4 @@ class AddonPreferences @Inject constructor(
             emptyMap()
         }
     }
-
-    private fun getDefaultAddons(): Set<String> = setOf(
-        "https://v3-cinemeta.strem.io",
-        "https://opensubtitles-v3.strem.io"
-    )
 }

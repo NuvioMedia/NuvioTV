@@ -39,6 +39,22 @@ data class SupabaseAddon(
 )
 
 @Serializable
+internal data class SyncOverviewResponse(
+    val addons: Map<String, Int>,
+    val plugins: Map<String, Int> = emptyMap(),
+    @SerialName("library_items") val libraryItems: Map<String, Int> = emptyMap(),
+    @SerialName("watch_progress") val watchProgress: Map<String, Int> = emptyMap(),
+    @SerialName("watched_items") val watchedItems: Map<String, Int> = emptyMap(),
+    val profiles: Map<String, ProfileInfo> = emptyMap()
+) {
+    @Serializable
+    data class ProfileInfo(
+        val name: String,
+        val color: String
+    )
+}
+
+@Serializable
 data class SyncCodeResult(
     val code: String
 )

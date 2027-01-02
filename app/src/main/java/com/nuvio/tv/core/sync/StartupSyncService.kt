@@ -72,7 +72,6 @@ internal suspend fun evictDeletedContinueWatchingSnapshots(
 class StartupSyncService @Inject constructor(
     private val authManager: AuthManager,
     private val pluginSyncService: PluginSyncService,
-    private val addonSyncService: AddonSyncService,
     private val collectionSyncService: CollectionSyncService,
     private val homeCatalogSettingsSyncService: HomeCatalogSettingsSyncService,
     private val watchProgressSyncService: WatchProgressSyncService,
@@ -304,20 +303,12 @@ class StartupSyncService @Inject constructor(
         scope.launch {
             Log.d(TAG, "Manual addon sync starting for profile $profileId")
 
-            addonRepository.isSyncingFromRemote = true
             try {
-                val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
-
-                addonRepository.reconcileWithRemoteAddonUrls(
-                    remoteUrls = remoteAddonUrls,
-                    removeMissingLocal = true
-                )
-
-                Log.d(TAG, "Manual addon sync pulled ${remoteAddonUrls.size} addons for profile $profileId")
+                val count = addonRepository.pullFromRemote()
+                Log.d(TAG, "Manual addon sync pulled $count addons for profile $profileId")
             } catch (e: Exception) {
                 Log.e(TAG, "Manual addon sync failed for profile $profileId", e)
             } finally {
-                addonRepository.isSyncingFromRemote = false
                 // The user asked for a refresh, so let screens holding catalogs re-request them
                 // even when the addon list itself came back unchanged.
                 _manualAddonRefreshes.tryEmit(Unit)
@@ -617,7 +608,6 @@ class StartupSyncService @Inject constructor(
             )
             return Result.success(Unit)
         } catch (e: Exception) {
-            addonRepository.isSyncingFromRemote = false
             watchProgressRepository.isSyncingFromRemote = false
             libraryRepository.isSyncingFromRemote = false
             Log.e(TAG, "Startup sync failed", e)
@@ -718,18 +708,11 @@ class StartupSyncService @Inject constructor(
             }
 
             val addonJob = async {
-                addonRepository.isSyncingFromRemote = true
                 try {
-                    val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
-                    addonRepository.reconcileWithRemoteAddonUrls(
-                        remoteUrls = remoteAddonUrls,
-                        removeMissingLocal = true
-                    )
-                    Log.d(TAG, "Pulled ${remoteAddonUrls.size} addons from remote for profile $profileId")
+                    val count = addonRepository.pullFromRemote()
+                    Log.d(TAG, "Pulled $count addons from remote for profile $profileId")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to pull addons from remote, keeping local cache", e)
-                } finally {
-                    addonRepository.isSyncingFromRemote = false
                 }
             }
 
@@ -856,20 +839,13 @@ class StartupSyncService @Inject constructor(
     }
 
     private suspend fun pullRealtimeAddons(profileId: Int): Boolean {
-        addonRepository.isSyncingFromRemote = true
         return try {
-            val remoteAddonUrls = addonSyncService.getRemoteAddonUrls().getOrElse { throw it }
-            addonRepository.reconcileWithRemoteAddonUrls(
-                remoteUrls = remoteAddonUrls,
-                removeMissingLocal = true
-            )
-            Log.d(TAG, "Realtime addons pull reconciled ${remoteAddonUrls.size} addons for profile $profileId")
+            val count = addonRepository.pullFromRemote()
+            Log.d(TAG, "Realtime addons pull reconciled $count addons for profile $profileId")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Realtime addons pull failed profile=$profileId", e)
             false
-        } finally {
-            addonRepository.isSyncingFromRemote = false
         }
     }
 
