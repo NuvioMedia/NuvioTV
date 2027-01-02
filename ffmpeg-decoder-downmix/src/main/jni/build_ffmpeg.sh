@@ -74,6 +74,12 @@ then
 fi
 
 cd "${FFMPEG_MODULE_PATH}/jni/ffmpeg"
+# A missing DTS core makes this XLL frame undecodable. Let the existing invalid
+# data path skip it without treating unrelated EINVAL errors as recoverable.
+if ! patch -p1 -f -R -F0 --dry-run < ../dca-xll-missing-core.patch > /dev/null; then
+    patch -p1 -f -F0 < ../dca-xll-missing-core.patch
+fi
+
 ./configure \
     --libdir=android-libs/armeabi-v7a \
     --arch=arm \

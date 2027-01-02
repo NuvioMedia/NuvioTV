@@ -25,6 +25,21 @@ When local development mode is enabled, you must also provide:
 
 These can be set in `local.properties` or environment variables. See `local.example.properties`.
 
+## Rebuilding the native audio libraries
+
+The bundled AAR uses FFmpeg `n7.0.2` and NDK `29.0.14206865`. With FFmpeg checked out
+at `src/main/jni/ffmpeg`, run the following from this module on Linux.
+
+```sh
+bash src/main/jni/build_ffmpeg.sh "$PWD/src/main" "$ANDROID_NDK_HOME" linux-x86_64 24 \
+    vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd
+```
+
+The script applies `dca-xll-missing-core.patch` to the FFmpeg checkout before building.
+It classifies an XLL frame whose residuals require a missing DTS core as invalid input.
+Media3 skips the damaged frame and keeps the decoder running. Rebuild the static libraries
+in `ffmpeg/android-libs` before assembling the AAR to include this change.
+
 ## Typical workflow
 
 1. Build and test normally with the prebuilt AAR.
