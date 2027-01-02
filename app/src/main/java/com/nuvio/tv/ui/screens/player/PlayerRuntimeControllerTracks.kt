@@ -24,6 +24,32 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import com.nuvio.tv.ui.util.languageCodeToName
 
+internal fun PlayerRuntimeController.recordVideoTrackFrameRate(format: Format) {
+    val current = _uiState.value
+    if (current.needsTorrentAfrFallback() && current.afrProbeDetection != null) {
+        // Even an unknown track FPS can trigger a retry of an already measured rate.
+        matchVideoTrackRate(format)
+        return
+    }
+    val raw = format.frameRate
+    if (raw <= 0f || !raw.isFinite()) return
+    if (current.needsTorrentAfrFallback() && !FrameRateUtils.isValidVideoFrameRate(raw)) return
+    if (!PlayerFrameRateHeuristics.isAmbiguousCinema24(raw)) frameRateProbeJob?.cancel()
+    matchVideoTrackRate(format)
+    _uiState.update { state ->
+        if (state.detectedFrameRateSource == FrameRateSource.PROBE && state.detectedFrameRate > 0f) {
+            state
+        } else {
+            state.copy(
+                detectedFrameRateRaw = raw,
+                detectedFrameRate = FrameRateUtils.snapToStandardRate(raw),
+                detectedFrameRateSource = FrameRateSource.TRACK,
+                afrProbeDetection = null
+            )
+        }
+    }
+}
+
 @UnstableApi
 internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
     logSwitchTrace(
@@ -72,28 +98,6 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
                 }
 
                 selectedVideoFormat?.let { format ->
-                    if (format.frameRate > 0f) {
-                        val raw = format.frameRate
-                        val snapped = FrameRateUtils.snapToStandardRate(raw)
-                        val ambiguousCinemaTrack = PlayerFrameRateHeuristics.isAmbiguousCinema24(raw)
-                        if (!ambiguousCinemaTrack) {
-                            frameRateProbeJob?.cancel()
-                        }
-                        _uiState.update { currentState ->
-                            if (currentState.detectedFrameRateSource == FrameRateSource.PROBE &&
-                                currentState.detectedFrameRate > 0f
-                            ) {
-                                currentState
-                            } else {
-                                currentState.copy(
-                                    detectedFrameRateRaw = raw,
-                                    detectedFrameRate = snapped,
-                                    detectedFrameRateSource = FrameRateSource.TRACK
-                                )
-                            }
-                        }
-                        matchFieldRateForInterlacedTrack(format)
-                    }
                     // Extract video codec, resolution, and bitrate for stream info
                     currentVideoCodec = CustomDefaultTrackNameProvider.resolveCodecName(format.sampleMimeType, format.codecs)
                     currentVideoWidth = format.width.takeIf { it > 0 }
@@ -164,6 +168,7 @@ internal fun PlayerRuntimeController.updateAvailableTracks(tracks: Tracks) {
         }
     }
 
+    selectedVideoFormat?.let { recordVideoTrackFrameRate(it) }
     currentStreamHasVideoTrack = hasVideoTrack
     val effectiveVideoFormat = selectedVideoFormat ?: firstVideoFormat
     val isHdrVideo = effectiveVideoFormat?.isHdrVideoFormat() == true ||
@@ -1969,13 +1974,7 @@ internal fun PlayerRuntimeController.startFrameRateProbe(
                             PlayerFrameRateHeuristics.shouldProbeOverrideTrack(state, detection)
 
                     if (shouldApplyInitial || shouldOverrideAmbiguousTrack) {
-                        _uiState.update {
-                            it.copy(
-                                detectedFrameRateRaw = detection.raw,
-                                detectedFrameRate = detection.snapped,
-                                detectedFrameRateSource = FrameRateSource.PROBE
-                            )
-                        }
+                        _uiState.update { it.withProbeDetection(detection) }
                     }
                 }
             }

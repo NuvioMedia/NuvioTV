@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.view.Display
+import android.view.Window
 import androidx.media3.common.MimeTypes
 import io.github.anilbeesetti.nextlib.mediainfo.MediaInfo
 import io.github.anilbeesetti.nextlib.mediainfo.MediaInfoBuilder
@@ -59,7 +60,8 @@ object FrameRateUtils {
     private const val REFRESH_ERROR_SLACK = 0.0001f
 
     data class DisplayModeSwitchResult(
-        val appliedMode: Display.Mode
+        val appliedMode: Display.Mode,
+        val confirmed: Boolean = true
     )
 
     private var originalModeId: Int? = null
@@ -393,6 +395,7 @@ object FrameRateUtils {
                 )
             }
             recordOriginalMode(display)
+            requestDisplayModeIfNeeded(window, activeMode.modeId, modeBest.modeId)
             if (modeBest.modeId == activeMode.modeId) {
                 Log.d(TAG, "Display already at optimal rate ${activeMode.refreshRate}Hz for ${frameRate}fps")
                 return@withContext Pair<Display.Mode?, DisplayModeSwitchResult?>(
@@ -407,9 +410,6 @@ object FrameRateUtils {
                     "(video ${frameRate}fps)"
             )
 
-            val layoutParams = window.attributes
-            layoutParams.preferredDisplayModeId = modeBest.modeId
-            window.attributes = layoutParams
             Pair(modeBest, null)
         } ?: return null
 
@@ -417,20 +417,29 @@ object FrameRateUtils {
         if (immediateResult != null) return immediateResult
 
         val expectedMode = switchPlan.first ?: return null
+        return awaitDisplayMode(expectedMode) {
+            withContext(Dispatchers.Main) { activity.window?.decorView?.display?.mode }
+        }
+    }
+
+    internal suspend fun awaitDisplayMode(
+        expectedMode: Display.Mode,
+        readMode: suspend () -> Display.Mode?
+    ): DisplayModeSwitchResult? {
         var stablePolls = 0
         var lastMode: Display.Mode? = null
         val start = System.currentTimeMillis()
 
         while (System.currentTimeMillis() - start < SWITCH_TIMEOUT_MS) {
-            val mode = withContext(Dispatchers.Main) {
-                activity.window?.decorView?.display?.mode
-            } ?: break
+            val mode = readMode() ?: run {
+                Log.w(TAG, "Display unavailable while waiting for mode ${expectedMode.modeId}")
+                return lastMode?.let { DisplayModeSwitchResult(it, confirmed = false) }
+            }
 
             lastMode = mode
-            val modeStable =
-                mode.modeId == expectedMode.modeId ||
-                    matchesTargetRefresh(mode.refreshRate, expectedMode.refreshRate)
-            if (modeStable) {
+            // Selection tolerates nearby rates. Only the requested ID distinguishes
+            // 23.976 from 24 Hz and modes with the same rate at different resolutions.
+            if (mode.modeId == expectedMode.modeId) {
                 stablePolls += 1
                 if (stablePolls >= SWITCH_REQUIRED_STABLE_POLLS) {
                     Log.d(
@@ -445,12 +454,12 @@ object FrameRateUtils {
             delay(SWITCH_POLL_INTERVAL_MS)
         }
 
-        val fallbackMode = lastMode ?: expectedMode
+        val fallbackMode = lastMode ?: return null
         Log.w(
             TAG,
             "Display mode polling timed out after ${SWITCH_TIMEOUT_MS}ms, using ${fallbackMode.refreshRate}Hz"
         )
-        return DisplayModeSwitchResult(fallbackMode)
+        return DisplayModeSwitchResult(fallbackMode, confirmed = false)
     }
 
     fun cleanupDisplayListener() {
@@ -461,6 +470,16 @@ object FrameRateUtils {
         originalModeId = null
     }
 
+    // HDMI can still report the old mode after a request. On exit or a source switch,
+    // supersede a conflicting preference even when the target is already on screen.
+    internal fun requestDisplayModeIfNeeded(window: Window, activeModeId: Int, targetModeId: Int) {
+        val params = window.attributes
+        val preferred = params.preferredDisplayModeId
+        if (preferred == targetModeId || (preferred == 0 && activeModeId == targetModeId)) return
+        params.preferredDisplayModeId = targetModeId
+        window.attributes = params
+    }
+
     fun restoreOriginalDisplayMode(activity: Activity): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         val targetModeId = originalModeId ?: return false
@@ -468,17 +487,10 @@ object FrameRateUtils {
         return try {
             val window = activity.window ?: return false
             val display = window.decorView.display ?: return false
-            if (display.mode.modeId == targetModeId) {
-                originalModeId = null
-                true
-            } else {
-                cleanupDisplayListener()
-                val layoutParams = window.attributes
-                layoutParams.preferredDisplayModeId = targetModeId
-                window.attributes = layoutParams
-                originalModeId = null
-                true
-            }
+            cleanupDisplayListener()
+            requestDisplayModeIfNeeded(window, display.mode.modeId, targetModeId)
+            originalModeId = null
+            true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to restore display mode", e)
             false
@@ -540,7 +552,7 @@ object FrameRateUtils {
         return snapToStandardRate(measuredFps)
     }
 
-    private fun isValidVideoFrameRate(frameRate: Float): Boolean {
+    internal fun isValidVideoFrameRate(frameRate: Float): Boolean {
         return frameRate.isFinite() && frameRate in MIN_VALID_VIDEO_FPS..MAX_VALID_VIDEO_FPS
     }
 
@@ -829,6 +841,7 @@ object FrameRateUtils {
         headers: Map<String, String> = emptyMap(),
         mimeType: String? = null,
         filename: String? = null,
+        isTorrentStream: Boolean = false,
         isCancelled: () -> Boolean = NEVER_CANCELLED
     ): FrameRateDetection? {
         // This probe writes video snippets to a temporary file. Usenet stays
@@ -863,9 +876,18 @@ object FrameRateUtils {
         }
 
         try {
-            // Pay cold debrid/CDN TTFB on a tiny Range so the real 4 MB head + moov/Tracks tail
-            // run on a warmed origin/connection instead of racing the preflight budget.
-            warmHttpOriginForAfrProbe(targetUrl, headers, isCancelled)
+            // A local torrent may have the Tracks element long before it has 4 MiB of
+            // contiguous pieces. Use the warmup bytes instead of discarding them.
+            if (isTorrentStream) {
+                val prefix = fetchHttpRangeBytes(
+                    targetUrl, headers, "bytes=0-${AFR_CDN_WARMUP_MAX_BYTES - 1}",
+                    AFR_CDN_WARMUP_MAX_BYTES, isCancelled
+                )
+                if (isCancelled()) return null
+                prefix?.let(MatroskaAfrProbe::declaredFrameRateFromHead)?.let { return it }
+            } else {
+                warmHttpOriginForAfrProbe(targetUrl, headers, isCancelled)
+            }
 
             // Pass 1: Head Range Probe (first 4 MB - bytes=0-4194303)
             val headMaxBytes = 4_194_304L + 65_536L

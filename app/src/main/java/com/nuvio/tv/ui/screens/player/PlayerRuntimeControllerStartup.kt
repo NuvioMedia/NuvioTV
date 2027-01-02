@@ -9,7 +9,12 @@ import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 internal fun PlayerRuntimeController.attachHostActivity(activity: Activity?) {
+    if (currentHostActivity() !== activity) {
+        // A request targeting the old window must not consume a pending torrent match.
+        cancelTrackRateSwitch(keepPendingFormat = true)
+    }
     hostActivityRef = activity?.let { WeakReference(it) }
+    if (activity != null) retryPendingTorrentAfr()
 }
 
 internal fun PlayerRuntimeController.startInitialPlaybackIfNeeded() {

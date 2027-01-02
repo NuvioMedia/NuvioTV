@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackGroup
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.nuvio.tv.core.player.FrameRateUtils
 import com.nuvio.tv.core.streams.CompiledStreamBadgeFilter
 import com.nuvio.tv.core.streams.StreamBadgePlacement
 import com.nuvio.tv.data.local.FrameRateMatchingMode
@@ -230,7 +231,11 @@ data class PlayerUiState(
     val detectedFrameRateRaw: Float = 0f,
     val detectedFrameRateSource: FrameRateSource? = null,
     val detectedFrameRate: Float = 0f,
+    // Retain the source timing, interlace flag and dimensions across a failed mode switch.
+    val afrProbeDetection: FrameRateUtils.FrameRateDetection? = null,
     val afrProbeRunning: Boolean = false,
+    // The player can know the FPS before a window is ready or a display change completes.
+    val afrModeMatched: Boolean = false,
     val internalPlayerEngine: InternalPlayerEngine = InternalPlayerEngine.EXOPLAYER,
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val useLibass: Boolean = false,
@@ -294,10 +299,19 @@ data class PlayerUiState(
         get() = subtitleStyle.playerControlsBrightness(isHdrVideo)
 }
 
+internal fun PlayerUiState.withProbeDetection(detection: FrameRateUtils.FrameRateDetection) = copy(
+    detectedFrameRateRaw = detection.raw,
+    detectedFrameRate = detection.snapped,
+    detectedFrameRateSource = FrameRateSource.PROBE,
+    afrProbeDetection = detection
+)
+
 internal fun PlayerUiState.clearFrameRateDetection(): PlayerUiState = copy(
     detectedFrameRateRaw = 0f,
     detectedFrameRate = 0f,
-    detectedFrameRateSource = null
+    detectedFrameRateSource = null,
+    afrProbeDetection = null,
+    afrModeMatched = false
 )
 
 internal val PlayerUiState.showEpisodeAutoPlayLoadingOverlay: Boolean
