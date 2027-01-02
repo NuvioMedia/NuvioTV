@@ -282,8 +282,6 @@
     <string name="audio_lang_device">डिवाइस भाषा</string>
     <string name="audio_preferred_lang">पसंदीदा ऑडियो भाषा</string>
     <string name="audio_skip_silence">साइलेंस स्किप करें</string>
-    <string name="audio_skip_silence_sub">प्लेबैक के दौरान ऑडियो के साइलेंट हिस्सों को स्किप करें</string>
-    <string name="audio_advanced_section">एडवांस्ड ऑडियो</string>
     <string name="audio_advanced_warning">ये सेटिंग्स कुछ डिवाइस पर समस्या पैदा कर सकती हैं। केवल तभी बदलें जब आपको पता हो कि आप क्या कर रहे हैं।</string>
     <string name="audio_decoder_device_only">केवल डिवाइस डिकोडर</string>
     <string name="audio_decoder_prefer_device">डिवाइस डिकोडर को प्राथमिकता दें</string>
@@ -969,7 +967,6 @@
     <string name="profile_edit_title_id">प्रोफाइल संपादित करें %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">ऑडियो पासथ्रू (TrueHD, DTS, AC-3 आदि) स्वचालित है। HDMI के माध्यम से संगत AV रिसीवर या साउंडबार से जुड़ने पर लॉसलेस ऑडियो बिना डिकोड किए सीधे भेजा जाता है।</string>
 
     <!-- SidebarNavigation / MainActivity -->
     <string name="nav_home">होम</string>

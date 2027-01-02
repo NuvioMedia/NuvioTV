@@ -24,3 +24,9 @@ This project is distributed under GPL-3.0. The modified decoder module is
 distributed with this project under GPL-3.0-only, while preserving the
 original AndroidX Media3 Apache-2.0 notices for the upstream base code.
 Kodi code available under `GPL-2.0-or-later` is compatible with GPL-3.0.
+
+Optional E-AC-3 7.1 encoding uses the FFmpeg candidate patch from PR 21668
+(Nomis101/ShortKatz), with additional local channel-mapping, bit-allocation,
+and ATSC A/52 Annex E.3.8.5 dependent-substream corrections stored in
+`patches/0001-eac3-7.1-dependent-substream.patch` (base FFmpeg commit
+`c352a9ab022b945307f1ad5d35575f695a13c2ca`).

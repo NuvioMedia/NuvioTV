@@ -774,10 +774,7 @@
     <string name="audio_lang_original_hint">需要启用 TMDB 增强</string>
     <string name="audio_preferred_lang">偏好音频语言</string>
     <string name="audio_skip_silence">跳过静音</string>
-    <string name="audio_skip_silence_sub">播放时跳过音频中的静音部分</string>
     <string name="audio_remember_delay_per_device">为每个设备记住音频延迟</string>
-    <string name="audio_remember_delay_per_device_sub">为当前音频输出路线保存并还原播放器内的音频延迟</string>
-    <string name="audio_advanced_section">高级音频</string>
     <string name="audio_advanced_warning">这些设置可能会在某些设备上造成问题。只有在您了解作用时才进行更改。</string>
     <string name="audio_number_of_channels">声道数量</string>
     <string name="audio_number_of_channels_desc">设置用于 FFmpeg 混音下转的扬声器布局。</string>
@@ -2285,7 +2282,6 @@
     <string name="profile_edit_title_id">编辑个人资料 %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">音频穿透 (TrueHD、DTS、AC-3 等) 是自动的。当通过 HDMI 连接至兼容的 AV 接收器或 Soundbar 时，无损音频会原样发送，不进行解码。</string>
     <string name="audio_dv_title">DV7 - HEVC 备用</string>
     <string name="audio_dv_sub">对于没有硬件 DV 支持的设备，将 Dolby Vision Profile 7 映射至标准 HEVC</string>
 

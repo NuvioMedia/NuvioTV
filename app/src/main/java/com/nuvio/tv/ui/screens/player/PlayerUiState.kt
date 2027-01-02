@@ -116,6 +116,7 @@ data class PlayerUiState(
     val showChapterTitle: Boolean = true,
     val showChaptersPanel: Boolean = false,
     val audioDelayMs: Int = 0,
+    val isAudioDelayAvailable: Boolean = true,
     val audioAmplificationDb: Int = 0,
     val isAudioAmplificationAvailable: Boolean = false,
     val persistAudioAmplification: Boolean = false,

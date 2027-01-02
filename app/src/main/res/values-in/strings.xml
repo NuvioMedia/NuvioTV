@@ -612,10 +612,7 @@
     <string name="audio_lang_original_hint">Memerlukan pengayaan TMDB untuk diaktifkan</string>
     <string name="audio_preferred_lang">Bahasa Audio yang Diutamakan</string>
     <string name="audio_skip_silence">Lewati Kesunyian</string>
-    <string name="audio_skip_silence_sub">Lewati bagian sunyi audio saat pemutaran</string>
     <string name="audio_remember_delay_per_device">Ingat penundaan audio per perangkat</string>
-    <string name="audio_remember_delay_per_device_sub">Simpan dan pulihkan penundaan audio dalam pemutar untuk rute output audio saat ini</string>
-    <string name="audio_advanced_section">Audio Lanjutan</string>
     <string name="audio_advanced_warning">Pengaturan ini mungkin menyebabkan masalah di beberapa perangkat. Ubah hanya jika Anda tahu apa yang Anda lakukan.</string>
     <string name="audio_number_of_channels">Jumlah saluran</string>
     <string name="audio_number_of_channels_desc">Atur tata letak speaker untuk downmix FFmpeg.</string>
@@ -1769,7 +1766,6 @@
     <string name="profile_edit_title_id">Edit Profil %1$d</string>
 
     <!-- PlaybackAudioSettings -->
-    <string name="audio_passthrough_info">Passthrough audio (TrueHD, DTS, AC-3, dll.) bersifat otomatis. Saat terhubung ke penerima AV atau soundbar yang kompatibel melalui HDMI, audio lossless dikirim apa adanya tanpa dekoding.</string>
     <string name="audio_dv_title">DV7 - Fallback HEVC</string>
 
     <!-- SidebarNavigation / MainActivity -->

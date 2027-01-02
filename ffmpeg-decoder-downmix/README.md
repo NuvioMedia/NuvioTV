@@ -31,3 +31,22 @@ These can be set in `local.properties` or environment variables. See `local.exam
 2. Switch on `USE_LOCAL_FFMPEG_DECODER` only when working on native decoder changes.
 3. Rebuild the patched AAR after validating local decoder changes with `:ffmpeg-decoder-downmix:assembleRelease`.
 4. Replace `app/libs/lib-decoder-ffmpeg-release.aar` with `ffmpeg-decoder-downmix/build/outputs/aar/ffmpeg-decoder-downmix-release.aar`.
+
+## Reproducing the patched FFmpeg source (E-AC-3 5.1/7.1)
+
+The prebuilt AAR includes the E-AC-3 dependent-substream 7.1 encoder patch in
+`patches/0001-eac3-7.1-dependent-substream.patch` (based on FFmpeg PR 21668 by
+Nomis101/ShortKatz plus channel-mapping, bit-allocation, and ATSC A/52 Annex E.3.8.5
+`compre=1` fixes).
+
+To prepare the exact FFmpeg source tree from the repository root:
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/FFmpeg/FFmpeg.git ffmpeg-decoder-downmix/src/main/jni/ffmpeg
+git -C ffmpeg-decoder-downmix/src/main/jni/ffmpeg checkout c352a9ab022b945307f1ad5d35575f695a13c2ca
+git -C ffmpeg-decoder-downmix/src/main/jni/ffmpeg apply ../../../../patches/0001-eac3-7.1-dependent-substream.patch
+```
+
+Then run `ffmpeg-decoder-downmix/src/main/jni/build_ffmpeg.sh` (which enables both
+`ac3` and `eac3` encoders) and assemble `:ffmpeg-decoder-downmix:assembleRelease`.
+Java and native JNI sources must always be rebuilt together.
