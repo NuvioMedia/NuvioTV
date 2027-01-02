@@ -55,6 +55,7 @@ import com.nuvio.tv.domain.model.HomeLayout
 import com.nuvio.tv.ui.components.ClassicLayoutPreview
 import com.nuvio.tv.ui.components.GridLayoutPreview
 import com.nuvio.tv.ui.components.ModernLayoutPreview
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsEvent
 import com.nuvio.tv.ui.screens.settings.LayoutSettingsViewModel
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -129,7 +130,7 @@ internal fun LayoutSelectionContent(
                 shape = ButtonDefaults.shape(
                     shape = RoundedCornerShape(NuvioTheme.spacing.xl)
                 ),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Primary,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground
                 ),

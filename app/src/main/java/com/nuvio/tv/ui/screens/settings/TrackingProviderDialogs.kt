@@ -62,6 +62,7 @@ import com.nuvio.tv.data.trakt.TraktCachedStats
 import com.nuvio.tv.data.simkl.SIMKL_AUTOMATIC_REFRESH_INTERVAL_MINUTES
 import com.nuvio.tv.data.simkl.SimklConnectionMode
 import com.nuvio.tv.ui.components.LoadingIndicator
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioPrimitives
@@ -693,7 +694,7 @@ private fun TrackingBrandPrimaryButton(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = Color.White,
             focusedContainerColor = Color.White,
             contentColor = TrackingBrandButtonContent,
@@ -744,7 +745,7 @@ private fun TrackingBrandFooterButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = Color.Transparent,
             focusedContainerColor = Color.White.copy(alpha = 0.18f),
             contentColor = Color.White.copy(alpha = 0.84f),

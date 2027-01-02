@@ -53,7 +53,7 @@ fun ErrorState(
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
         Button(
             onClick = onRetry,
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary,
                 focusedContainerColor = NuvioTheme.colors.FocusBackground,

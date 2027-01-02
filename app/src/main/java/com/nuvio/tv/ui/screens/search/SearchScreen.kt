@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
@@ -1045,7 +1046,7 @@ private fun RecentSearchesSection(
                     .focusProperties {
                         down = firstSearchFocusRequester
                     },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1105,7 +1106,7 @@ private fun RecentSearchesSection(
                                     pivotFractionY = 0.5f
                                 )
                             },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,

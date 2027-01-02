@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.ExperienceMode
@@ -56,7 +56,7 @@ internal fun ExperienceModeConfirmationDialog(
             Button(
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -71,7 +71,7 @@ internal fun ExperienceModeConfirmationDialog(
                 modifier = Modifier
                     .weight(1f)
                     .focusRequester(confirmFocusRequester),
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )

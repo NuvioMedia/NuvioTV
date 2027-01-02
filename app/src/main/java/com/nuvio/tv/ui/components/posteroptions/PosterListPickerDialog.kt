@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
@@ -52,6 +51,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.localizedTitle
 import com.nuvio.tv.domain.model.trackingSourceTitle
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -181,7 +181,7 @@ fun PosterListPickerDialog(
                             }
                         }
                     },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -215,7 +215,7 @@ private fun SourceButton(
                 role = Role.Tab
                 selected = isSelected
             },
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = if (isSelected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
             contentColor = NuvioTheme.colors.TextPrimary
         )
@@ -273,7 +273,7 @@ private fun ListOptions(
                         role = Role.Checkbox
                         toggleableState = if (isChecked) ToggleableState.On else ToggleableState.Off
                     },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )

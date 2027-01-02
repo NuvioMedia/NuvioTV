@@ -52,6 +52,7 @@ import com.nuvio.tv.data.repository.MembershipLink
 import com.nuvio.tv.domain.model.MemberTier
 import com.nuvio.tv.domain.model.MembershipOverview
 import com.nuvio.tv.domain.model.MembershipOverviewState
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.badgeStyle
 import com.nuvio.tv.ui.components.rememberMemberBadgeGradientBrush
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
@@ -381,7 +382,7 @@ private fun MembershipRefreshButton(
                 canFocus = isVisible
                 if (downFocusRequester != null) down = downFocusRequester
             },
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = Color.Transparent,
             focusedContainerColor = NuvioTheme.colors.FocusBackground,
             contentColor = MembershipSecondaryText,
@@ -416,7 +417,7 @@ private fun MembershipPrimaryButton(
             .focusRequester(focusRequester)
             .focusProperties { canFocus = isVisible }
             .fillMaxWidth(),
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = MembershipPrimaryText,
             focusedContainerColor = NuvioTheme.colors.Primary,
             contentColor = MembershipCardColor,
@@ -492,7 +493,7 @@ private fun MembershipPanelBack(
                 .focusRequester(backFocusRequester)
                 .focusProperties { canFocus = isVisible }
                 .fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
                 contentColor = NuvioTheme.colors.TextPrimary,

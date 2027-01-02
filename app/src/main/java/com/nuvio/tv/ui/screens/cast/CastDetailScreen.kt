@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.cast
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.util.isRtlLayout
 import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -79,7 +80,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -909,7 +909,7 @@ private fun CastDetailError(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
             Button(
                 onClick = onRetry,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.Secondary,
                     contentColor = NuvioTheme.colors.OnSecondary,
                     focusedContainerColor = NuvioTheme.colors.SecondaryVariant,

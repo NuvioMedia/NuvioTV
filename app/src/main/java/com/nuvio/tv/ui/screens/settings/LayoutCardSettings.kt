@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -827,7 +828,7 @@ private fun CardDepthResetButton(
         onClick = onClick,
         modifier = modifier,
         shape = ButtonDefaults.shape(shape = shape),
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = NuvioTheme.colors.Background,
             focusedContainerColor = NuvioTheme.colors.Background
         ),

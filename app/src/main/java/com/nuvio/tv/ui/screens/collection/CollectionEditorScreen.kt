@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.collection
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -437,7 +438,7 @@ fun CollectionEditorScreen(
                                     role = Role.RadioButton
                                     selected = isSelected
                                 },
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = if (isSelected) NuvioTheme.colors.Secondary.copy(alpha = 0.3f) else NuvioTheme.colors.BackgroundCard,
                                 contentColor = if (isSelected) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -633,7 +634,8 @@ fun CollectionEditorScreen(
                     },
                     modifier = Modifier
                         .focusRequester(deleteDialogFocusRequester)
-                        .semantics { role = Role.Button }
+                        .semantics { role = Role.Button },
+                    colors = NuvioButtonDefaults.colors()
                 ) {
                     Text(stringResource(R.string.collections_cancel))
                 }
@@ -652,7 +654,8 @@ fun CollectionEditorScreen(
                         lastFocusedFolderTarget = nextTarget
                         pendingFocusTarget = nextTarget
                     },
-                    modifier = Modifier.semantics { role = Role.Button }
+                    modifier = Modifier.semantics { role = Role.Button },
+                    colors = NuvioButtonDefaults.colors()
                 ) {
                     Text(stringResource(R.string.cd_delete))
                 }
@@ -771,7 +774,7 @@ private fun FolderListItem(
                     modifier = Modifier.semantics {
                         role = Role.Button
                     },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = if (isMoving) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundCard,
                         contentColor = if (isMoving) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary,
                         focusedContainerColor = if (isMoving) NuvioTheme.colors.SecondaryVariant else NuvioTheme.colors.FocusBackground,
@@ -795,7 +798,7 @@ private fun FolderListItem(
                     onClick = onEdit,
                     enabled = actionsEnabled && !isMoving,
                     modifier = if (editFocusRequester != null) Modifier.focusRequester(editFocusRequester) else Modifier,
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.BackgroundCard,
                         contentColor = NuvioTheme.colors.TextSecondary,
                         focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -816,7 +819,7 @@ private fun FolderListItem(
                     onClick = onDelete,
                     enabled = actionsEnabled && !isMoving,
                     modifier = if (deleteFocusRequester != null) Modifier.focusRequester(deleteFocusRequester) else Modifier,
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.BackgroundCard,
                         contentColor = NuvioTheme.colors.TextSecondary,
                         focusedContainerColor = NuvioTheme.colors.FocusBackground,

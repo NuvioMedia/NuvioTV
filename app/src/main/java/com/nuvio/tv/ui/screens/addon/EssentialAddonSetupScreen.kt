@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.addon
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.AnimatedVisibility
@@ -145,7 +146,7 @@ fun EssentialAddonSetupScreen(
                                 keyboardController?.hide()
                             },
                             enabled = !uiState.isInstalling,
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.Secondary,
                                 contentColor = NuvioTheme.colors.OnSecondary,
                                 focusedContainerColor = NuvioTheme.colors.SecondaryVariant
@@ -197,7 +198,7 @@ fun EssentialAddonSetupScreen(
                         )
                         Button(
                             onClick = { viewModel.startQrMode(AddonWebConfigMode.ADDONS_ONLY) },
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundElevated,
                                 contentColor = NuvioTheme.colors.TextPrimary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -214,7 +215,7 @@ fun EssentialAddonSetupScreen(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
             Button(
                 onClick = onSkip,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,

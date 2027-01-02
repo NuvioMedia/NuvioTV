@@ -38,13 +38,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibraryListPrivacy
 import com.nuvio.tv.domain.model.localizedTitle
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.ui.res.stringResource
@@ -128,7 +128,7 @@ internal fun ManageListsDialog(
                                     role = Role.Tab
                                     this.selected = selected
                                 },
-                                colors = ButtonDefaults.colors(
+                                colors = NuvioButtonDefaults.colors(
                                     containerColor = if (selected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
                                     contentColor = NuvioTheme.colors.TextPrimary
                                 )
@@ -148,7 +148,7 @@ internal fun ManageListsDialog(
                         onClick = onCreate,
                         modifier = if (personalTabs.isEmpty()) Modifier.focusRequester(firstFocusRequester) else Modifier,
                         enabled = !pending,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
@@ -156,7 +156,7 @@ internal fun ManageListsDialog(
                     Button(
                         onClick = onEdit,
                         enabled = !pending && selectedKey != null,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
@@ -165,7 +165,7 @@ internal fun ManageListsDialog(
                         Button(
                             onClick = onMoveUp,
                             enabled = !pending && selectedKey != null,
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextPrimary
                             )
@@ -173,7 +173,7 @@ internal fun ManageListsDialog(
                         Button(
                             onClick = onMoveDown,
                             enabled = !pending && selectedKey != null,
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextPrimary
                             )
@@ -185,7 +185,7 @@ internal fun ManageListsDialog(
                     Button(
                         onClick = onDelete,
                         enabled = !pending && selectedKey != null,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = Color(0xFF4A2323),
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
@@ -193,7 +193,7 @@ internal fun ManageListsDialog(
                     Button(
                         onClick = onDismiss,
                         enabled = !pending,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
@@ -346,7 +346,7 @@ internal fun ListEditorDialog(
                         // instead of reading the write-only semantics property.
                         this.selected = privacy == state.privacy
                     },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = if (selected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
                         contentColor = NuvioTheme.colors.TextPrimary
                     )
@@ -360,7 +360,7 @@ internal fun ListEditorDialog(
             onClick = onSave,
             enabled = !pending,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.plugin
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -386,7 +387,8 @@ fun PluginScreenContent(
                     },
                     modifier = Modifier
                         .focusRequester(deleteDialogFocusRequester)
-                        .semantics { role = Role.Button }
+                        .semantics { role = Role.Button },
+                    colors = NuvioButtonDefaults.colors()
                 ) {
                     Text(stringResource(R.string.plugin_repo_delete_no))
                 }
@@ -400,7 +402,8 @@ fun PluginScreenContent(
                         viewModel.onEvent(PluginUiEvent.RemoveRepository(repo.id))
                         repoPendingDeletion = null
                     },
-                    modifier = Modifier.semantics { role = Role.Button }
+                    modifier = Modifier.semantics { role = Role.Button },
+                    colors = NuvioButtonDefaults.colors()
                 ) {
                     Text(stringResource(R.string.plugin_repo_delete_yes))
                 }
@@ -659,7 +662,7 @@ private fun AddRepositoryInline(
                     modifier = Modifier
                         .focusProperties { end = FocusRequester.Cancel }
                         .semantics { role = Role.Button },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Secondary,
                         focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                         contentColor = NuvioTheme.colors.OnSecondary,
@@ -1295,7 +1298,7 @@ private fun RepositoryCard(
                     modifier = Modifier
                         .onFocusChanged { isRefreshFocused = it.isFocused }
                         .semantics { role = Role.Button },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Surface,
                         contentColor = NuvioTheme.colors.TextSecondary,
                         focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1316,7 +1319,7 @@ private fun RepositoryCard(
                         .focusRequester(removeFocusRequester)
                         .onFocusChanged { isRemoveFocused = it.isFocused }
                         .semantics { role = Role.Button },
-                    colors = ButtonDefaults.colors(
+                    colors = NuvioButtonDefaults.colors(
                         containerColor = NuvioTheme.colors.Surface,
                         contentColor = NuvioTheme.colors.TextSecondary,
                         focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1427,7 +1430,7 @@ private fun ScraperCard(
                             .focusProperties { start = FocusRequester.Cancel }
                             .onFocusChanged { isTestFocused = it.isFocused }
                             .semantics { role = Role.Button },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.Surface,
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,

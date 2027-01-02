@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.collection
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -416,7 +417,7 @@ fun FolderEditorContent(
                                 role = Role.RadioButton
                                 selected = coverMode == "none"
                             },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = if (coverMode == "none") NuvioTheme.colors.Secondary.copy(alpha = 0.3f) else NuvioTheme.colors.BackgroundCard,
                             contentColor = if (coverMode == "none") NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -446,7 +447,7 @@ fun FolderEditorContent(
                                 role = Role.RadioButton
                                 selected = coverMode == "emoji"
                             },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = if (coverMode == "emoji") NuvioTheme.colors.Secondary.copy(alpha = 0.3f) else NuvioTheme.colors.BackgroundCard,
                             contentColor = if (coverMode == "emoji") NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -479,7 +480,7 @@ fun FolderEditorContent(
                                 role = Role.RadioButton
                                 selected = coverMode == "image"
                             },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = if (coverMode == "image") NuvioTheme.colors.Secondary.copy(alpha = 0.3f) else NuvioTheme.colors.BackgroundCard,
                             contentColor = if (coverMode == "image") NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -697,7 +698,7 @@ fun FolderEditorContent(
                                     role = Role.RadioButton
                                     selected = isSelected
                                 },
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = if (isSelected) NuvioTheme.colors.Secondary.copy(alpha = 0.3f) else NuvioTheme.colors.BackgroundCard,
                                 contentColor = if (isSelected) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -990,7 +991,7 @@ fun FolderEditorContent(
                             },
                             enabled = !reorderActive,
                             modifier = Modifier.focusRequester(genreFocusRequester),
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundElevated,
                                 contentColor = NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1011,7 +1012,7 @@ fun FolderEditorContent(
                     Button(
                         onClick = if (isMoving) onConfirmMove else onStartMove,
                         enabled = isMoving || (sourceItems.size > 1 && !reorderActive),
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = if (isMoving) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundCard,
                             contentColor = if (isMoving) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = if (isMoving) NuvioTheme.colors.SecondaryVariant else NuvioTheme.colors.FocusBackground,
@@ -1039,7 +1040,7 @@ fun FolderEditorContent(
                             },
                             enabled = !reorderActive,
                             modifier = Modifier.focusRequester(editFocusRequester),
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1065,7 +1066,7 @@ fun FolderEditorContent(
                             },
                             enabled = !reorderActive,
                             modifier = Modifier.focusRequester(editFocusRequester),
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1090,7 +1091,7 @@ fun FolderEditorContent(
                         },
                         enabled = !reorderActive,
                         modifier = Modifier.focusRequester(removeFocusRequester),
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,

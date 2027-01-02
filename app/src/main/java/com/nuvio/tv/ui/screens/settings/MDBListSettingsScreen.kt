@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.view.KeyEvent
@@ -367,7 +368,7 @@ private fun MDBListApiKeyDialog(
         ) {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundElevated,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -377,7 +378,7 @@ private fun MDBListApiKeyDialog(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             Button(
                 onClick = onClear,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundElevated,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -387,7 +388,7 @@ private fun MDBListApiKeyDialog(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             Button(
                 onClick = { if (!validating) viewModel.validateAndSaveApiKey(value, onSaved) },
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 )
@@ -520,14 +521,14 @@ private fun RatingOrderRow(
                         .focusProperties { canFocus = enabled }
                         .semantics { role = Role.Button },
                     colors = if (isMoving) {
-                        ButtonDefaults.colors(
+                        NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.Secondary,
                             contentColor = NuvioTheme.colors.OnSecondary,
                             focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                             focusedContentColor = NuvioTheme.colors.OnSecondary
                         )
                     } else {
-                        ButtonDefaults.colors(
+                        NuvioButtonDefaults.colors(
                             containerColor = if (flat) {
                                 NuvioTheme.colors.BackgroundElevated.copy(alpha = 0.7f)
                             } else {

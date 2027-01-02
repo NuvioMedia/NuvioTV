@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.addon
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -434,7 +435,7 @@ private fun CatalogOrderCard(
                     Button(
                         onClick = onPinnedMoveAttempt,
                         enabled = actionsEnabled,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -459,14 +460,14 @@ private fun CatalogOrderCard(
                         onClick = if (isMoving) onConfirmMove else onStartMove,
                         enabled = isMoving || (item.canMove && actionsEnabled),
                         colors = if (isMoving) {
-                            ButtonDefaults.colors(
+                            NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.Secondary,
                                 contentColor = NuvioTheme.colors.OnSecondary,
                                 focusedContainerColor = NuvioTheme.colors.SecondaryVariant,
                                 focusedContentColor = NuvioTheme.colors.OnSecondary,
                             )
                         } else {
-                            ButtonDefaults.colors(
+                            NuvioButtonDefaults.colors(
                                 containerColor = NuvioTheme.colors.BackgroundCard,
                                 contentColor = NuvioTheme.colors.TextSecondary,
                                 focusedContainerColor = NuvioTheme.colors.FocusBackground,

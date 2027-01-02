@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.components.posteroptions
 
 import com.nuvio.tv.core.tracking.providerId
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +14,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
@@ -53,7 +53,7 @@ fun PosterOptionsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(primaryFocusRequester),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -65,7 +65,7 @@ fun PosterOptionsDialog(
             onClick = onToggleLibrary,
             enabled = !isLibraryPending,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -82,7 +82,7 @@ fun PosterOptionsDialog(
         Button(
             onClick = onManageLists,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -94,7 +94,7 @@ fun PosterOptionsDialog(
             onClick = onToggleWatched,
             enabled = !isWatchedPending,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -205,14 +205,15 @@ fun TrackingRemovalConfirmationDialog(
         Button(
             onClick = onConfirm,
             enabled = !isPending,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            colors = NuvioButtonDefaults.colors()
         ) {
             Text(stringResource(R.string.action_remove_anyway))
         }
         Button(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )

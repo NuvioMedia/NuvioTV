@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.collection
 
 import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -248,7 +249,7 @@ fun NuvioButton(
         onClick = onClick,
         modifier = modifier.then(if (!enabled) Modifier.alpha(0.35f) else Modifier),
         enabled = enabled,
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = NuvioTheme.colors.BackgroundCard,
             contentColor = NuvioTheme.colors.TextPrimary,
             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -299,7 +300,8 @@ internal fun UnsavedChangesDialog(
                 onClick = onDiscard,
                 enabled = !isSaving,
                 modifier = (if (canSave) Modifier else Modifier.focusRequester(primaryFocusRequester))
-                    .semantics { role = Role.Button }
+                    .semantics { role = Role.Button },
+                colors = NuvioButtonDefaults.colors()
             ) {
                 Text(stringResource(R.string.collections_cancel))
             }
@@ -309,7 +311,8 @@ internal fun UnsavedChangesDialog(
                     enabled = !isSaving,
                     modifier = Modifier
                         .focusRequester(primaryFocusRequester)
-                        .semantics { role = Role.Button }
+                        .semantics { role = Role.Button },
+                    colors = NuvioButtonDefaults.colors()
                 ) {
                     Text(stringResource(R.string.collections_editor_save))
                 }

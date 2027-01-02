@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.addon
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -579,7 +580,7 @@ fun AddonManagerScreen(
                                     modifier = Modifier
                                         .focusRequester(installButtonFocusRequester)
                                         .semantics { role = Role.Button },
-                                    colors = ButtonDefaults.colors(
+                                    colors = NuvioButtonDefaults.colors(
                                         containerColor = NuvioTheme.colors.BackgroundCard,
                                         contentColor = NuvioTheme.colors.TextPrimary,
                                         focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -774,7 +775,8 @@ fun AddonManagerScreen(
                         onClick = dismissDeleteDialog,
                         modifier = Modifier
                             .focusRequester(deleteDialogFocusRequester)
-                            .semantics { role = Role.Button }
+                            .semantics { role = Role.Button },
+                        colors = NuvioButtonDefaults.colors()
                     ) {
                         Text(stringResource(R.string.addon_delete_no))
                     }
@@ -791,7 +793,8 @@ fun AddonManagerScreen(
                             viewModel.removeAddon(addonUrl)
                             addonUrlPendingDeletion = null
                         },
-                        modifier = Modifier.semantics { role = Role.Button }
+                        modifier = Modifier.semantics { role = Role.Button },
+                        colors = NuvioButtonDefaults.colors()
                     ) {
                         Text(stringResource(R.string.addon_delete_yes))
                     }
@@ -1556,7 +1559,7 @@ private fun AddonCardContent(
                         onClick = onRemove,
                         enabled = actionsEnabled && !isMoving,
                         modifier = removeButtonModifier.semantics { role = Role.Button },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioTheme.colors.BackgroundCard,
                             contentColor = NuvioTheme.colors.TextSecondary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
@@ -1658,7 +1661,7 @@ private fun AddonReorderButton(
         onClick = if (isMoving) onConfirmMove else onStartMove,
         enabled = isMoving || canMove,
         modifier = Modifier.semantics { role = Role.Button },
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = if (isMoving) NuvioTheme.colors.Secondary else NuvioTheme.colors.BackgroundCard,
             contentColor = if (isMoving) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextSecondary,
             focusedContainerColor = if (isMoving) NuvioTheme.colors.SecondaryVariant else NuvioTheme.colors.FocusBackground,

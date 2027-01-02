@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -210,7 +211,7 @@ private fun AccountActionCard(
 ) {
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = NuvioTheme.colors.BackgroundCard,
             focusedContainerColor = NuvioTheme.colors.FocusBackground,
             contentColor = NuvioTheme.colors.TextPrimary,
@@ -325,7 +326,7 @@ private fun LinkedDevicesSection(
                     )
                     Button(
                         onClick = { onUnlink(device.deviceUserId) },
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = NuvioPrimitives.red600.copy(alpha = 0.2f),
                             focusedContainerColor = NuvioPrimitives.red600.copy(alpha = 0.4f),
                             contentColor = Color(0xFFF44336),
@@ -352,7 +353,7 @@ private fun LinkedDevicesSection(
 private fun SignOutButton(onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = NuvioPrimitives.red600.copy(alpha = 0.15f),
             focusedContainerColor = NuvioPrimitives.red600.copy(alpha = 0.3f),
             contentColor = Color(0xFFF44336),

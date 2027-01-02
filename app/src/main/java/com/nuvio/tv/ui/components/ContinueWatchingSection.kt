@@ -64,7 +64,6 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.screens.home.canMarkWatched
@@ -1186,7 +1185,7 @@ fun ContinueWatchingOptionsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(detailsFocusRequester),
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             )
@@ -1197,7 +1196,7 @@ fun ContinueWatchingOptionsDialog(
         if (showPlayManually && isPlayEnabled) {
             Button(
                 onClick = onPlayManually,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 ),
@@ -1210,7 +1209,7 @@ fun ContinueWatchingOptionsDialog(
         if (item is ContinueWatchingItem.InProgress && isPlayEnabled) {
             Button(
                 onClick = onStartFromBeginning,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 ),
@@ -1223,7 +1222,7 @@ fun ContinueWatchingOptionsDialog(
         if (item.canMarkWatched()) {
             Button(
                 onClick = onMarkWatched,
-                colors = ButtonDefaults.colors(
+                colors = NuvioButtonDefaults.colors(
                     containerColor = NuvioTheme.colors.BackgroundCard,
                     contentColor = NuvioTheme.colors.TextPrimary
                 ),
@@ -1235,7 +1234,7 @@ fun ContinueWatchingOptionsDialog(
 
         Button(
             onClick = onRemove,
-            colors = ButtonDefaults.colors(
+            colors = NuvioButtonDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 contentColor = NuvioTheme.colors.TextPrimary
             ),

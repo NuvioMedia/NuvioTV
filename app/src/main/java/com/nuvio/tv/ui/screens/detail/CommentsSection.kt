@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.NuvioButtonDefaults
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -80,7 +81,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -380,7 +380,7 @@ fun CommentsSection(
                                     upFocusModifier
                                 }
                             ),
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = artworkControlColor(),
                             contentColor = NuvioTheme.colors.TextPrimary
                         )
@@ -514,7 +514,7 @@ private fun CommentModeButton(
                 role = Role.Tab
                 this.selected = selected
             },
-        colors = ButtonDefaults.colors(
+        colors = NuvioButtonDefaults.colors(
             containerColor = if (selected) NuvioTheme.colors.Secondary else artworkControlColor(),
             contentColor = if (selected) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary
         )
@@ -701,7 +701,7 @@ private fun EpisodeCommentPickerDialog(
                                 role = Role.Tab
                                 selected = seasonNumber == season
                             },
-                            colors = ButtonDefaults.colors(
+                            colors = NuvioButtonDefaults.colors(
                                 containerColor = if (seasonNumber == season) {
                                     NuvioTheme.colors.Secondary
                                 } else {
@@ -746,7 +746,7 @@ private fun EpisodeCommentPickerDialog(
                     Button(
                         onClick = { onEpisodeSelected(episode) },
                         modifier = episodeModifier,
-                        colors = ButtonDefaults.colors(
+                        colors = NuvioButtonDefaults.colors(
                             containerColor = if (episode.id == selectedEpisodeId) {
                                 NuvioTheme.colors.FocusBackground
                             } else {
