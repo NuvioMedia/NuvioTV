@@ -1,5 +1,7 @@
 package com.nuvio.tv.core.tracking
 
+import kotlinx.coroutines.flow.Flow
+
 enum class TrackingScrobbleAction(val wireValue: String) {
     START("start"),
     PAUSE("pause"),
@@ -71,6 +73,9 @@ data class TrackingHistoryItem(
 data class TrackingScrobbleEvent(
     val media: TrackingMediaReference,
     val progressPercent: Double,
+    /** Absolute playback position, when the player really knows it. Trackers that only take a percent ignore it. */
+    val positionSeconds: Long? = null,
+    val durationSeconds: Long? = null,
     /**
      * Where the content ends for the tracker, in percent of its duration, when IntroDB knows the
      * credits: the marker read a fixed few seconds early, the way the player reads it.
@@ -169,6 +174,14 @@ interface TrackingListWriter {
 interface TrackingHistoryWriter {
     val providerId: TrackingProviderId
 
+    /**
+     * Set by a writer whose service is not a watch progress source, so manual marks reach it
+     * whenever it is connected. Writers that leave it null keep the existing rule of following
+     * their progress provider's connection.
+     */
+    val isConnected: Flow<Boolean>?
+        get() = null
+
     suspend fun addToHistory(
         profileId: Int,
         items: Collection<TrackingHistoryItem>
@@ -178,6 +191,15 @@ interface TrackingHistoryWriter {
         profileId: Int,
         items: Collection<TrackingMediaReference>
     ): TrackingMutationResult
+
+    /**
+     * Removal that also carries the time each title was marked ([TrackingHistoryItem.watchedAtEpochMs]),
+     * for services that must name which viewing to retract. Others ignore the time.
+     */
+    suspend fun removeWatchedFromHistory(
+        profileId: Int,
+        items: Collection<TrackingHistoryItem>
+    ): TrackingMutationResult = removeFromHistory(profileId, items.map(TrackingHistoryItem::media))
 }
 
 interface TrackingScrobbler {
