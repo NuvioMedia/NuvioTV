@@ -283,6 +283,13 @@ data class PlayerUiState(
             return codec.contains("ass") || codec.contains("ssa")
         }
 
+    val isBitmapSubtitleSelected: Boolean
+        get() {
+            if (selectedAddonSubtitle != null) return false
+            val codec = subtitleTracks.getOrNull(selectedSubtitleTrackIndex)?.codec
+            return isBitmapSubtitleCodec(codec)
+        }
+
     val isAssSubtitleStyleActive: Boolean
         get() = isAssSubtitleSelected && (internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER || useLibass)
 
@@ -292,6 +299,15 @@ data class PlayerUiState(
     /** Brightness factor for the player controls and menus drawn over the video (1 = undimmed). */
     val playerControlsBrightness: Float
         get() = subtitleStyle.playerControlsBrightness(isHdrVideo)
+}
+
+internal fun isBitmapSubtitleCodec(codec: String?): Boolean {
+    val normalized = codec?.lowercase(Locale.US) ?: return false
+    return normalized.contains("pgs") ||
+        normalized.contains("vobsub") ||
+        normalized.contains("dvd_subtitle") ||
+        normalized.contains("dvdsub") ||
+        normalized.contains("dvb")
 }
 
 internal fun PlayerUiState.clearFrameRateDetection(): PlayerUiState = copy(

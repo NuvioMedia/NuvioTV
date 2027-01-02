@@ -286,9 +286,6 @@ internal fun SubtitleSelectionOverlay(
             ?: optionFocusMemory[selectedLanguageKey]?.takeIf { id -> subtitleOptions.any { it.id == id } }
             ?: subtitleOptions.firstOrNull()?.id
     }
-    val styleTargetKey = remember(lastStyleFocusKey) {
-        lastStyleFocusKey ?: StyleFocusKey.DelaySet
-    }
     val isAssTrackActive = remember(
         useLibass,
         isUsingMpv,
@@ -307,8 +304,34 @@ internal fun SubtitleSelectionOverlay(
         }
         isAss && (isUsingMpv || useLibass)
     }
+    val isBitmapTrackActive = remember(
+        subtitleOptions,
+        selectedOptionId,
+        sessionInternalTracks,
+        sessionSelectedInternalIndex,
+        sessionSelectedAddonSubtitle
+    ) {
+        val selectedOption = subtitleOptions.firstOrNull { it.id == selectedOptionId }
+        when (selectedOption?.kind) {
+            SubtitleOptionKind.INTERNAL -> {
+                val trackCodec = selectedOption.internalTrackIndex?.let { idx ->
+                    sessionInternalTracks.firstOrNull { it.index == idx }?.codec
+                }
+                isBitmapSubtitleCodec(trackCodec ?: selectedOption.formatBadge)
+            }
+            SubtitleOptionKind.ADDON -> false
+            null -> sessionSelectedAddonSubtitle == null && isBitmapSubtitleCodec(
+                (sessionInternalTracks.firstOrNull { it.index == sessionSelectedInternalIndex }
+                    ?: sessionInternalTracks.getOrNull(sessionSelectedInternalIndex))?.codec
+            )
+        }
+    }
     val supportsAssStyleCustomization = isAssTrackActive && isUsingMpv
     val isStyleDisabledByLibass = isAssTrackActive && !(supportsAssStyleCustomization && subtitleStyle.customizeAss)
+    val styleTargetKey = remember(lastStyleFocusKey, isBitmapTrackActive) {
+        val key = lastStyleFocusKey ?: StyleFocusKey.DelaySet
+        if (isBitmapTrackActive && isBitmapTextOnlyStyleFocusKey(key)) StyleFocusKey.DelaySet else key
+    }
 
     fun requestLanguageFocus(targetKey: String?) {
         val resolvedKey = targetKey
@@ -361,6 +384,9 @@ internal fun SubtitleSelectionOverlay(
             }
             isStyleDisabledByLibass && !requestedKey.isAssAlwaysEnabledFocusKey(supportsAssStyleCustomization) -> {
                 if (supportsAssStyleCustomization) StyleFocusKey.CustomizeAss else StyleFocusKey.FontSizeDecrease
+            }
+            isBitmapTrackActive && isBitmapTextOnlyStyleFocusKey(requestedKey) -> {
+                StyleFocusKey.FontSizeDecrease
             }
             requestedKey.startsWith("${StyleFocusKey.OutlineColorPrefix}:") && !subtitleStyle.outlineEnabled -> {
                 StyleFocusKey.OutlineToggle
@@ -630,6 +656,7 @@ internal fun SubtitleSelectionOverlay(
                         },
                         onEvent = onEvent,
                         isStyleDisabledByLibass = isStyleDisabledByLibass,
+                        isBitmapSubtitle = isBitmapTrackActive,
                         supportsAssStyleCustomization = supportsAssStyleCustomization
                     )
                 }
@@ -854,6 +881,7 @@ private fun SubtitleStyleRail(
     onStyleFocused: (String) -> Unit,
     onEvent: (PlayerEvent) -> Unit,
     isStyleDisabledByLibass: Boolean = false,
+    isBitmapSubtitle: Boolean = false,
     supportsAssStyleCustomization: Boolean = false
 ) {
     val isRtl = isRtlLayout()
@@ -863,17 +891,20 @@ private fun SubtitleStyleRail(
             onEvent(event)
         }
     }
-    val styleCardModifier = if (isStyleDisabledByLibass) {
-        Modifier
-            .alpha(0.35f)
-            .focusGroup()
-            .focusProperties {
-                canFocus = false
-                onEnter = { cancelFocusChange() }
-            }
-    } else {
-        Modifier
+    val dispatchTextOnlyStyleEvent: (PlayerEvent) -> Unit = { event ->
+        if (!isStyleDisabledByLibass && !isBitmapSubtitle) {
+            onEvent(event)
+        }
     }
+    val nonFocusableDimModifier = Modifier
+        .alpha(0.35f)
+        .focusGroup()
+        .focusProperties {
+            canFocus = false
+            onEnter = { cancelFocusChange() }
+        }
+    val styleCardModifier = if (isStyleDisabledByLibass) nonFocusableDimModifier else Modifier
+    val textOnlyCardModifier = if (isStyleDisabledByLibass || isBitmapSubtitle) nonFocusableDimModifier else Modifier
     RailColumn(
         width = 280.dp,
         title = stringResource(R.string.subtitle_style_title)
@@ -973,14 +1004,14 @@ private fun SubtitleStyleRail(
                     focusRequesters = focusRequesters,
                     onMoveLeft = onMoveLeft,
                     onFocused = onStyleFocused,
-                    onEvent = dispatchStyleEvent,
-                    modifier = styleCardModifier
+                    onEvent = dispatchTextOnlyStyleEvent,
+                    modifier = textOnlyCardModifier
                 )
             }
             item {
                 OverlaySectionCard(
                     title = stringResource(R.string.subtitle_style_bold),
-                    modifier = styleCardModifier
+                    modifier = textOnlyCardModifier
                 ) {
                     ToggleChip(
                         label = if (subtitleStyle.bold) stringResource(R.string.subtitle_style_on) else stringResource(R.string.subtitle_style_off),
@@ -989,7 +1020,7 @@ private fun SubtitleStyleRail(
                         focusRequester = focusRequesters[StyleFocusKey.Bold],
                         focusKey = StyleFocusKey.Bold,
                         onFocused = onStyleFocused,
-                        onClick = { dispatchStyleEvent(PlayerEvent.OnSetSubtitleBold(!subtitleStyle.bold)) }
+                        onClick = { dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleBold(!subtitleStyle.bold)) }
                     )
                 }
             }
@@ -1080,7 +1111,7 @@ private fun SubtitleStyleRail(
             item {
                 OverlaySectionCard(
                     title = stringResource(R.string.subtitle_style_outline),
-                    modifier = styleCardModifier
+                    modifier = textOnlyCardModifier
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)) {
                         ToggleChip(
@@ -1090,7 +1121,7 @@ private fun SubtitleStyleRail(
                             focusRequester = focusRequesters[StyleFocusKey.OutlineToggle],
                             focusKey = StyleFocusKey.OutlineToggle,
                             onFocused = onStyleFocused,
-                            onClick = { dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(!subtitleStyle.outlineEnabled)) }
+                            onClick = { dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(!subtitleStyle.outlineEnabled)) }
                         )
                         ColorChipRow(
                             colors = SubtitleOutlineColorPresets,
@@ -1102,9 +1133,9 @@ private fun SubtitleStyleRail(
                             onFocused = onStyleFocused,
                             onColorSelected = { color ->
                                 if (!subtitleStyle.outlineEnabled) {
-                                    dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(true))
+                                    dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineEnabled(true))
                                 }
-                                dispatchStyleEvent(PlayerEvent.OnSetSubtitleOutlineColor(color))
+                                dispatchTextOnlyStyleEvent(PlayerEvent.OnSetSubtitleOutlineColor(color))
                             }
                         )
                     }
@@ -1116,8 +1147,8 @@ private fun SubtitleStyleRail(
                     focusRequesters = focusRequesters,
                     onMoveLeft = onMoveLeft,
                     onFocused = onStyleFocused,
-                    onEvent = dispatchStyleEvent,
-                    modifier = styleCardModifier
+                    onEvent = dispatchTextOnlyStyleEvent,
+                    modifier = textOnlyCardModifier
                 )
             }
             item {
@@ -1895,6 +1926,18 @@ internal object StyleFocusKey {
     const val ShadowSizeDecrease = "shadow_size_decrease"
     const val ShadowSizeIncrease = "shadow_size_increase"
 }
+
+internal fun isBitmapTextOnlyStyleFocusKey(key: String): Boolean =
+    key == StyleFocusKey.Bold ||
+        key == StyleFocusKey.FontDecrease ||
+        key == StyleFocusKey.FontIncrease ||
+        key == StyleFocusKey.OutlineToggle ||
+        key.startsWith(StyleFocusKey.OutlineColorPrefix) ||
+        key == StyleFocusKey.ShadowToggle ||
+        key == StyleFocusKey.ShadowOpacityDecrease ||
+        key == StyleFocusKey.ShadowOpacityIncrease ||
+        key == StyleFocusKey.ShadowSizeDecrease ||
+        key == StyleFocusKey.ShadowSizeIncrease
 
 private enum class OverlayFocusRail {
     LANGUAGE,
