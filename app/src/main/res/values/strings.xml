@@ -512,6 +512,8 @@
     <string name="tracking_accounts_subtitle">Connect and manage tracking services</string>
     <string name="tracking_sources_title">Sources</string>
     <string name="tracking_sources_subtitle">Choose where Nuvio reads your library and watch progress. Playback scrobbles to every connected service.</string>
+    <string name="tracking_personal_lists_calendar_title">Personal Lists in Calendar</string>
+    <string name="tracking_personal_lists_calendar_subtitle">Include series that are only on lists you made. When off, the calendar and premiere cards follow your watchlist and the series you watch.</string>
     <string name="tracking_trakt_features_title">Trakt features</string>
     <string name="tracking_trakt_features_subtitle">Trakt-specific history, reviews, and recommendations</string>
     <string name="tracking_simkl_features_title">Simkl features</string>

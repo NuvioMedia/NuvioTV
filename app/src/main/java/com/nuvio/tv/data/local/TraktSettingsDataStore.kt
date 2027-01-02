@@ -92,6 +92,7 @@ class TraktSettingsDataStore @Inject constructor(
     private val simklWatchedThresholdPercentKey = intPreferencesKey("simkl_watched_threshold_percent")
     private val mdbListWatchedThresholdPercentKey = intPreferencesKey("mdblist_watched_threshold_percent")
     private val ratingSourceKey = stringPreferencesKey("rating_source")
+    private val followPersonalListsKey = booleanPreferencesKey("follow_personal_lists")
 
     val continueWatchingDaysCap: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -127,6 +128,11 @@ class TraktSettingsDataStore @Inject constructor(
             prefs[showMetaCommentsKey] ?: DEFAULT_SHOW_META_COMMENTS
         }
     }
+
+    /** Whether series that are only on the user's own Trakt or MDBList lists feed the calendar and the premieres. */
+    val followPersonalLists: Flow<Boolean> = profileManager.activeProfileId.flatMapLatest { pid ->
+        factory.get(pid, FEATURE).data.map { prefs -> prefs[followPersonalListsKey] ?: true }
+    }.distinctUntilChanged()
 
     val watchProgressSource: StateFlow<WatchProgressSource> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -208,6 +214,12 @@ class TraktSettingsDataStore @Inject constructor(
     suspend fun setShowMetaComments(enabled: Boolean) {
         store().edit { prefs ->
             prefs[showMetaCommentsKey] = enabled
+        }
+    }
+
+    suspend fun setFollowPersonalLists(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[followPersonalListsKey] = enabled
         }
     }
 

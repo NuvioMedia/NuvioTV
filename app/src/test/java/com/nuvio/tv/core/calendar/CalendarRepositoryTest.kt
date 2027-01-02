@@ -8,6 +8,7 @@ import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.remote.supabase.CalendarRemoteSeries
 import com.nuvio.tv.data.remote.supabase.SupabaseCalendarRemoteDataSource
 import com.nuvio.tv.domain.model.AuthState
@@ -217,6 +218,28 @@ class CalendarRepositoryTest {
         }
     }
 
+    @Test
+    fun `turning personal lists off removes their series from the calendar and the premieres`() = runBlocking {
+        val followPersonalLists = MutableStateFlow(true)
+        val repository = newRepository(
+            libraryIds = listOf("tt1", "tt2", "tt3"),
+            followPersonalLists = followPersonalLists,
+            listKeys = mapOf("tt1" to setOf("watchlist"), "tt2" to setOf("personal:12"), "tt3" to setOf("mdblist:list:4"))
+        )
+        refreshAndWait(repository, 1)
+        assertEquals(setOf("tt1", "tt2", "tt3"), repository.series.first().mapTo(HashSet()) { it.contentId })
+
+        followPersonalLists.value = false
+
+        withTimeout(5_000) { repository.series.first { series -> series.map { it.contentId } == listOf("tt1") } }
+        withTimeout(5_000) { repository.premieres.first { series -> series.map { it.contentId } == listOf("tt1") } }
+
+        followPersonalLists.value = true
+
+        withTimeout(5_000) { repository.series.first { it.size == 3 } }
+        assertEquals(3, fetched.size)
+    }
+
     private suspend fun refreshAndWait(repository: CalendarRepository, runs: Int) {
         repository.refresh()
         withTimeout(5_000) { repository.completedRefreshes.first { it >= runs } }
@@ -233,12 +256,18 @@ class CalendarRepositoryTest {
         cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk {
             every { snapshotVersion } returns MutableStateFlow(0)
             coEvery { getNextUpSnapshot(any()) } returns emptyList()
-        }
+        },
+        followPersonalLists: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        listKeys: Map<String, Set<String>> = emptyMap()
     ): CalendarRepository {
         val authManager = mockk<AuthManager> { every { authState } returns this@CalendarRepositoryTest.authState }
         val profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
         val libraryRepository = mockk<LibraryRepository> {
-            every { libraryItems } returns flowOf(libraryIds.mapIndexed { index, id -> libraryEntry(id, index.toLong()) })
+            every { libraryItems } returns flowOf(
+                libraryIds.mapIndexed { index, id ->
+                    libraryEntry(id, index.toLong()).copy(listKeys = listKeys[id].orEmpty())
+                }
+            )
         }
         val watchProgressRepository = mockk<WatchProgressRepository> {
             every { allProgress } returns flowOf(emptyList())
@@ -256,7 +285,10 @@ class CalendarRepositoryTest {
             profileManager = profileManager,
             libraryRepository = libraryRepository,
             watchProgressRepository = watchProgressRepository,
-            cwEnrichmentCache = cwEnrichmentCache
+            cwEnrichmentCache = cwEnrichmentCache,
+            traktSettingsDataStore = mockk<TraktSettingsDataStore> {
+                every { this@mockk.followPersonalLists } returns followPersonalLists
+            }
         )
     }
 

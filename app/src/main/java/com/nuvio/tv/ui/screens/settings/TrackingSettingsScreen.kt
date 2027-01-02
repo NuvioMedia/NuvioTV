@@ -212,6 +212,7 @@ fun TrackingSettingsContent(
             restoreFocusTarget = TrackingFocusTarget.LIBRARY
             showLibrarySourceDialog = true
         },
+        onFollowPersonalListsChanged = trackingViewModel::setFollowPersonalLists,
         onWatchProgressClick = {
             restoreFocusTarget = TrackingFocusTarget.WATCH_PROGRESS
             showWatchProgressDialog = true
@@ -563,6 +564,7 @@ internal fun TrackingSettingsOverview(
     onWatchedThresholdChange: (Int) -> Unit = {},
     onMdbListWatchedThresholdChange: (Int) -> Unit = {},
     onRewatchModeClick: () -> Unit = {},
+    onFollowPersonalListsChanged: (Boolean) -> Unit = {},
     mdbListLibraryLists: MdbListLibraryListsUiState = MdbListLibraryListsUiState(),
     onMdbListLibraryListsClick: () -> Unit = {},
     ratingsFocusRequester: FocusRequester? = null,
@@ -650,6 +652,15 @@ internal fun TrackingSettingsOverview(
                                 .focusRequester(libraryFocusRequester)
                                 .testTag(TrackingSettingsTestTags.LIBRARY_SOURCE)
                         )
+                        if (trackingState.hasPersonalLists) {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.tracking_personal_lists_calendar_title),
+                                subtitle = stringResource(R.string.tracking_personal_lists_calendar_subtitle),
+                                checked = trackingState.followPersonalLists,
+                                onToggle = { onFollowPersonalListsChanged(!trackingState.followPersonalLists) },
+                                modifier = Modifier.testTag(TrackingSettingsTestTags.PERSONAL_LISTS_CALENDAR)
+                            )
+                        }
                         SettingsActionRow(
                             title = stringResource(R.string.trakt_watch_progress_title),
                             subtitle = stringResource(R.string.trakt_watch_progress_subtitle),
@@ -986,6 +997,7 @@ internal object TrackingSettingsTestTags {
     const val MDBLIST_LIBRARY_LISTS = "tracking_mdblist_library_lists"
     const val MDBLIST_WATCHED_THRESHOLD = "tracking_mdblist_watched_threshold"
     const val LIBRARY_SOURCE = "tracking_source_library"
+    const val PERSONAL_LISTS_CALENDAR = "tracking_personal_lists_calendar"
     const val WATCH_PROGRESS_SOURCE = "tracking_source_watch_progress"
     const val CONTINUE_WATCHING = "tracking_trakt_continue_watching"
     const val COMMENTS = "tracking_trakt_comments"

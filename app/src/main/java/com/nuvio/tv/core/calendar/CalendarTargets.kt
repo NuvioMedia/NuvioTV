@@ -5,7 +5,9 @@ import com.nuvio.tv.core.tracking.localLibraryStatusKey
 import com.nuvio.tv.data.mdblist.MDBLIST_DYNAMIC_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mdblist.MDBLIST_EXTERNAL_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mdblist.MDBLIST_LIKED_LIST_KEY_PREFIX
+import com.nuvio.tv.data.mdblist.MDBLIST_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.data.repository.TraktLibraryService
 import com.nuvio.tv.data.simkl.SimklListStatus
 import com.nuvio.tv.data.simkl.simklLibraryStatusDefinitions
 import com.nuvio.tv.domain.model.LibraryEntry
@@ -112,8 +114,13 @@ private val readOnlyMdbListPrefixes = listOf(
     MDBLIST_LIKED_LIST_KEY_PREFIX
 )
 
-internal fun LibraryEntry.isFollowedList(): Boolean =
-    listKeys.isEmpty() || listKeys.any { key -> readOnlyMdbListPrefixes.none { key.startsWith(it) } }
+private val personalListPrefixes = listOf(TraktLibraryService.PERSONAL_KEY_PREFIX, MDBLIST_LIST_KEY_PREFIX)
+
+internal fun LibraryEntry.isFollowedList(includePersonalLists: Boolean = true): Boolean =
+    listKeys.isEmpty() || listKeys.any { key ->
+        readOnlyMdbListPrefixes.none { key.startsWith(it) } &&
+            (includePersonalLists || personalListPrefixes.none { key.startsWith(it) })
+    }
 
 private val simklStatusByListKey = simklLibraryStatusDefinitions.associate { it.key to it.status }
 

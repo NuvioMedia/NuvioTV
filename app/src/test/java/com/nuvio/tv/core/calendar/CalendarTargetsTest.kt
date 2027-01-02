@@ -130,6 +130,23 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun `personal lists only count as followed while they are included`() {
+        fun followed(vararg keys: String) = libraryEntry("tt-show").copy(listKeys = keys.toSet()).let { entry ->
+            entry.isFollowedList() to entry.isFollowedList(includePersonalLists = false)
+        }
+
+        assertEquals(true to false, followed("personal:12"))
+        assertEquals(true to false, followed("mdblist:list:4"))
+        assertEquals(true to false, followed("mdblist:list:4", "mdblist:dynamic:1"))
+        assertEquals(true to true, followed("personal:12", "watchlist"))
+        assertEquals(true to true, followed("mdblist:list:4", "mdblist:watchlist"))
+        assertEquals(true to true, followed("simkl:status:watching"))
+        assertEquals(true to true, followed("local:all", "local:status:watching"))
+        assertEquals(true to true, followed())
+        assertEquals(false to false, followed("mdblist:liked:3"))
+    }
+
+    @Test
     fun `older watch history fills the remaining places after the library`() {
         val targets = calendarTargets(
             library = listOf(libraryEntry("tt-library", listedAt = 10)),

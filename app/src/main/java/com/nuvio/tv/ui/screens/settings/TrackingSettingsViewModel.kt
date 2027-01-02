@@ -46,6 +46,7 @@ data class TrackingSettingsUiState(
         TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
     val mdbListWatchedThresholdPercent: Int =
         TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT,
+    val followPersonalLists: Boolean = true,
     val ratingSource: TrackingProviderId? = null,
     val availableRatingSources: List<TrackingProviderId> = emptyList(),
     val isReady: Boolean = false
@@ -55,6 +56,10 @@ data class TrackingSettingsUiState(
 
     val availableLibrarySourceModes: List<LibrarySourceMode>
         get() = availableLibrarySourceModes(connectedProviderIds)
+
+    /** Only Trakt and MDBList libraries have lists made by the user. */
+    val hasPersonalLists: Boolean
+        get() = librarySourceMode == LibrarySourceMode.TRAKT || librarySourceMode == LibrarySourceMode.MDBLIST
 }
 
 /**
@@ -68,7 +73,8 @@ internal data class SimklTrackingPreferences(
     val animeIdPreference: SimklAnimeIdPreference = SimklAnimeIdPreference.DEFAULT,
     val rewatchMode: SimklRewatchMode = SimklRewatchMode.Default,
     val watchedThresholdPercent: Int = TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
-    val mdbListWatchedThresholdPercent: Int = TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT
+    val mdbListWatchedThresholdPercent: Int = TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT,
+    val followPersonalLists: Boolean = true
 )
 
 /**
@@ -101,6 +107,7 @@ internal fun trackingSettingsUiState(
         simklRewatchMode = simklPreferences.rewatchMode,
         simklWatchedThresholdPercent = simklPreferences.watchedThresholdPercent,
         mdbListWatchedThresholdPercent = simklPreferences.mdbListWatchedThresholdPercent,
+        followPersonalLists = simklPreferences.followPersonalLists,
         ratingSource = ratingSource?.takeIf { it in connectedProviderIds },
         availableRatingSources = availableRatingSources(connectedProviderIds),
         isReady = true
@@ -143,13 +150,15 @@ class TrackingSettingsViewModel @Inject constructor(
                 settingsDataStore.simklAnimeIdPreference,
                 settingsDataStore.simklRewatchMode,
                 settingsDataStore.simklWatchedThresholdPercent,
-                settingsDataStore.mdbListWatchedThresholdPercent
-            ) { animeIdPreference, rewatchMode, watchedThresholdPercent, mdbListWatchedThresholdPercent ->
+                settingsDataStore.mdbListWatchedThresholdPercent,
+                settingsDataStore.followPersonalLists
+            ) { animeIdPreference, rewatchMode, watchedThresholdPercent, mdbListWatchedThresholdPercent, followPersonalLists ->
                 SimklTrackingPreferences(
                     animeIdPreference = animeIdPreference,
                     rewatchMode = rewatchMode,
                     watchedThresholdPercent = watchedThresholdPercent,
-                    mdbListWatchedThresholdPercent = mdbListWatchedThresholdPercent
+                    mdbListWatchedThresholdPercent = mdbListWatchedThresholdPercent,
+                    followPersonalLists = followPersonalLists
                 )
             }
             combine(
@@ -185,6 +194,12 @@ class TrackingSettingsViewModel @Inject constructor(
     fun selectLibrarySourceMode(mode: LibrarySourceMode) {
         viewModelScope.launch {
             sourceController.selectLibrarySourceMode(mode)
+        }
+    }
+
+    fun setFollowPersonalLists(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setFollowPersonalLists(enabled)
         }
     }
 

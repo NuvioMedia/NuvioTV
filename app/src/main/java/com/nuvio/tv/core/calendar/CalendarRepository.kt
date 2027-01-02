@@ -7,6 +7,7 @@ import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.data.local.CalendarSnapshot
 import com.nuvio.tv.data.local.CalendarStore
 import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.WatchProgress
@@ -71,7 +72,8 @@ class CalendarRepository @Inject constructor(
     profileManager: ProfileManager,
     libraryRepository: LibraryRepository,
     watchProgressRepository: WatchProgressRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    traktSettingsDataStore: TraktSettingsDataStore
 ) {
     private data class Loaded(val key: String, val snapshot: CalendarSnapshot)
     private data class FollowSources(
@@ -113,8 +115,15 @@ class CalendarRepository @Inject constructor(
         emitAll(loaded.mapNotNull { state -> state?.takeIf { it.key == current.key }?.snapshot })
     }
 
-    val premiereTargets: Flow<List<CalendarTarget>> = combine(
+    private val followedLibrary: Flow<List<LibraryEntry>> = combine(
         libraryRepository.libraryItems,
+        traktSettingsDataStore.followPersonalLists
+    ) { library, followPersonalLists ->
+        if (followPersonalLists) library else library.filter { it.isFollowedList(includePersonalLists = false) }
+    }
+
+    val premiereTargets: Flow<List<CalendarTarget>> = combine(
+        followedLibrary,
         watchProgressRepository.allProgress
             .map { progress ->
                 progress.mapTo(HashSet()) { it.contentId } to
@@ -158,7 +167,7 @@ class CalendarRepository @Inject constructor(
 
     val targets: Flow<List<CalendarTarget>> = combine(
         combine(
-            libraryRepository.libraryItems,
+            followedLibrary,
             watchProgressRepository.allProgress,
             watchProgressRepository.watchedItems,
             watchProgressRepository.observeNextUpSeeds()
