@@ -183,7 +183,14 @@ interface TmdbApi {
         @Query("without_companies") withoutCompanies: String? = null,
         @Query("without_genres") withoutGenres: String? = null,
         @Query("without_keywords") withoutKeywords: String? = null,
-        @Query("without_watch_providers") withoutWatchProviders: String? = null
+        @Query("without_watch_providers") withoutWatchProviders: String? = null,
+        @Query("with_runtime.gte") runtimeGte: Int? = null,
+        @Query("with_runtime.lte") runtimeLte: Int? = null,
+        @Query("with_people") withPeople: String? = null,
+        @Query("certification_country") certificationCountry: String? = null,
+        @Query("certification") certification: String? = null,
+        @Query("with_release_type") withReleaseType: String? = null,
+        @Query("include_adult") includeAdult: Boolean? = null
     ): Response<TmdbDiscoverResponse>
 
     @GET("discover/tv")
@@ -211,8 +218,31 @@ interface TmdbApi {
         @Query("without_companies") withoutCompanies: String? = null,
         @Query("without_genres") withoutGenres: String? = null,
         @Query("without_keywords") withoutKeywords: String? = null,
-        @Query("without_watch_providers") withoutWatchProviders: String? = null
+        @Query("without_watch_providers") withoutWatchProviders: String? = null,
+        @Query("with_runtime.gte") runtimeGte: Int? = null,
+        @Query("with_runtime.lte") runtimeLte: Int? = null,
+        @Query("with_type") withType: String? = null,
+        @Query("air_date.gte") airDateGte: String? = null,
+        @Query("air_date.lte") airDateLte: String? = null,
+        @Query("include_adult") includeAdult: Boolean? = null
     ): Response<TmdbDiscoverResponse>
+
+    @GET("search/person")
+    suspend fun searchPeople(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("language") language: String? = null,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false
+    ): Response<TmdbPersonSearchResponse>
+
+    @GET("trending/person/{time_window}")
+    suspend fun trendingPeople(
+        @Path("time_window") timeWindow: String,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null,
+        @Query("page") page: Int = 1
+    ): Response<TmdbTrendingPeopleResponse>
 
     @GET("list/{list_id}")
     suspend fun getListDetails(
@@ -655,6 +685,41 @@ data class TmdbKeywordSearchResponse(
     @Json(name = "page") val page: Int? = null,
     @Json(name = "results") val results: List<TmdbKeywordSearchResult>? = null,
     @Json(name = "total_pages") val totalPages: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbPersonSearchResponse(
+    @Json(name = "page") val page: Int? = null,
+    @Json(name = "results") val results: List<TmdbPersonSearchResult>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbPersonSearchResult(
+    @Json(name = "id") val id: Int,
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "known_for_department") val knownForDepartment: String? = null,
+    @Json(name = "profile_path") val profilePath: String? = null,
+    @Json(name = "popularity") val popularity: Double? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbTrendingPeopleResponse(
+    @Json(name = "results") val results: List<TmdbTrendingPerson> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbTrendingPerson(
+    @Json(name = "id") val id: Int,
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "adult") val adult: Boolean = false,
+    @Json(name = "known_for_department") val knownForDepartment: String? = null,
+    @Json(name = "profile_path") val profilePath: String? = null,
+    @Json(name = "known_for") val knownFor: List<TmdbTrendingKnownFor> = emptyList()
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbTrendingKnownFor(
+    @Json(name = "vote_count") val voteCount: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
