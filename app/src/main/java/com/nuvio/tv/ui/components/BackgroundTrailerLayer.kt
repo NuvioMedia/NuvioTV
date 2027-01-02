@@ -3,8 +3,8 @@ package com.nuvio.tv.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -31,7 +32,6 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.nuvio.tv.core.player.BackgroundTrailerController
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
-import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlin.math.max
 
 private const val BOUNDS_ANIMATION_MS = 450
@@ -62,20 +62,29 @@ fun BackgroundTrailerLayer(
         val currentTo = toRect
         if (currentTo == null || shownVideoUrl != request.videoUrl) {
             shownVideoUrl = request.videoUrl
-            fromRect = targetRect
-            toRect = targetRect
-            fromZoom = targetZoom
-            toZoom = targetZoom
-            progress.snapTo(1f)
-            return@LaunchedEffect
+            val card = controller.takeCardHandoff(request.videoUrl)?.takeIf { it.sourceBounds != null }
+            fromRect = card?.sourceBounds ?: targetRect
+            fromZoom = card?.sourceZoom ?: targetZoom
+            if (fromRect == targetRect && fromZoom == targetZoom) {
+                toRect = targetRect
+                toZoom = targetZoom
+                progress.snapTo(1f)
+                if (request.bounds == null) controller.finishOpening()
+                return@LaunchedEffect
+            }
+        } else {
+            if (currentTo == targetRect && toZoom == targetZoom) {
+                if (request.bounds == null) controller.finishOpening()
+                return@LaunchedEffect
+            }
+            fromRect = lerpRect(fromRect ?: currentTo, currentTo, progress.value)
+            fromZoom = lerp(fromZoom, toZoom, progress.value)
         }
-        if (currentTo == targetRect && toZoom == targetZoom) return@LaunchedEffect
-        fromRect = lerpRect(fromRect ?: currentTo, currentTo, progress.value)
-        fromZoom = lerp(fromZoom, toZoom, progress.value)
         toRect = targetRect
         toZoom = targetZoom
         progress.snapTo(0f)
         progress.animateTo(1f, tween(durationMillis = BOUNDS_ANIMATION_MS, easing = FastOutSlowInEasing))
+        controller.finishOpening()
     }
 
     Box(
@@ -85,8 +94,16 @@ fun BackgroundTrailerLayer(
                 val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
                 if (layerRect != rect) layerRect = rect
             }
-            .background(NuvioTheme.colors.Background)
     ) {
+        val opening = controller.opening
+        if (opening != null && opening.heroBounds == null) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+                    .drawBehind { with(opening.surround) { drawUnder() } }
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -140,6 +157,7 @@ fun BackgroundTrailerLayer(
                     cropToFill = request.cropToFill,
                     autoCropLetterbox = request.autoCropLetterbox,
                     detectLetterbox = true,
+                    showHandoffAtOnce = true,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -148,6 +166,34 @@ fun BackgroundTrailerLayer(
                         }
                 )
             }
+        }
+        if (opening?.heroBounds != null) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawBehind {
+                        val full = layerRect ?: return@drawBehind
+                        val media = lerpRect(
+                            fromRect ?: return@drawBehind,
+                            toRect ?: return@drawBehind,
+                            progress.value
+                        )
+                        val closed = opening.heroBounds
+                        val openFraction = (media.height - closed.height) /
+                            (full.height - closed.height).coerceAtLeast(1f)
+                        if (openFraction < 1f) {
+                            val offset = -full.topLeft
+                            with(opening.surround) {
+                                drawAround(
+                                    closed.translate(offset),
+                                    media.translate(offset),
+                                    openFraction.coerceAtLeast(0f)
+                                )
+                            }
+                        }
+                    }
+            )
         }
     }
 }

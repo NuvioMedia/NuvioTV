@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.collection
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -25,6 +27,7 @@ import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.components.CollectionRowSection
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -108,6 +111,79 @@ class CollectionCoverRequestsTest {
             duplicateRequest.await(1, TimeUnit.SECONDS)
             assertEquals(covers.associate { it.url to 1 }, requests.mapValues { (_, count) -> count.get() })
         } finally {
+            SingletonImageLoader.setUnsafe(originalLoader)
+            loader.shutdown()
+        }
+    }
+
+    @OptIn(DelicateCoilApi::class)
+    @Test
+    fun transparentFocusFrameHidesCoverOnlyAfterLoadingAndUntilBlur() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val originalLoader = SingletonImageLoader.get(context)
+        val cover = Cover("Sunset", "https://covers.invalid/sunset.png", Color.Red)
+        val gifUrl = "https://covers.invalid/orbit.gif"
+        val gifRequested = CompletableDeferred<Unit>()
+        val releaseFrame = CompletableDeferred<Unit>()
+        val loader = ImageLoader.Builder(context).components {
+            add(object : Interceptor {
+                override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                    val bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+                    when (chain.request.data) {
+                        cover.url -> bitmap.eraseColor(cover.color.toArgb())
+                        gifUrl -> {
+                            gifRequested.complete(Unit)
+                            releaseFrame.await()
+                            // Model a decoded GIF frame with a transparent left half.
+                            val paint = Paint().apply { color = Color.Green.toArgb() }
+                            Canvas(bitmap).drawRect(12f, 0f, 24f, 24f, paint)
+                        }
+                        else -> return chain.proceed()
+                    }
+                    return SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY)
+                }
+            })
+        }.build()
+        val collection = Collection(
+            id = "focus-gif",
+            title = "Movies",
+            focusGlowEnabled = false,
+            folders = listOf(
+                CollectionFolder("1", cover.title, coverImageUrl = cover.url, focusGifUrl = gifUrl, hideTitle = true),
+                CollectionFolder("2", "Other")
+            )
+        )
+        val focus = mutableIntStateOf(0)
+        var cardColor = Color.Unspecified
+        SingletonImageLoader.setUnsafe(loader)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                NuvioTheme {
+                    cardColor = NuvioTheme.colors.BackgroundCard
+                    CollectionRowSection(
+                        collection = collection,
+                        onFolderClick = { _, _ -> },
+                        posterCardStyle = PosterCardStyle(width = 72.dp, focusedScale = 1f),
+                        focusedItemIndex = focus.intValue
+                    )
+                }
+            }
+            advanceFramesUntil { gifRequested.isCompleted && showsArtwork(cover) }
+            releaseFrame.complete(Unit)
+            advanceFramesUntil {
+                val pixels = compose.onNodeWithContentDescription(cover.title, useUnmergedTree = true)
+                    .captureToImage().toPixelMap()
+                pixels[pixels.width * 3 / 4, pixels.height / 2].toArgb() == Color.Green.toArgb()
+            }
+            compose.mainClock.advanceTimeBy(250)
+            val pixels = compose.onNodeWithContentDescription(cover.title, useUnmergedTree = true)
+                .captureToImage().toPixelMap()
+            assertEquals(cardColor.toArgb(), pixels[pixels.width / 4, pixels.height / 2].toArgb())
+            compose.runOnUiThread { focus.intValue = 1 }
+            advanceFramesUntil { showsArtwork(cover) }
+        } finally {
+            releaseFrame.complete(Unit)
             SingletonImageLoader.setUnsafe(originalLoader)
             loader.shutdown()
         }

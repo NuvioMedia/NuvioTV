@@ -762,6 +762,17 @@ class AutoSyncTimelineRetimeTest {
     }
 
     @Test
+    fun longReferenceOnlySequenceDoesNotDisconnectTheAlignmentBand() {
+        val reference = irregularTimeline(600)
+        val target = reference.take(220) + reference.drop(320)
+        val result = assertNotNull(AutoSyncTimelineRetimer.retime(reference, target, 1.0, 0.0))
+        assertTrue(result.confident, result.rejectReason)
+        assertEquals(100, result.skippedReferenceCues)
+        assertEquals(0, result.skippedTargetCues)
+        assertEquals(target.map { it.startTimeMs }, result.cues.map { it.startTimeMs })
+    }
+
+    @Test
     fun partialSubtitleIsFoundBeyondDefaultOffsetRange() {
         // A CD2-style subtitle that restarts at zero for the second part of the film.
         val reference = irregularTimeline(400)

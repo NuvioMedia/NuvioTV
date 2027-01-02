@@ -379,7 +379,6 @@
     <string name="settings_layout">Layout</string>
     <string name="settings_content_discovery">Indhold &amp; Opdagelse</string>
     <string name="settings_content_discovery_subtitle">Add-ons, plugins, kataloger og opdagelseskilder</string>
-    <string name="settings_content_discovery_addons_subtitle">Administrer add-ons, katalogrækkefølge og samlinger</string>
     <string name="settings_content_discovery_plugins_subtitle">Administrer repositories og stream-udbydere</string>
     <string name="settings_plugins">Plugins</string>
     <string name="settings_plugins_subtitle">Repositories og udbydere</string>
@@ -2428,7 +2427,6 @@
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Oversætter</string>
-    <string name="contributor_role_maintainer">Vedligeholder</string>
 
     <!-- Network / safe API errors -->
     <string name="network_error_empty_response_body">Tom svartekst</string>

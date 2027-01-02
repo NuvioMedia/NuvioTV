@@ -76,7 +76,7 @@ class UnplayableReleasesTest {
             addonName = BuiltInUsenetService.GROUP_NAME, addonLogo = null, nzbUrl = "https://a.test/$title", servers = provider)
         record(url = "https://a.test/dead")
         val group = com.nuvio.tv.domain.model.AddonStreams(BuiltInUsenetService.GROUP_NAME, null,
-            listOf(stream("dead"), stream("good")))
+            listOf(stream("dead"), stream("good")).mapIndexed { i, item -> item.copy(builtInUsenetRank = i) })
         val arranged = BuiltInUsenetService.arrangeOutcomes(listOf(group), releases::contains).single().streams
         assertEquals(listOf("good", "dead"), arranged.map { it.title })
         assertEquals(listOf(BuiltInUsenetService.UNAVAILABLE_LABEL), arranged.last().badges.map { it.name })
@@ -122,7 +122,7 @@ class UnplayableReleasesTest {
         record(url = "https://a.test/dead")
         releases.recordPlayed("https://a.test/good", null, null, provider)
         val group = com.nuvio.tv.domain.model.AddonStreams(BuiltInUsenetService.GROUP_NAME, null,
-            listOf(stream("dead"), stream("untried"), stream("good")))
+            listOf(stream("dead"), stream("untried"), stream("good")).mapIndexed { i, item -> item.copy(builtInUsenetRank = i) })
         fun arranged(availableFirst: Boolean) = BuiltInUsenetService.arrangeOutcomes(listOf(group), releases::contains,
             releases::played, availableFirst).single().streams
         assertEquals(listOf("good", "untried", "dead"), arranged(true).map { it.title })
@@ -209,7 +209,8 @@ class UnplayableReleasesTest {
             addonName = BuiltInUsenetService.GROUP_NAME, addonLogo = null, nzbUrl = "https://a.test/$title", servers = provider,
             publishedAt = posted)
         val group = com.nuvio.tv.domain.model.AddonStreams(BuiltInUsenetService.GROUP_NAME, null,
-            listOf(stream("Show.S01E03.2160p-FAKE"), stream("Show.S01E03.2160p-GRP")))
+            listOf(stream("Show.S01E03.2160p-FAKE"), stream("Show.S01E03.2160p-GRP"))
+                .mapIndexed { i, item -> item.copy(builtInUsenetRank = i) })
         val arranged = BuiltInUsenetService.arrangeOutcomes(listOf(group), releases::contains, releases::played,
             sibling = releases::sibling).single().streams
         assertEquals(listOf("Show.S01E03.2160p-GRP", "Show.S01E03.2160p-FAKE"), arranged.map { it.title })

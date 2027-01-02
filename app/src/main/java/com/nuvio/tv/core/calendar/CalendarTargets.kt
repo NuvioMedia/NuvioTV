@@ -1,5 +1,7 @@
 package com.nuvio.tv.core.calendar
 
+import com.nuvio.tv.core.tracking.TrackingListStatus
+import com.nuvio.tv.core.tracking.localLibraryStatusKey
 import com.nuvio.tv.data.mdblist.MDBLIST_DYNAMIC_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mdblist.MDBLIST_EXTERNAL_LIST_KEY_PREFIX
 import com.nuvio.tv.data.mdblist.MDBLIST_LIKED_LIST_KEY_PREFIX
@@ -117,8 +119,14 @@ private val simklStatusByListKey = simklLibraryStatusDefinitions.associate { it.
 
 private fun LibraryEntry.simklStatus(): SimklListStatus? = listKeys.firstNotNullOfOrNull(simklStatusByListKey::get)
 
+private val pausedOrDroppedLocalKeys = setOf(
+    localLibraryStatusKey(TrackingListStatus.DROPPED),
+    localLibraryStatusKey(TrackingListStatus.ON_HOLD)
+)
+
 internal fun LibraryEntry.isPausedOrDropped(): Boolean =
-    simklStatus() == SimklListStatus.DROPPED || simklStatus() == SimklListStatus.ON_HOLD
+    simklStatus() == SimklListStatus.DROPPED || simklStatus() == SimklListStatus.ON_HOLD ||
+        listKeys.any { it in pausedOrDroppedLocalKeys }
 
 private fun LibraryEntry.followRank(): Int = when (simklStatus()) {
     SimklListStatus.WATCHING -> 0

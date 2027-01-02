@@ -661,7 +661,7 @@
     <string name="sub_not_set">Nenastavené</string>
     <string name="sub_forced_lang">Vynútené</string>
     <string name="sub_preferred_lang">Preferovaný jazyk titulkov</string>
-    <string name="sub_secondary_lang">Sekundárny jazyk titulkov</string>
+    <string name="sub_secondary_lang">Sekundárny preferovaný jazyk</string>
     <string name="sub_use_forced_subtitles">Použiť vynútené titulky</string>
     <string name="sub_use_forced_subtitles_desc">Uprednostniť vynútené titulky, keď sa jazyk audia zhoduje s jazykom titulkov; ak nie sú dostupné, nevyberať nič.</string>
     <string name="sub_show_only_preferred_languages">Zobraziť iba preferované jazyky</string>
@@ -2396,7 +2396,6 @@
 
     
     <string name="contributor_role_translator">Prekladateľ</string>
-    <string name="contributor_role_maintainer">Správca</string>
 
     
     <string name="network_error_empty_response_body">Prázdne telo odpovede</string>
@@ -2465,7 +2464,6 @@
 <string name="licenses_attributions_torbox_body">Nuvio sa pripája k TorBox na overenie účtu, prístup do cloudovej knižnice, kontrolu vyrovnávacej pamäte a funkcie cloudového prehrávania. Nuvio nie je spojený s TorBox a nie je ním podporovaný.</string>
 <string name="settings_content_discovery">Obsah a objavovanie</string>
 <string name="settings_content_discovery_subtitle">Doplnky, pluginy, katalógy a zdroje objavovania</string>
-<string name="settings_content_discovery_addons_subtitle">Spravovať doplnky, poradie katalógu a kolekcie</string>
 <string name="settings_content_discovery_plugins_subtitle">Spravovať repozitáre a poskytovateľov streamov</string>
 <string name="external_auto_next_loading">Načítavanie ďalšej epizódy…</string>
 <string name="advanced_sentry_reports">Hlásenia o pádoch (Sentry)</string>
@@ -3628,7 +3626,13 @@
     <string name="calendar_aired">Vysielané</string>
     <string name="calendar_upcoming">Nadchádzajúce</string>
     <string name="calendar_premiere">Premiéra</string>
-    <string name="calendar_next_airing">Ďalšie: %1$s</string>
+    <string name="calendar_next_airing">Ďalšie vysielanie: %1$s</string>
+    <plurals name="calendar_episode_count">
+        <item quantity="one">%d epizóda</item>
+        <item quantity="few">%d epizódy</item>
+        <item quantity="many">%d epizódy</item>
+        <item quantity="other">%d epizód</item>
+    </plurals>
     <string name="nav_calendar">Kalendár</string>
     <string name="update_optimized_install_title">Počas tejto aktualizácie sa aplikácia zatvorí</string>
     <string name="update_optimized_install_message">Pri zapnutej optimalizovanej inštalácii sa aplikácia zatvorí, kým Android aktualizáciu nainštaluje a optimalizuje, a nedá sa otvoriť, kým sa to nedokončí. Môže to trvať približne minútu. Je to normálne: počkajte a potom aplikáciu znova otvorte.</string>
@@ -3643,4 +3647,58 @@
     <string name="layout_show_premieres_in_cw_sub">Zobrazí prvú epizódu nových seriálov z vašej knižnice v sekcii Pokračovať v sledovaní.</string>
     <string name="layout_autoplay_trailer_sub_direct_only">Prehrávať ukážku upútavky pre označený obsah, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
     <string name="layout_autoplay_trailer_expanded_sub_direct_only">Prehrávať upútavku v rozbalenom pozadí, ak je k dispozícii. Vyžaduje meta doplnok, ktorý vracia priame streamy upútaviek; upútavky z YouTube nie sú v tejto verzii podporované.</string>
+
+    <string name="cd_in_library">V knižnici</string>
+    <string name="settings_content_discovery_addons_list_subtitle">Inštalovať, odstraňovať a zoraďovať doplnky</string>
+    <string name="settings_content_discovery_section_sources">Zdroje</string>
+    <string name="settings_content_discovery_section_home">Domov</string>
+    <string name="layout_show_library_badge">Zobrazovať odznak „V knižnici“</string>
+    <string name="layout_show_library_badge_sub">Označiť plagáty titulov vo vašej knižnici odznakom záložky.</string>
+    <string name="player_play_without_audio">Napriek tomu prehrať bez zvuku</string>
+    <string name="player_audio_unavailable_hint">Zvukovú stopu tohto streamu nemožno dešifrovať, pretože chýba jej kľúč DRM. Video si stále môžete pozrieť bez zvuku.</string>
+    <string name="stream_info_dolby_vision">Dolby Vision</string>
+    <string name="autosync_status_partial">Čiastočne synchronizované</string>
+    <string name="autosync_status_disabled">Vypnuté</string>
+    <string name="subtitle_sync_panel_title">Synchronizácia titulkov</string>
+    <string name="subtitle_sync_force_audio">Synchronizovať podľa zvuku</string>
+    <string name="subtitle_sync_force_audio_desc">Ignorovať vložené titulky a priradiť tieto titulky k dialógom</string>
+    <string name="subtitle_sync_use_embedded">Synchronizovať podľa vložených titulkov</string>
+    <string name="subtitle_sync_use_embedded_desc">Vrátiť sa na časovanie zhodné s titulkami vo videu</string>
+    <string name="subtitle_sync_disable">Vypnúť automatickú synchronizáciu</string>
+    <string name="subtitle_sync_disable_desc">Zobrazovať tieto titulky s ich pôvodným časovaním</string>
+    <string name="subtitle_sync_enable">Zapnúť automatickú synchronizáciu</string>
+    <string name="subtitle_sync_enable_desc">Znova synchronizovať tieto titulky</string>
+    <string name="subtitle_sync_stat_source">Synchronizované podľa</string>
+    <string name="subtitle_sync_source_embedded">Vložené titulky</string>
+    <string name="subtitle_sync_source_audio">Zvuk</string>
+    <string name="subtitle_sync_stat_offset">Aktuálny posun</string>
+    <string name="subtitle_sync_stat_offset_kept">Nameraný posun (nepoužitý)</string>
+    <string name="subtitle_sync_stat_speed">Korekcia rýchlosti</string>
+    <string name="subtitle_sync_stat_segments">Časti s odlišnými posunmi</string>
+    <string name="subtitle_sync_stat_coverage">Zhodné riadky</string>
+    <string name="subtitle_sync_stat_user_delay">Váš posun</string>
+    <string name="player_subtitles_turned_on">Titulky zapnuté</string>
+    <string name="player_subtitles_turned_off">Titulky vypnuté</string>
+
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premiéra o %d deň</item>
+        <item quantity="few">Premiéra o %d dni</item>
+        <item quantity="many">Premiéra o %d dní</item>
+        <item quantity="other">Premiéra o %d dní</item>
+    </plurals>
+    <string name="library_added_to_status">Pridané do %1$s</string>
+    <plurals name="player_report_loading_issue_prompt">
+        <item quantity="one">Stále sa načítava po %1$d sekunde</item>
+        <item quantity="other">Stále sa načítava po %1$d sekundách</item>
+    </plurals>
+    <plurals name="debrid_selection_count_value">
+        <item quantity="one">Vybraté: %d</item>
+        <item quantity="other">Vybraté: %d</item>
+    </plurals>
+    <plurals name="player_disc_title_clips">
+        <item quantity="one">%d klip</item>
+        <item quantity="few">%d klipy</item>
+        <item quantity="many">%d klipov</item>
+        <item quantity="other">%d klipov</item>
+    </plurals>
 </resources>

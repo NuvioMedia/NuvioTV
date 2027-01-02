@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -56,10 +57,11 @@ internal fun HomeViewModel.observeContinueWatchingReleases() {
         _uiState
             .map { it.continueWatchingItems + it.upcomingItems }
             .distinctUntilChanged()
-            .collectLatest { items ->
+            .combine(cwNoNextUpSeeds) { items, seeds -> items to seeds.values }
+            .collectLatest { (items, rechecks) ->
                 while (true) {
                     val nowMs = System.currentTimeMillis()
-                    val nextMs = nextContinueWatchingReleaseMs(items, cwNoNextUpSeeds.values, nowMs) ?: break
+                    val nextMs = nextContinueWatchingReleaseMs(items, rechecks, nowMs) ?: break
                     val waitMs = nextMs - nowMs + CW_RELEASE_REFRESH_MARGIN_MS
                     if (waitMs > CW_RELEASE_REFRESH_MAX_WAIT_MS) {
                         delay(CW_RELEASE_REFRESH_MAX_WAIT_MS)
@@ -77,7 +79,7 @@ internal fun HomeViewModel.refreshContinueWatchingIfReleased() {
     val state = _uiState.value
     val released = hasContinueWatchingReleaseSince(
         items = state.continueWatchingItems + state.upcomingItems,
-        noNextUpRecheckTimes = cwNoNextUpSeeds.values,
+        noNextUpRecheckTimes = cwNoNextUpSeeds.value.values,
         sinceMs = cwLastCycleStartedAtMs,
         nowMs = System.currentTimeMillis()
     )

@@ -8,13 +8,14 @@ import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingMutationResult
 import com.nuvio.tv.core.tracking.TrackingProviderId
+import com.nuvio.tv.data.trakt.TraktHistoryService
 import com.nuvio.tv.domain.model.WatchProgress
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class TraktTrackingHistoryWriter @Inject constructor(
-    private val service: TraktProgressService,
+    private val service: TraktHistoryService,
     private val profileManager: ProfileManager
 ) : TrackingHistoryWriter {
     override val providerId = TrackingProviderId.TRAKT

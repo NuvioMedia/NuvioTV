@@ -318,7 +318,12 @@ object PlayerSubtitleUtils {
             .build()
     }
 
-    fun isAssOrSsaSelected(tracks: Tracks?, sidecarKey: String?): Boolean {
+    fun isAssOrSsaSelected(
+        tracks: Tracks?,
+        sidecarKey: String?,
+        hasExternalLibassTrack: Boolean = false
+    ): Boolean {
+        if (hasExternalLibassTrack) return true
         val selectedAss = tracks?.groups.orEmpty()
             .filter { it.type == C.TRACK_TYPE_TEXT }
             .any { group ->

@@ -6,7 +6,9 @@ import com.nuvio.tv.core.tracking.TrackingProviderId
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.core.tracking.parseTrackingExternalIds
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.repository.EpisodeMappingEntry
+import com.nuvio.tv.data.simkl.simklCompletionThresholdPercent
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.model.WatchedItem
 import javax.inject.Inject
@@ -18,6 +20,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -31,9 +34,16 @@ class MdbListTrackingProgressProvider @Inject constructor(
     private val episodeMappings: MdbListEpisodeMappingService,
     auth: MdbListAuthStore,
     profiles: ProfileManager,
-    layout: LayoutPreferenceDataStore
+    layout: LayoutPreferenceDataStore,
+    private val settings: TraktSettingsDataStore
 ) : TrackingProgressProvider {
     override val providerId = TrackingProviderId.MDBLIST
+
+    override suspend fun completionThresholdPercent(contentEndPercent: Double?): Double =
+        simklCompletionThresholdPercent(
+            userThresholdPercent = settings.mdbListWatchedThresholdPercent.first(),
+            contentEndPercent = contentEndPercent
+        )
     override val isAuthenticated = combine(auth.state, profiles.activeProfileId) { authorization, profileId ->
         authorization.isAuthenticated && authorization.scope.profileId == profileId
     }.distinctUntilChanged()

@@ -21,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,7 +73,7 @@ class AmbientSlideLoader @Inject constructor(
             skip = 0,
             skipStep = entry.catalog.skipStep(),
             supportsSkip = entry.catalog.supportsExtra("skip")
-        ).first { it !is NetworkResult.Loading }
+        ).firstOrNull { it !is NetworkResult.Loading }
         val row = (result as? NetworkResult.Success)?.data ?: return emptyList()
         val visible = if (hideUnreleased) row.filterReleasedItems(LocalDate.now()) else row
         return visible.items.take(ITEMS_PER_CATALOG)

@@ -70,18 +70,30 @@ internal fun mapTrailers(
         }
         .distinctBy { it.first }
         .toMap()
+    val streamDescriptionsByYtId = trailerStreams.orEmpty()
+        .mapNotNull { stream ->
+            val ytId = stream.ytId?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val description = stream.description?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            ytId to description
+        }
+        .distinctBy { it.first }
+        .toMap()
     val fromTrailers = trailers.orEmpty().map {
         val ytId = (it.source ?: it.ytId)?.takeIf(String::isNotBlank)
+        val name = listOf(it.name, it.title, it.description)
+            .firstNotNullOfOrNull { value -> value?.trim()?.takeIf(String::isNotBlank) }
+            ?: ytId?.let { id -> streamNamesByYtId[id.trim()] }
+        val description = it.description?.trim()?.takeIf(String::isNotBlank)
+            ?: ytId?.let { id -> streamDescriptionsByYtId[id.trim()] }
         MetaTrailer(
             source = it.source?.takeIf(String::isNotBlank),
             type = it.type?.takeIf(String::isNotBlank),
-            name = listOf(it.name, it.title, it.description)
-                .firstNotNullOfOrNull { value -> value?.trim()?.takeIf(String::isNotBlank) }
-                ?: ytId?.let { id -> streamNamesByYtId[id.trim()] },
+            name = name,
             ytId = ytId,
             lang = it.lang?.takeIf(String::isNotBlank),
             url = it.url?.trim()?.takeIf { url -> ytId == null && isHttpTrailerUrl(url) },
-            thumbnail = it.thumbnail?.trim()?.takeIf(String::isNotBlank)
+            thumbnail = it.thumbnail?.trim()?.takeIf(String::isNotBlank),
+            description = description?.takeIf { value -> value != name }
         )
     }
     val seenYtIds = fromTrailers.mapNotNull { it.ytId }.toMutableSet()
@@ -90,14 +102,15 @@ internal fun mapTrailers(
         val name = listOf(stream.title, stream.name, stream.description)
             .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotBlank) }
         val thumbnail = stream.thumbnail?.trim()?.takeIf(String::isNotBlank)
+        val description = stream.description?.trim()?.takeIf { it.isNotBlank() && it != name }
         val ytId = stream.ytId?.trim()?.takeIf(String::isNotBlank)
         if (ytId != null) {
             if (!seenYtIds.add(ytId)) return@mapNotNull null
-            return@mapNotNull MetaTrailer(name = name, ytId = ytId, thumbnail = thumbnail)
+            return@mapNotNull MetaTrailer(name = name, ytId = ytId, thumbnail = thumbnail, description = description)
         }
         val url = stream.url?.trim()?.takeIf(::isHttpTrailerUrl) ?: return@mapNotNull null
         if (!seenUrls.add(url)) return@mapNotNull null
-        MetaTrailer(name = name, url = url, thumbnail = thumbnail)
+        MetaTrailer(name = name, url = url, thumbnail = thumbnail, description = description)
     }
     return (fromTrailers + fromStreams).sortedByDescending { it.url != null }
 }

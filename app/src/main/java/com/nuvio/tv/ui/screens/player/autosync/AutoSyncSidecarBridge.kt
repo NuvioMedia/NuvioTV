@@ -6,115 +6,92 @@ import androidx.media3.extractor.text.CuesWithTiming
 import com.nuvio.tv.ui.screens.player.PlayerRuntimeController
 import com.nuvio.tv.ui.screens.player.canAttachAddonSubtitleViaSidecar
 import com.nuvio.tv.ui.screens.player.commitPreparedSidecarSubtitle
-import com.nuvio.tv.ui.screens.player.currentSidecarGenerationFor
 import com.nuvio.tv.ui.screens.player.downloadSubtitleBody
 import com.nuvio.tv.ui.screens.player.parseSidecarTimedCuesRobust
+import com.nuvio.tv.ui.screens.player.startPreparedSidecarSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "NuvioAutoSyncSidecar"
-private const val SIDECAR_WAIT_MS = 15_000L
-private const val SIDECAR_WAIT_POLL_MS = 25L
 private const val DIRECT_INDEX_TOLERANCE_MS = 50L
 
-internal suspend fun applyAutoSyncSidecarTimeline(
+internal data class PreparedAutoSyncSidecar(
+    val url: String,
+    val originalCues: List<CuesWithTiming>,
+    val retimedCues: List<CuesWithTiming>,
+)
+
+/**
+ * Prepares retimed sidecar cues off the main thread from the original subtitle payload
+ * (never from already-retimed [PlayerRuntimeController.sidecarTimedCues]).
+ */
+internal suspend fun prepareAutoSyncSidecar(
     sidecar: PlayerRuntimeController,
-    url: String,
-    timeline: AutoSyncTimelineRetimeResult,
-): Boolean {
-    if (!timeline.confident || sidecar.activeSidecarSubtitleKey != url) return false
-    val expectedGeneration = sidecar.currentSidecarGenerationFor(url) ?: return false
-
-    val current = sidecar.sidecarTimedCues.takeIf { it.isNotEmpty() } ?: withTimeoutOrNull(
-        SIDECAR_WAIT_MS,
-    ) {
-        while (
-            sidecar.activeSidecarSubtitleKey == url &&
-            sidecar.currentSidecarGenerationFor(url) == expectedGeneration &&
-            sidecar.sidecarTimedCues.isEmpty()
-        ) {
-            delay(SIDECAR_WAIT_POLL_MS)
-        }
-        sidecar.sidecarTimedCues.takeIf {
-            sidecar.activeSidecarSubtitleKey == url &&
-                sidecar.currentSidecarGenerationFor(url) == expectedGeneration &&
-                it.isNotEmpty()
-        }
-    } ?: return false
-
-    val retimed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-        retimeSidecarTimedCues(current, timeline)
-    }
-
-    return sidecar.commitPreparedSidecarSubtitle(
-        expectedCurrentUrl = url,
-        newUrl = url,
-        cues = retimed,
-        expectedGeneration = expectedGeneration,
-    )
-}
-
-internal suspend fun replaceAutoSyncSidecarSubtitle(
-    sidecar: PlayerRuntimeController,
-    expectedCurrentUrl: String,
     url: String,
     headers: Map<String, String>,
-    rawBody: String? = null,
+    rawBody: String?,
     useLibass: Boolean,
     timeline: AutoSyncTimelineRetimeResult,
-): Boolean {
-    if (!timeline.confident) return false
-    if (!sidecar.canAttachAddonSubtitleViaSidecar(url, useLibass)) return false
-    if (sidecar.activeSidecarSubtitleKey != expectedCurrentUrl) return false
-    val expectedGeneration =
-        sidecar.currentSidecarGenerationFor(expectedCurrentUrl) ?: return false
+): PreparedAutoSyncSidecar? {
+    if (!timeline.confident) return null
+    if (!sidecar.canAttachAddonSubtitleViaSidecar(url, useLibass)) return null
 
-    val retimed = try {
-        val body = rawBody ?: withContext(Dispatchers.IO) {
-            sidecar.downloadSubtitleBody(url = url, headers = headers)
+    return try {
+        val originalCues: List<CuesWithTiming> = when {
+            rawBody != null -> withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+                parseSidecarTimedCuesRobust(rawBody, url).cues
+            }
+            sidecar.sidecarOriginalSubtitleKey == url && sidecar.sidecarOriginalTimedCues.isNotEmpty() ->
+                sidecar.sidecarOriginalTimedCues
+            else -> {
+                val downloaded = withContext(Dispatchers.IO) {
+                    sidecar.downloadSubtitleBody(url = url, headers = headers)
+                }
+                withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+                    parseSidecarTimedCuesRobust(downloaded, url).cues
+                }
+            }
         }
-        if (rawBody != null) {
-            Log.d(TAG, "replacement using AutoSync cached body url=$url")
+        if (originalCues.isEmpty()) return null
+        val retimed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
+            retimeSidecarTimedCues(originalCues, timeline)
         }
-
-        val parsed = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-            parseSidecarTimedCuesRobust(body, url).cues
-        }
-        if (parsed.isEmpty()) {
-            Log.w(TAG, "replacement parse empty url=$url; keeping $expectedCurrentUrl")
-            return false
-        }
-
-        val prepared = withContext(AutomaticSubtitleSync.autoSyncDispatcher) {
-            retimeSidecarTimedCues(parsed, timeline)
-        }
-        prepared
+        if (retimed.isEmpty()) null else PreparedAutoSyncSidecar(url, originalCues, retimed)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (error: Exception) {
-        Log.w(
-            TAG,
-            "replacement preparation failed url=$url: ${error.message}; " +
-                "keeping $expectedCurrentUrl",
+        Log.w(TAG, "sidecar preparation failed: ${error.message}")
+        null
+    }
+}
+
+/**
+ * Commits [prepared] cues on the player thread while preserving the active track on any mismatch.
+ * If the sidecar was not yet attached (e.g. original download failed or cross-format swap),
+ * starts directly from [prepared] without clearing AutoSync state.
+ */
+internal fun commitAutoSyncSidecar(
+    sidecar: PlayerRuntimeController,
+    expectedCurrentUrl: String,
+    expectedGeneration: Long?,
+    prepared: PreparedAutoSyncSidecar,
+): Boolean {
+    if (sidecar.activeSidecarSubtitleKey == null) {
+        return sidecar.startPreparedSidecarSubtitle(
+            newUrl = prepared.url,
+            cues = prepared.retimedCues,
+            originalCues = prepared.originalCues,
         )
-        return false
     }
-
-    if (
-        sidecar.activeSidecarSubtitleKey != expectedCurrentUrl ||
-        sidecar.currentSidecarGenerationFor(expectedCurrentUrl) != expectedGeneration
-    ) {
-        return false
-    }
-
     return sidecar.commitPreparedSidecarSubtitle(
         expectedCurrentUrl = expectedCurrentUrl,
-        newUrl = url,
-        cues = retimed,
+        newUrl = prepared.url,
+        cues = prepared.retimedCues,
         expectedGeneration = expectedGeneration,
+        originalCues = prepared.originalCues,
+        // The original selection may still be parsing; it must not overwrite the synced cues.
+        replaceLoadJob = true,
     )
 }
 

@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -130,7 +131,7 @@ internal fun resolveProviderEpisodeProgress(
 
 @Singleton
 @OptIn(ExperimentalCoroutinesApi::class)
-class WatchProgressRepositoryImpl @Inject constructor(
+class WatchProgressRepositoryImpl(
     private val watchProgressPreferences: WatchProgressPreferences,
     private val traktSettingsDataStore: TraktSettingsDataStore,
     private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
@@ -146,7 +147,44 @@ class WatchProgressRepositoryImpl @Inject constructor(
     private val mutationStore: WatchStateMutationStore,
     private val serverWatched: ServerWatched,
     private val addonEventDispatcher: AddonEventDispatcher,
+    syncDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : WatchProgressRepository {
+    @Inject
+    constructor(
+        watchProgressPreferences: WatchProgressPreferences,
+        traktSettingsDataStore: TraktSettingsDataStore,
+        layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
+        watchProgressSyncService: WatchProgressSyncService,
+        watchedItemsPreferences: WatchedItemsPreferences,
+        watchedItemsSyncService: WatchedItemsSyncService,
+        authManager: AuthManager,
+        metaRepository: MetaRepository,
+        tmdbService: TmdbService,
+        profileManager: com.nuvio.tv.core.profile.ProfileManager,
+        trackingProgressProviders: TrackingProgressProviderRegistry,
+        trackingHistoryWriters: TrackingHistoryWriterRegistry,
+        mutationStore: WatchStateMutationStore,
+        serverWatched: ServerWatched,
+        addonEventDispatcher: AddonEventDispatcher,
+    ) : this(
+        watchProgressPreferences = watchProgressPreferences,
+        traktSettingsDataStore = traktSettingsDataStore,
+        layoutPreferenceDataStore = layoutPreferenceDataStore,
+        watchProgressSyncService = watchProgressSyncService,
+        watchedItemsPreferences = watchedItemsPreferences,
+        watchedItemsSyncService = watchedItemsSyncService,
+        authManager = authManager,
+        metaRepository = metaRepository,
+        tmdbService = tmdbService,
+        profileManager = profileManager,
+        trackingProgressProviders = trackingProgressProviders,
+        trackingHistoryWriters = trackingHistoryWriters,
+        mutationStore = mutationStore,
+        serverWatched = serverWatched,
+        addonEventDispatcher = addonEventDispatcher,
+        syncDispatcher = Dispatchers.IO
+    )
+
     companion object {
         private const val TAG = "WatchProgressRepo"
         private const val METADATA_MAX_ATTEMPTS = 3
@@ -172,7 +210,7 @@ class WatchProgressRepositoryImpl @Inject constructor(
         val contentId: String
     )
 
-    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncScope = CoroutineScope(SupervisorJob() + syncDispatcher)
     private val hydratedProgressKeys = mutableSetOf<ProfileContentKey>()
     private data class MetadataAttempt(val count: Int, val lastAttemptEpochMs: Long)
     private val metadataAttempts = mutableMapOf<ProfileContentKey, MetadataAttempt>()
@@ -392,23 +430,52 @@ class WatchProgressRepositoryImpl @Inject constructor(
     ) { states -> states.toMap() }
     @Volatile private var activeProgressProviderId: TrackingProviderId? = null
 
+    private val _activeProgressProviderState = MutableStateFlow<TrackingProgressProvider?>(null)
+    private val activeProgressProviderState: StateFlow<TrackingProgressProvider?> =
+        _activeProgressProviderState.asStateFlow()
+
+    private val _progressProviderResolved = MutableStateFlow(false)
+    override val progressProviderResolved: StateFlow<Boolean> = _progressProviderResolved.asStateFlow()
+
+    /**
+     * The progress provider [requestedSource] resolves to: the provider it names while that provider is
+     * connected, else none. Hold back a disconnect briefly so a profile whose credentials are still
+     * loading after a switch doesn't resolve to local progress.
+     */
     @OptIn(FlowPreview::class)
-    private val activeProgressProviderState: StateFlow<TrackingProgressProvider?> = combine(
-        traktSettingsDataStore.watchProgressSource,
-        progressProviderConnections
-    ) { requested, connections ->
-        effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
-            .providerId
-            ?.let(trackingProgressProviders::provider)
-    }.debounce { provider ->
-        if (provider == null) 100L else 0L
-    }.distinctUntilChanged()
-        .stateIn(syncScope, SharingStarted.Eagerly, null)
+    private fun progressProviderFor(requestedSource: Flow<WatchProgressSource>): Flow<TrackingProgressProvider?> =
+        combine(
+            requestedSource,
+            progressProviderConnections
+        ) { requested, connections ->
+            val provider = effectiveWatchProgressSource(requested) { providerId -> connections[providerId] == true }
+                .providerId
+                ?.let(trackingProgressProviders::provider)
+            val shouldDebounceNull = provider == null && requested.providerId != null
+            provider to shouldDebounceNull
+        }.debounce { (_, shouldDebounceNull) ->
+            if (shouldDebounceNull) 100L else 0L
+        }.map { (provider, _) ->
+            provider
+        }.distinctUntilChanged()
+
+    private val activeProgressProviderSource: Flow<TrackingProgressProvider?> =
+        progressProviderFor(traktSettingsDataStore.watchProgressSource)
+
+    // Share the profile's own resolution so each Details wait doesn't restart the disconnect debounce.
+    // Clear it on a switch, even if we switch back before the next profile resolves.
+    private val resolvedProfileProvider = profileManager.activeProfileId.flatMapLatest { profileId ->
+        progressProviderFor(traktSettingsDataStore.observeWatchProgressSource(profileId))
+            .map { profileId to it }
+            .onStart<Pair<Int, TrackingProgressProvider?>?> { emit(null) }
+    }.stateIn(syncScope, SharingStarted.Eagerly, null)
 
     init {
         syncScope.launch {
-            activeProgressProviderState.collect { provider ->
+            activeProgressProviderSource.collect { provider ->
                 activeProgressProviderId = provider?.providerId
+                _activeProgressProviderState.value = provider
+                _progressProviderResolved.value = true
             }
         }
         syncScope.launch { acknowledgeReportedProviderMarks() }
@@ -456,6 +523,31 @@ class WatchProgressRepositoryImpl @Inject constructor(
             provider?.remoteProgressLoaded ?: flowOf(true)
         }.distinctUntilChanged()
     }
+
+    /**
+     * The active provider state is [profileId]'s once it was resolved at least once and equals what
+     * [profileId]'s own stored source resolves to. The state itself is resolved from the active-profile
+     * source, which can still hold the previous profile's value right after a switch (or the default
+     * profile's before the active profile is resolved); comparing it with [profileId]'s own resolution
+     * keeps a wait for [profileId] from ending on that profile's provider.
+     */
+    override fun observeRemoteProgressLoaded(profileId: Int): Flow<Boolean> =
+        combine(
+            profileManager.activeProfileId,
+            progressProviderResolved,
+            activeProgressProviderState,
+            resolvedProfileProvider
+        ) { activeProfileId, resolved, activeProvider, profileProvider ->
+            ProfileProviderMatch(
+                matches = activeProfileId == profileId && resolved && profileProvider == (profileId to activeProvider),
+                provider = activeProvider
+            )
+        }.distinctUntilChanged().flatMapLatest { match ->
+            if (!match.matches) flowOf(false) else match.provider?.remoteProgressLoaded ?: flowOf(true)
+        }.distinctUntilChanged()
+
+    /** Whether the active provider state is the one a profile's settings resolve to, and that provider. */
+    private data class ProfileProviderMatch(val matches: Boolean, val provider: TrackingProgressProvider?)
 
     override val allProgress: Flow<List<WatchProgress>>
         get() = profileManager.activeProfileId.flatMapLatest { profileId ->
@@ -882,38 +974,42 @@ class WatchProgressRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun saveProgressBatch(progressList: List<WatchProgress>, syncRemote: Boolean) {
+    override suspend fun saveProgressBatch(
+        progressList: List<WatchProgress>,
+        syncRemote: Boolean,
+        profileId: Int?
+    ) {
         if (progressList.isEmpty()) return
-        val profileId = profileManager.activeProfileId.value
+        val targetProfileId = profileId ?: profileManager.activeProfileId.value
         if (syncRemote) {
             mutationStore.queueProgressUpserts(
                 progressList.associateBy(::progressKey),
-                profileId
+                targetProfileId
             )
         }
         if (syncRemote) {
-            if (profileManager.activeProfileId.value == profileId) {
+            if (profileManager.activeProfileId.value == targetProfileId) {
                 activeProgressProvider()?.let { provider ->
                     progressList.forEach { progress -> provider.applyOptimisticProgress(progress, quiet = false) }
                 }
             }
         }
-        watchProgressPreferences.saveProgressBatch(progressList, profileId = profileId)
+        watchProgressPreferences.saveProgressBatch(progressList, profileId = targetProfileId)
 
         if (syncRemote && authManager.isAuthenticated) {
-            triggerRemoteSync(profileId = profileId)
+            triggerRemoteSync(profileId = targetProfileId)
         }
 
         val completedWatchedItems = progressList
             .filter { it.isCompleted() }
             .map { progress -> progress.toWatchedItem() }
         if (completedWatchedItems.isNotEmpty()) {
-            watchedItemsPreferences.markAsWatchedBatch(completedWatchedItems, profileId = profileId)
+            watchedItemsPreferences.markAsWatchedBatch(completedWatchedItems, profileId = targetProfileId)
             if (syncRemote) {
-                mutationStore.queueWatchedUpserts(completedWatchedItems, profileId)
+                mutationStore.queueWatchedUpserts(completedWatchedItems, targetProfileId)
             }
             if (syncRemote && authManager.isAuthenticated) {
-                triggerWatchedItemsSync(completedWatchedItems, profileId = profileId)
+                triggerWatchedItemsSync(completedWatchedItems, profileId = targetProfileId)
             }
         }
     }

@@ -25,6 +25,10 @@ internal object UsenetRankingWebPage {
       .ranking-result b { font-size: .88rem; font-weight: 550; }
       .ranking-result small { display: block; color: #aaa; margin-top: .3rem; }
       #rankingDirty { min-height: 1.4rem; font-size: .8rem; color: #e4c06b; margin-bottom: .5rem; }
+      #filtersFields summary { cursor: pointer; font-weight: 600; }
+      #filtersFields summary span { display: inline-block; border-radius: .4rem; background: #282828; padding: .15rem .45rem; margin: .15rem; font-size: .85rem; }
+      #filtersFields details p { color: #aaa; font-size: .85rem; }
+      .filter-picks { max-height: 45vh; overflow-y: auto; }
       #rankingImportFile { margin-top: .8rem; }
       @media (max-width: 420px) { .ranking-controls button { flex-grow: 1; } .ranking-condition { grid-template-columns: 1fr; } }
     """.trimIndent()
@@ -46,6 +50,18 @@ internal object UsenetRankingWebPage {
             <div id="rankingDirty" role="status" aria-live="polite"></div>
             <button class="btn primary add" type="button" id="saveRanking">${s(R.string.action_save)}</button>
           </div>
+          <details class="ranking-section">
+            <summary>${s(R.string.usenet_filters)}</summary>
+            <label for="filtersCategory">${s(R.string.usenet_filter_category)}</label>
+            <select id="filtersCategory"></select><div id="filtersFields"></div>
+            <h3 id="filterOrderTitle">${s(R.string.usenet_language_order)}</h3><div id="filterOrder"></div>
+          </details>
+          <details class="ranking-section">
+            <summary>${s(R.string.usenet_sort_priority)}</summary>
+            <p class="ranking-note">${s(R.string.usenet_sort_criteria_hint)}</p>
+            <details id="priorityChoices" class="ranking-card"></details>
+            <div id="filterPriority"></div><div id="filterDirections"></div>
+          </details>
           <details class="ranking-section" id="rankingCustomize">
             <summary>${s(R.string.usenet_ranking_customize)}</summary>
             <label for="rankingName">${s(R.string.usenet_ranking_name)}</label><input id="rankingName" data-ranking-path="name" maxlength="80">
@@ -203,8 +219,21 @@ function renderRanking() {
  $('rankingDescription').textContent = preset ? preset.description : rankingText.customDesc;
  renderRankingLists();
 }
+const filterText = {
+ quality: ${j(R.string.usenet_filter_quality)}, languages: ${j(R.string.usenet_filter_languages)}, source: ${j(R.string.usenet_filter_source)},
+ fields: [
+  ['required', ${j(R.string.usenet_filter_required)}, ${j(R.string.usenet_filter_required_hint)}],
+  ['excluded', ${j(R.string.usenet_filter_excluded)}, ${j(R.string.usenet_filter_excluded_hint)}],
+  ['included', ${j(R.string.usenet_filter_included)}, ${j(R.string.usenet_filter_included_hint)}],
+  ['preferred', ${j(R.string.usenet_filter_preferred)}, ${j(R.string.usenet_filter_preferred_hint)}]
+ ],
+ languageExclude: ${j(R.string.usenet_languages_excluded_hint)}, select: ${j(R.string.usenet_sort_criteria)},
+ smallest: ${j(R.string.usenet_sort_smallest)}, oldest: ${j(R.string.usenet_sort_oldest)}
+};
+${context.assets.open("usenet/filters.js").bufferedReader().use { it.readText() }}
 async function loadRanking() {
  rankingState = await api('/api/ranking');
+ loadFilterDraft();
  rankingDraft = rankingClone(rankingState.profile);
  rankingCustomDraft = rankingState.settings.custom ? rankingClone(rankingState.settings.custom) : null;
  $('rankingPreferredLanguage').innerHTML = rankingState.languages.map(l => '<option value="' + l.code + '">' + escapeHtml(l.name) + '</option>').join('');
@@ -329,7 +358,7 @@ $('panel-ranking').addEventListener('click', event => {
  if (changed) { markRankingDraft(); rankingCustomDraft = rankingClone(rankingDraft); renderRankingLists(); }
 });
 $('saveRanking').onclick = event => run(event.target, ${j(R.string.web_status_saving)}, async () => {
- const r = await api('/api/ranking', rankingSettings());
+ const r = await api('/api/ranking', {...rankingSettings(), filters: filtersChanged ? filterDraft : null});
  await loadRanking();
  setStatus(r.message);
 });
@@ -341,7 +370,7 @@ function rankingSamples() {
  });
 }
 $('previewRanking').onclick = event => run(event.target, rankingText.pending, async () => {
- const result = await api('/api/ranking/preview', {settings: rankingSettings(), samples: rankingSamples(), mediaType: $('rankingMedia').value});
+ const result = await api('/api/ranking/preview', {settings: rankingSettings(), samples: rankingSamples(), filters: filtersChanged ? filterDraft : null, mediaType: $('rankingMedia').value});
  $('rankingResults').innerHTML = '<p class="ranking-note">' + escapeHtml(rankingText.shown) + ': ' + result.results.length + '</p>' + result.results.map((r, i) =>
   '<div class="ranking-result"><b>' + (i + 1) + '. ' + escapeHtml(r.title) + '</b><small>' + escapeHtml(r.tier || rankingText.unmatched) + ' · ' + escapeHtml(rankingText.score) + ': ' + r.score +
   (r.overflow ? ' · ' + escapeHtml(rankingText.more) : '') + '</small>' + (r.matches.length ? '<small>' + escapeHtml(r.matches.join(' · ')) + '</small>' : '') + '</div>').join('') +

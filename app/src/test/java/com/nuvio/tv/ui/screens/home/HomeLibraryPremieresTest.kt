@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.data.local.CachedPremiereEnrichment
 import com.nuvio.tv.domain.model.CalendarEpisode
 import com.nuvio.tv.domain.model.CalendarSeries
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
@@ -135,6 +136,27 @@ class HomeLibraryPremieresTest {
 
         assertTrue(first.continueWatchingItems === catalogsChanged.continueWatchingItems)
         assertEquals(premieres, rowChanged.continueWatchingItems)
+    }
+
+    @Test
+    fun `enrichment adds the description but keeps the card's own timing`() {
+        val card = cards(series("tt-soon", "2026-12-06")).single()
+        val enriched = CachedPremiereEnrichment(
+            key = "tt-soon|tt-soon:1:1",
+            episodeDescription = "Pilot overview",
+            genres = listOf("Drama"),
+            releaseInfo = "2026"
+        )
+
+        val result = card.withPremiereEnrichment(enriched).info
+
+        assertEquals("Pilot overview", result.episodeDescription)
+        assertEquals(listOf("Drama"), result.genres)
+        assertEquals("2026", result.releaseInfo)
+        assertFalse(result.hasAired)
+        assertFalse(result.isReleaseAlert)
+        assertEquals(card.info.sortTimestamp, result.sortTimestamp)
+        assertTrue(result.isPremiere)
     }
 
     private fun cards(vararg series: CalendarSeries) = libraryPremiereCards(

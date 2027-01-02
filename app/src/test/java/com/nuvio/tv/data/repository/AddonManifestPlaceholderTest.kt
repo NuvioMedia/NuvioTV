@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -223,6 +224,145 @@ class AddonManifestPlaceholderTest {
             afterFailedSweep + 1,
             harness.manifestCalls.get()
         )
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `installedAddonsLoaded only becomes true after getInstalledAddons holds the loaded list`() = runTest {
+        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val manifestGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = mockk<AddonApi>()
+        coEvery { api.getManifest(any()) } coAnswers {
+            manifestGate.await()
+            Response.success(
+                AddonManifestDto(id = "test-addon", name = REAL_NAME, version = REAL_VERSION)
+            )
+        }
+        val preferences = mockk<AddonPreferences>()
+        every { preferences.installedAddonUrls } returns flowOf(listOf(addonUrl))
+        every { preferences.userSetNames } returns flowOf(emptyMap())
+        every { preferences.addonEnabledStates } returns flowOf(emptyMap())
+
+        val repository = AddonRepositoryImpl(
+            api = api,
+            preferences = preferences,
+            addonSyncService = mockk<AddonSyncService>(relaxed = true),
+            authManager = mockk<AuthManager>(relaxed = true),
+            context = newContext(),
+            dispatcher = dispatcher,
+            clock = { 0L }
+        )
+
+        val observedSizesWhenLoaded = mutableListOf<Int>()
+        // Unconfined, so the observer runs on the exact write that flips installedAddonsLoaded.
+        val observerJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.installedAddonsLoaded.collect { loaded ->
+                if (loaded) {
+                    observedSizesWhenLoaded += repository.getInstalledAddons().first().size
+                }
+            }
+        }
+
+        testScheduler.runCurrent()
+        assertEquals(false, repository.installedAddonsLoaded.value)
+        assertTrue(observedSizesWhenLoaded.isEmpty())
+
+        manifestGate.complete(Unit)
+        testScheduler.runCurrent()
+
+        assertTrue(repository.installedAddonsLoaded.value)
+        assertEquals(listOf(1), observedSizesWhenLoaded)
+        assertEquals(REAL_NAME, repository.getInstalledAddons().first().single().name)
+        observerJob.cancel()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `fetchAddon before disk manifest cache loads does not lift sentinel prematurely`() = runTest {
+        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val diskGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = mockk<AddonApi>()
+        coEvery { api.getManifest(any()) } returns Response.success(
+            AddonManifestDto(id = "other-addon", name = "Other", version = "1.0.0")
+        )
+        val preferences = mockk<AddonPreferences>()
+        every { preferences.installedAddonUrls } returns flowOf(listOf(addonUrl))
+        every { preferences.userSetNames } returns flowOf(emptyMap())
+        every { preferences.addonEnabledStates } returns flowOf(emptyMap())
+
+        val repository = AddonRepositoryImpl(
+            api = api,
+            preferences = preferences,
+            addonSyncService = mockk<AddonSyncService>(relaxed = true),
+            authManager = mockk<AuthManager>(relaxed = true),
+            context = newContext(),
+            dispatcher = dispatcher,
+            clock = { 0L },
+            loadDiskManifests = {
+                diskGate.await()
+                null
+            }
+        )
+
+        // Start disk load (suspends at diskGate) and subscribe collector.
+        testScheduler.runCurrent()
+        assertEquals(false, repository.installedAddonsLoaded.value)
+
+        // Calling fetchAddon while loadManifestCacheFromDisk is suspended must not lift
+        // the -1L disk-load sentinel, even after pumping the collector.
+        repository.fetchAddon("https://other.example")
+        testScheduler.runCurrent()
+        assertEquals(false, repository.installedAddonsLoaded.value)
+
+        // Once the disk load completes, the installed list is populated and installedAddonsLoaded flips true.
+        diskGate.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue(repository.installedAddonsLoaded.value)
+        assertEquals(1, repository.getInstalledAddons().first().size)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `disabled placeholder plus uncached enabled addon waits for enabled manifest before marking loaded`() = runTest {
+        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val disabledUrl = "https://disabled.example"
+        val manifestGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = mockk<AddonApi>()
+        coEvery { api.getManifest("$addonUrl/manifest.json") } coAnswers {
+            manifestGate.await()
+            Response.success(
+                AddonManifestDto(id = "enabled-addon", name = REAL_NAME, version = REAL_VERSION)
+            )
+        }
+        val preferences = mockk<AddonPreferences>()
+        every { preferences.installedAddonUrls } returns flowOf(listOf(disabledUrl, addonUrl))
+        every { preferences.userSetNames } returns flowOf(emptyMap())
+        every { preferences.addonEnabledStates } returns flowOf(mapOf(disabledUrl to false, addonUrl to true))
+
+        val repository = AddonRepositoryImpl(
+            api = api,
+            preferences = preferences,
+            addonSyncService = mockk<AddonSyncService>(relaxed = true),
+            authManager = mockk<AuthManager>(relaxed = true),
+            context = newContext(),
+            dispatcher = dispatcher,
+            clock = { 0L }
+        )
+
+        testScheduler.runCurrent()
+        // The disabled placeholder is visible, but the uncached enabled addon is still fetching,
+        // so installedAddonsLoaded must remain false.
+        assertEquals(1, repository.getInstalledAddons().first().size)
+        assertEquals(false, repository.getInstalledAddons().first().single().enabled)
+        assertEquals(false, repository.installedAddonsLoaded.value)
+
+        manifestGate.complete(Unit)
+        testScheduler.runCurrent()
+
+        assertTrue(repository.installedAddonsLoaded.value)
+        val enabledAddons = repository.getInstalledAddons().first().filter { it.enabled }
+        assertEquals(1, enabledAddons.size)
+        assertEquals(REAL_NAME, enabledAddons.single().name)
     }
 
     private fun newContext(): Context = mockk(relaxed = true)
