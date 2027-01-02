@@ -18,7 +18,8 @@ class HomeEpisodeShuffleTest {
     private val upcoming = ContinueWatchingItem.NextUp(NextUpInfo(
         "show", "series", "Show", null, null, null, "show:2:1", 2, 1, "Upcoming",
         thumbnail = null, released = "2999-01-01", hasAired = false, airDateLabel = "Soon",
-        lastWatched = 100, sortTimestamp = 100, isReleaseAlert = true, isNewSeasonRelease = true
+        lastWatched = 100, sortTimestamp = 100, isReleaseAlert = true, isNewSeasonRelease = true,
+        isSeasonFinale = true
     ))
     private val finishedCard = ContinueWatchingItem.NextUp(NextUpInfo(
         "show", "series", "Show", null, null, null, "show:1:5", 1, 5, null,
@@ -40,6 +41,7 @@ class HomeEpisodeShuffleTest {
         assertTrue(card.shufflePlayback)
         assertFalse(card.info.isReleaseAlert)
         assertFalse(card.info.isNewSeasonRelease)
+        assertFalse(card.info.isSeasonFinale)
         assertTrue(project().upcomingItems.isEmpty())
     }
 

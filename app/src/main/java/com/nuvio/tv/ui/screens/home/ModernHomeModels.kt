@@ -20,7 +20,9 @@ import com.nuvio.tv.ui.util.computePremiereBadgeText
 import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.components.NextUpBadgeKind
 import com.nuvio.tv.ui.components.formatContinueWatchingProgressLabel
+import com.nuvio.tv.ui.components.resolveNextUpBadgeKind
 import com.nuvio.tv.ui.util.StableList
 import com.nuvio.tv.ui.util.StableMap
 import com.nuvio.tv.ui.util.StableSet
@@ -379,20 +381,19 @@ internal fun buildContinueWatchingItem(
             )
         }
         is ContinueWatchingItem.NextUp -> {
-            if (item.info.isPremiere) {
-                computePremiereBadgeText(context, item.info.released, item.info.airDateLabel)
-                    ?: context.getString(R.string.cw_premiere)
-            } else if (item.info.isReleaseAlert) {
-                if (item.info.isNewSeasonRelease) {
-                    context.getString(R.string.cw_new_season)
-                } else {
-                    context.getString(R.string.cw_new_episode)
+            when (resolveNextUpBadgeKind(item.info)) {
+                NextUpBadgeKind.PREMIERE -> {
+                    computePremiereBadgeText(context, item.info.released, item.info.airDateLabel)
+                        ?: context.getString(R.string.cw_premiere)
                 }
-            } else if (!item.info.hasAired) {
-                computeAirDateBadgeText(context, item.info.released, item.info.airDateLabel)
-                    ?: context.getString(R.string.cw_upcoming)
-            } else {
-                context.getString(R.string.cw_next_up)
+                NextUpBadgeKind.NEW_SEASON -> context.getString(R.string.cw_new_season)
+                NextUpBadgeKind.SEASON_FINALE -> context.getString(R.string.cw_season_finale)
+                NextUpBadgeKind.NEW_EPISODE -> context.getString(R.string.cw_new_episode)
+                NextUpBadgeKind.UPCOMING -> {
+                    computeAirDateBadgeText(context, item.info.released, item.info.airDateLabel)
+                        ?: context.getString(R.string.cw_upcoming)
+                }
+                NextUpBadgeKind.NEXT_UP -> context.getString(R.string.cw_next_up)
             }
         }
     }.uppercase()

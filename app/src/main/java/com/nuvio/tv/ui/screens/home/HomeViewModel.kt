@@ -1009,6 +1009,7 @@ class HomeViewModel @Inject constructor(
                         releaseTimestamp = cached.releaseTimestamp,
                         isReleaseAlert = cached.isReleaseAlert,
                         isNewSeasonRelease = cached.isNewSeasonRelease,
+                        isSeasonFinale = cached.isSeasonFinale,
                         seedSeason = cached.seedSeason,
                         seedEpisode = cached.seedEpisode,
                         contentLanguage = cached.contentLanguage

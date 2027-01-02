@@ -180,6 +180,7 @@ internal fun List<ContinueWatchingItem>.toCachedNextUpSnapshot(
         releaseTimestamp = info.releaseTimestamp,
         isReleaseAlert = info.isReleaseAlert,
         isNewSeasonRelease = info.isNewSeasonRelease,
+        isSeasonFinale = info.isSeasonFinale,
         seedSeason = info.seedSeason,
         seedEpisode = info.seedEpisode,
         contentLanguage = info.contentLanguage

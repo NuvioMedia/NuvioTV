@@ -67,6 +67,7 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
+import com.nuvio.tv.ui.screens.home.NextUpInfo
 import com.nuvio.tv.ui.screens.home.canMarkWatched
 import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.ui.platform.LocalContext
@@ -96,7 +97,26 @@ import com.nuvio.tv.ui.util.contentTextDirection
 private val BadgeShape = RoundedCornerShape(NuvioTheme.radii.xs)
 private val CwNewEpisodeBadgeColor = Color(0xFF1D4ED8)
 internal val CwNewSeasonBadgeColor = Color(0xFFB45309)
+internal val CwSeasonFinaleBadgeColor = Color(0xFFBE123C)
 internal val CwPremiereBadgeColor = Color(0xFF7C3AED)
+
+internal enum class NextUpBadgeKind {
+    PREMIERE,
+    NEW_SEASON,
+    SEASON_FINALE,
+    NEW_EPISODE,
+    UPCOMING,
+    NEXT_UP
+}
+
+internal fun resolveNextUpBadgeKind(info: NextUpInfo): NextUpBadgeKind = when {
+    info.isPremiere -> NextUpBadgeKind.PREMIERE
+    info.isReleaseAlert && info.isNewSeasonRelease -> NextUpBadgeKind.NEW_SEASON
+    info.hasAired && info.isSeasonFinale -> NextUpBadgeKind.SEASON_FINALE
+    info.isReleaseAlert -> NextUpBadgeKind.NEW_EPISODE
+    !info.hasAired -> NextUpBadgeKind.UPCOMING
+    else -> NextUpBadgeKind.NEXT_UP
+}
 
 /** URLs that failed to load — skip them immediately on next recomposition. */
 internal val brokenImageUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -498,6 +518,8 @@ fun ContinueWatchingCard(
     val strNewEpisode = stringResource(R.string.cw_new_episode)
     val strNewEpisodeShort = stringResource(R.string.cw_new_episode_short)
     val strNewSeason = stringResource(R.string.cw_new_season)
+    val strSeasonFinale = stringResource(R.string.cw_season_finale)
+    val strSeasonFinaleShort = stringResource(R.string.cw_season_finale_short)
     val strPremiere = stringResource(R.string.cw_premiere)
     val strResume = stringResource(R.string.cw_resume)
     val strPercentWatched = stringResource(R.string.cw_percent_watched)
@@ -507,6 +529,7 @@ fun ContinueWatchingCard(
     val useShortLabels = isPosterStyle || isWideStyle
     val effectiveNextUpLabel = if (useShortLabels) strNextUpShort else strNextUp
     val effectiveNewEpisodeLabel = if (useShortLabels) strNewEpisodeShort else strNewEpisode
+    val effectiveSeasonFinaleLabel = if (useShortLabels) strSeasonFinaleShort else strSeasonFinale
     val today = java.time.LocalDate.now()
     val nextUpBadgeText = remember(
         nextUp,
@@ -515,30 +538,34 @@ fun ContinueWatchingCard(
         today,
         strPremiere,
         strNewSeason,
+        effectiveSeasonFinaleLabel,
         effectiveNewEpisodeLabel,
         strUpcoming,
         effectiveNextUpLabel
     ) {
         nextUp?.let { info ->
-            if (info.isPremiere) {
-                if (info.hasAired) {
-                    strPremiere
-                } else if (useShortLabels) {
-                    computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel) ?: strPremiere
-                } else {
-                    computePremiereBadgeText(cardContext, info.released, info.airDateLabel) ?: strPremiere
+            when (resolveNextUpBadgeKind(info)) {
+                NextUpBadgeKind.PREMIERE -> {
+                    if (info.hasAired) {
+                        strPremiere
+                    } else if (useShortLabels) {
+                        computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel) ?: strPremiere
+                    } else {
+                        computePremiereBadgeText(cardContext, info.released, info.airDateLabel) ?: strPremiere
+                    }
                 }
-            } else if (info.isReleaseAlert) {
-                if (info.isNewSeasonRelease) strNewSeason else effectiveNewEpisodeLabel
-            } else if (!info.hasAired) {
-                val airDateText = if (useShortLabels) {
-                    computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel)
-                } else {
-                    computeAirDateBadgeText(cardContext, info.released, info.airDateLabel)
+                NextUpBadgeKind.NEW_SEASON -> strNewSeason
+                NextUpBadgeKind.SEASON_FINALE -> effectiveSeasonFinaleLabel
+                NextUpBadgeKind.NEW_EPISODE -> effectiveNewEpisodeLabel
+                NextUpBadgeKind.UPCOMING -> {
+                    val airDateText = if (useShortLabels) {
+                        computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel)
+                    } else {
+                        computeAirDateBadgeText(cardContext, info.released, info.airDateLabel)
+                    }
+                    airDateText ?: strUpcoming
                 }
-                airDateText ?: strUpcoming
-            } else {
-                effectiveNextUpLabel
+                NextUpBadgeKind.NEXT_UP -> effectiveNextUpLabel
             }
         }
     }
@@ -557,7 +584,7 @@ fun ContinueWatchingCard(
         remainingText ?: nextUpBadgeText ?: effectiveNextUpLabel
     }
     val hideAiredBadge = !showAiredBadge && nextUp != null && nextUp.hasAired &&
-        !nextUp.isReleaseAlert && !nextUp.isPremiere
+        !nextUp.isReleaseAlert && !nextUp.isPremiere && !nextUp.isSeasonFinale
     val progressFraction = remember(progress) { progress?.progressPercentage ?: 0f }
     val imageModel = remember(item, effectiveEpisodeThumbnails, usePosterArtwork) {
         continueWatchingImageModel(item, effectiveEpisodeThumbnails, usePosterArtwork)
@@ -646,6 +673,7 @@ fun ContinueWatchingCard(
         when {
             nextUp?.isPremiere == true -> CwPremiereBadgeColor
             nextUp?.isNewSeasonRelease == true -> CwNewSeasonBadgeColor
+            nextUp?.hasAired == true && nextUp.isSeasonFinale -> CwSeasonFinaleBadgeColor
             nextUp?.isReleaseAlert == true -> CwNewEpisodeBadgeColor
             else -> bgColor.copy(alpha = 0.8f)
         }
