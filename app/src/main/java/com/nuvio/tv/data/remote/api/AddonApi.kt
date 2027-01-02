@@ -17,6 +17,11 @@ interface AddonApi {
     @GET
     suspend fun getManifest(@Url manifestUrl: String): Response<AddonManifestDto>
 
+    /** Goes to the server even when the HTTP cache holds a fresh manifest. */
+    @GET
+    @Headers("Cache-Control: no-cache")
+    suspend fun getManifestUncached(@Url manifestUrl: String): Response<AddonManifestDto>
+
     @GET
     suspend fun getCatalog(@Url catalogUrl: String): Response<CatalogResponseDto>
 

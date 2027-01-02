@@ -42,6 +42,7 @@ import com.nuvio.tv.data.repository.TrackingAddonConsentController
 import com.nuvio.tv.data.repository.isTrackingAddon
 import com.nuvio.tv.data.local.ExperienceModeDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.repository.AddonHealthChecker
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.AddonCatalogCollectionSource
@@ -87,6 +88,7 @@ class AddonManagerViewModel @Inject constructor(
     private val traktPublicListSourceResolver: TraktPublicListSourceResolver,
     private val usenetSourceSettings: UsenetSourceSettings,
     private val trackingAddonConsentController: TrackingAddonConsentController,
+    private val addonHealthChecker: AddonHealthChecker,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -127,6 +129,13 @@ class AddonManagerViewModel @Inject constructor(
 
     fun requestAddonSyncNow() {
         startupSyncService.requestAddonSyncNow()
+    }
+
+    /** Runs in the caller's scope, so leaving the addon list stops the check. */
+    suspend fun checkAddons(baseUrls: Set<String>) {
+        addonHealthChecker.check(baseUrls, _uiState.value.addonProblems).collect { problems ->
+            _uiState.update { it.copy(addonProblems = problems) }
+        }
     }
 
     fun onInstallUrlChange(url: String) {

@@ -336,10 +336,7 @@ class AddonRepositoryImpl(
 
     override suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon> {
         val cleanBaseUrl = canonicalizeUrl(baseUrl)
-        val queryStart = cleanBaseUrl.indexOf('?')
-        val basePath = if (queryStart >= 0) cleanBaseUrl.substring(0, queryStart).trimEnd('/') else cleanBaseUrl
-        val baseQuery = if (queryStart >= 0) cleanBaseUrl.substring(queryStart) else ""
-        val manifestUrl = "$basePath/manifest.json$baseQuery"
+        val manifestUrl = addonManifestUrl(cleanBaseUrl)
 
         return when (val result = safeApiCall(context) { api.getManifest(manifestUrl) }) {
             is NetworkResult.Success -> {
@@ -559,4 +556,12 @@ class AddonRepositoryImpl(
             existing.stremioAddonsConfig != incoming.stremioAddonsConfig ||
             existing.manifestLanguage != incoming.manifestLanguage ||
             existing.configVersion != incoming.configVersion
+}
+
+/** Manifest address for a canonical addon base URL, which may carry a query string. */
+internal fun addonManifestUrl(baseUrl: String): String {
+    val queryStart = baseUrl.indexOf('?')
+    val basePath = if (queryStart >= 0) baseUrl.substring(0, queryStart).trimEnd('/') else baseUrl
+    val baseQuery = if (queryStart >= 0) baseUrl.substring(queryStart) else ""
+    return "$basePath/manifest.json$baseQuery"
 }

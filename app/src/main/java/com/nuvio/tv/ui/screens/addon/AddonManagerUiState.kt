@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.addon
 import android.graphics.Bitmap
 import com.nuvio.tv.core.usenet.BuiltInUsenetOrder
 import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.AddonProblem
 
 internal const val BUILT_IN_USENET_KEY = "built-in-usenet"
 
@@ -11,6 +12,8 @@ data class AddonManagerUiState(
     val isInstalling: Boolean = false,
     val installUrl: String = "",
     val installedAddons: List<Addon> = emptyList(),
+    /** Addons that failed the last check, by base URL. */
+    val addonProblems: Map<String, AddonProblem> = emptyMap(),
     val movingAddonKey: String? = null,
     val error: String? = null,
     val transientMessage: String? = null,
