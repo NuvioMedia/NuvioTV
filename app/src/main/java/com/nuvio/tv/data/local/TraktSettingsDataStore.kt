@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,7 @@ class TraktSettingsDataStore @Inject constructor(
         const val MIN_CONTINUE_WATCHING_DAYS_CAP = 7
         const val MAX_CONTINUE_WATCHING_DAYS_CAP = 365
         const val DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT = 80
+        const val DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT = 80
     }
 
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
@@ -88,6 +90,7 @@ class TraktSettingsDataStore @Inject constructor(
      */
     private val simklRewatchModeKey = stringPreferencesKey("simkl_rewatch_mode")
     private val simklWatchedThresholdPercentKey = intPreferencesKey("simkl_watched_threshold_percent")
+    private val mdbListWatchedThresholdPercentKey = intPreferencesKey("mdblist_watched_threshold_percent")
     private val ratingSourceKey = stringPreferencesKey("rating_source")
 
     val continueWatchingDaysCap: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
@@ -133,6 +136,15 @@ class TraktSettingsDataStore @Inject constructor(
 
     suspend fun getWatchProgressSource(profileId: Int): WatchProgressSource =
         WatchProgressSource.fromStorage(store(profileId).data.first()[watchProgressSourceKey])
+
+    /**
+     * [profileId]'s stored progress source, read from that profile's own store. Unlike [watchProgressSource],
+     * it never holds another profile's value, e.g. the previous profile's right after a switch.
+     */
+    fun observeWatchProgressSource(profileId: Int): Flow<WatchProgressSource> =
+        store(profileId).data.map { prefs ->
+            WatchProgressSource.fromStorage(prefs[watchProgressSourceKey])
+        }.distinctUntilChanged()
 
     suspend fun getLibrarySourceMode(profileId: Int): LibrarySourceMode {
         val stored = store(profileId).data.first()[librarySourceModeKey]
@@ -297,6 +309,20 @@ class TraktSettingsDataStore @Inject constructor(
     suspend fun setSimklWatchedThresholdPercent(percent: Int) {
         store().edit { prefs ->
             prefs[simklWatchedThresholdPercentKey] = coerceSimklWatchedThresholdPercent(percent)
+        }
+    }
+
+    val mdbListWatchedThresholdPercent: Flow<Int> = profileManager.activeProfileId.flatMapLatest { pid ->
+        factory.get(pid, FEATURE).data.map { prefs ->
+            coerceSimklWatchedThresholdPercent(
+                prefs[mdbListWatchedThresholdPercentKey] ?: DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT
+            )
+        }
+    }
+
+    suspend fun setMdbListWatchedThresholdPercent(percent: Int) {
+        store().edit { prefs ->
+            prefs[mdbListWatchedThresholdPercentKey] = coerceSimklWatchedThresholdPercent(percent)
         }
     }
 

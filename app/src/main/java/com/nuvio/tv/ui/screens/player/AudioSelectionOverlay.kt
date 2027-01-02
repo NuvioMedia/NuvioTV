@@ -63,6 +63,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.NightMode
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.util.languageCodeToName
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -273,6 +274,9 @@ private fun AudioTracksContent(
         modifier = Modifier
             .heightIn(max = 620.dp)
             .fillMaxWidth()
+            // A held key repeats faster than a slow box moves focus here over playback, which
+            // starves frames: the list freezes, then jumps on release.
+            .dpadRepeatThrottle()
     ) {
         items(items = tracks, key = { track -> track.index }) { track ->
             AudioTrackCard(

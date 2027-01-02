@@ -19,7 +19,7 @@ fun LazyListState.keepDetailRowWindow(
     itemIds: List<String>,
     lazyKeyAt: (Int) -> Any?,
     resetKey: String? = null,
-): String? {
+): () -> String? {
     var anchorId by rememberSaveable(resetKey) { mutableStateOf<String?>(null) }
     var appliedReset by rememberSaveable { mutableStateOf(resetKey) }
     var seenIds by remember { mutableStateOf<List<String>?>(null) }
@@ -48,9 +48,9 @@ fun LazyListState.keepDetailRowWindow(
     }
 
     if (itemIds.isNotEmpty()) {
-        val index = firstVisibleItemIndex
         val idsChanged = handledInitial && seenIds != itemIds
         if (!handledInitial || idsChanged) {
+            val index = firstVisibleItemIndex
             if (handledInitial || anchorId != null) {
                 val target = anchorId?.let { id -> itemIds.indexOf(id).takeIf { it >= 0 } }
                 if (target != null && target != index) {
@@ -64,5 +64,5 @@ fun LazyListState.keepDetailRowWindow(
         }
     }
 
-    return anchorId?.takeIf { id -> itemIds.contains(id) }
+    return remember(itemIds) { { anchorId?.takeIf { id -> itemIds.contains(id) } } }
 }

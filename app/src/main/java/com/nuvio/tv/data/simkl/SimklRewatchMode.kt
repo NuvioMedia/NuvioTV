@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.simkl
 
 import com.nuvio.tv.core.tracking.TRACKING_COMPLETION_BAR_PERCENT
+import com.nuvio.tv.core.tracking.TrackingHistoryItem
 import com.nuvio.tv.core.tracking.TrackingScrobbleAction
 
 /**
@@ -217,6 +218,24 @@ internal fun shouldRecordSimklRewatchOnMark(
 ): Boolean = (explicitRewatch || isRepeatViewing) &&
     mode != SimklRewatchMode.OFF &&
     isSimklRewatchPlanEligible(accountType)
+
+internal data class SimklHistoryMark(
+    val item: TrackingHistoryItem,
+    val wasWatched: Boolean
+)
+
+internal fun simklHistoryWrites(marks: List<SimklHistoryMark>): List<TrackingHistoryItem> {
+    if (marks.size == 1) return marks.map(SimklHistoryMark::item)
+    return marks.groupBy { mark -> mark.item.media.stableKey }.values.flatMap { group ->
+        val pending = group.filter { mark -> !mark.wasWatched || mark.item.rewatchId != null }
+        if (pending.all { it.item.isRewatch } || pending.none { it.item.isRewatch }) {
+            pending.map(SimklHistoryMark::item)
+        } else {
+            pending.filterNot(SimklHistoryMark::wasWatched)
+                .map { mark -> mark.item.copy(isRewatch = false, rewatchId = null) }
+        }
+    }
+}
 
 /**
  * Whether a history write actually booked an episode into a rewatch session.

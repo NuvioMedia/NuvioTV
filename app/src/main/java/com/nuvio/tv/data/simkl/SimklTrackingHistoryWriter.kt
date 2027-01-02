@@ -9,6 +9,7 @@ import com.nuvio.tv.core.tracking.TrackingMediaKind
 import com.nuvio.tv.core.tracking.TrackingMediaReference
 import com.nuvio.tv.core.tracking.TrackingMutationResult
 import com.nuvio.tv.core.tracking.TrackingProviderId
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,6 +51,10 @@ class SimklTrackingHistoryWriter @Inject constructor(
         val pushableItems = items.filterNot(TrackingHistoryItem::isWholeSeriesMark)
         if (pushableItems.isEmpty()) return TrackingMutationResult(0)
         syncRepository.ensureLoaded()
+        if (pushableItems.size > 1) {
+            syncRepository.refresh(TrackingRefreshIntent.AUTOMATIC)
+            if (profileId != profileManager.activeProfileId.value) return TrackingMutationResult(0)
+        }
         val snapshot = syncRepository.state.value.snapshot
         val entryIndex = syncRepository.currentEntryIndex()
         val mode = settingsDataStore.simklRewatchMode.first()
@@ -57,9 +62,9 @@ class SimklTrackingHistoryWriter @Inject constructor(
         val resolved = pushableItems.map { item ->
             val catalogue = snapshot.enrichMediaReference(item.media, entryIndex)
             val enriched = catalogue.resolveAnimeEpisodeForSimkl()
-            val repeatViewing = snapshot.priorWatchForMark(catalogue, enriched).wasWatched ||
-                snapshot.markContinuesRunningRewatch(enriched)
-            if (
+            val wasWatched = snapshot.priorWatchForMark(catalogue, enriched).wasWatched
+            val repeatViewing = wasWatched || snapshot.markContinuesRunningRewatch(enriched)
+            val write = if (
                 shouldRecordSimklRewatchOnMark(
                     mode = mode,
                     accountType = accountType,
@@ -75,17 +80,13 @@ class SimklTrackingHistoryWriter @Inject constructor(
             } else {
                 item.copy(media = enriched, isRewatch = false, rewatchId = null)
             }
+            SimklHistoryMark(write, wasWatched)
         }
         // One show entry can carry only one flag, and a batch that mixes a repeat with a first watch
         // is sent as first watches by the body. Make the same choice here, so the read-back only
         // starts for a write that really was a rewatch.
-        val writes = resolved.groupBy { item -> item.media.stableKey }.values.flatMap { group ->
-            if (group.all(TrackingHistoryItem::isRewatch) || group.none(TrackingHistoryItem::isRewatch)) {
-                group
-            } else {
-                group.map { item -> item.copy(isRewatch = false, rewatchId = null) }
-            }
-        }
+        val writes = simklHistoryWrites(resolved)
+        if (writes.isEmpty()) return TrackingMutationResult(0)
         val result = service.addToHistory(writes)
         // The run this mark opened or extended is not in the snapshot until a read sees it. The
         // history write updates the canonical entry but not the rewatch session sidecar, so the

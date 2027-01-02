@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.data.repository.GitHubContributor
 import com.nuvio.tv.data.repository.GitHubContributorsRepository
+import com.nuvio.tv.data.repository.MembershipCheckoutRepository
 import com.nuvio.tv.data.repository.MembershipOverviewRepository
 import com.nuvio.tv.data.repository.DevelopmentSponsor
 import com.nuvio.tv.data.repository.SponsorsRepository
@@ -50,11 +51,13 @@ class SupportersContributorsViewModel @Inject constructor(
     private val supportersRepository: SupportersRepository,
     private val sponsorsRepository: SponsorsRepository,
     private val contributorsRepository: GitHubContributorsRepository,
+    checkoutRepository: MembershipCheckoutRepository,
     private val membershipOverviewRepository: MembershipOverviewRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SupportersContributorsUiState())
     val uiState: StateFlow<SupportersContributorsUiState> = _uiState.asStateFlow()
+    val membershipLinks = checkoutRepository.links
 
     init {
         viewModelScope.launch {

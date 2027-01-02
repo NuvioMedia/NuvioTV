@@ -51,5 +51,6 @@ class DefaultAllocatorTest {
         assertEquals("Allocation buffer capacity should match request", allocationSize, allocation.buffer!!.capacity())
         
         allocator.release(allocation)
+        allocator.trim()
     }
 }

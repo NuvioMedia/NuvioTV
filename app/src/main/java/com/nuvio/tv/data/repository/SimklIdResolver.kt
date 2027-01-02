@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
@@ -50,7 +51,12 @@ class SimklIdResolver @Inject constructor(
     private val episodeCache = ConcurrentHashMap<Long, List<EpisodeMapping>>()
     private val animeSeasonCache = ConcurrentHashMap<String, List<AnimeSeasonEntry>>()
 
-    suspend fun resolveIds(source: String, id: String, contentTypeHint: String? = null): ResolvedIds? {
+    suspend fun resolveIds(
+        source: String,
+        id: String,
+        contentTypeHint: String? = null,
+        onFailure: () -> Unit = {}
+    ): ResolvedIds? {
         val cacheKey = if (contentTypeHint != null) "$source:$id:$contentTypeHint" else "$source:$id"
         idsCache[cacheKey]?.let { return it }
         if (clientId.isBlank()) return null
@@ -58,7 +64,7 @@ class SimklIdResolver @Inject constructor(
         return try {
             val redirect = resolveViaRedirect(source, id, contentTypeHint) ?: return null
 
-            val detailsBody = httpGet("$baseUrl/${redirect.type}/${redirect.simklId}?extended=full&${commonParams()}") ?: return null
+            val detailsBody = httpGet("$baseUrl/${redirect.type}/${redirect.simklId}?extended=full&${commonParams()}")
             val details = JSONObject(detailsBody)
             val ids = details.optJSONObject("ids")
 
@@ -73,16 +79,21 @@ class SimklIdResolver @Inject constructor(
             ).also { idsCache[cacheKey] = it }
         } catch (e: Exception) {
             Log.d(TAG, "resolveIds $source:$id failed: ${e.message}")
+            onFailure()
             null
         }
     }
 
-    suspend fun getEpisodeMapping(simklId: Long, type: String = "anime"): List<EpisodeMapping> {
+    suspend fun getEpisodeMapping(
+        simklId: Long,
+        type: String = "anime",
+        onFailure: () -> Unit = {}
+    ): List<EpisodeMapping> {
         episodeCache[simklId]?.let { return it }
         if (clientId.isBlank()) return emptyList()
 
         return try {
-            val body = httpGet("$baseUrl/$type/episodes/$simklId?${commonParams()}") ?: return emptyList()
+            val body = httpGet("$baseUrl/$type/episodes/$simklId?${commonParams()}")
             val episodes = JSONArray(body)
             val mapping = mutableListOf<EpisodeMapping>()
             for (i in 0 until episodes.length()) {
@@ -98,13 +109,19 @@ class SimklIdResolver @Inject constructor(
             mapping.also { episodeCache[simklId] = it }
         } catch (e: Exception) {
             Log.d(TAG, "getEpisodeMapping $type:$simklId failed: ${e.message}")
+            onFailure()
             emptyList()
         }
     }
 
-    suspend fun resolveEpisodeTvdb(source: String, id: String, episode: Int): Pair<Int, Int>? {
-        val ids = resolveIds(source, id) ?: return null
-        val entry = getEpisodeMapping(ids.simklId, ids.type).firstOrNull { it.animeEpisode == episode }
+    suspend fun resolveEpisodeTvdb(
+        source: String,
+        id: String,
+        episode: Int,
+        onFailure: () -> Unit = {}
+    ): Pair<Int, Int>? {
+        val ids = resolveIds(source, id, onFailure = onFailure) ?: return null
+        val entry = getEpisodeMapping(ids.simklId, ids.type, onFailure).firstOrNull { it.animeEpisode == episode }
         return entry?.let { it.tvdbSeason to it.tvdbEpisode }
     }
 
@@ -115,9 +132,10 @@ class SimklIdResolver @Inject constructor(
     suspend fun resolveIdsForImdbEpisode(
         imdbId: String,
         season: Int,
-        episode: Int
+        episode: Int,
+        onFailure: () -> Unit = {}
     ): ResolvedIds? {
-        val base = resolveIds("imdb", imdbId) ?: return null
+        val base = resolveIds("imdb", imdbId, onFailure = onFailure) ?: return null
         if (base.type != "anime") return base
 
         // If the parent entry already owns this season, no sibling lookup needed.
@@ -125,16 +143,21 @@ class SimklIdResolver @Inject constructor(
         if (baseSeason != null && baseSeason == season) return base
 
         // Fetch the parent with full_anime_seasons to discover per-season entries.
-        val seasonSimklId = resolveSeasonSimklId(base.simklId, base.type, season)
+        val seasonSimklId = resolveSeasonSimklId(base.simklId, base.type, season, onFailure)
         if (seasonSimklId != null && seasonSimklId != base.simklId) {
-            val siblingIds = resolveIdsBySimklId(seasonSimklId, base.type)
+            val siblingIds = resolveIdsBySimklId(seasonSimklId, base.type, onFailure)
             if (siblingIds != null) return siblingIds
         }
 
         return base
     }
 
-    private suspend fun resolveSeasonSimklId(parentSimklId: Long, type: String, tvdbSeason: Int): Long? {
+    private suspend fun resolveSeasonSimklId(
+        parentSimklId: Long,
+        type: String,
+        tvdbSeason: Int,
+        onFailure: () -> Unit
+    ): Long? {
         val cacheKey = "anime_seasons:$parentSimklId"
         animeSeasonCache[cacheKey]?.let { seasons ->
             return seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId
@@ -143,7 +166,7 @@ class SimklIdResolver @Inject constructor(
         return try {
             val body = httpGet(
                 "$baseUrl/$type/$parentSimklId?extended=full_anime_seasons&${commonParams()}"
-            ) ?: return null
+            )
             val details = JSONObject(body)
             val seasonsArray = details.optJSONArray("mapped_tvdb_seasons") ?: return null
 
@@ -158,16 +181,17 @@ class SimklIdResolver @Inject constructor(
             seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId
         } catch (e: Exception) {
             Log.d(TAG, "resolveSeasonSimklId anime:$parentSimklId season:$tvdbSeason failed: ${e.message}")
+            onFailure()
             null
         }
     }
 
-    private suspend fun resolveIdsBySimklId(simklId: Long, type: String): ResolvedIds? {
+    private suspend fun resolveIdsBySimklId(simklId: Long, type: String, onFailure: () -> Unit): ResolvedIds? {
         val cacheKey = "simkl:$simklId"
         idsCache[cacheKey]?.let { return it }
 
         return try {
-            val detailsBody = httpGet("$baseUrl/$type/$simklId?extended=full&${commonParams()}") ?: return null
+            val detailsBody = httpGet("$baseUrl/$type/$simklId?extended=full&${commonParams()}")
             val details = JSONObject(detailsBody)
             val ids = details.optJSONObject("ids")
 
@@ -182,6 +206,7 @@ class SimklIdResolver @Inject constructor(
             ).also { idsCache[cacheKey] = it }
         } catch (e: Exception) {
             Log.d(TAG, "resolveIdsBySimklId $type:$simklId failed: ${e.message}")
+            onFailure()
             null
         }
     }
@@ -203,16 +228,17 @@ class SimklIdResolver @Inject constructor(
             val response = noRedirectClient.newCall(request).execute()
             val location = response.header("Location")
             response.close()
-            location?.let { parseRedirectLocation(it) }
+            parseRedirectLocation(location ?: throw IOException("HTTP ${response.code}"))
         }
     }
 
     @Suppress("BlockingMethodInNonBlockingContext")
-    private suspend fun httpGet(url: String): String? {
+    private suspend fun httpGet(url: String): String {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val request = Request.Builder().url(url).get().build()
             okHttpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) response.body?.string() else null
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                response.body?.string().orEmpty()
             }
         }
     }

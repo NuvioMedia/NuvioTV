@@ -161,7 +161,8 @@ class MatroskaHdr10PlusDv81Test {
         val format = result.formatsBeforeEndTracks.last()
         assertEquals(MimeTypes.VIDEO_DOLBY_VISION, format.sampleMimeType)
         assertEquals("dvhe.08.06", format.codecs)
-        assertEquals(Format.NO_VALUE.toFloat(), format.frameRate, 0f)
+        // Declared by DefaultDuration, as on every other MKV video track.
+        assertEquals(23.976f, format.frameRate, 0.001f)
         val marker = format.customData as Hdr10PlusPromotedFormatMarker
         assertEquals(generation, marker.statsGeneration)
         assertEquals(1, marker.trackNumber)

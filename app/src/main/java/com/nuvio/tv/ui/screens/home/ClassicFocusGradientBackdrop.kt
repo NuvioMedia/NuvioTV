@@ -4,13 +4,15 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.animation.core.animateFloatAsState
+import android.os.SystemClock
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.LayoutDirection
 import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -37,8 +40,10 @@ import coil3.request.allowHardware
 import coil3.size.Size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.LinkedHashMap
 import kotlin.math.max
@@ -49,7 +54,8 @@ private const val CLASSIC_FOCUS_GRADIENT_COLOR_CACHE_SIZE = 256
 
 internal data class ClassicFocusArtwork(
     val imageUrl: String?,
-    val seed: String
+    val seed: String,
+    val fallbackImageUrl: String? = null
 )
 
 @Composable
@@ -71,32 +77,42 @@ internal fun ClassicFocusGradientBackdrop(
     var slotColors by remember { mutableStateOf(Color.Transparent to Color.Transparent) }
     var activeSlot by remember { mutableIntStateOf(0) }
     // crossfadeProgress: 0 = slot 0 fully visible, 1 = slot 1 fully visible
-    var crossfadeTarget by remember { mutableFloatStateOf(0f) }
-    val crossfadeProgress by animateFloatAsState(
-        targetValue = crossfadeTarget,
-        animationSpec = tween(durationMillis = overlayDuration),
-        label = "classicFocusGradientCrossfade"
-    )
+    var crossfadeProgress by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(context, fallbackColor) {
+        var changedAt = 0L
+        var crossfade: Job? = null
+        fun fadeTo(color: Color) {
+            val activeColor = if (activeSlot == 0) slotColors.first else slotColors.second
+            if (color == activeColor) return
+            crossfade?.cancel()
+            val shownColor = mixFocusColors(slotColors.first, slotColors.second, crossfadeProgress)
+            val nextSlot = if (activeColor == Color.Transparent) activeSlot else 1 - activeSlot
+            slotColors = if (nextSlot == 0) color to shownColor else shownColor to color
+            activeSlot = nextSlot
+            crossfadeProgress = 1f - nextSlot
+            crossfade = launch {
+                animate(
+                    initialValue = 1f - nextSlot,
+                    targetValue = nextSlot.toFloat(),
+                    animationSpec = tween(durationMillis = overlayDuration)
+                ) { progress, _ -> crossfadeProgress = progress }
+            }
+        }
         androidx.compose.runtime.snapshotFlow {
             Triple(artworkProvider(), visibleProvider(), updatesPausedProvider())
         }.collectLatest { (artwork, visible, updatesPaused) ->
             if (!visible || updatesPaused) return@collectLatest
+            val previousChangeAt = changedAt
+            changedAt = SystemClock.uptimeMillis()
             if (artwork == null) {
-                // Fade to transparent: put transparent on the incoming slot
-                val nextSlot = 1 - activeSlot
-                slotColors = if (nextSlot == 0) {
-                    Color.Transparent to slotColors.second
-                } else {
-                    slotColors.first to Color.Transparent
-                }
-                activeSlot = nextSlot
-                crossfadeTarget = if (nextSlot == 1) 1f else 0f
+                fadeTo(Color.Transparent)
                 return@collectLatest
             }
 
-            delay(CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS)
+            if (changedAt - previousChangeAt < CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS) {
+                delay(CLASSIC_FOCUS_GRADIENT_DEBOUNCE_MS)
+            }
 
             val color = colorCache[artwork] ?: run {
                 var resolved = resolveArtworkColor(context, artwork, fallbackColor)
@@ -108,73 +124,81 @@ internal fun ClassicFocusGradientBackdrop(
                 resolved.color
             }
 
-            // Place new color on the inactive slot, then animate towards it.
-            val nextSlot = 1 - activeSlot
-            slotColors = if (nextSlot == 0) {
-                color to slotColors.second
-            } else {
-                slotColors.first to color
-            }
-            activeSlot = nextSlot
-            crossfadeTarget = if (nextSlot == 1) 1f else 0f
+            fadeTo(color)
         }
     }
 
     val color0 = slotColors.first
     val color1 = slotColors.second
-    val alpha0 = 1f - crossfadeProgress
-    val alpha1 = crossfadeProgress
+    val showSlot0 by remember(color0) {
+        derivedStateOf { color0 != Color.Transparent && (1f - crossfadeProgress) >= 0.005f }
+    }
+    val showSlot1 by remember(color1) {
+        derivedStateOf { color1 != Color.Transparent && crossfadeProgress >= 0.005f }
+    }
 
     // Skip compositing entirely when both layers are invisible.
-    if ((color0 == Color.Transparent || alpha0 < 0.005f) &&
-        (color1 == Color.Transparent || alpha1 < 0.005f)
-    ) return
+    if (!showSlot0 && !showSlot1) return
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (color0 != Color.Transparent && alpha0 >= 0.005f) {
+        if (showSlot0) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = alpha0
+                        alpha = 1f - crossfadeProgress
                         compositingStrategy = CompositingStrategy.Offscreen
                     }
             ) {
-                drawFocusGradient(color0)
+                drawFocusGradient(slotColors.first)
             }
         }
-        if (color1 != Color.Transparent && alpha1 >= 0.005f) {
+        if (showSlot1) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = alpha1
+                        alpha = crossfadeProgress
                         compositingStrategy = CompositingStrategy.Offscreen
                     }
             ) {
-                drawFocusGradient(color1)
+                drawFocusGradient(slotColors.second)
             }
         }
     }
 }
 
+private fun mixFocusColors(from: Color, to: Color, share: Float): Color {
+    val fromAlpha = from.alpha * (1f - share)
+    val toAlpha = to.alpha * share
+    val alpha = fromAlpha + toAlpha
+    if (alpha <= 0f) return Color.Transparent
+    return Color(
+        red = (from.red * fromAlpha + to.red * toAlpha) / alpha,
+        green = (from.green * fromAlpha + to.green * toAlpha) / alpha,
+        blue = (from.blue * fromAlpha + to.blue * toAlpha) / alpha,
+        alpha = alpha
+    )
+}
+
 private fun DrawScope.drawFocusGradient(color: Color) {
     if (color == Color.Transparent) return
+    val isRtl = layoutDirection == LayoutDirection.Rtl
     val firstVisibleX = size.width * 0.29f
     val brush = Brush.linearGradient(
         colorStops = arrayOf(
             0f to Color.Transparent,
             0.42f to Color.Transparent,
-            0.66f to color.copy(alpha = 0.16f),
-            0.84f to color.copy(alpha = 0.30f),
-            1f to color.copy(alpha = 0.44f)
+            0.66f to color.copy(alpha = 0.16f * color.alpha),
+            0.84f to color.copy(alpha = 0.30f * color.alpha),
+            1f to color.copy(alpha = 0.44f * color.alpha)
         ),
-        start = Offset(size.width * 0.12f, 0f),
-        end = Offset(size.width, size.height * 0.82f)
+        start = Offset(if (isRtl) size.width * 0.88f else size.width * 0.12f, 0f),
+        end = Offset(if (isRtl) 0f else size.width, size.height * 0.82f)
     )
     drawRect(
         brush = brush,
-        topLeft = Offset(firstVisibleX, 0f),
+        topLeft = Offset(if (isRtl) 0f else firstVisibleX, 0f),
         size = DrawSize(size.width - firstVisibleX, size.height)
     )
 }
@@ -202,33 +226,37 @@ private suspend fun resolveArtworkColor(
     fallbackColor: Color
 ): ResolvedArtworkColor {
     val fallback = deriveSeedColor(artwork.seed, fallbackColor)
-    val imageUrl = artwork.imageUrl?.takeIf { it.isNotBlank() }
-        ?: return ResolvedArtworkColor(fallback, cacheable = true)
+    val imageUrls = listOfNotNull(artwork.imageUrl, artwork.fallbackImageUrl)
+        .filter { it.isNotBlank() }
+        .distinct()
+    if (imageUrls.isEmpty()) return ResolvedArtworkColor(fallback, cacheable = true)
     return withContext(Dispatchers.IO) {
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl)
-            .allowHardware(false)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .networkCachePolicy(CachePolicy.DISABLED)
-            .size(Size(72, 72))
-            .build()
-        val result = try {
-            context.imageLoader.execute(request)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-            null
-        }
-        val image = (result as? SuccessResult)?.image
-            ?: return@withContext ResolvedArtworkColor(fallback, cacheable = false)
-        val bitmap = (image as? BitmapImage)?.bitmap
+        val bitmap = imageUrls.firstNotNullOfOrNull { cachedArtworkBitmap(context, it) }
             ?: return@withContext ResolvedArtworkColor(fallback, cacheable = false)
         ResolvedArtworkColor(
             color = sampledProminentColor(bitmap) ?: fallback,
             cacheable = true
         )
     }
+}
+
+private suspend fun cachedArtworkBitmap(context: Context, imageUrl: String): Bitmap? {
+    val request = ImageRequest.Builder(context)
+        .data(imageUrl)
+        .allowHardware(false)
+        .memoryCachePolicy(CachePolicy.ENABLED)
+        .diskCachePolicy(CachePolicy.ENABLED)
+        .networkCachePolicy(CachePolicy.DISABLED)
+        .size(Size(72, 72))
+        .build()
+    val result = try {
+        context.imageLoader.execute(request)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    }
+    return ((result as? SuccessResult)?.image as? BitmapImage)?.bitmap
 }
 
 private fun sampledProminentColor(bitmap: Bitmap): Color? {

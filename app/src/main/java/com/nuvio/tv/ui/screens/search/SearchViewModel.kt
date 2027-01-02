@@ -97,7 +97,6 @@ class SearchViewModel @Inject constructor(
     private var lastCompletedRequestKey: String? = null
     private var hasRenderedFirstCatalog = false
     private var pendingCatalogResponses = 0
-    private var lastNonEmptyQuery: String = ""
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
 
@@ -235,6 +234,7 @@ class SearchViewModel @Inject constructor(
     fun onEvent(event: SearchEvent) {
         when (event) {
             is SearchEvent.QueryChanged -> onQueryChanged(event.query)
+            SearchEvent.ClearQuery -> onQueryChanged("")
             SearchEvent.SubmitSearch -> submitSearch()
             SearchEvent.RememberSearchFromTextInput -> rememberSearchFromTextInput()
             SearchEvent.ClearRecentSearches -> clearRecentSearches()
@@ -259,18 +259,8 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun onQueryChanged(query: String) {
-        // Skip if query is exactly the same (no change at all)
         if (query == _uiState.value.query) {
             return
-        }
-        
-        // Detect if this is a recomposition artifact: transitioning to empty from the current
-        // non-empty query. This happens when focus changes and Compose recomposes the text field.
-        val isRecompositionArtifact = query.isEmpty() && query != _uiState.value.query && _uiState.value.query == lastNonEmptyQuery
-        
-        // Track non-empty queries for recomposition detection
-        if (query.isNotEmpty()) {
-            lastNonEmptyQuery = query
         }
 
         _uiState.update {
@@ -288,18 +278,8 @@ class SearchViewModel @Inject constructor(
                 // Keep whatever is on screen while a keystroke waits to run. Clearing here flashed
                 // the no-results state on every letter, because on a remote each letter outlasts the
                 // debounce. The screen renders skeleton rows for this window instead.
-                // For recomposition artifacts (empty query during focus change), preserve catalogRows.
-                catalogRows = when {
-                    isRecompositionArtifact -> it.catalogRows
-                    trimmedInput.length < MIN_SEARCH_QUERY_LENGTH -> emptyList()
-                    else -> it.catalogRows
-                }
+                catalogRows = if (trimmedInput.length < MIN_SEARCH_QUERY_LENGTH) emptyList() else it.catalogRows
             )
-        }
-
-        // Skip fetches for recomposition artifacts to avoid unnecessary network calls
-        if (isRecompositionArtifact) {
-            return
         }
 
         // Drop in-flight requests for the previous keystroke before scheduling the next run.

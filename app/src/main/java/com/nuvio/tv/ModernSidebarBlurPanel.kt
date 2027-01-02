@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import com.nuvio.tv.domain.model.SidebarGlass
 import com.nuvio.tv.ui.components.AutoResizeText
 import com.nuvio.tv.ui.components.BrandWordmark
 import com.nuvio.tv.ui.components.ProfileAvatarCircle
@@ -78,8 +81,8 @@ internal fun ModernSidebarBlurPanel(
     keepSidebarFocusDuringCollapse: Boolean,
     sidebarLabelAlpha: Float,
     sidebarIconScale: Float,
-    sidebarExpandProgress: Float,
-    blurEnabled: Boolean,
+    sidebarExpandProgressState: State<Float>,
+    glass: SidebarGlass,
     sidebarHazeState: HazeState,
     panelShape: RoundedCornerShape,
     drawerItemFocusRequesters: Map<String, FocusRequester>,
@@ -91,35 +94,35 @@ internal fun ModernSidebarBlurPanel(
     showProfileSelector: Boolean,
     onSwitchProfile: () -> Unit
 ) {
-    val delayedBlurProgress =
-        ((sidebarExpandProgress - 0.34f) / 0.66f).coerceIn(0f, 1f)
-    val showPanelBlur = blurEnabled && delayedBlurProgress > 0f
+    val blurEnabled = glass != SidebarGlass.NONE
+    val showPanelBlur by remember(blurEnabled, sidebarExpandProgressState) {
+        derivedStateOf { blurEnabled && sidebarExpandProgressState.value > 0.34f }
+    }
+    val blurPanelRadius = sidebarPanelBlur(glass, NuvioTheme.effects.blurPanel)
+    val behindGlass = NuvioTheme.colors.Background
     val expandedPanelBlurModifier = if (showPanelBlur) {
         Modifier.hazeEffect(state = sidebarHazeState) {
-            blurRadius = NuvioTheme.effects.blurPanel * delayedBlurProgress
-            noiseFactor = 0.04f * delayedBlurProgress
-            inputScale = HazeInputScale.Fixed(0.66f)
+            val delayedBlurProgress =
+                ((sidebarExpandProgressState.value - 0.34f) / 0.66f).coerceIn(0f, 1f)
+            blurRadius = blurPanelRadius * delayedBlurProgress
+            inputScale = HazeInputScale.Fixed(0.33f)
+            applySidebarGlass(glass, behindGlass, delayedBlurProgress)
         }
     } else {
         Modifier
     }
     val colors = NuvioTheme.colors
     val bgElevated = colors.BackgroundElevated
-    val bgCard = colors.BackgroundCard
     val borderBase = colors.Border
     val isAmoledBlack = bgElevated == Color.Black
-    val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard) {
-        val baseColor = if (isAmoledBlack) Color.Black else Color(0xFF161618)
-        val alpha = when {
-            blurEnabled -> 0.65f
-            isAmoledBlack -> 1f
-            else -> 0.97f
-        }
-        Brush.verticalGradient(listOf(
-            baseColor.copy(alpha = alpha),
-            baseColor.copy(alpha = alpha)
-        ))
+    val panelBaseColor = if (isAmoledBlack) Color.Black else Color(0xFF161618)
+    val panelAlpha = when {
+        blurEnabled -> 0.65f
+        isAmoledBlack -> 1f
+        else -> 0.97f
     }
+    val panelColor = sidebarGlassColor(glass, panelBaseColor.copy(alpha = panelAlpha))
+    val panelBackgroundBrush = remember(panelColor) { Brush.verticalGradient(listOf(panelColor, panelColor)) }
     val panelBorderColor = remember(isAmoledBlack, blurEnabled, borderBase) {
         if (!blurEnabled && isAmoledBlack) borderBase.copy(alpha = 0.9f) else Color.Transparent
     }
@@ -128,7 +131,7 @@ internal fun ModernSidebarBlurPanel(
         modifier = Modifier
             .fillMaxHeight()
             .graphicsLayer {
-                val p = sidebarExpandProgress
+                val p = sidebarExpandProgressState.value
                 alpha = p
                 val s = 0.97f + (0.03f * p)
                 scaleX = s
@@ -204,6 +207,7 @@ internal fun ModernSidebarBlurPanel(
                             iconRes = item.iconRes,
                             icon = item.icon,
                             selected = selectedDrawerRoute == item.route,
+                            accentWhenSelected = glass != SidebarGlass.LIGHT,
                             focusEnabled = keepSidebarFocusDuringCollapse,
                             labelAlpha = sidebarLabelAlpha,
                             iconScale = sidebarIconScale,
@@ -230,6 +234,7 @@ private fun SidebarNavigationItem(
     iconRes: Int?,
     icon: ImageVector?,
     selected: Boolean,
+    accentWhenSelected: Boolean,
     focusEnabled: Boolean,
     labelAlpha: Float,
     iconScale: Float,
@@ -256,8 +261,8 @@ private fun SidebarNavigationItem(
     val backgroundColor = if (selected && !isFocused) backgroundColorTarget else animatedBackgroundColor
 
     val contentColorTarget = when {
-        selected -> accentColor
-        isFocused -> colors.TextPrimary
+        selected && accentWhenSelected -> accentColor
+        selected || isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
     }
     val animatedContentColor by animateColorAsState(
@@ -267,10 +272,10 @@ private fun SidebarNavigationItem(
     )
     val contentColor = if (selected && !isFocused) contentColorTarget else animatedContentColor
 
-    val iconBrush = if (selected) palette.accentBrush() else null
+    val iconBrush = if (selected && accentWhenSelected) palette.accentBrush() else null
     val iconTintTarget = when {
-        selected -> Color.White
-        isFocused -> colors.TextPrimary
+        selected && accentWhenSelected -> Color.White
+        selected || isFocused -> colors.TextPrimary
         else -> colors.text.onOverlay
     }
     val animatedIconTint by animateColorAsState(

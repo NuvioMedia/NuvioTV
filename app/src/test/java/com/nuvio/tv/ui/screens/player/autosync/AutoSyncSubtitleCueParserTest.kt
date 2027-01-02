@@ -7,6 +7,21 @@ import org.junit.Test
 
 class AutoSyncSubtitleCueParserTest {
     @Test
+    fun fixedWidthAndFlexibleTimestampsPreservePrecisionAndMarkupHandling() {
+        val cues = AutoSyncSubtitleCueParser.parse(
+            "1\n01:23:45,678 --> 01:23:47.900\n<i>One</i>  line\n\n" +
+                "2\n1:23:48.2 --> 1:23:49,39\nTwo\n\n" +
+                "3\n01:2x:50,000 --> 01:23:52,000\nInvalid",
+        )
+        assertEquals(2, cues.size)
+        assertEquals(5_025_678L, cues[0].startTimeMs)
+        assertEquals(5_027_900L, cues[0].endTimeMs)
+        assertEquals("One line", cues[0].text)
+        assertEquals(5_028_200L, cues[1].startTimeMs)
+        assertEquals(5_029_390L, cues[1].endTimeMs)
+    }
+
+    @Test
     fun ttmlUsesDeclaredFrameRate() {
         val cues = AutoSyncSubtitleCueParser.parse(
             text = """

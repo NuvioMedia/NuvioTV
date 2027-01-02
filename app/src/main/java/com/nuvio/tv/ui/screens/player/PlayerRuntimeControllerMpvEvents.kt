@@ -351,7 +351,8 @@ internal fun PlayerRuntimeController.tryMpvFallbackUserAgentRetry(
     playbackAnalyticsDiagnostics.recordRawEventLine("MPV_UA_FALLBACK_RETRY: httpStatus=$httpCode")
     val startPositionMs = savedPosition.takeIf { it > 0L }
         ?: if (!hasRenderedFirstFrame) mpvLastRequestedStartPositionMs else 0L
-    view.setMedia(currentStreamUrl, fallbackHeaders, startPositionMs.coerceAtLeast(0L))
+    val startPercent = mpvLastRequestedStartPercent.takeIf { startPositionMs <= 0L && !hasRenderedFirstFrame }
+    view.setMedia(currentStreamUrl, fallbackHeaders, startPositionMs.coerceAtLeast(0L), startPercent)
     return true
 }
 

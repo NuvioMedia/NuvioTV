@@ -38,8 +38,8 @@ data class Hdr10PlusToDv81Config(
 /**
  * `Format.customData` of a promoted HDR10+ track. [verifiedFrameRate] and the coded picture size
  * from the SPS ([verifiedWidth] x [verifiedHeight]) are only used to rebuild a probe format for
- * decoder capability checks; they are never published on the `Format`, so the app's frame-rate
- * matching, the codec's operating rate and the reported size are unchanged.
+ * decoder capability checks; they are never published on the `Format`. The promoted format keeps
+ * the size and the declared frame rate that the extractor gives every MKV video track.
  */
 data class Hdr10PlusPromotedFormatMarker(
     val statsGeneration: Long,

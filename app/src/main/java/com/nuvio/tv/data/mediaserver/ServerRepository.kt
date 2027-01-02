@@ -24,7 +24,9 @@ import kotlin.random.Random
 data class ServersUiState(
     val connections: List<ServerConnection> = emptyList(),
     val failures: Map<String, ServerFailure> = emptyMap(),
-    val revision: Int = 0
+    val revision: Int = 0,
+    /** The profile [connections] belong to; null before the first load and after a sign-out. */
+    val profileId: Int? = null
 ) {
     val enabledConnections: List<ServerConnection>
         get() = connections.filter { it.enabled }
@@ -77,6 +79,14 @@ class ServerRepository(
         return mutableState.value.connections.firstOrNull { it.id == connectionId }
     }
 
+    /** [connectionId] as [profileId] stores it, or null while another profile's connections are loaded. */
+    fun connection(connectionId: String, profileId: Int): ServerConnection? {
+        ensureLoaded()
+        val state = mutableState.value
+        if (state.profileId != profileId) return null
+        return state.connections.firstOrNull { it.id == connectionId }
+    }
+
     fun enabledConnections(): List<ServerConnection> {
         ensureLoaded()
         return mutableState.value.enabledConnections
@@ -96,24 +106,33 @@ class ServerRepository(
     suspend fun <T> call(
         connectionId: String,
         block: suspend (ServerProvider, ServerSession) -> T
-    ): T {
+    ): T = callWithProfile(connectionId, block).second
+
+    suspend fun <T> callWithProfile(
+        connectionId: String,
+        block: suspend (ServerProvider, ServerSession) -> T
+    ): Pair<Int, T> {
+        ensureLoaded()
         val startedGeneration = generation
         val connection = connection(connectionId) ?: throw ServerException(ServerFailure.NOT_FOUND)
+        val callProfileId = loadedProfileId ?: activeProfileId
         if (!connection.enabled) throw ServerException(ServerFailure.UNREACHABLE)
         val session = session(connectionId) ?: throw ServerException(ServerFailure.AUTH_REQUIRED)
         val provider = provider(session.connection) ?: throw ServerException(ServerFailure.UNSUPPORTED)
         return try {
             val current = if (provider.renewalDue(session)) renewedAhead(provider, session) else session
-            try {
+            val result = try {
                 block(provider, current)
             } catch (error: ServerException) {
                 if (error.failure != ServerFailure.AUTH_REQUIRED) throw error
                 val renewed = renewed(provider, current, error) ?: throw error
                 block(provider, renewed)
-            }.also {
-                if (startedGeneration != generation) throw CancellationException("Server scope changed")
-                setFailure(connectionId, null)
             }
+            if (startedGeneration != generation || loadedProfileId != callProfileId) {
+                throw CancellationException("Server scope changed")
+            }
+            setFailure(connectionId, null)
+            callProfileId to result
         } catch (error: ServerException) {
             if (startedGeneration == generation &&
                 (error.failure == ServerFailure.AUTH_REQUIRED || error.failure == ServerFailure.UNREACHABLE)
@@ -365,9 +384,11 @@ class ServerRepository(
         pendingPush = stored.pendingPush
         syncedKeys = stored.syncedKeys?.toSet()
         loadedProfileId = profileId
+        // The connections and the profile they belong to change in one assignment.
         mutableState.value = ServersUiState(
             connections = stored.connections,
-            revision = mutableState.value.revision + 1
+            revision = mutableState.value.revision + 1,
+            profileId = profileId
         )
     }
 

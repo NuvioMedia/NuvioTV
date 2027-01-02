@@ -1,6 +1,6 @@
 # Native Usenet sorting profiles
 
-Choose **Settings → Usenet → Search results → Sorting profile**. Existing installations start
+Choose **Settings → Usenet → Search results → Sort priority → Sorting profile**. Existing installations start
 on **Current sorting**, preserving their previous sort order. Selecting a profile does not replace
 providers, indexers, search limits or the saved custom profile.
 
@@ -21,8 +21,10 @@ The preference survives preset changes. **No language preference** restores the 
 **Current sorting** ignores this preference and **Custom profile** uses its own languages and sorting
 priorities. Choosing either preserves the quick preference for the next time a built-in preset is used.
 
-These sizes are preferences: larger releases remain selectable. Existing minimum-resolution,
-maximum-size, maximum-age, password and low-quality search filters remain authoritative. A season
+Choose **Filters** to set required, excluded, included and preferred values for individual release
+properties. **Sort priority** compares the enabled criteria in order before the profile breaks ties.
+A matching Included value bypasses category rules and the size, age and quality limits. Password
+checks and the profile’s require/exclude rules still apply. A season
 pack uses its per-episode size when every included season's episode count is known. Without those
 counts its ranking size is unknown; the whole pack is not mistaken for one oversized episode.
 

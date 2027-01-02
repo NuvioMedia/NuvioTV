@@ -40,8 +40,14 @@ internal class PlaybackAvailabilityViewModel @Inject constructor(
     serverStreams: ServerStreams
 ) : ViewModel() {
     private val enabledScrapers = if (AppFeaturePolicy.pluginsEnabled) {
-        combine(pluginDataStore.scrapers, pluginDataStore.pluginsEnabled) { scrapers, enabled ->
-            if (enabled) scrapers.filter { it.enabled } else emptyList()
+        combine(
+            pluginDataStore.scrapers,
+            pluginDataStore.repositories,
+            pluginDataStore.pluginsEnabled
+        ) { scrapers, repos, enabled ->
+            if (!enabled) return@combine emptyList()
+            val repoIds = repos.mapTo(HashSet(repos.size)) { it.id }
+            scrapers.filter { it.enabled && it.repositoryId in repoIds }
         }
     } else {
         flowOf(emptyList())

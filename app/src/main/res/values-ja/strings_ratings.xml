@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rating_rate">評価する</string>
+    <string name="rating_your_rating">あなたの評価</string>
+    <string name="rating_rate_episode">エピソードを評価</string>
+    <string name="rating_rated">評価: %1$s/10</string>
+    <string name="rating_value">10 点中 %1$s 点</string>
+    <string name="rating_syncs_to">%1$s に同期</string>
+    <string name="rating_saved">評価を保存しました</string>
+    <string name="rating_removed">評価を削除しました</string>
+    <string name="rating_failed">%1$s の評価を更新できませんでした</string>
+    <string name="rating_remove">削除</string>
+    <string name="tracking_ratings_title">評価</string>
+    <string name="tracking_ratings_subtitle">評価の保存先と表示元</string>
+    <string name="tracking_ratings_dialog_subtitle">詳細ページからタイトルを評価できます。評価は選択したサービスに保存され、そこから表示されます。</string>
+    <string name="tracking_ratings_off_description">評価ボタンを非表示にします。</string>
+    <string name="tracking_ratings_simkl_description">映画と番組を評価します。Simkl のリストにないタイトルを評価すると、リストに追加されます。</string>
+    <string name="tracking_ratings_mdblist_description">映画、番組、エピソードを評価します。</string>
+    <string name="tracking_ratings_trakt_description">映画、番組、エピソードを評価します。</string>
+</resources>

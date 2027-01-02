@@ -159,7 +159,8 @@ class AddonEpisodeListService @Inject constructor(
                     season = season,
                     episode = episode,
                     title = video.title,
-                    videoId = video.id.takeIf { it.isNotBlank() }
+                    videoId = video.id.takeIf { it.isNotBlank() },
+                    airedAtMs = parseEpisodeAiredAtMs(video.released)
                 )
             }
             .distinctBy { it.videoId ?: "${it.season}:${it.episode}" }

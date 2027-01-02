@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SyncDisabled
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,28 +43,93 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-internal enum class AutoSyncState { IN_PROGRESS, SYNCED, NOT_NEEDED, NO_FIT, NO_REFERENCE, FAILED }
+internal enum class AutoSyncState { IN_PROGRESS, SYNCED, PARTIAL, NOT_NEEDED, NO_FIT, NO_REFERENCE, FAILED, DISABLED }
+
+internal enum class AutoSyncVia { EMBEDDED, AUDIO }
+
+internal data class AutoSyncSegment(val fromMediaMs: Long, val scale: Double, val shiftMs: Double)
+
+internal data class AutoSyncDetails(
+    val url: String,
+    val via: AutoSyncVia,
+    val segments: List<AutoSyncSegment>,
+    val applied: Boolean = true,
+    val coveragePercent: Int? = null,
+) {
+    fun offsetMsAt(positionMs: Long): Long {
+        val segment = segments.lastOrNull { it.fromMediaMs <= positionMs } ?: segments.first()
+        val subtitleMs = (positionMs - segment.shiftMs) / segment.scale
+        return (positionMs - subtitleMs).roundToLong()
+    }
+
+    fun scaleAt(positionMs: Long): Double =
+        (segments.lastOrNull { it.fromMediaMs <= positionMs } ?: segments.first()).scale
+}
+
+internal fun AutoSyncTimelineRetimeResult.toAutoSyncDetails(url: String, applied: Boolean) = AutoSyncDetails(
+    url = url,
+    via = AutoSyncVia.EMBEDDED,
+    segments = buildList {
+        add(AutoSyncSegment(fromMediaMs = 0L, scale = alignmentScale, shiftMs = alignmentInterceptMs))
+        for (edit in edits) {
+            val totalShift = alignmentInterceptMs + edit.shiftMs
+            val mediaMs = (edit.startMs.toDouble() * alignmentScale + totalShift)
+                .roundToLong()
+                .coerceAtLeast(0L)
+            add(AutoSyncSegment(fromMediaMs = mediaMs, scale = alignmentScale, shiftMs = totalShift))
+        }
+    },
+    applied = applied,
+    coveragePercent = (targetCoverage * 100).roundToInt().coerceIn(0, 100),
+)
 
 /**
  * Where AutoSync, or the audio sync after it, stands with the add-on subtitle it last handled.
  * Cleared whenever the sidecar starts or stops a subtitle, since that renders the original timing again.
  */
 internal object AutoSyncSyncedSubtitle {
-    class Status(val url: String, val state: AutoSyncState)
+    class Status(val url: String, val state: AutoSyncState, val via: AutoSyncVia = AutoSyncVia.EMBEDDED)
 
     private val _status = MutableStateFlow<Status?>(null)
     val status: StateFlow<Status?> = _status.asStateFlow()
 
-    fun start(subtitleUrl: String): Status =
-        Status(subtitleUrl, AutoSyncState.IN_PROGRESS).also { _status.value = it }
+    private val _embeddedSyncedUrls = MutableStateFlow<Set<String>>(emptySet())
 
-    fun mark(subtitleUrl: String, state: AutoSyncState = AutoSyncState.SYNCED) {
-        _status.value = Status(subtitleUrl, state)
+    private val _details = MutableStateFlow<AutoSyncDetails?>(null)
+    val details: StateFlow<AutoSyncDetails?> = _details.asStateFlow()
+
+    fun publish(details: AutoSyncDetails?) {
+        _details.value = details
+    }
+
+    val embeddedSyncedUrls: StateFlow<Set<String>> = _embeddedSyncedUrls.asStateFlow()
+
+    fun start(subtitleUrl: String, via: AutoSyncVia = AutoSyncVia.EMBEDDED): Status {
+        _details.value = null
+        return Status(subtitleUrl, AutoSyncState.IN_PROGRESS, via).also { _status.value = it }
+    }
+
+    fun mark(
+        subtitleUrl: String,
+        state: AutoSyncState = AutoSyncState.SYNCED,
+        via: AutoSyncVia = AutoSyncVia.EMBEDDED,
+    ): Status {
+        val next = Status(subtitleUrl, state, via)
+        _status.value = next
+        if (
+            via == AutoSyncVia.EMBEDDED &&
+            (state == AutoSyncState.SYNCED || state == AutoSyncState.PARTIAL || state == AutoSyncState.NOT_NEEDED)
+        ) {
+            _embeddedSyncedUrls.value = _embeddedSyncedUrls.value + subtitleUrl
+        }
+        return next
     }
 
     fun fail(run: Status?) {
-        if (run != null) _status.compareAndSet(run, Status(run.url, AutoSyncState.FAILED))
+        if (run != null) _status.compareAndSet(run, Status(run.url, AutoSyncState.FAILED, run.via))
     }
 
     fun end(run: Status?) {
@@ -72,6 +138,7 @@ internal object AutoSyncSyncedSubtitle {
 
     fun clear() {
         _status.value = null
+        _details.value = null
     }
 }
 
@@ -114,6 +181,11 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
     val colors = NuvioTheme.colors
     val (icon, color, label) = when (state) {
         AutoSyncState.SYNCED -> Triple(Icons.Default.Check, colors.Success, R.string.autosync_status_synced)
+        AutoSyncState.PARTIAL -> Triple(
+            Icons.Default.PriorityHigh,
+            colors.Warning,
+            R.string.autosync_status_partial,
+        )
         AutoSyncState.NOT_NEEDED -> Triple(
             Icons.AutoMirrored.Filled.ArrowForward,
             colors.TextSecondary,
@@ -131,6 +203,11 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
             R.string.autosync_status_no_reference,
         )
         AutoSyncState.FAILED -> Triple(Icons.Default.Close, colors.Error, R.string.autosync_status_failed)
+        AutoSyncState.DISABLED -> Triple(
+            Icons.Default.SyncDisabled,
+            colors.TextSecondary,
+            R.string.autosync_status_disabled,
+        )
     }
 
     Row(

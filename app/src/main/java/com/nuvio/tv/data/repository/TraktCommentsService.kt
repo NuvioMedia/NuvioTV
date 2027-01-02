@@ -228,7 +228,7 @@ class TraktCommentsService @Inject constructor(
             return when (meta.type) {
                 ContentType.SERIES, ContentType.TV -> TraktCommentsType.EPISODE
                 else -> when (meta.apiType.trim().lowercase()) {
-                    "series", "show", "tv" -> TraktCommentsType.EPISODE
+                    "series", "show", "tv", "tvshow" -> TraktCommentsType.EPISODE
                     else -> null
                 }
             }
@@ -244,7 +244,7 @@ class TraktCommentsService @Inject constructor(
             ContentType.SERIES, ContentType.TV -> TraktCommentsType.SHOW
             else -> when (normalizedType) {
                 "movie" -> TraktCommentsType.MOVIE
-                "series", "show", "tv" -> TraktCommentsType.SHOW
+                "series", "show", "tv", "tvshow" -> TraktCommentsType.SHOW
                 else -> null
             }
         }

@@ -3,48 +3,74 @@ package com.nuvio.tv.ui.util
 import android.graphics.Bitmap
 import coil3.size.Size
 import coil3.transform.Transformation
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 /**
  * A Coil [Transformation] that applies a smooth frosted-glass blur using a stack blur algorithm.
  * Works on all API levels without RenderScript.
  *
- * @param radius Blur radius in pixels. Higher = more blur. Clamped to 1..250.
+ * The image is shrunk by [downscale] before blurring and returned at that smaller size; the
+ * radius shrinks by the same factor, so the blur covers the same share of the picture once the
+ * image is scaled back up for display. A blur this strong has no fine detail left to lose, and
+ * the work and memory drop by about the square of the factor.
+ *
+ * @param radius Blur radius in pixels of the source image. Higher = more blur. Clamped to 1..250.
+ * @param downscale Factor to shrink the image by before blurring. Use 1 when the source is
+ * already small.
  */
 class BlurTransformation(
-    private val radius: Int = 25
+    private val radius: Int = 25,
+    private val downscale: Int = DEFAULT_DOWNSCALE
 ) : Transformation() {
 
-    override val cacheKey: String = "stack_blur_$radius"
+    override val cacheKey: String = "stack_blur_v2_r${radius}_d$downscale"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val r = radius.coerceIn(1, 250)
+        val factor = downscale.coerceAtLeast(1)
+        val w = (input.width / factor).coerceAtLeast(1)
+        val h = (input.height / factor).coerceAtLeast(1)
 
-        // Work on a mutable copy
-        val bitmap = input.copy(Bitmap.Config.ARGB_8888, true)
-            ?: return input
+        val scaled = Bitmap.createScaledBitmap(input, w, h, /* filter = */ true)
+        val pixels = IntArray(w * h)
+        scaled.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (scaled !== input) scaled.recycle()
 
-        stackBlur(bitmap, r)
-        return bitmap
+        StackBlur.blur(pixels, w, h, scaledBlurRadius(radius, factor))
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
-    /**
-     * In-place stack blur — produces smooth Gaussian-like results.
-     * Based on the algorithm by Mario Klingemann.
-     */
-    private fun stackBlur(bitmap: Bitmap, radius: Int) {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    companion object {
+        /** Shrink factor for thumbnails decoded at their display size. */
+        const val DEFAULT_DOWNSCALE = 4
 
+        internal fun scaledBlurRadius(radius: Int, downscale: Int): Int {
+            val factor = downscale.coerceAtLeast(1)
+            return ((radius.coerceIn(1, 250) + factor / 2) / factor).coerceAtLeast(1)
+        }
+    }
+}
+
+/**
+ * In-place stack blur — produces smooth Gaussian-like results.
+ * Based on the algorithm by Mario Klingemann.
+ */
+internal object StackBlur {
+    private val mulTables = ConcurrentHashMap<Int, IntArray>()
+
+    /** Lookup table for dividing a channel sum by the kernel weight; it depends only on the radius. */
+    internal fun mulTable(radius: Int): IntArray = mulTables.getOrPut(radius) {
         val div = radius + radius + 1
         val divSum = (div + 1) shr 1
         val divSumSq = divSum * divSum
-        val mulTable = IntArray(256 * divSumSq)
-        for (i in mulTable.indices) {
-            mulTable[i] = i / divSumSq
-        }
+        IntArray(256 * divSumSq) { it / divSumSq }
+    }
+
+    /** Blurs opaque ARGB [pixels] of a [w] x [h] image in place. The output alpha is always 0xff. */
+    fun blur(pixels: IntArray, w: Int, h: Int, radius: Int) {
+        require(w > 0 && h > 0 && pixels.size >= w * h) { "Bad image size ${w}x$h" }
+        val div = radius + radius + 1
+        val mulTable = mulTable(radius)
 
         val vMin = IntArray(maxOf(w, h))
         val stack = IntArray(div)
@@ -248,7 +274,5 @@ class BlurTransformation(
                 bInSum -= stb
             }
         }
-
-        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 }

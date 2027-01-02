@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.util.TypedValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
@@ -43,6 +46,15 @@ import kotlinx.coroutines.withContext
 internal const val SUBTITLE_BASE_TEXT_SP = 24f
 private const val STYLED_SUBTITLE_PADDING_X = 10f
 private const val STYLED_SUBTITLE_PADDING_Y = 5f
+private const val LINE_HEIGHT_SAMPLE_TEXT_SIZE = 100f
+
+@Composable
+internal fun subtitleTextSizePx(sizePercent: Int): Float {
+    val metrics = LocalContext.current.resources.displayMetrics
+    val textSizeSp = SUBTITLE_BASE_TEXT_SP * (sizePercent / 100f)
+    return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSizeSp, metrics) *
+        (LocalDensity.current.density / metrics.density)
+}
 
 internal val SubtitleStyleSettings.usesStyledRenderer: Boolean
     get() = fontId != SubtitleFonts.DEFAULT ||
@@ -74,6 +86,26 @@ internal fun rememberSubtitleFontFamily(fontId: String): FontFamily {
     }
 }
 
+@Composable
+internal fun rememberSubtitleLineHeightEm(fontId: String): Float {
+    val context = LocalContext.current
+    val store = remember(context) { SubtitleFontStore.get(context) }
+    val typeface = rememberSubtitleTypeface(fontId)
+    return key(fontId) {
+        produceState(store.cachedLineHeightEm(fontId) ?: paintLineHeightEm(typeface), store, typeface) {
+            value = withContext(Dispatchers.IO) { store.lineHeightEm(fontId) } ?: paintLineHeightEm(typeface)
+        }.value
+    }
+}
+
+private fun paintLineHeightEm(typeface: Typeface?): Float {
+    val metrics = Paint().apply {
+        this.typeface = typeface ?: Typeface.DEFAULT
+        textSize = LINE_HEIGHT_SAMPLE_TEXT_SIZE
+    }.fontMetrics
+    return (metrics.bottom - metrics.top) / LINE_HEIGHT_SAMPLE_TEXT_SIZE
+}
+
 private fun builtInSubtitleFontFamily(fontId: String): FontFamily = when (fontId) {
     SubtitleFonts.SERIF -> FontFamily.Serif
     SubtitleFonts.MONO -> FontFamily.Monospace
@@ -91,6 +123,7 @@ internal fun StyledSubtitleText(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val lineHeightEm = rememberSubtitleLineHeightEm(style.fontId)
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val unit = textSizePx / SUBTITLE_BASE_TEXT_SP
         val paddingX = STYLED_SUBTITLE_PADDING_X * unit
@@ -100,6 +133,8 @@ internal fun StyledSubtitleText(
             fontFamily = fontFamily,
             fontSize = with(density) { textSizePx.toSp() },
             fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+            lineHeight = with(density) { (textSizePx * lineHeightEm).toSp() },
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
             textAlign = when (horizontal) {
                 SubtitleHorizontalPosition.START -> TextAlign.Left
                 SubtitleHorizontalPosition.CENTER -> TextAlign.Center
