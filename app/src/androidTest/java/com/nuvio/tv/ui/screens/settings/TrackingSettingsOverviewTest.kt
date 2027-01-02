@@ -1,6 +1,9 @@
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertCountEquals
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.tv.R
@@ -23,6 +27,7 @@ import com.nuvio.tv.data.local.WatchProgressSource
 import com.nuvio.tv.data.simkl.SimklConnectionMode
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.ui.theme.NuvioTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -110,6 +115,33 @@ class TrackingSettingsOverviewTest {
         composeRule.onNodeWithTag(TrackingSettingsTestTags.WATCH_PROGRESS_SOURCE).assertIsEnabled()
         composeRule.onNodeWithTag(TrackingSettingsTestTags.LIBRARY_SOURCE).assertIsEnabled()
         composeRule.onNodeWithTag(TrackingSettingsTestTags.CONTINUE_WATCHING).assertDoesNotExist()
+    }
+
+    @Test
+    fun personalListsSettingFollowsTheLibrarySourceAndReportsTheNewValue() {
+        val changes = mutableListOf<Boolean>()
+        var trackingState by mutableStateOf(
+            TrackingSettingsUiState(librarySourceMode = LibrarySourceMode.SIMKL, isReady = true)
+        )
+        setOverview(
+            trackingStateProvider = { trackingState },
+            onFollowPersonalListsChanged = { enabled ->
+                changes += enabled
+                trackingState = trackingState.copy(followPersonalLists = enabled)
+            }
+        )
+        composeRule.onNodeWithTag(TrackingSettingsTestTags.OVERVIEW_LIST).performScrollToIndex(1)
+        composeRule.onNodeWithTag(TrackingSettingsTestTags.PERSONAL_LISTS_CALENDAR).assertDoesNotExist()
+
+        trackingState = trackingState.copy(librarySourceMode = LibrarySourceMode.MDBLIST)
+        composeRule.onNodeWithTag(TrackingSettingsTestTags.PERSONAL_LISTS_CALENDAR)
+            .assertIsDisplayed().requestFocus()
+        repeat(2) {
+            composeRule.onNodeWithTag(TrackingSettingsTestTags.PERSONAL_LISTS_CALENDAR)
+                .assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        }
+
+        composeRule.runOnIdle { assertEquals(listOf(false, true), changes) }
     }
 
     @Test
@@ -251,7 +283,9 @@ class TrackingSettingsOverviewTest {
         traktState: TraktUiState = TraktUiState(),
         simklState: SimklSettingsUiState = SimklSettingsUiState(),
         mdbListState: MdbListTrackerUiState = MdbListTrackerUiState(),
-        trackingState: TrackingSettingsUiState = TrackingSettingsUiState(isReady = true)
+        trackingState: TrackingSettingsUiState = TrackingSettingsUiState(isReady = true),
+        trackingStateProvider: () -> TrackingSettingsUiState = { trackingState },
+        onFollowPersonalListsChanged: (Boolean) -> Unit = {}
     ) {
         composeRule.setContent {
             NuvioTheme {
@@ -259,7 +293,7 @@ class TrackingSettingsOverviewTest {
                     traktState = traktState,
                     simklState = simklState,
                     mdbListState = mdbListState,
-                    trackingState = trackingState,
+                    trackingState = trackingStateProvider(),
                     traktFocusRequester = remember { FocusRequester() },
                     simklFocusRequester = remember { FocusRequester() },
                     mdbListFocusRequester = remember { FocusRequester() },
@@ -277,7 +311,8 @@ class TrackingSettingsOverviewTest {
                     onMoreLikeThisClick = {},
                     onAnimeIdClick = {},
                     onWatchedThresholdChange = {},
-                    onRewatchModeClick = {}
+                    onRewatchModeClick = {},
+                    onFollowPersonalListsChanged = onFollowPersonalListsChanged
                 )
             }
         }

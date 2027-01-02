@@ -68,6 +68,7 @@ class TrackingSettingsViewModelTest {
             every { mdbListWatchedThresholdPercent } returns MutableStateFlow(
                 TraktSettingsDataStore.DEFAULT_MDBLIST_WATCHED_THRESHOLD_PERCENT
             )
+            every { followPersonalLists } returns MutableStateFlow(true)
         }
         val trakt = mockk<TraktAuthDataStore> { every { state } returns flowOf(TraktAuthState()) }
         val simkl = mockk<SimklAuthRepository> { every { state } returns MutableStateFlow(SimklAuthState()) }
@@ -125,6 +126,24 @@ class TrackingSettingsViewModelTest {
             TraktSettingsDataStore.DEFAULT_SIMKL_WATCHED_THRESHOLD_PERCENT,
             state.simklWatchedThresholdPercent
         )
+    }
+
+    @Test
+    fun `the personal lists setting is offered only for libraries with lists made by the user`() {
+        fun state(mode: LibrarySourceMode, connected: Set<TrackingProviderId>) = trackingSettingsUiState(
+            watchProgressSource = WatchProgressSource.NUVIO_SYNC,
+            librarySourceMode = mode,
+            connectedProviderIds = connected,
+            simklPreferences = SimklTrackingPreferences(followPersonalLists = false)
+        )
+        val all = TrackingProviderId.entries.toSet()
+
+        assertTrue(state(LibrarySourceMode.TRAKT, all).hasPersonalLists)
+        assertTrue(state(LibrarySourceMode.MDBLIST, all).hasPersonalLists)
+        assertFalse(state(LibrarySourceMode.SIMKL, all).hasPersonalLists)
+        assertFalse(state(LibrarySourceMode.LOCAL, all).hasPersonalLists)
+        assertFalse(state(LibrarySourceMode.MDBLIST, emptySet()).hasPersonalLists)
+        assertFalse(state(LibrarySourceMode.MDBLIST, all).followPersonalLists)
     }
 
     @Test
