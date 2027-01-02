@@ -56,7 +56,8 @@ internal fun buildModernHomePresentation(
                     cache.continueWatchingAirsDateTemplate == strAirsDate &&
                     cache.continueWatchingUpcomingLabel == strUpcoming &&
                     cache.continueWatchingUseLandscapePosters == input.useLandscapePosters &&
-                    cache.continueWatchingShowImdbRatings == input.showImdbRatings
+                    cache.continueWatchingShowImdbRatings == input.showImdbRatings &&
+                    cache.continueWatchingShowFullReleaseDate == input.showFullReleaseDate
             val continueWatchingRow = if (reuseContinueWatchingRow) {
                 checkNotNull(cache.continueWatchingRow)
             } else {
@@ -70,6 +71,7 @@ internal fun buildModernHomePresentation(
                             useLandscapePosters = input.useLandscapePosters,
                             showImdbRatings = input.showImdbRatings,
                             detailImdbRatingsVisibility = input.detailImdbRatingsVisibility,
+                            showFullReleaseDate = input.showFullReleaseDate,
                             airsDateTemplate = strAirsDate,
                             upcomingLabel = strUpcoming,
                             context = localizedContext
@@ -83,6 +85,7 @@ internal fun buildModernHomePresentation(
             cache.continueWatchingUpcomingLabel = strUpcoming
             cache.continueWatchingUseLandscapePosters = input.useLandscapePosters
             cache.continueWatchingShowImdbRatings = input.showImdbRatings
+            cache.continueWatchingShowFullReleaseDate = input.showFullReleaseDate
             cache.continueWatchingRow = continueWatchingRow
             add(continueWatchingRow)
         } else {
@@ -112,6 +115,7 @@ internal fun buildModernHomePresentation(
                             useLandscapePosters = input.useLandscapePosters,
                             showImdbRatings = input.showImdbRatings,
                             detailImdbRatingsVisibility = input.detailImdbRatingsVisibility,
+                            showFullReleaseDate = input.showFullReleaseDate,
                             airsDateTemplate = strAirsDate,
                             upcomingLabel = strUpcoming,
                             context = localizedContext

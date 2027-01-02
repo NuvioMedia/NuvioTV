@@ -243,6 +243,7 @@ class ModernCarouselRowBuildCache {
     var continueWatchingUpcomingLabel: String = ""
     var continueWatchingUseLandscapePosters: Boolean = false
     var continueWatchingShowImdbRatings: Boolean = true
+    var continueWatchingShowFullReleaseDate: Boolean = true
     var continueWatchingRow: HeroCarouselRow? = null
     var upcomingItems: List<ContinueWatchingItem> = emptyList()
     var upcomingTitle: String = ""
@@ -363,6 +364,7 @@ internal fun buildContinueWatchingItem(
     showImdbRatings: Boolean,
     detailImdbRatingsVisibility: com.nuvio.tv.domain.model.DetailImdbRatingsVisibility =
         com.nuvio.tv.domain.model.DetailImdbRatingsVisibility.SHOW_ALL,
+    showFullReleaseDate: Boolean = true,
     airsDateTemplate: String,
     upcomingLabel: String,
     context: android.content.Context
@@ -420,11 +422,17 @@ internal fun buildContinueWatchingItem(
                 description = item.episodeDescription ?: item.progress.episodeTitle?.localizeEpisodeTitle(context),
                 contentTypeText = episodeLabel,
                 isSeries = isSeries,
-                yearText = extractYearOrRange(item.releaseInfo),
+                yearText = if (isSeries) {
+                    extractYearOrRange(item.releaseInfo)
+                } else {
+                    extractYearText(ContentType.MOVIE, item.releaseInfo, item.released, showFullReleaseDate)
+                },
+                runtimeText = formatHeroRuntime(item.runtime),
                 secondaryHighlightText = secondaryHighlightText,
                 imdbText = item.episodeImdbRating
                     ?.takeIf { !isSeries || detailImdbRatingsVisibility.showEpisodeRating(isWatched = item.progress.isCompleted()) }
                     ?.let { String.format("%.1f", it) },
+                ageRatingText = item.ageRating,
                 genres = item.genres.asStable(),
                 poster = item.progress.poster,
                 backdrop = item.progress.backdrop,

@@ -98,7 +98,12 @@ sealed class ContinueWatchingItem {
         override val shufflePlayback: Boolean = false,
         val originalPoster: String? = null,
         val customLandscapePoster: String? = null,
-        val mdbListRatings: com.nuvio.tv.domain.model.MDBListRatings? = null
+        /** Movies only. Title ratings are misleading next to an episode, so series keep the episode rating. */
+        val mdbListRatings: com.nuvio.tv.domain.model.MDBListRatings? = null,
+        /** Movies only, like [released] and [ageRating]: what the catalog hero shows for the same title. */
+        val runtime: String? = null,
+        val released: String? = null,
+        val ageRating: String? = null
     ) : ContinueWatchingItem()
 
     @Immutable
