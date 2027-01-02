@@ -864,8 +864,12 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
                     isExternal = external
                 )
             } else {
-                val forced = (mpv.getPropertyBoolean("track-list/$i/forced") == true) ||
-                    listOfNotNull(title, language).any { it.contains("forced", ignoreCase = true) }
+                val forced = PlayerSubtitleUtils.isForcedTrack(
+                    label = title,
+                    language = language,
+                    trackId = null,
+                    hasForcedFlag = mpv.getPropertyBoolean("track-list/$i/forced") == true
+                )
                 MpvTrack(
                     id = id,
                     type = type,
