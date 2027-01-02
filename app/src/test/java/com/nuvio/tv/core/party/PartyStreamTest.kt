@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.StreamBadge
 import com.nuvio.tv.domain.model.StreamBehaviorHints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,6 +70,20 @@ class PartyStreamTest {
         assertTrue(payload.contains("\"clear_keys\""))
         val decoded = PartyApi.json.decodeFromString(PartyStream.serializer(), payload)
         assertEquals(keys, decoded.toStream().behaviorHints?.clearKeys)
+    }
+
+    @Test
+    fun guestsGetTheStreamAudioDelay() {
+        val payload = PartyApi.json.encodeToString(
+            PartyStream.serializer(),
+            stream.copy(audioDelayMs = -1_250, audioDelayLanguage = "it"),
+        )
+        assertTrue(payload.contains("\"audio_delay_ms\""))
+        assertTrue(payload.contains("\"audio_delay_language\""))
+        val hints = PartyApi.json.decodeFromString(PartyStream.serializer(), payload).toStream().behaviorHints
+        assertEquals(-1_250, hints?.audioDelayMs)
+        assertEquals("it", hints?.audioDelayLanguage)
+        assertNull(stream.toStream().behaviorHints?.audioDelayMs)
     }
 
     @Test
