@@ -22,6 +22,9 @@ import com.nuvio.tv.data.simkl.SimklAuthRepository
 import com.nuvio.tv.data.simkl.SimklAuthState
 import com.nuvio.tv.data.simkl.SimklSyncRepository
 import com.nuvio.tv.data.simkl.SimklSyncState
+import com.nuvio.tv.data.wetrakr.WeTrakrAuthScope
+import com.nuvio.tv.data.wetrakr.WeTrakrAuthState
+import com.nuvio.tv.data.wetrakr.WeTrakrAuthStore
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MDBListSettings
 import com.nuvio.tv.domain.model.LibraryListTab
@@ -320,6 +323,8 @@ class MetaDetailsViewModelProfileTest {
             mockk<TraktSettingsDataStore>(relaxed = true) { every { watchProgressSource } returns MutableStateFlow(WatchProgressSource.NUVIO_SYNC) },
             mockk(relaxed = true),
             mockk<SimklAuthRepository>(relaxed = true) { every { state } returns MutableStateFlow(SimklAuthState()) },
+            mockk(relaxed = true),
+            mockk<WeTrakrAuthStore>(relaxed = true) { every { state } returns MutableStateFlow(WeTrakrAuthState(scope = WeTrakrAuthScope(1, 0))) },
             mockk<LayoutPreferenceDataStore>(relaxed = true) {
                 every { preferExternalMetaAddonDetail } returns MutableStateFlow(false)
                 every { showUnairedNextUp } returns MutableStateFlow(false)
