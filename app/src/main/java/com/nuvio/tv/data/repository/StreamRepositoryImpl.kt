@@ -7,6 +7,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.core.debrid.DebridStreamPresentation
 import com.nuvio.tv.core.debrid.LocalDebridAvailabilityService
+import com.nuvio.tv.core.plugin.ExpiringLinks
 import com.nuvio.tv.core.plugin.PluginManager
 import com.nuvio.tv.domain.model.pluginBingeGroup
 import com.nuvio.tv.core.plugin.resolvePluginSeasonEpisode
@@ -657,6 +658,9 @@ class StreamRepositoryImpl @Inject constructor(
                 preferredPluginOnly = preferredPluginOnly
             ).collect { (scraper, results) ->
                 if (results.isNotEmpty()) {
+                    ExpiringLinks.registerPluginResults(results) {
+                        pluginManager.executeScraper(scraper, pluginId, mediaType, season, episode)
+                    }
                     val addonName = scraper.pluginAddonName(groupByRepository, repositoriesById)
                     val addonStreams = AddonStreams(
                         addonName = addonName,
