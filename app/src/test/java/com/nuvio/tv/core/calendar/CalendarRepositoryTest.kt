@@ -39,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -97,6 +98,20 @@ class CalendarRepositoryTest {
         assertEquals(8, pushed.single().size)
         assertEquals(8, repository.series.first().size)
         assertEquals(8, newStore().read("user_p1").series.size)
+    }
+
+    @Test
+    fun `library movies get their digital release from TMDB and are not synced`() = runBlocking {
+        val repository = newRepository(libraryIds = listOf("tt1"), movieIds = listOf("tt-movie"))
+
+        refreshAndWait(repository, 1)
+
+        assertEquals(listOf("tt1"), fetched.toList())
+        assertEquals(listOf("tt-movie"), movieFetches.toList())
+        assertEquals(listOf("tt1"), pushed.single().map { it.contentId })
+        val movie = repository.series.first().single { it.contentId == "tt-movie" }
+        assertEquals("movie", movie.contentType)
+        assertEquals(LocalDate.now().plusDays(10).toString(), movie.episodes.single().released)
     }
 
     @Test
@@ -227,18 +242,40 @@ class CalendarRepositoryTest {
         return CalendarStore(context)
     }
 
+    private val movieFetches: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    private val movieReleases = mockk<MovieDigitalReleaseSource> {
+        coEvery { fetch(any()) } coAnswers {
+            val id = firstArg<CalendarTarget>().contentId
+            movieFetches += id
+            EpisodeScheduleResult.Found(
+                EpisodeSchedule(
+                    name = null,
+                    poster = null,
+                    background = null,
+                    logo = null,
+                    episodes = listOf(digitalReleaseEntry(id, LocalDate.now().plusDays(10)))
+                )
+            )
+        }
+    }
+
     private fun newRepository(
         libraryIds: List<String>,
         activeProfile: MutableStateFlow<Int> = MutableStateFlow(1),
         cwEnrichmentCache: ContinueWatchingEnrichmentCache = mockk {
             every { snapshotVersion } returns MutableStateFlow(0)
             coEvery { getNextUpSnapshot(any()) } returns emptyList()
-        }
+        },
+        movieIds: List<String> = emptyList()
     ): CalendarRepository {
         val authManager = mockk<AuthManager> { every { authState } returns this@CalendarRepositoryTest.authState }
         val profileManager = mockk<ProfileManager> { every { activeProfileId } returns activeProfile }
         val libraryRepository = mockk<LibraryRepository> {
-            every { libraryItems } returns flowOf(libraryIds.mapIndexed { index, id -> libraryEntry(id, index.toLong()) })
+            every { libraryItems } returns flowOf(
+                libraryIds.mapIndexed { index, id -> libraryEntry(id, index.toLong()) } +
+                    movieIds.mapIndexed { index, id -> libraryEntry(id, index.toLong(), type = "movie") }
+            )
         }
         val watchProgressRepository = mockk<WatchProgressRepository> {
             every { allProgress } returns flowOf(emptyList())
@@ -256,15 +293,16 @@ class CalendarRepositoryTest {
             profileManager = profileManager,
             libraryRepository = libraryRepository,
             watchProgressRepository = watchProgressRepository,
-            cwEnrichmentCache = cwEnrichmentCache
+            cwEnrichmentCache = cwEnrichmentCache,
+            movieReleases = movieReleases
         )
     }
 
     private fun upcomingRelease(): String = Instant.now().plusSeconds(3 * 86_400L).toString()
 
-    private fun libraryEntry(id: String, listedAt: Long) = LibraryEntry(
+    private fun libraryEntry(id: String, listedAt: Long, type: String = "series") = LibraryEntry(
         id = id,
-        type = "series",
+        type = type,
         name = id,
         poster = null,
         background = null,

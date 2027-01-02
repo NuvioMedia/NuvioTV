@@ -26,10 +26,13 @@ internal fun formatEpisodeAirDateLabel(releaseDate: LocalDate): String {
 internal fun computeAirDateBadgeText(
     context: Context,
     releasedIso: String?,
-    airDateLabel: String?
+    airDateLabel: String?,
+    isDigitalRelease: Boolean = false
 ): String? {
+    // A movie's digital release comes out rather than airs.
+    val dateRes = if (isDigitalRelease) R.string.calendar_out_date else R.string.cw_airs_date
     if (releasedIso.isNullOrBlank()) {
-        return airDateLabel?.let { context.getString(R.string.cw_airs_date, it) }
+        return airDateLabel?.let { context.getString(dateRes, it) }
     }
     if (isEpisodeReleaseAired(releasedIso) == true) return null
 
@@ -39,14 +42,16 @@ internal fun computeAirDateBadgeText(
 
     return when {
         daysUntil < 0 -> null
-        daysUntil == 0L -> context.getString(R.string.cw_airs_today)
-        daysUntil == 1L -> context.getString(R.string.cw_airs_tomorrow)
+        daysUntil == 0L -> context.getString(if (isDigitalRelease) R.string.calendar_out_today else R.string.cw_airs_today)
+        daysUntil == 1L -> context.getString(
+            if (isDigitalRelease) R.string.calendar_out_tomorrow else R.string.cw_airs_tomorrow
+        )
         daysUntil in 2..7 -> context.resources.getQuantityString(
-            R.plurals.cw_airs_in_days,
+            if (isDigitalRelease) R.plurals.calendar_out_in_days else R.plurals.cw_airs_in_days,
             daysUntil.toInt(),
             daysUntil.toInt()
         )
-        else -> airDateLabel?.let { context.getString(R.string.cw_airs_date, it) }
+        else -> airDateLabel?.let { context.getString(dateRes, it) }
     }
 }
 

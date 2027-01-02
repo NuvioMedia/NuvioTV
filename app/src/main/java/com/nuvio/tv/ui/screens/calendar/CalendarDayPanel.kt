@@ -132,7 +132,7 @@ internal fun CalendarDayPanel(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = panelSubtitle(date, today, items.size, isLoading),
+            text = panelSubtitle(date, today, items, isLoading),
             style = MaterialTheme.typography.labelMedium,
             color = if (date == today) NuvioTheme.focusRing.solidColor else NuvioTheme.colors.TextTertiary,
             maxLines = 1
@@ -314,7 +314,11 @@ private fun StatusChip(info: NextUpInfo) {
             NuvioTheme.colors.SurfaceVariant,
             NuvioTheme.colors.TextPrimary
         )
-        else -> Triple(stringResource(R.string.calendar_aired), Color.Transparent, NuvioTheme.colors.TextTertiary)
+        else -> Triple(
+            stringResource(if (info.isDigitalRelease) R.string.calendar_released else R.string.calendar_aired),
+            Color.Transparent,
+            NuvioTheme.colors.TextTertiary
+        )
     }
     Text(
         text = text,
@@ -334,15 +338,26 @@ private fun StatusChip(info: NextUpInfo) {
 
 @Composable
 private fun episodeLine(info: NextUpInfo): String {
+    if (info.isDigitalRelease) return stringResource(R.string.calendar_digital_release)
     val code = stringResource(R.string.season_episode_format, info.season, info.episode)
     val title = info.episodeTitle?.takeIf { it.isNotBlank() }
     return if (title == null) code else "$code · $title"
 }
 
 @Composable
-private fun panelSubtitle(date: LocalDate, today: LocalDate, count: Int, isLoading: Boolean): String {
+private fun panelSubtitle(
+    date: LocalDate,
+    today: LocalDate,
+    items: List<ContinueWatchingItem.NextUp>,
+    isLoading: Boolean
+): String {
+    val movies = items.count { it.info.isDigitalRelease }
+    val episodes = items.size - movies
     val countText = when {
-        count > 0 -> pluralStringResource(R.plurals.calendar_episode_count, count, count)
+        items.isNotEmpty() -> listOfNotNull(
+            if (episodes > 0) pluralStringResource(R.plurals.calendar_episode_count, episodes, episodes) else null,
+            if (movies > 0) pluralStringResource(R.plurals.calendar_movie_count, movies, movies) else null
+        ).joinToString(" · ")
         isLoading -> stringResource(R.string.calendar_updating)
         else -> stringResource(R.string.calendar_day_empty)
     }

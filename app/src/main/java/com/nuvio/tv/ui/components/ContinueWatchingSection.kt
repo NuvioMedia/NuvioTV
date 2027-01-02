@@ -484,6 +484,9 @@ fun ContinueWatchingCard(
     val nextUp = remember(item) { (item as? ContinueWatchingItem.NextUp)?.info }
     val cardContext = LocalContext.current
     val episodeStr = remember(progress, nextUp, cardContext) {
+        if (nextUp?.isDigitalRelease == true) {
+            return@remember cardContext.getString(R.string.calendar_digital_release)
+        }
         val season = progress?.season ?: nextUp?.season
         val episode = progress?.episode ?: nextUp?.episode
         if (season != null && episode != null) {
@@ -534,7 +537,7 @@ fun ContinueWatchingCard(
                 val airDateText = if (useShortLabels) {
                     computeAirDateBadgeTextShort(cardContext, info.released, info.airDateLabel)
                 } else {
-                    computeAirDateBadgeText(cardContext, info.released, info.airDateLabel)
+                    computeAirDateBadgeText(cardContext, info.released, info.airDateLabel, info.isDigitalRelease)
                 }
                 airDateText ?: strUpcoming
             } else {
@@ -581,7 +584,7 @@ fun ContinueWatchingCard(
         when {
             progress != null -> progress.episodeTitle?.localizeEpisodeTitle(context)
             nextUp != null && !nextUp.hasAired -> nextUp.episodeTitle?.localizeEpisodeTitle(context)
-                ?: computeAirDateBadgeText(context, nextUp.released, nextUp.airDateLabel)
+                ?: computeAirDateBadgeText(context, nextUp.released, nextUp.airDateLabel, nextUp.isDigitalRelease)
             else -> nextUp?.episodeTitle?.localizeEpisodeTitle(context)
         }
     }
