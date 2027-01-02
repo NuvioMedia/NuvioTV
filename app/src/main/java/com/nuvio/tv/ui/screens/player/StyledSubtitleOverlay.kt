@@ -1,7 +1,5 @@
 package com.nuvio.tv.ui.screens.player
 
-import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,16 +10,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toRect
 import androidx.media3.common.text.Cue
 import com.nuvio.tv.data.local.SubtitleStyleSettings
 import kotlin.math.roundToInt
@@ -40,13 +42,8 @@ private val BITMAP_DEFAULT_VERTICAL_OFFSET = SubtitleStyleSettings().verticalOff
 private const val LUMA_RED = 0.2126f
 private const val LUMA_GREEN = 0.7152f
 private const val LUMA_BLUE = 0.0722f
-private const val BITMAP_GLYPH_ALPHA_THRESHOLD = 80
-private const val BITMAP_MIN_GLYPH_LUMA = 0.25f
-private const val BITMAP_MIN_GLYPH_ALPHA = 0.31f
-private const val BITMAP_MAX_NORMALIZED_CHANNEL = 0.98f
-private const val BITMAP_MAX_TINT_GAIN = 2.5f
-private const val BITMAP_SAMPLE_GRID_X = 96
-private const val BITMAP_SAMPLE_GRID_Y = 48
+private const val BITMAP_BLOCK_GAP_FRACTION = 0.02f
+private const val BITMAP_FULL_TINT_LUMA = 0.5f
 
 internal data class SubtitleBottomPlacement(val paddingPx: Int, val fraction: Float) {
     fun insetPx(heightPx: Int): Float = paddingPx + (heightPx - paddingPx) * fraction
@@ -72,12 +69,10 @@ internal data class BitmapSubtitleRect(
 ) {
     val right: Float get() = left + width
     val bottom: Float get() = top + height
-}
 
-internal data class BitmapGlyphProfile(
-    val peakLuminance: Float = 1f,
-    val peakAlpha: Float = 1f
-)
+    /** Rounds edges rather than sizes, so cues that only touch never share a pixel row or column. */
+    fun toPixels(): IntRect = IntRect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+}
 
 internal fun isChromaticSubtitleColor(textColor: Int): Boolean {
     val color = Color(textColor)
@@ -85,115 +80,35 @@ internal fun isChromaticSubtitleColor(textColor: Int): Boolean {
 }
 
 /**
- * Estimates the foreground glyph fill luminance and native alpha (80th percentile of non-outline
- * glyph pixels) from ARGB samples. Blu-ray PGS bitmaps commonly appear light grey either through
- * lower RGB luminance (~70-80%), lower palette alpha (~55-80%), or both; measuring both lets
- * chromatic tinting lift glyphs to full text-subtitle vibrancy while keeping black outlines and
- * transparent backgrounds intact.
+ * Turns bitmap subtitles into a grey mask for a chromatic tint: every pixel from [BITMAP_FULL_TINT_LUMA]
+ * up becomes white, so the light grey fills common on Blu-ray PGS take the full chosen color, while black
+ * outlines stay black. The curve is fixed rather than measured per bitmap, and leaves alpha alone, so
+ * consecutive cues of a fade can only differ by what was authored.
  */
-internal fun estimateGlyphFillProfile(argbSamples: IntArray): BitmapGlyphProfile {
-    val lumas = FloatArray(argbSamples.size)
-    val alphas = FloatArray(argbSamples.size)
-    var count = 0
-    for (pixel in argbSamples) {
-        val alphaInt = (pixel ushr 24) and 0xFF
-        if (alphaInt < BITMAP_GLYPH_ALPHA_THRESHOLD) continue
-        val r = ((pixel ushr 16) and 0xFF) / 255f
-        val g = ((pixel ushr 8) and 0xFF) / 255f
-        val b = (pixel and 0xFF) / 255f
-        val luma = LUMA_RED * r + LUMA_GREEN * g + LUMA_BLUE * b
-        if (luma >= BITMAP_MIN_GLYPH_LUMA) {
-            lumas[count] = luma
-            alphas[count] = alphaInt / 255f
-            count++
-        }
-    }
-    if (count == 0) return BitmapGlyphProfile()
-    lumas.sort(0, count)
-    alphas.sort(0, count)
-    val index = ((count - 1) * 0.80f).roundToInt().coerceIn(0, count - 1)
-    return BitmapGlyphProfile(
-        peakLuminance = lumas[index].coerceIn(BITMAP_MIN_GLYPH_LUMA, 1f),
-        peakAlpha = alphas[index].coerceIn(BITMAP_MIN_GLYPH_ALPHA, 1f)
+internal val bitmapSubtitleMaskMatrix: FloatArray = run {
+    val red = LUMA_RED / BITMAP_FULL_TINT_LUMA
+    val green = LUMA_GREEN / BITMAP_FULL_TINT_LUMA
+    val blue = LUMA_BLUE / BITMAP_FULL_TINT_LUMA
+    floatArrayOf(
+        red, green, blue, 0f, 0f,
+        red, green, blue, 0f, 0f,
+        red, green, blue, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f
     )
 }
 
-internal fun estimatePeakGlyphLuminance(argbSamples: IntArray): Float =
-    estimateGlyphFillProfile(argbSamples).peakLuminance
-
-private fun sampleBitmapGlyphProfile(bitmap: Bitmap): BitmapGlyphProfile {
-    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return BitmapGlyphProfile()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
-        return BitmapGlyphProfile()
-    }
-    return try {
-        val stepX = (bitmap.width / BITMAP_SAMPLE_GRID_X).coerceAtLeast(1)
-        val stepY = (bitmap.height / BITMAP_SAMPLE_GRID_Y).coerceAtLeast(1)
-        val cols = (bitmap.width + stepX - 1) / stepX
-        val rows = (bitmap.height + stepY - 1) / stepY
-        val samples = IntArray(cols * rows)
-        var i = 0
-        var y = 0
-        while (y < bitmap.height) {
-            var x = 0
-            while (x < bitmap.width) {
-                samples[i++] = bitmap.getPixel(x, y)
-                x += stepX
-            }
-            y += stepY
-        }
-        estimateGlyphFillProfile(if (i == samples.size) samples else samples.copyOf(i))
-    } catch (_: IllegalStateException) {
-        BitmapGlyphProfile()
-    }
-}
-
 /**
- * Color matrix that tints and dims bitmap subtitles (e.g. PGS/VobSub) according to the effective
- * text color (including user color, text opacity, and HDR brightness scaling).
- *
- * - Opaque white (#FFFFFFFF): returns null so native PGS authoring is untouched.
- * - Achromatic dimming/opacity (e.g. HDR brightness or grey): scales RGB directly so any
- *   multi-color native cues keep their original hues while dimming.
- * - Chromatic tints (e.g. yellow, cyan): maps Rec.709 luminance into the target hue and normalises
- *   against both [peakLuminance] and [peakAlpha] so light-grey or semi-transparent Blu-ray PGS
- *   glyphs reach full vibrancy while black outlines and transparent backgrounds remain intact.
+ * Scales bitmap subtitles by the effective text color (user color, text opacity and HDR brightness).
+ * Returns null for opaque white, which leaves the authored colors untouched.
  */
-internal fun bitmapSubtitleColorMatrix(
-    textColor: Int,
-    peakLuminance: Float = 1f,
-    peakAlpha: Float = 1f
-): FloatArray? {
+internal fun bitmapSubtitleColorMatrix(textColor: Int): FloatArray? {
     val color = Color(textColor)
-    if (color.red == 1f && color.green == 1f && color.blue == 1f && color.alpha == 1f) {
-        return null
-    }
-    if (!isChromaticSubtitleColor(textColor)) {
-        return floatArrayOf(
-            color.red, 0f, 0f, 0f, 0f,
-            0f, color.green, 0f, 0f, 0f,
-            0f, 0f, color.blue, 0f, 0f,
-            0f, 0f, 0f, color.alpha, 0f
-        )
-    }
-    val lumaGain = if (peakLuminance in BITMAP_MIN_GLYPH_LUMA..BITMAP_MAX_NORMALIZED_CHANNEL) {
-        (1f / peakLuminance).coerceIn(1f, BITMAP_MAX_TINT_GAIN)
-    } else {
-        1f
-    }
-    val alphaGain = if (peakAlpha in BITMAP_MIN_GLYPH_ALPHA..BITMAP_MAX_NORMALIZED_CHANNEL) {
-        (1f / peakAlpha).coerceIn(1f, BITMAP_MAX_TINT_GAIN)
-    } else {
-        1f
-    }
-    val r = color.red * lumaGain
-    val g = color.green * lumaGain
-    val b = color.blue * lumaGain
+    if (color == Color.White) return null
     return floatArrayOf(
-        r * LUMA_RED, r * LUMA_GREEN, r * LUMA_BLUE, 0f, 0f,
-        g * LUMA_RED, g * LUMA_GREEN, g * LUMA_BLUE, 0f, 0f,
-        b * LUMA_RED, b * LUMA_GREEN, b * LUMA_BLUE, 0f, 0f,
-        0f, 0f, 0f, color.alpha * alphaGain, 0f
+        color.red, 0f, 0f, 0f, 0f,
+        0f, color.green, 0f, 0f, 0f,
+        0f, 0f, color.blue, 0f, 0f,
+        0f, 0f, 0f, color.alpha, 0f
     )
 }
 
@@ -203,6 +118,42 @@ private data class IndexedBitmapRect(
     val region: SubtitleVerticalPosition
 )
 
+/** Cues that are scaled and moved as one, so their relative layout is the authored one. */
+private class BitmapCueBlock(first: IndexedBitmapRect) {
+    val cues = mutableListOf(first)
+    var region = first.region
+        private set
+    val left: Float get() = cues.minOf { it.rect.left }
+    val right: Float get() = cues.maxOf { it.rect.right }
+    val top: Float get() = cues.minOf { it.rect.top }
+    val bottom: Float get() = cues.maxOf { it.rect.bottom }
+
+    fun accepts(cue: IndexedBitmapRect): Boolean =
+        cue.region <= region || cue.rect.top - bottom <= minOf(cue.rect.height, cues.last().rect.height)
+
+    fun add(cue: IndexedBitmapRect) {
+        cues += cue
+        region = maxOf(region, cue.region)
+    }
+}
+
+/**
+ * Splits cues into vertically disjoint blocks, from top to bottom. Cues of one region share a block, and
+ * so do neighbouring lines (less than a line apart) that merely fall on either side of a region boundary.
+ */
+private fun bitmapCueBlocks(cues: List<IndexedBitmapRect>): List<BitmapCueBlock> {
+    val blocks = mutableListOf<BitmapCueBlock>()
+    cues.sortedBy { it.rect.top }.forEach { cue ->
+        val block = blocks.lastOrNull()
+        if (block != null && block.accepts(cue)) block.add(cue) else blocks += BitmapCueBlock(cue)
+    }
+    return blocks
+}
+
+/**
+ * Scales and places bitmap cues on screen. Cues that do not overlap as authored never do here: blocks
+ * that would meet are pushed apart, and if they cannot all fit at the requested size, the size gives way.
+ */
 internal fun computeBitmapSubtitleRects(
     bitmaps: List<StyledBitmapCue>,
     containerWidth: Float,
@@ -265,70 +216,51 @@ internal fun computeBitmapSubtitleRects(
     val targetBottomInset = subtitleBottomPlacement(heightInt, style.verticalOffset, 0f).insetPx(heightInt)
     val bottomOffsetShift = targetBottomInset - defaultBottomInset
 
-    rawRects.groupBy { it.region }.forEach { (region, group) ->
-        val groupLeft = group.minOf { it.rect.left }
-        val groupRight = group.maxOf { it.rect.right }
-        val groupTop = group.minOf { it.rect.top }
-        val groupBottom = group.maxOf { it.rect.bottom }
-        val groupWidth = (groupRight - groupLeft).coerceAtLeast(1f)
-        val groupHeight = (groupBottom - groupTop).coerceAtLeast(1f)
+    val blocks = bitmapCueBlocks(rawRects)
+    if (blocks.isEmpty()) return result.toList()
+    val gaps = blocks.zipWithNext { upper, lower ->
+        minOf(lower.top - upper.bottom, containerHeight * BITMAP_BLOCK_GAP_FRACTION)
+    } + 0f
+    val widthScales = blocks.map { minOf(requestedScale, maxWidth / (it.right - it.left)) }
+    val stackedHeight = blocks.indices.map { (blocks[it].bottom - blocks[it].top) * widthScales[it] }.sum()
+    val heightFit = ((maxHeight - gaps.sum()) / stackedHeight).coerceAtMost(1f)
+    val scales = widthScales.map { it * heightFit }
+    val heights = blocks.mapIndexed { i, block -> (block.bottom - block.top) * scales[i] }
 
-        val maxFitScale = minOf(maxWidth / groupWidth, maxHeight / groupHeight)
-        val scale = minOf(requestedScale, maxFitScale).coerceAtLeast(0f)
-
-        val anchorX = (groupLeft + groupRight) / 2f
-        val anchorY = when (region) {
-            SubtitleVerticalPosition.TOP -> groupTop
-            SubtitleVerticalPosition.MIDDLE -> (groupTop + groupBottom) / 2f
-            SubtitleVerticalPosition.BOTTOM -> groupBottom
-        }
-
-        val scaled = group.map { item ->
-            val r = item.rect
-            item.index to BitmapSubtitleRect(
-                left = anchorX + (r.left - anchorX) * scale,
-                top = anchorY + (r.top - anchorY) * scale,
-                width = r.width * scale,
-                height = r.height * scale
-            )
-        }
-
-        val scaledLeft = scaled.minOf { it.second.left }
-        val scaledRight = scaled.maxOf { it.second.right }
-        val scaledTop = scaled.minOf { it.second.top }
-        val scaledBottom = scaled.maxOf { it.second.bottom }
-        val scaledGroupHeight = scaledBottom - scaledTop
-
-        val dx = when {
-            scaledLeft < marginX -> marginX - scaledLeft
-            scaledRight > containerWidth - marginX -> (containerWidth - marginX) - scaledRight
-            else -> 0f
-        }
-
-        val dy = when (region) {
+    val tops = FloatArray(blocks.size) { i ->
+        val block = blocks[i]
+        val top = when (block.region) {
+            SubtitleVerticalPosition.TOP -> block.top
+            SubtitleVerticalPosition.MIDDLE -> (block.top + block.bottom - heights[i]) / 2f
             SubtitleVerticalPosition.BOTTOM -> {
-                val shiftedBottom = scaledBottom - bottomOffsetShift
-                val liftedBottom = if (liftPx > 0f) {
-                    minOf(shiftedBottom, containerHeight - liftPx)
-                } else {
-                    shiftedBottom
-                }
-                val clampedBottom = liftedBottom.coerceIn(scaledGroupHeight, containerHeight)
-                clampedBottom - scaledBottom
-            }
-            SubtitleVerticalPosition.TOP, SubtitleVerticalPosition.MIDDLE -> when {
-                scaledTop < 0f -> -scaledTop
-                scaledBottom > containerHeight -> containerHeight - scaledBottom
-                else -> 0f
+                val shiftedBottom = block.bottom - bottomOffsetShift
+                val bottom = if (liftPx > 0f) minOf(shiftedBottom, containerHeight - liftPx) else shiftedBottom
+                bottom - heights[i]
             }
         }
+        top.coerceIn(0f, containerHeight - heights[i])
+    }
+    for (i in blocks.lastIndex - 1 downTo 0) {
+        tops[i] = minOf(tops[i], tops[i + 1] - gaps[i] - heights[i])
+    }
+    var minTop = 0f
+    for (i in blocks.indices) {
+        tops[i] = maxOf(tops[i], minTop)
+        minTop = tops[i] + heights[i] + gaps[i]
+    }
 
-        scaled.forEach { (index, r) ->
+    blocks.forEachIndexed { i, block ->
+        val scale = scales[i]
+        val width = (block.right - block.left) * scale
+        val left = ((block.left + block.right - width) / 2f)
+            .coerceAtMost(containerWidth - marginX - width)
+            .coerceAtLeast(marginX)
+        block.cues.forEach { (index, rect) ->
             result[index] = BitmapSubtitleRect(
-                left = r.left + dx,
-                top = r.top + dy,
-                width = r.width,
-                height = r.height
+                left = left + (rect.left - block.left) * scale,
+                top = tops[i] + (rect.top - block.top) * scale,
+                width = rect.width * scale,
+                height = rect.height * scale
             )
         }
     }
@@ -399,58 +331,69 @@ private fun StyledBitmapSubtitleLayer(
     containerHeight: Float,
     modifier: Modifier = Modifier
 ) {
-    val colorFilters = remember(bitmaps, style.textColor) {
-        val chromatic = isChromaticSubtitleColor(style.textColor)
-        if (!chromatic) {
-            val shared = bitmapSubtitleColorMatrix(style.textColor)?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
-            List(bitmaps.size) { shared }
-        } else {
-            bitmaps.map { cue ->
-                val profile = sampleBitmapGlyphProfile(cue.bitmap)
-                bitmapSubtitleColorMatrix(
-                    textColor = style.textColor,
-                    peakLuminance = profile.peakLuminance,
-                    peakAlpha = profile.peakAlpha
-                )?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
-            }
-        }
-    }
     val rects = remember(bitmaps, containerWidth, containerHeight, style.size, style.verticalOffset, liftPx) {
         computeBitmapSubtitleRects(bitmaps, containerWidth, containerHeight, style, liftPx)
     }
-    val hasBackground = (style.backgroundColor ushr 24) > 0
     val backgroundColor = Color(style.backgroundColor)
     val cornerRadiusPx = style.backgroundRadius * (textSizePx / SUBTITLE_BASE_TEXT_SP)
 
     Canvas(modifier = modifier) {
-        bitmaps.forEachIndexed { index, cue ->
-            val rect = rects.getOrNull(index) ?: return@forEachIndexed
-            val bitmap = cue.bitmap
-            if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return@forEachIndexed
-            val dstWidth = rect.width.roundToInt().coerceAtLeast(1)
-            val dstHeight = rect.height.roundToInt().coerceAtLeast(1)
-            if (hasBackground) {
-                val padX = (rect.height * 0.14f).coerceIn(4f, 16f)
-                val padY = (rect.height * 0.08f).coerceIn(2f, 10f)
-                val bgLeft = (rect.left - padX).coerceAtLeast(0f)
-                val bgTop = (rect.top - padY).coerceAtLeast(0f)
-                val bgRight = (rect.right + padX).coerceAtMost(size.width)
-                val bgBottom = (rect.bottom + padY).coerceAtMost(size.height)
-                drawRoundRect(
-                    color = backgroundColor,
-                    topLeft = Offset(bgLeft, bgTop),
-                    size = Size((bgRight - bgLeft).coerceAtLeast(0f), (bgBottom - bgTop).coerceAtLeast(0f)),
-                    cornerRadius = CornerRadius(cornerRadiusPx)
-                )
-            }
-            drawImage(
-                image = bitmap.asImageBitmap(),
-                dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
-                dstSize = IntSize(dstWidth, dstHeight),
-                filterQuality = FilterQuality.Medium,
-                colorFilter = colorFilters.getOrNull(index)
+        drawBitmapSubtitles(bitmaps, rects, style.textColor, backgroundColor, cornerRadiusPx)
+    }
+}
+
+internal fun DrawScope.drawBitmapSubtitles(
+    bitmaps: List<StyledBitmapCue>,
+    rects: List<BitmapSubtitleRect?>,
+    textColor: Int,
+    backgroundColor: Color,
+    cornerRadiusPx: Float
+) {
+    val visible = bitmaps.zip(rects).mapNotNull { (cue, rect) ->
+        val bitmap = cue.bitmap
+        if (rect == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) null else bitmap to rect
+    }
+    if (visible.isEmpty()) return
+    if (backgroundColor.alpha > 0f) {
+        visible.forEach { (_, rect) ->
+            val padX = (rect.height * 0.14f).coerceIn(4f, 16f)
+            val padY = (rect.height * 0.08f).coerceIn(2f, 10f)
+            val bgLeft = (rect.left - padX).coerceAtLeast(0f)
+            val bgTop = (rect.top - padY).coerceAtLeast(0f)
+            val bgRight = (rect.right + padX).coerceAtMost(size.width)
+            val bgBottom = (rect.bottom + padY).coerceAtMost(size.height)
+            drawRoundRect(
+                color = backgroundColor,
+                topLeft = Offset(bgLeft, bgTop),
+                size = Size((bgRight - bgLeft).coerceAtLeast(0f), (bgBottom - bgTop).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(cornerRadiusPx)
             )
         }
+    }
+    val colorFilter = bitmapSubtitleColorMatrix(textColor)?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
+    val drawCues = { filter: ColorFilter? ->
+        visible.forEach { (bitmap, rect) ->
+            val pixels = rect.toPixels()
+            drawImage(
+                image = bitmap.asImageBitmap(),
+                dstOffset = pixels.topLeft,
+                dstSize = pixels.size,
+                filterQuality = FilterQuality.Medium,
+                colorFilter = filter
+            )
+        }
+    }
+    if (isChromaticSubtitleColor(textColor)) {
+        // The mask has to saturate before the color is applied, or the channels of a mixed color such as
+        // gold would saturate at different levels and shift its hue.
+        val bounds = visible.map { it.second.toPixels().toRect() }.reduce { a, b ->
+            Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+        }
+        drawContext.canvas.withSaveLayer(bounds, Paint().apply { this.colorFilter = colorFilter }) {
+            drawCues(ColorFilter.colorMatrix(ColorMatrix(bitmapSubtitleMaskMatrix)))
+        }
+    } else {
+        drawCues(colorFilter)
     }
 }
 

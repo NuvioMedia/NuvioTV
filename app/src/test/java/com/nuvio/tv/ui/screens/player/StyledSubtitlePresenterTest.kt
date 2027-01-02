@@ -9,10 +9,10 @@ import com.nuvio.tv.data.local.SubtitleStyleSettings
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class StyledSubtitlePresenterTest {
 
@@ -283,87 +283,98 @@ class StyledSubtitlePresenterTest {
     }
 
     @Test
-    fun `bitmap color matrix skips opaque white and applies normalized tint, opacity and HDR dimming`() {
+    fun `lines on either side of a region boundary scale together without overlapping`() {
+        // 615px and 680px centers: the first line is in the middle region, the second in the bottom one
+        val lines = listOf(pgsCue(560, 585, 800, 60), pgsCue(560, 650, 800, 60))
+
+        for (size in 50..200 step 10) {
+            val (upper, lower) = layout(lines, SubtitleStyleSettings(size = size)).map { it!! }
+            val scale = size / 100f
+            assertEquals("gap at $size%", 5f * scale, lower.top - upper.bottom, 0.01f)
+            assertEquals("bottom at $size%", 710f, lower.bottom, 0.01f)
+        }
+    }
+
+    @Test
+    fun `bitmap cues never start overlapping and stay on screen at any size, offset or lift`() {
+        val random = Random(5342)
+        repeat(300) {
+            val cues = List(random.nextInt(1, 6)) {
+                val width = random.nextInt(20, 1900)
+                val height = random.nextInt(10, 260)
+                Rect4(random.nextInt(0, 1920 - width), random.nextInt(0, 1080 - height), width, height)
+            }
+            for (size in 50..200 step 10) {
+                val style = SubtitleStyleSettings(size = size, verticalOffset = random.nextInt(-20, 51))
+                val lift = if (random.nextBoolean()) random.nextInt(0, 500).toFloat() else 0f
+                val drawn = layout(cues.map { pgsCue(it.x, it.y, it.width, it.height) }, style, lift)
+                    .map { it!!.toPixels() }
+                val context = "$cues at $size%, offset ${style.verticalOffset}, lift $lift gives $drawn"
+
+                drawn.forEach {
+                    assertTrue(context, it.left >= 0 && it.top >= 0 && it.right <= 1920 && it.bottom <= 1080)
+                }
+                for (a in cues.indices) for (b in 0 until a) {
+                    if (!cues[a].overlaps(cues[b])) assertFalse(context, drawn[a].overlaps(drawn[b]))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `size gives way only when separate blocks cannot all fit`() {
+        val sign = pgsCue(560, 40, 800, 250)
+        val dialogue = pgsCue(560, 790, 800, 250)
+        val cues = listOf(sign, dialogue)
+
+        layout(cues, SubtitleStyleSettings(size = 190)).forEach { assertEquals(475f, it!!.height, 0.5f) }
+
+        val (top, bottom) = layout(cues, SubtitleStyleSettings(size = 200)).map { it!! }
+        assertEquals(top.height, bottom.height, 0.01f)
+        assertTrue(top.height < 500f)
+        assertEquals(1080f * 0.9f, top.height + bottom.height + 1080f * 0.02f, 0.5f)
+        assertTrue(top.bottom < bottom.top)
+    }
+
+    @Test
+    fun `bitmap color matrix skips opaque white and applies color, opacity and HDR dimming`() {
         assertNull(bitmapSubtitleColorMatrix(Color.White.toArgb()))
-
-        val yellow = bitmapSubtitleColorMatrix(Color.Yellow.copy(alpha = 0.6f).toArgb(), peakLuminance = 1f)
-        assertNotNull(yellow)
-        // Applied to white (1, 1, 1), luminance-weighted yellow yields (1, 1, 0, 0.6)
-        assertEquals(1f, yellow!![0] + yellow[1] + yellow[2], 0.01f)
-        assertEquals(1f, yellow[5] + yellow[6] + yellow[7], 0.01f)
-        assertEquals(0f, yellow[10] + yellow[11] + yellow[12], 0.01f)
-        assertEquals(0.6f, yellow[18], 0.01f)
-
-        // Light-grey Blu-ray PGS (~75% luminance) tinted yellow lifts to full (1, 1, 0) while black outline stays (0, 0, 0)
-        val lightGrey = 0.75f
-        val normalizedYellow = bitmapSubtitleColorMatrix(Color.Yellow.toArgb(), peakLuminance = lightGrey)!!
-        val outR = (normalizedYellow[0] + normalizedYellow[1] + normalizedYellow[2]) * lightGrey
-        val outG = (normalizedYellow[5] + normalizedYellow[6] + normalizedYellow[7]) * lightGrey
-        val outB = (normalizedYellow[10] + normalizedYellow[11] + normalizedYellow[12]) * lightGrey
-        assertEquals(1f, outR, 0.01f)
-        assertEquals(1f, outG, 0.01f)
-        assertEquals(0f, outB, 0.01f)
-        // Black outline (0, 0, 0) stays pure black (matrix translation offsets are 0)
-        assertEquals(0f, normalizedYellow[4], 0.001f)
-        assertEquals(0f, normalizedYellow[9], 0.001f)
-        assertEquals(0f, normalizedYellow[14], 0.001f)
-
-        // Semi-transparent light-grey PGS (e.g. 63% alpha, 75% luma) lifts both RGB and alpha to full vibrancy
-        val semiAlpha = 160f / 255f
-        val semiYellow = bitmapSubtitleColorMatrix(
-            textColor = Color.Yellow.toArgb(),
-            peakLuminance = lightGrey,
-            peakAlpha = semiAlpha
-        )!!
-        assertEquals(1f, (semiYellow[0] + semiYellow[1] + semiYellow[2]) * lightGrey, 0.01f)
-        assertEquals(1f, (semiYellow[5] + semiYellow[6] + semiYellow[7]) * lightGrey, 0.01f)
-        assertEquals(1f, semiYellow[18] * semiAlpha, 0.01f)
-        // User 50% opacity still scales cleanly on top of semi-transparent PGS
-        val halfYellow = bitmapSubtitleColorMatrix(
-            textColor = Color.Yellow.copy(alpha = 0.5f).toArgb(),
-            peakLuminance = lightGrey,
-            peakAlpha = semiAlpha
-        )!!
-        assertEquals(0.5f, halfYellow[18] * semiAlpha, 0.01f)
 
         // Achromatic HDR dimming stays diagonal so native multi-color cues keep their hues
         val hdrDimmed = SubtitleStyleSettings(hdrStyleEnabled = true, hdrBrightness = 0)
             .forVideo(isHdrVideo = true)
-        val hdrMatrix = bitmapSubtitleColorMatrix(hdrDimmed.textColor)
-        assertNotNull(hdrMatrix)
-        assertTrue(hdrMatrix!![0] < 1f)
+        assertFalse(isChromaticSubtitleColor(hdrDimmed.textColor))
+        val hdrMatrix = bitmapSubtitleColorMatrix(hdrDimmed.textColor)!!
+        assertTrue(hdrMatrix[0] < 1f)
         assertEquals(0f, hdrMatrix[1], 0.001f)
         assertEquals(1f, hdrMatrix[18], 0.01f)
     }
 
     @Test
-    fun `estimateGlyphFillProfile measures light-grey and semi-transparent PGS fills while ignoring outlines`() {
-        val transparent = 0x00000000
-        val blackOutline = 0xFF000000.toInt()
-        val lightGreyFill = 0xFFBFBFBF.toInt() // 191 / 255 = ~0.749
-        val samples = IntArray(100) { idx ->
-            when {
-                idx < 60 -> transparent
-                idx < 80 -> blackOutline
-                else -> lightGreyFill
+    fun `chromatic tint lifts light grey fills to the chosen color and keeps black outlines`() {
+        for (color in SubtitleTextColorPresets.filter { isChromaticSubtitleColor(it.toArgb()) }) {
+            for (fill in listOf(0.5f, 0.75f, 0.92f, 1f)) {
+                val tinted = tint(fill, alpha = 1f, color)
+                assertEquals(color.red, tinted[0], 0.01f)
+                assertEquals(color.green, tinted[1], 0.01f)
+                assertEquals(color.blue, tinted[2], 0.01f)
             }
+            assertEquals(listOf(0f, 0f, 0f, 1f), tint(grey = 0f, alpha = 1f, color).toList())
         }
-        assertEquals(191f / 255f, estimatePeakGlyphLuminance(samples), 0.01f)
-        assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { transparent }), 0.001f)
-        assertEquals(1f, estimatePeakGlyphLuminance(IntArray(20) { blackOutline }), 0.001f)
+    }
 
-        // Semi-transparent Blu-ray PGS (alpha = 160 < 180, RGB = 220) is measured instead of ignored
-        val semiTransparentGrey = (160 shl 24) or (220 shl 16) or (220 shl 8) or 220
-        val semiSamples = IntArray(100) { idx ->
-            when {
-                idx < 60 -> transparent
-                idx < 75 -> blackOutline
-                else -> semiTransparentGrey
+    @Test
+    fun `tinted bitmaps are never more opaque than authored and fades stay smooth`() {
+        val gold = Color(0xFFFFD700)
+        for (opacity in listOf(0.3f, 0.5f, 1f)) {
+            val color = Color(gold.copy(alpha = opacity).toArgb())
+            val fade = (255 downTo 0).map { tint(grey = 0.75f, alpha = it / 255f, color) }
+
+            fade.forEachIndexed { step, pixel ->
+                assertEquals((255 - step) / 255f * color.alpha, pixel[3], 0.0001f)
+                assertEquals("the color must not shift during a fade", fade.first().take(3), pixel.take(3))
             }
         }
-        val profile = estimateGlyphFillProfile(semiSamples)
-        assertEquals(220f / 255f, profile.peakLuminance, 0.01f)
-        assertEquals(160f / 255f, profile.peakAlpha, 0.01f)
     }
 
     @Test
@@ -400,4 +411,35 @@ class StyledSubtitlePresenterTest {
         assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.OffsetIncrease))
         assertFalse(isBitmapTextOnlyStyleFocusKey(StyleFocusKey.Reset))
     }
+
+    private data class Rect4(val x: Int, val y: Int, val width: Int, val height: Int) {
+        fun overlaps(other: Rect4): Boolean =
+            x < other.x + other.width && other.x < x + width && y < other.y + other.height && other.y < y + height
+    }
+
+    private fun pgsCue(x: Int, y: Int, width: Int, height: Int) = StyledBitmapCue(
+        bitmap = mockk(relaxed = true),
+        position = x / 1920f,
+        positionAnchor = Cue.ANCHOR_TYPE_START,
+        line = y / 1080f,
+        lineType = Cue.LINE_TYPE_FRACTION,
+        lineAnchor = Cue.ANCHOR_TYPE_START,
+        size = width / 1920f,
+        bitmapHeight = height / 1080f,
+        bitmapWidthPx = width,
+        bitmapHeightPx = height
+    )
+
+    private fun layout(cues: List<StyledBitmapCue>, style: SubtitleStyleSettings, liftPx: Float = 0f) =
+        computeBitmapSubtitleRects(cues, containerWidth = 1920f, containerHeight = 1080f, style, liftPx)
+
+    /** A grey pixel as drawn: through the mask, then through the color, each clamped like the real filters. */
+    private fun tint(grey: Float, alpha: Float, color: Color): FloatArray =
+        listOf(bitmapSubtitleMaskMatrix, bitmapSubtitleColorMatrix(color.toArgb())!!)
+            .fold(floatArrayOf(grey, grey, grey, alpha)) { pixel, matrix ->
+                FloatArray(4) { row ->
+                    val sum = (0 until 4).sumOf { (matrix[row * 5 + it] * pixel[it]).toDouble() } + matrix[row * 5 + 4]
+                    sum.toFloat().coerceIn(0f, 1f)
+                }
+            }
 }
