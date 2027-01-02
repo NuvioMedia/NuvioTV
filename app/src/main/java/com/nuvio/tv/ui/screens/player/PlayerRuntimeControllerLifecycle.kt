@@ -9,10 +9,13 @@ internal fun PlayerRuntimeController.releasePlayer() {
 }
 
 // A rebuild on the same stream passes keepTorrentStream: currentStreamUrl is then the torrent
-// engine's local url, which stops serving once the torrent stream is stopped.
+// engine's local url, which stops serving once the torrent stream is stopped. A rebuild of the
+// same title can also pass notifyHueStop = false so the room does not flash the Stop scene while
+// the new player instance prepares.
 internal fun PlayerRuntimeController.releasePlayer(
     flushPlaybackState: Boolean,
-    keepTorrentStream: Boolean = false
+    keepTorrentStream: Boolean = false,
+    notifyHueStop: Boolean = true
 ) {
     if (flushPlaybackState) cancelStreamFallback()
     logScrobbleDiagnostic("release_player", "flushPlaybackState=$flushPlaybackState")
@@ -59,7 +62,7 @@ internal fun PlayerRuntimeController.releasePlayer(
     com.nuvio.tv.core.recommendations.TvRecommendationManager.isPlaybackActive.value = false
     if (flushPlaybackState) {
         if (!keepTorrentStream) stopTorrentStream()
-        flushPlaybackSnapshotForSwitchOrExit()
+        flushPlaybackSnapshotForSwitchOrExit(notifyHueStop = notifyHueStop)
     }
 
     notifyAudioSessionUpdate(false)

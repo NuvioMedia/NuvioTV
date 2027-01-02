@@ -1083,7 +1083,7 @@ internal fun PlayerRuntimeController.scheduleDeferredPlayerReinitialize(
     scope.launch {
         yield()
         runCatching {
-            releasePlayer(flushPlaybackState = true, keepTorrentStream = true)
+            releasePlayer(flushPlaybackState = true, keepTorrentStream = true, notifyHueStop = false)
             reinitializeCurrentStream(startPaused = startPaused)
         }.onFailure { e ->
             _uiState.update {

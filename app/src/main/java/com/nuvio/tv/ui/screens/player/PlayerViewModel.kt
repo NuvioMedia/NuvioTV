@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.data.repository.AddonEventDispatcher
+import com.nuvio.tv.core.hue.HuePlaybackCoordinator
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -61,6 +62,7 @@ class PlayerViewModel @Inject constructor(
     private val parentalGuideRepository: ParentalGuideRepository,
     private val trackingScrobbleCoordinator: TrackingScrobbleCoordinator,
     private val addonEventDispatcher: AddonEventDispatcher,
+    private val huePlaybackCoordinator: HuePlaybackCoordinator,
     private val traktEpisodeMappingService: TraktEpisodeMappingService,
     private val skipIntroRepository: SkipIntroRepository,
     private val playerSettingsDataStore: PlayerSettingsDataStore,
@@ -125,6 +127,7 @@ class PlayerViewModel @Inject constructor(
         parentalGuideRepository = parentalGuideRepository,
         trackingScrobbleCoordinator = trackingScrobbleCoordinator,
         addonEventDispatcher = addonEventDispatcher,
+        huePlaybackCoordinator = huePlaybackCoordinator,
         traktEpisodeMappingService = traktEpisodeMappingService,
         skipIntroRepository = skipIntroRepository,
         playerSettingsDataStore = playerSettingsDataStore,

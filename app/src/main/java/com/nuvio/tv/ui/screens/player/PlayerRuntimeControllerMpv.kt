@@ -252,6 +252,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
     }
     // Mark we're in background so onPlayerError can defer recovery to onResume.
     isInBackground = true
+    huePlaybackCoordinator.onAppBackground()
 
     // Release the session while backgrounded so Bluetooth controls cannot resume playback.
     releaseMediaSession()
@@ -277,6 +278,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
         player.setAudioAttributes(player.audioAttributes, false)
         player.playWhenReady = false
         player.pause()
+        cancelPendingHueStartBeforeFirstFrame()
     }
 }
 
@@ -311,6 +313,7 @@ internal fun isAppBackgroundStop(
 
 internal fun PlayerRuntimeController.resumeForLifecycle() {
     isInBackground = false
+    huePlaybackCoordinator.onAppForeground()
 
     // If the codec crashed while in background, the player was released to free
     // resources. Rebuild it now with the saved position so the user comes back

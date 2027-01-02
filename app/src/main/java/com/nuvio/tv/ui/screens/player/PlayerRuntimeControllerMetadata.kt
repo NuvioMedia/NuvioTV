@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.R
+import com.nuvio.tv.core.hue.huePlaybackKey
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.data.local.AutoSkipSegmentType
 import com.nuvio.tv.data.repository.SkipInterval
@@ -469,7 +470,10 @@ internal fun PlayerRuntimeController.showStreamSourceIndicator(stream: Stream) {
     }
 }
 
-internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) {
+internal fun PlayerRuntimeController.updateActiveSkipInterval(
+    positionMs: Long,
+    isPlaying: Boolean = true
+) {
     if (skipIntervals.isEmpty()) {
         if (_uiState.value.activeSkipInterval != null) {
             _uiState.update { it.copy(activeSkipInterval = null, skipIntervalDismissed = false) }
@@ -482,6 +486,7 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
     // skip button to appear instead of auto-skipping.
     if (!playerSettingsInitialized) return
 
+    notifyHueCreditsIfNeeded(positionMs, isPlaying)
     val active = nextActiveSkipInterval(skipIntervals, positionMs)
     val currentActive = _uiState.value.activeSkipInterval
 
@@ -532,6 +537,29 @@ internal fun PlayerRuntimeController.updateActiveSkipInterval(positionMs: Long) 
 
 private fun SkipInterval.autoSkipKey(): String =
     "$provider:$type:$startTime:$endTime"
+
+/**
+ * Fires the Hue Credits trigger once per playback when the playhead enters an end-credits/outro
+ * marker. The marker comes from the existing merged skip intervals (IntroDB/AniSkip/AnimeSkip
+ * community timestamps plus Matroska chapter titles). Only called while playback is running, so a
+ * pause at the boundary waits for resume rather than overwriting the Pause scene.
+ */
+internal fun PlayerRuntimeController.notifyHueCreditsIfNeeded(
+    positionMs: Long,
+    isPlaying: Boolean
+) {
+    if (!isPlaying || !hasRenderedFirstFrame) return
+    if (_playbackTimeline.value.isLive) return
+    if (isShortPlaceholderStream()) return
+    if (!skipIntervals.hasActiveEndCreditsMarker(positionMs)) return
+    val type = contentType ?: return
+    val videoId = currentVideoId?.takeIf { it.isNotBlank() } ?: contentId ?: return
+    val key = huePlaybackKey(type, videoId)
+    if (hueCreditsNotifiedKey == key) return
+    val context = currentHuePlaybackContext() ?: return
+    hueCreditsNotifiedKey = key
+    huePlaybackCoordinator.onPlayerCredits(key, context)
+}
 
 internal fun PlayerRuntimeController.tryShowParentalGuide() {
     val state = _uiState.value

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hue_title">Philips Hue</string>
+    <string name="hue_subtitle">Control Hue lights with scenes on play, pause, credits, and stop</string>
+    <string name="hue_integration_subtitle">Philips Hue lighting scenes</string>
+
+    <string name="hue_bridge_connect_title">Connect Hue Bridge</string>
+    <string name="hue_bridge_connect_subtitle">Find your bridge and press its link button to pair</string>
+    <string name="hue_bridge_title">Hue Bridge</string>
+    <string name="hue_bridge_refresh_value">Refresh</string>
+    <string name="hue_bridge_refreshing_value">Refreshing...</string>
+    <string name="hue_bridge_status_connected">Connected - %1$s - %2$d scenes</string>
+    <string name="hue_bridge_status_loading">Connecting - %1$s</string>
+    <string name="hue_bridge_status_unauthorized">Pairing expired - %1$s - disconnect below and pair again</string>
+    <string name="hue_bridge_status_unreachable">Bridge unreachable - %1$s - refresh to retry</string>
+    <string name="hue_bridge_loading_subtitle">Loading bridge settings...</string>
+    <string name="hue_bridge_update_address_title">Update bridge address</string>
+    <string name="hue_bridge_update_address_subtitle">Move this pairing to a new bridge IP without erasing settings</string>
+    <string name="hue_bridge_address_dialog_title">Bridge IP address</string>
+    <string name="hue_bridge_address_dialog_subtitle">Enter the new bridge IP address or hostname. The existing pairing key and Hue settings are kept.</string>
+    <string name="hue_bridge_repair_title">Re-pair or change bridge</string>
+    <string name="hue_bridge_repair_subtitle">Pair again without erasing scene, schedule, or filter settings</string>
+
+    <string name="hue_trigger_pause">Pause</string>
+    <string name="hue_trigger_pause_subtitle">When playback pauses</string>
+    <string name="hue_trigger_play">Play</string>
+    <string name="hue_trigger_play_subtitle">When playback starts or resumes</string>
+    <string name="hue_trigger_credits">Credits</string>
+    <string name="hue_trigger_credits_subtitle">When end credits or outro start (requires Skip Intro)</string>
+    <string name="hue_trigger_stop">Stop</string>
+    <string name="hue_trigger_stop_subtitle">When playback stops or ends</string>
+
+    <string name="hue_transition_title">%1$s transition</string>
+    <string name="hue_transition_instant">Instant</string>
+    <string name="hue_transition_seconds">%1$.1f s</string>
+
+    <string name="hue_scene_off">Off</string>
+    <string name="hue_scene_unavailable">%1$s (unavailable)</string>
+    <string name="hue_scene_dialog_title">%1$s action</string>
+    <string name="hue_scene_dialog_subtitle">Choose a scene or fade a room\'s lights off. Selecting Off disables this trigger.</string>
+    <string name="hue_scene_dialog_subtitle_for_area">Choose an action for %1$s. Selecting Off disables this trigger.</string>
+    <string name="hue_scene_dialog_subtitle_no_scenes">No scenes or rooms found. Create scenes in the Hue app, then refresh the bridge.</string>
+    <string name="hue_scene_dialog_subtitle_unavailable">Scenes are not loaded. Refresh the bridge and try again.</string>
+    <string name="hue_area_dialog_title">%1$s: room or zone</string>
+    <string name="hue_area_dialog_subtitle">Choose a room or zone first. Its scenes and fade-off action are shown next.</string>
+    <string name="hue_area_type_room">Room</string>
+    <string name="hue_area_type_zone">Zone</string>
+    <string name="hue_area_other_title">Other</string>
+    <string name="hue_area_other_description">Scenes without a room or zone</string>
+    <string name="hue_scene_dialog_off_description">Do not change lights for this trigger</string>
+    <string name="hue_scene_dialog_unknown_area">Other</string>
+    <string name="hue_action_turn_off_option_title">Fade lights off in %1$s</string>
+    <string name="hue_action_turn_off_option_description">Turn every light in this room or zone off slowly</string>
+    <string name="hue_action_turn_off_group_fallback">lights</string>
+    <string name="hue_action_turn_off_unavailable">Fade lights off in %1$s (unavailable)</string>
+
+    <string name="hue_pair_title">Pair Hue Bridge</string>
+    <string name="hue_pair_subtitle">Find your bridge, then press the link button on the bridge when prompted.</string>
+    <string name="hue_pair_searching">Searching for Hue Bridges...</string>
+    <string name="hue_pair_found_header">BRIDGES FOUND</string>
+    <string name="hue_pair_manual_header">OR ENTER THE BRIDGE IP ADDRESS</string>
+    <string name="hue_pair_manual_label">Bridge IP address</string>
+    <string name="hue_pair_button">Pair</string>
+    <string name="hue_pair_discovered_row_title">Hue Bridge %1$s</string>
+    <string name="hue_pair_discovered_row_title_unknown">Hue Bridge</string>
+    <string name="hue_pair_discovered_row_value">Pair</string>
+    <string name="hue_pair_waiting_title">Press the link button on your Hue Bridge</string>
+    <string name="hue_pair_waiting_body">Pairing with %1$s. Waiting for the button press... %2$d s</string>
+    <string name="hue_pair_waiting_button">Cancel</string>
+    <string name="hue_pair_error_invalid_address">Enter a valid bridge IP address or hostname.</string>
+    <string name="hue_pair_error_timeout">Pairing timed out. Press the link button on the bridge and try again.</string>
+    <string name="hue_pair_error_unreachable">Could not reach the Hue Bridge. Check the IP address and that it is on the same network.</string>
+    <string name="hue_pair_error_failed">Hue Bridge refused pairing. Close any Hue app pairing flow and try again.</string>
+
+    <string name="hue_unpair_row_title">Disconnect Hue Bridge</string>
+    <string name="hue_unpair_row_subtitle">Remove the pairing and scene triggers from this TV</string>
+    <string name="hue_unpair_dialog_title">Disconnect Hue Bridge?</string>
+    <string name="hue_unpair_dialog_subtitle">Playback will no longer change Hue lights. Existing scenes stay in the Hue app.</string>
+    <string name="hue_unpair_confirm">Disconnect</string>
+    <string name="hue_unpair_cancel">Cancel</string>
+
+    <string name="hue_section_scenes">PLAYBACK ACTIONS</string>
+    <string name="hue_section_schedule">SCHEDULE</string>
+    <string name="hue_section_media">MEDIA FILTERS</string>
+
+    <string name="hue_schedule_mode_title">Active window</string>
+    <string name="hue_schedule_mode_always">Always active</string>
+    <string name="hue_schedule_mode_fixed">Fixed times</string>
+    <string name="hue_schedule_mode_sunset">Sunset to morning</string>
+    <string name="hue_schedule_mode_subtitle_off">No time restriction</string>
+    <string name="hue_schedule_mode_subtitle_fixed">Active between start and stop times</string>
+    <string name="hue_schedule_mode_subtitle_sunset">From Hue sunset until the morning stop time</string>
+    <string name="hue_schedule_mode_dialog_title">Active window</string>
+    <string name="hue_schedule_mode_dialog_subtitle">Choose when Hue scenes are allowed to change the lights.</string>
+    <string name="hue_schedule_mode_desc_off">Apply scenes whenever playback transitions happen.</string>
+    <string name="hue_schedule_mode_desc_fixed">Use 24-hour start and stop times. A window can wrap past midnight.</string>
+    <string name="hue_schedule_mode_desc_sunset">Use the Hue Bridge home sunset time plus an offset, ending at a morning stop time.</string>
+
+    <string name="hue_schedule_start_title">Start time</string>
+    <string name="hue_schedule_start_subtitle">Scenes start being applied at this time</string>
+    <string name="hue_schedule_stop_title">Stop time</string>
+    <string name="hue_schedule_stop_subtitle">Scenes stop being applied at this time</string>
+    <string name="hue_schedule_stop_subtitle_overnight">Wraps past midnight and ends at this time</string>
+    <string name="hue_schedule_morning_title">Morning stop</string>
+    <string name="hue_schedule_morning_subtitle">Scenes stop being applied at this time</string>
+    <string name="hue_schedule_sunset_offset_title">Sunset offset</string>
+    <string name="hue_schedule_sunset_offset_subtitle">Shift the Hue sunset start earlier or later</string>
+    <string name="hue_schedule_activate_title">Activate during playback</string>
+    <string name="hue_schedule_activate_subtitle">Apply the scene for the current state when the active window begins</string>
+    <string name="hue_schedule_skip_when_on_title">Skip window if a light is on</string>
+    <string name="hue_schedule_skip_when_on_subtitle">Outside the active window, apply when a light in the scene or room is already on</string>
+
+    <string name="hue_media_movies_title">Movies</string>
+    <string name="hue_media_movies_subtitle">Apply scenes to movies</string>
+    <string name="hue_media_shows_title">Shows and episodes</string>
+    <string name="hue_media_shows_subtitle">Apply scenes to series and episodes</string>
+    <string name="hue_media_other_title">Live TV and other videos</string>
+    <string name="hue_media_other_subtitle">Apply scenes to channels and other video types</string>
+    <string name="hue_media_min_duration_title">Minimum length</string>
+    <string name="hue_media_min_duration_subtitle">Skip playback shorter than this</string>
+    <string name="hue_media_duration_off">Off</string>
+    <string name="hue_time_dialog_subtitle">24-hour format. Left and right adjust the selected value.</string>
+    <string name="hue_time_hour">Hour</string>
+    <string name="hue_time_minute">Minute</string>
+
+    <plurals name="hue_media_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+</resources>

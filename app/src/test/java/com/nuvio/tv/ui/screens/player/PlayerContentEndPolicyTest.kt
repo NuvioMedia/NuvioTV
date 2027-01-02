@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.data.repository.SkipInterval
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -153,6 +155,37 @@ class PlayerContentEndPolicyTest {
         assertNull(
             listOf(interval(type = "outro", startTime = 1_100.0)).contentEndPercent(0L)
         )
+    }
+
+    @Test
+    fun `end credits markers are active for outro credits and anime endings`() {
+        assertTrue(listOf(interval("outro", 90.0, 120.0)).hasActiveEndCreditsMarker(90_000L))
+        assertTrue(listOf(interval("movie-credits", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertTrue(listOf(interval("ed", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertTrue(listOf(interval("mixed-ed", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+    }
+
+    @Test
+    fun `credits marker activates at its start and clears at its end`() {
+        val intervals = listOf(interval("movie-credits", 90.0, 120.0))
+
+        assertFalse(intervals.hasActiveEndCreditsMarker(89_999L))
+        assertTrue(intervals.hasActiveEndCreditsMarker(90_000L))
+        assertTrue(intervals.hasActiveEndCreditsMarker(119_999L))
+        assertFalse(intervals.hasActiveEndCreditsMarker(120_000L))
+    }
+
+    @Test
+    fun `non-credit markers and invalid credit markers are ignored`() {
+        assertFalse(listOf(interval("intro", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertFalse(listOf(interval("recap", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertFalse(listOf(interval("post-credits", 90.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertFalse(
+            listOf(interval("outro", Double.NaN, 120.0))
+                .hasActiveEndCreditsMarker(100_000L)
+        )
+        assertFalse(listOf(interval("outro", 0.0, 120.0)).hasActiveEndCreditsMarker(100_000L))
+        assertFalse(emptyList<SkipInterval>().hasActiveEndCreditsMarker(100_000L))
     }
 
     private fun interval(
