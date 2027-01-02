@@ -166,6 +166,20 @@ fun TmdbSettingsContent(
                     )
                 }
 
+                item(key = "tmdb_bluray_release_date") {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.tmdb_bluray_title),
+                        subtitle = stringResource(R.string.tmdb_bluray_subtitle),
+                        checked = uiState.useBlurayReleaseDate,
+                        enabled = uiState.enabled,
+                        onToggle = {
+                            viewModel.onEvent(
+                                TmdbSettingsEvent.ToggleBlurayReleaseDate(!uiState.useBlurayReleaseDate)
+                            )
+                        }
+                    )
+                }
+
                 item(key = "tmdb_credits") {
                     SettingsToggleRow(
                         title = stringResource(R.string.tmdb_credits_title),

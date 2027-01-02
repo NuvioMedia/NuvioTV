@@ -907,6 +907,9 @@
     <string name="tmdb_more_like_this_subtitle">TMDB-Empfehlungshintergründe auf der Detailseite</string>
     <string name="tmdb_collections_title">Sammlungen</string>
     <string name="tmdb_collections_subtitle">TMDB-Filmsammlungen in Veröffentlichungsreihenfolge</string>
+    <string name="tmdb_bluray_title">Blu-ray-Veröffentlichung</string>
+    <string name="tmdb_bluray_subtitle">Physisches Veröffentlichungsdatum (Blu-ray) aus TMDB für Filme auf der Detailseite anzeigen</string>
+    <string name="detail_bluray_release_date">Blu-ray: %1$s</string>
 
     <string name="tmdb_language_dialog_title">TMDB-Sprache</string>
 

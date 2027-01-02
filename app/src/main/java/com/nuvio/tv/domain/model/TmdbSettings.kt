@@ -26,5 +26,7 @@ data class TmdbSettings(
     // Group: Recommendations (more like this)
     val useMoreLikeThis: Boolean = true,
     // Group: Collections
-    val useCollections: Boolean = true
+    val useCollections: Boolean = true,
+    // Group: Details (movie only) - TMDB physical-media (Blu-ray) release date on the detail page
+    val useBlurayReleaseDate: Boolean = false
 )

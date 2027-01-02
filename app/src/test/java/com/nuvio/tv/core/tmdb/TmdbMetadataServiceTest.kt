@@ -17,6 +17,8 @@ import com.nuvio.tv.data.remote.api.TmdbDiscoverResponse
 import com.nuvio.tv.data.remote.api.TmdbDiscoverResult
 import com.nuvio.tv.data.remote.api.TmdbEpisode
 import com.nuvio.tv.data.remote.api.TmdbImagesResponse
+import com.nuvio.tv.data.remote.api.TmdbMovieReleaseDateCountry
+import com.nuvio.tv.data.remote.api.TmdbMovieReleaseDateItem
 import com.nuvio.tv.data.remote.api.TmdbMovieReleaseDatesResponse
 import com.nuvio.tv.data.remote.api.TmdbNetwork
 import com.nuvio.tv.data.remote.api.TmdbNetworkDetailsResponse
@@ -80,6 +82,91 @@ class TmdbMetadataServiceTest {
         assertNotNull(enrichment)
         assertEquals(55, enrichment?.productionCompanies?.firstOrNull()?.tmdbId)
         assertEquals(77, enrichment?.networks?.firstOrNull()?.tmdbId)
+    }
+
+    @Test
+    fun `release_date wire field maps to releasedAt property`() {
+        // Regression guard: TMDB's /movie/{id}/release_dates uses the JSON key
+        // "release_date". Mapping it as "released_at" parses silently to null, so
+        // the Blu-ray row would never render despite the unit tests above passing.
+        val moshi = com.squareup.moshi.Moshi.Builder()
+            .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+            .build()
+        val item = moshi.adapter(TmdbMovieReleaseDateItem::class.java).fromJson(
+            """{"certification":"PG-13","type":5,"release_date":"2024-05-14T00:00:00.000Z","note":"4K Ultra HD / Blu-ray / DVD"}"""
+        )!!
+        assertEquals(5, item.type)
+        assertEquals("2024-05-14T00:00:00.000Z", item.releasedAt)
+    }
+
+    @Test
+    fun `fetchEnrichment derives bluray date from earliest physical us release type`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getMovieDetails(any(), any(), any()) } returns Response.success(
+            TmdbDetailsResponse(id = 10, title = "Physical Media")
+        )
+        coEvery { api.getMovieCredits(any(), any(), any()) } returns Response.success(TmdbCreditsResponse())
+        coEvery { api.getMovieImages(any(), any(), any()) } returns Response.success(TmdbImagesResponse())
+        coEvery { api.getMovieVideos(any(), any(), any()) } returns Response.success(TmdbVideosResponse(id = 10))
+        coEvery { api.getMovieReleaseDates(any(), any()) } returns Response.success(
+            TmdbMovieReleaseDatesResponse(
+                results = listOf(
+                    TmdbMovieReleaseDateCountry(
+                        iso31661 = "US",
+                        releaseDates = listOf(
+                            TmdbMovieReleaseDateItem(certification = "PG-13", type = 3, releasedAt = "2024-05-01T00:00:00.000Z"),
+                            TmdbMovieReleaseDateItem(certification = "PG-13", type = 4, releasedAt = "2024-08-06T00:00:00.000Z"),
+                            TmdbMovieReleaseDateItem(certification = "PG-13", type = 5, releasedAt = "2024-08-20T00:00:00.000Z"),
+                            TmdbMovieReleaseDateItem(type = 5, releasedAt = "2024-08-13T00:00:00.000Z", note = "Blu-ray")
+                        )
+                    )
+                )
+            )
+        )
+
+        val service = TmdbMetadataService(api)
+
+        val enrichment = service.fetchEnrichment(
+            tmdbId = "10",
+            contentType = ContentType.MOVIE,
+            language = "en"
+        )
+
+        assertEquals("2024-08-13", enrichment?.blurayReleaseDate)
+    }
+
+    @Test
+    fun `fetchEnrichment leaves bluray date null without a physical release`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getMovieDetails(any(), any(), any()) } returns Response.success(
+            TmdbDetailsResponse(id = 11, title = "No Physical")
+        )
+        coEvery { api.getMovieCredits(any(), any(), any()) } returns Response.success(TmdbCreditsResponse())
+        coEvery { api.getMovieImages(any(), any(), any()) } returns Response.success(TmdbImagesResponse())
+        coEvery { api.getMovieVideos(any(), any(), any()) } returns Response.success(TmdbVideosResponse(id = 11))
+        coEvery { api.getMovieReleaseDates(any(), any()) } returns Response.success(
+            TmdbMovieReleaseDatesResponse(
+                results = listOf(
+                    TmdbMovieReleaseDateCountry(
+                        iso31661 = "US",
+                        releaseDates = listOf(
+                            TmdbMovieReleaseDateItem(certification = "R", type = 3, releasedAt = "2025-01-10T00:00:00.000Z")
+                        )
+                    )
+                )
+            )
+        )
+
+        val service = TmdbMetadataService(api)
+
+        val enrichment = service.fetchEnrichment(
+            tmdbId = "11",
+            contentType = ContentType.MOVIE,
+            language = "en"
+        )
+
+        assertNotNull(enrichment)
+        assertNull(enrichment?.blurayReleaseDate)
     }
 
     @Test
