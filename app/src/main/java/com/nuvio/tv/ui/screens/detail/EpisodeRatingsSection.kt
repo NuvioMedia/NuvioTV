@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,7 +61,9 @@ fun EpisodeRatingsSection(
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     firstItemFocusRequester: FocusRequester? = null,
-    ratingsGridFocusRequester: FocusRequester? = null
+    ratingsGridFocusRequester: FocusRequester? = null,
+    initialSeason: Int? = null,
+    initialEpisode: Int? = null
 ) {
     val seasonNumbers = remember(episodes) {
         episodes
@@ -86,6 +90,15 @@ fun EpisodeRatingsSection(
         if (selectedSeason !in seasonNumbers) {
             selectedSeason = defaultSeason
         }
+    }
+
+    // Opens on the current episode's season once, unless the user already picked a season.
+    var initialSeasonHandled by rememberSaveable(seasonSignature) { mutableStateOf(false) }
+    LaunchedEffect(initialSeason, seasonNumbers) {
+        if (initialSeasonHandled) return@LaunchedEffect
+        val season = initialSeason?.takeIf { it in seasonNumbers } ?: return@LaunchedEffect
+        selectedSeason = season
+        initialSeasonHandled = true
     }
 
     val episodesForSeason = remember(episodes, selectedSeason) {
@@ -178,7 +191,10 @@ fun EpisodeRatingsSection(
                         }
 
                         Card(
-                            onClick = { selectedSeason = season },
+                            onClick = {
+                                initialSeasonHandled = true
+                                selectedSeason = season
+                            },
                             modifier = Modifier
                                 .focusRequester(focusRequester)
                                 .focusProperties {
@@ -188,6 +204,7 @@ fun EpisodeRatingsSection(
                                 }
                                 .onFocusChanged { state ->
                                     if (state.isFocused && selectedSeason != season) {
+                                        initialSeasonHandled = true
                                         selectedSeason = season
                                     }
                                 }
@@ -225,7 +242,24 @@ fun EpisodeRatingsSection(
                     modifier = Modifier.padding(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xxs)
                 )
 
+                val currentEpisodeNumber = initialEpisode.takeIf { selectedSeason == initialSeason }
+                val entryEpisodeNumber = seasonRatings
+                    .firstOrNull { it.episodeNumber == currentEpisodeNumber }?.episodeNumber
+                    ?: seasonRatings.firstOrNull()?.episodeNumber
+                val ratingsRowState = rememberLazyListState()
+                var initialScrollDone by remember(seasonSignature, selectedSeason) { mutableStateOf(false) }
+                LaunchedEffect(selectedSeason) {
+                    if (currentEpisodeNumber == null) ratingsRowState.scrollToItem(0)
+                }
+                LaunchedEffect(seasonRatings, currentEpisodeNumber) {
+                    if (initialScrollDone || currentEpisodeNumber == null) return@LaunchedEffect
+                    val index = seasonRatings.indexOfFirst { it.episodeNumber == currentEpisodeNumber }
+                    if (index < 0) return@LaunchedEffect
+                    ratingsRowState.scrollToItem(index)
+                    initialScrollDone = true
+                }
                 LazyRow(
+                    state = ratingsRowState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(effectiveRatingsGridFocusRequester)
@@ -235,7 +269,7 @@ fun EpisodeRatingsSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(seasonRatings, key = { "${it.seasonNumber}:${it.episodeNumber}" }) { episodeRating ->
-                        val isFirstEpisode = episodeRating == seasonRatings.firstOrNull()
+                        val isFirstEpisode = episodeRating.episodeNumber == entryEpisodeNumber
 
                         // These chips only display a rating and have no action, but their focus is
                         // load-bearing: the season tabs point "down" at this row and the row's
