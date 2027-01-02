@@ -658,8 +658,11 @@ class PlayerRuntimeController(
     // Per-device delay + current stream's behaviorHints.audioDelayMs + the user's tweak on that stream.
     internal var audioDelayParts: AudioDelayParts = AudioDelayParts().withStream(navigationArgs.audioDelayMs ?: 0, navigationArgs.audioDelayLanguage)
     internal var hasAppliedRememberedAudioSelection: Boolean = false
-    internal var hasInitializedAudioAmplificationForSession: Boolean = false
-    internal var hasInitializedCenterMixForSession: Boolean = false
+    // Audio panel snapshot of the file now playing; see PlayerAudioPanelSettings.kt.
+    internal var audioPanelSettingsResolved: Boolean = false
+    internal var audioPanelSettingsResolvedKey: String? = null
+    internal var audioPanelSettingsResolvedIdentity: String? = null
+    internal var audioPanelSettingsUserModified: Boolean = false
     internal var rememberAudioDelayPerDeviceEnabled: Boolean = false
     internal var currentAudioOutputRoute: AudioOutputRoute? = null
     /** USB audio has no hardware A/V sync output, so tunneled playback is skipped while it plays. */

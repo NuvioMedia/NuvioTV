@@ -35,6 +35,8 @@ internal fun PlayerRuntimeController.preparePlaybackBeforeStart(
             "currentEpisode=${currentEpisode ?: -1} streamName=${_uiState.value.currentStreamName ?: "n/a"}"
     )
     clearPendingEngineSwitchTrackPreference()
+    // Another file must not keep showing the previous file's audio panel values while loading.
+    resetAudioPanelSettingsIfFileChanged()
     playbackPreparationJob?.cancel()
 
     // Fire-and-forget: warm the Trakt episode mapping in the background.
@@ -99,6 +101,10 @@ internal fun PlayerRuntimeController.preparePlaybackBeforeStart(
                 _uiState.update { it.copy(playbackSpeed = speed) }
             }
         }
+        // This file's audio panel snapshot (or the defaults) before the player is built, so
+        // amplification, center mix, night mode and the delay adjustment start from this
+        // file's own values and never from the previous file's.
+        loadAudioPanelSettingsForCurrentFile()
         // Load saved watch progress BEFORE player init.
         // This eliminates the race condition where ExoPlayer's STATE_READY
         // callback fired before the DB read completed, causing the resume

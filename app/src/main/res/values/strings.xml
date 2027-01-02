@@ -901,7 +901,7 @@
     <string name="audio_night_mode_strong">Strong</string>
     <string name="audio_night_mode_strong_desc">Up to +15 dB, for late-night viewing at low volume</string>
     <string name="audio_remember_delay_per_device">Remember audio delay per device</string>
-    <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route</string>
+    <string name="audio_remember_delay_per_device_sub">Restore the saved audio delay for the current audio output route</string>
     <string name="audio_advanced_section">Advanced Audio</string>
     <string name="audio_advanced_warning">These settings may cause issues on some devices. Change only if you know what you\'re doing.</string>
     <string name="audio_number_of_channels">Number of channels</string>

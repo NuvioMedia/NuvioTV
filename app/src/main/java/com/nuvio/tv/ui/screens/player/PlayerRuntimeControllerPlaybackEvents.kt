@@ -48,16 +48,23 @@ internal const val AUDIO_DELAY_HOLD_REPEAT_INTERVAL_MS = 100L
 internal const val WATCH_PROGRESS_SAVE_INTERVAL_MS = 90_000L
 
 /**
- * Audio delay split into its sources, so the stream hint and the user's tweak on that stream
- * never end up in the per-device delay. The player always gets [totalMs].
+ * Audio delay split into its sources, so the stream hint and the user's per-file adjustment
+ * never end up in the per-device delay. The player always gets [totalMs]. The two adjustment
+ * components belong to the single file being played and are saved in its audio panel snapshot;
+ * switching to another file resolves that file's own adjustment instead of carrying these over.
  */
 internal data class AudioDelayParts(
-    /** Per-device delay (stored per route when "remember per device" is on). */
+    /** Per-device delay (stored per route when "remember per device" is on); a default only. */
     val deviceMs: Int = 0,
     /** `behaviorHints.audioDelayMs` of the current stream. */
     val streamMs: Int = 0,
-    /** User adjustment made while a stream delay is active; never persisted, dropped on stream change. */
-    val sessionAdjustMs: Int = 0,
+    /**
+     * User adjustment made while no stream delay was in play. It belongs to this file alone and
+     * is never written into the per-route device calibration.
+     */
+    val fileAdjustMs: Int = 0,
+    /** User adjustment made while a stream delay was active; applies with that stream part. */
+    val streamAdjustMs: Int = 0,
     /**
      * `behaviorHints.audioDelayLanguage` of the current stream: when set, the stream delay only
      * applies to the tracks in this language (the ones coming from the addon's audio source).
@@ -71,37 +78,41 @@ internal data class AudioDelayParts(
 
     val totalMs: Int
         get() {
-            val streamPartMs = if (streamAudioActive) streamMs.toLong() + sessionAdjustMs else 0L
-            return (deviceMs.toLong() + streamPartMs)
+            val streamPartMs = if (streamAudioActive) streamMs.toLong() + streamAdjustMs else 0L
+            return (deviceMs.toLong() + fileAdjustMs + streamPartMs)
                 .coerceIn(AUDIO_DELAY_MIN_MS.toLong(), AUDIO_DELAY_MAX_MS.toLong())
                 .toInt()
         }
 
     /** Content offset of the stream's audio source (hint + user's tweak), without the device delay. */
     val streamSourceOffsetMs: Int
-        get() = (streamMs.toLong() + sessionAdjustMs)
+        get() = (streamMs.toLong() + streamAdjustMs)
             .coerceIn(AUDIO_DELAY_MIN_MS.toLong(), AUDIO_DELAY_MAX_MS.toLong())
             .toInt()
 
-    /** Value to save for the current route, or null while a stream delay is active. */
-    val persistableDeviceMs: Int?
-        get() = deviceMs.takeIf { !hasActiveStreamDelay }
-
-    /** The user picked [totalMs] in the Audio panel. */
+    /**
+     * The user picked [totalMs] in the Audio panel. Only the per-file adjustment moves: the
+     * device calibration and the stream hint stay untouched, so neither propagates to other
+     * files and a later route or hint change shifts the total by that component alone.
+     */
     fun withManualTotal(totalMs: Int): AudioDelayParts {
         val clampedTotalMs = totalMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
-        return when {
-            streamMs == 0 -> copy(deviceMs = clampedTotalMs, sessionAdjustMs = 0)
-            // Original audio selected: the stream delay is not in play, so this is a device tweak.
-            !streamAudioActive -> copy(deviceMs = clampedTotalMs)
-            else -> copy(sessionAdjustMs = clampedTotalMs - deviceMs - streamMs)
+        val activeStreamPartMs = if (streamAudioActive) streamMs + streamAdjustMs else 0
+        return if (hasActiveStreamDelay) {
+            copy(streamAdjustMs = clampedTotalMs - deviceMs - fileAdjustMs - streamMs)
+        } else {
+            // No stream delay in play (none hinted, or the original audio is selected).
+            copy(fileAdjustMs = clampedTotalMs - deviceMs - activeStreamPartMs)
         }
     }
+
+    /** Restores the adjustment components saved for this file. */
+    fun withAdjustments(fileAdjustMs: Int, streamAdjustMs: Int): AudioDelayParts =
+        copy(fileAdjustMs = fileAdjustMs, streamAdjustMs = streamAdjustMs)
 
     fun withStream(streamMs: Int, streamLanguage: String? = null): AudioDelayParts =
         copy(
             streamMs = streamMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS),
-            sessionAdjustMs = 0,
             streamLanguage = streamLanguage?.takeIf { it.isNotBlank() },
             streamAudioActive = true
         )
@@ -134,11 +145,14 @@ internal object StreamDelayScope {
             PlayerSubtitleUtils.matchesLanguageCode(selectedInternalSubtitleLanguage, streamLanguage)
 }
 
-/** Audio panel change: [delayMs] is the new total delay shown to the user. */
+/**
+ * Audio panel change: [delayMs] is the new total delay shown to the user. It is saved only in
+ * this file's snapshot; the per-route device calibration is never written from the panel.
+ */
 internal fun PlayerRuntimeController.applyAudioDelay(delayMs: Int) {
     audioDelayParts = audioDelayParts.withManualTotal(delayMs)
     applyEffectiveAudioDelay()
-    audioDelayParts.persistableDeviceMs?.let { persistAudioDelayForCurrentRoute(it) }
+    persistAudioPanelSettings(writeGlobalDefaults = false)
 }
 
 /** Pushes the current total delay to the UI state and the active engine. */
@@ -153,7 +167,11 @@ internal fun PlayerRuntimeController.applyEffectiveAudioDelay() {
     applyStreamSubtitleOffset()
 }
 
-/** A new stream was selected: swap in its delay hint and drop the tweak made on the previous one. */
+/**
+ * A new stream was selected: swap in its delay hint. The per-file adjustment stays, because a
+ * source switch is still the same file; a switch to another episode resolves that episode's
+ * own snapshot in preparePlaybackBeforeStart before the player is built.
+ */
 internal fun PlayerRuntimeController.applyStreamAudioDelay(streamDelayMs: Int?, streamLanguage: String? = null) {
     audioDelayParts = audioDelayParts.withStream(streamDelayMs ?: 0, streamLanguage)
     syncStreamDelayWithSelectedTracks(forceApply = true)
@@ -1857,38 +1875,23 @@ fun PlayerRuntimeController.onEvent(
         is PlayerEvent.OnSetAudioAmplificationDb -> {
             val clampedDb = event.db.coerceIn(AUDIO_AMPLIFICATION_MIN_DB, AUDIO_AMPLIFICATION_MAX_DB)
             applyAudioAmplification(clampedDb)
-            if (_uiState.value.persistAudioAmplification) {
-                scope.launch {
-                    playerSettingsDataStore.setAudioAmplificationDb(clampedDb)
-                }
-            }
+            persistAudioPanelSettings(writeGlobalDefaults = true)
         }
         is PlayerEvent.OnSetPersistAudioAmplification -> {
-            val currentDb = _uiState.value.audioAmplificationDb
-            val currentCenterMixDb = _uiState.value.centerMixLevelDb
+            // The toggle belongs to this file's snapshot. Turning it on also makes this file's
+            // amplification, center mix and night mode the defaults for files without a
+            // snapshot; turning it off writes nothing global.
             _uiState.update { it.copy(persistAudioAmplification = event.enabled) }
-            scope.launch {
-                playerSettingsDataStore.setPersistAudioAmplification(
-                    enabled = event.enabled,
-                    dbToPersist = if (event.enabled) currentDb else null,
-                    centerMixDbToPersist = if (event.enabled) currentCenterMixDb else null
-                )
-            }
+            persistAudioPanelSettings(writeGlobalDefaults = event.enabled)
         }
         is PlayerEvent.OnSetNightMode -> {
             applyNightMode(event.mode)
-            scope.launch {
-                playerSettingsDataStore.setNightMode(event.mode)
-            }
+            persistAudioPanelSettings(writeGlobalDefaults = true)
         }
         is PlayerEvent.OnSetCenterMixLevelDb -> {
             val clampedDb = event.db.coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
             applyCenterMixLevel(clampedDb)
-            if (_uiState.value.persistAudioAmplification) {
-                scope.launch {
-                    playerSettingsDataStore.setCenterMixLevelDb(clampedDb)
-                }
-            }
+            persistAudioPanelSettings(writeGlobalDefaults = true)
         }
         is PlayerEvent.OnSelectSubtitleTrack -> {
             logSwitchTrace(

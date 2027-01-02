@@ -1425,43 +1425,28 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
-    suspend fun setAudioAmplificationDb(db: Int) {
-        store().edit { prefs ->
-            prefs[audioAmplificationDbKey] = db.coerceIn(
+    /**
+     * Global defaults for files without their own audio panel snapshot, written only when a
+     * file's keep-across-sessions toggle is on. The legacy persist flag is what lets files
+     * without a snapshot pick up the amplification and center mix defaults.
+     */
+    suspend fun setGlobalAudioPanelDefaults(
+        profileId: Int,
+        audioAmplificationDb: Int,
+        centerMixLevelDb: Int,
+        nightMode: NightMode
+    ) {
+        store(profileId).edit { prefs ->
+            prefs[persistAudioAmplificationKey] = true
+            prefs[audioAmplificationDbKey] = audioAmplificationDb.coerceIn(
                 AUDIO_AMPLIFICATION_DB_MIN,
                 AUDIO_AMPLIFICATION_DB_MAX
             )
-        }
-    }
-
-    suspend fun setCenterMixLevelDb(db: Int) {
-        store().edit { prefs ->
-            prefs[centerMixLevelDbKey] = db.coerceIn(
+            prefs[centerMixLevelDbKey] = centerMixLevelDb.coerceIn(
                 CENTER_MIX_LEVEL_DB_MIN,
                 CENTER_MIX_LEVEL_DB_MAX
             )
-        }
-    }
-
-    suspend fun setPersistAudioAmplification(
-        enabled: Boolean,
-        dbToPersist: Int? = null,
-        centerMixDbToPersist: Int? = null
-    ) {
-        store().edit { prefs ->
-            prefs[persistAudioAmplificationKey] = enabled
-            if (enabled && dbToPersist != null) {
-                prefs[audioAmplificationDbKey] = dbToPersist.coerceIn(
-                    AUDIO_AMPLIFICATION_DB_MIN,
-                    AUDIO_AMPLIFICATION_DB_MAX
-                )
-            }
-            if (enabled && centerMixDbToPersist != null) {
-                prefs[centerMixLevelDbKey] = centerMixDbToPersist.coerceIn(
-                    CENTER_MIX_LEVEL_DB_MIN,
-                    CENTER_MIX_LEVEL_DB_MAX
-                )
-            }
+            prefs[nightModeKey] = nightMode.settingValue
         }
     }
 

@@ -933,7 +933,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             } else {
                 playerSettings.audioOutputChannels
             }
-            nightModeAudioProcessor.setMode(playerSettings.nightMode)
+            // The file's own night mode (snapshot or default), not the global setting, which
+            // is only the default for files without a snapshot.
+            nightModeAudioProcessor.setMode(_uiState.value.nightMode)
             if (isBluetoothAudioOutput) {
                 Log.i(
                     PlayerRuntimeController.TAG,

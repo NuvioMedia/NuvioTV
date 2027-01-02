@@ -72,18 +72,9 @@ internal suspend fun PlayerRuntimeController.applyStoredAudioDelayForCurrentRout
     Log.d(
         PlayerRuntimeController.TAG,
         "Applied audio delay ${storedDelayMs}ms (+${audioDelayParts.streamMs}ms from stream, " +
-            "${audioDelayParts.sessionAdjustMs}ms manual on stream) for route=${route.key}"
+            "${audioDelayParts.fileAdjustMs}ms per-file, " +
+            "${audioDelayParts.streamAdjustMs}ms manual on stream) for route=${route.key}"
     )
-}
-
-internal fun PlayerRuntimeController.persistAudioDelayForCurrentRoute(delayMs: Int) {
-    if (!rememberAudioDelayPerDeviceEnabled) return
-
-    val route = AudioOutputRouteDetector.detect(context) ?: currentAudioOutputRoute ?: return
-    currentAudioOutputRoute = route
-    scope.launch {
-        audioDelayRouteDataStore.saveDelayMs(route.key, delayMs)
-    }
 }
 
 internal fun PlayerRuntimeController.registerAudioDelayRouteCallback() {
