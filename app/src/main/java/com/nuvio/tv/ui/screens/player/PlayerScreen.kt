@@ -21,7 +21,9 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -508,31 +510,34 @@ fun PlayerScreen(
         }
     }
 
-    // Handle lifecycle events
-    DisposableEffect(lifecycleOwner) {
+    val activity = LocalActivity.current
+    DisposableEffect(lifecycleOwner, activity, viewModel) {
+        val hostActivity = activity as? ComponentActivity
+        // ON_STOP can arrive after the next app has already requested its decoder.
+        var userLeaving = false
+        val leaveHint = Runnable { userLeaving = true }
+        hostActivity?.addOnUserLeaveHintListener(leaveHint)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    viewModel.pauseForLifecycle()
-                }
-                Lifecycle.Event.ON_STOP -> {
-                    // This back stack entry also stops when the player is navigated away from or
-                    // exited, where the normal release has to run; only act when the app itself
-                    // left the foreground.
-                    val hostActivity = context as? androidx.activity.ComponentActivity
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    val pausing = event == Lifecycle.Event.ON_PAUSE
+                    if (pausing) viewModel.pauseForLifecycle()
                     if (
                         hostActivity != null &&
-                        isAppBackgroundStop(
+                        isAppBackgroundTransition(
+                            event = event,
+                            userLeaving = userLeaving,
                             isFinishing = hostActivity.isFinishing,
                             isChangingConfigurations = hostActivity.isChangingConfigurations,
                             hostState = hostActivity.lifecycle.currentState
                         )
                     ) {
-                        viewModel.stopScrobbleForBackground()
-                        viewModel.releaseForBackground()
+                        viewModel.onAppBackground(fromPause = pausing)
                     }
+                    userLeaving = false
                 }
                 Lifecycle.Event.ON_RESUME -> {
+                    userLeaving = false
                     // Re-create the MediaSession so media controls work in foreground.
                     // Don't auto-resume playback — let the user press play.
                     viewModel.resumeForLifecycle()
@@ -542,6 +547,7 @@ fun PlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            hostActivity?.removeOnUserLeaveHintListener(leaveHint)
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -564,7 +570,6 @@ fun PlayerScreen(
     }
 
     // Frame rate matching lifecycle.
-    val activity = LocalContext.current as? android.app.Activity
     LaunchedEffect(activity) {
         viewModel.attachHostActivity(activity)
         viewModel.startInitialPlaybackIfNeeded()

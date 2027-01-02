@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.usenetFailureExplanation
@@ -19,6 +20,36 @@ private const val MAX_STARTUP_AUTO_RETRIES = 2
 private const val MAX_AUTO_RETRIES = 2
 private const val RETRY_DELAY_MS = 1_500L
 private const val STABLE_PROGRESS_RESET_DELAY_MS = 5_000L
+
+// A higher-priority app can reclaim the decoder before ON_STOP. This is independent
+// of the stream and must not trigger source or engine fallback while backgrounded.
+internal fun PlayerRuntimeController.handleDecoderReclaim(player: ExoPlayer, error: PlaybackException): Boolean {
+    if (error.errorCode != PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) return false
+    if (_exoPlayer !== player || isReleasingPlayer || pendingBackgroundCrashRecovery) return true
+    if (!isInBackground) return false
+
+    cancelFirstFrameWatchdog()
+    cancelStableProgressReset()
+    // ON_STOP skips a pending recovery, so save progress while the player is still available.
+    emitBackgroundStopScrobble()
+    saveWatchProgress()
+    emitPauseScrobbleForCurrentProgress()
+    deferBackgroundRecovery(player)
+    return true
+}
+
+internal fun PlayerRuntimeController.deferBackgroundRecovery(player: ExoPlayer) {
+    // Another playback error can follow a reclaim before the scheduled release.
+    if (_exoPlayer !== player || isReleasingPlayer || pendingBackgroundCrashRecovery) return
+    backgroundCrashSavedPositionMs = if (_uiState.value.isLive) 0L else player.currentPosition.coerceAtLeast(0L)
+    pendingBackgroundCrashRecovery = true
+    errorRetryJob?.cancel()
+    errorRetryJob = scope.launch {
+        if (_exoPlayer === player && pendingBackgroundCrashRecovery) {
+            releasePlayer(flushPlaybackState = false)
+        }
+    }
+}
 
 internal fun PlayerRuntimeController.showRecoveryOverlay() {
     _uiState.update { state ->

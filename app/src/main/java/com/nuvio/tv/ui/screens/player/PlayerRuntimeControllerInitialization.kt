@@ -1587,6 +1587,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                         if (streamFallbackSession != null &&
                             (_exoPlayer !== this@apply || streamFallbackJob?.isActive == true)) return
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
+                        if (handleDecoderReclaim(this@apply, error)) return
                         cancelFirstFrameWatchdog()
                         val detailedError = error.toDisplayMessage(context)
                         val audioDrmFailure = error.isAudioDrmFailure() &&
@@ -1621,19 +1622,10 @@ internal fun PlayerRuntimeController.initializePlayer(
                             return
                         }
 
-                        // If the codec crashed while the app is in the background (e.g. another
-                        // app reclaimed the hardware decoder), don't run the retry chain. Each
-                        // retry just re-acquires a decoder the foreground app immediately reclaims
-                        // again, burning the retry budget and landing on an unrecoverable
-                        // ERROR_CODE_DECODING_FAILED by the time the user returns. Save the
-                        // position, free the decoder, and rebuild paused on resume instead.
+                        // Retrying in the background can reclaim the foreground app's decoder.
+                        // Free ours and rebuild paused on resume without spending the retry budget.
                         if (isInBackground && isRetryablePlaybackError(error)) {
-                            backgroundCrashSavedPositionMs = currentPosition.takeIf { it > 0L } ?: 0L
-                            pendingBackgroundCrashRecovery = true
-                            errorRetryJob?.cancel()
-                            errorRetryJob = scope.launch {
-                                releasePlayer(flushPlaybackState = false)
-                            }
+                            deferBackgroundRecovery(this@apply)
                             return
                         }
 

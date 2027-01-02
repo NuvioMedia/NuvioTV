@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
+import androidx.lifecycle.Lifecycle
 import androidx.media3.exoplayer.SeekParameters
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import kotlinx.coroutines.CancellationException
@@ -280,14 +281,14 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
     }
 }
 
-/**
- * Frees the hardware decoder once the app is no longer visible, so the next foreground app gets
- * it without a forced reclaim. Uses the same release and paused rebuild on resume as a decoder
- * that was reclaimed while in the background. Opt-in per device: on devices that never reclaim
- * the decoder it only turns a screensaver or a quick app switch into a full player rebuild.
- */
-internal fun PlayerRuntimeController.releaseForBackground() {
-    if (!releaseDecoderOnBackground || isUsingMpvEngine() || pendingBackgroundCrashRecovery) return
+internal fun PlayerRuntimeController.onAppBackground(fromPause: Boolean) {
+    if (pendingBackgroundCrashRecovery) return
+    val releaseDecoder = releaseDecoderOnBackground && !isUsingMpvEngine()
+    if (fromPause && !releaseDecoder) return
+
+    // Completion needs the live position, including when we release before ON_STOP.
+    emitBackgroundStopScrobble()
+    if (!releaseDecoder) return
     val player = _exoPlayer ?: return
     if (currentStreamUrl.isEmpty()) return
     backgroundCrashSavedPositionMs = if (_uiState.value.isLive) 0L else player.currentPosition.coerceAtLeast(0L)
@@ -300,14 +301,20 @@ internal fun PlayerRuntimeController.releaseForBackground() {
     releasePlayer(flushPlaybackState = false)
 }
 
-/** True when a player ON_STOP means the app left the foreground, not an in-app navigation or exit. */
-internal fun isAppBackgroundStop(
+internal fun isAppBackgroundTransition(
+    event: Lifecycle.Event,
+    userLeaving: Boolean,
     isFinishing: Boolean,
     isChangingConfigurations: Boolean,
-    hostState: androidx.lifecycle.Lifecycle.State
-): Boolean = !isFinishing &&
-    !isChangingConfigurations &&
-    !hostState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    hostState: Lifecycle.State
+): Boolean {
+    if (isFinishing || isChangingConfigurations) return false
+    return when (event) {
+        Lifecycle.Event.ON_PAUSE -> userLeaving && hostState == Lifecycle.State.STARTED
+        Lifecycle.Event.ON_STOP -> !hostState.isAtLeast(Lifecycle.State.STARTED)
+        else -> false
+    }
+}
 
 internal fun PlayerRuntimeController.resumeForLifecycle() {
     isInBackground = false
