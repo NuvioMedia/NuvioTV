@@ -93,8 +93,8 @@ internal class DolbyVisionMatroskaTransformer(
         if (blockAdditionalData == null) return null
         // Inspect the source RPU before any conversion or stripping mutates/drops it.
         inspectRpuNalOnce(blockAdditionalData, 0, blockAdditionalData.size, dolbyVisionConfigBytes)
-        if (stripRpuOnly) return ByteArray(0)
         val profile = resolveProfile(null, dolbyVisionConfigBytes)
+        if (config.shouldStripDv(profile, stripRpuOnly)) return ByteArray(0)
         if (config.shouldConvert(profile)) {
             // Single conversion site for BlockAdditional RPUs; transformHevcSample appends as-is.
             return convertRpuNal(blockAdditionalData, config.conversionMode(profile))
@@ -121,9 +121,9 @@ internal class DolbyVisionMatroskaTransformer(
     override fun shouldTransform(codecs: String?, dolbyVisionConfigBytes: ByteArray?): Boolean {
         if (stripHdr10PlusSei) return true
         val isDv = isHevcDolbyVision(codecs, dolbyVisionConfigBytes)
-        if (stripRpuOnly) return isDv
-        if (zeroDoviLevel5 && isDv) return true
         val profile = resolveProfile(codecs, dolbyVisionConfigBytes)
+        if (config.shouldStripDv(profile, stripRpuOnly)) return isDv
+        if (zeroDoviLevel5 && isDv) return true
         return config.shouldConvert(profile)
     }
 
@@ -174,7 +174,8 @@ internal class DolbyVisionMatroskaTransformer(
             )
         }
 
-        if (stripRpuOnly) {
+        // HDR10+ filtering can also route ordinary HEVC tracks through this method.
+        if (profile != null && config.shouldStripDv(profile, stripRpuOnly)) {
             if (profile == 5) {
                 if (!shouldStripDv5Rpu(sample, sampleLength, nalUnitLengthFieldLength)) {
                     if (zeroDoviLevel5 && zeroLevel5InMp4HevcSampleInto(sample, sampleLength, nalUnitLengthFieldLength)) {
@@ -248,10 +249,10 @@ internal class DolbyVisionMatroskaTransformer(
         dolbyVisionConfigBytes: ByteArray?
     ): String? {
         recordBlSignalCompatibilityOnce(dolbyVisionConfigBytes)
-        if (stripRpuOnly) {
-            return null
-        }
         val profile = resolveProfile(codecs, dolbyVisionConfigBytes)
+        // Keep the original Matroska base-layer mapping for Profile 5.
+        if (stripRpuOnly && profile == 5) return null
+        config.strippedCodecs(codecs, profile, stripRpuOnly)?.let { return it }
         if (!config.shouldConvert(profile)) return null
         DolbyVisionConversionStats.recordSourceProfile(profile, statsGeneration)
         DolbyVisionConversionStats.recordConversionMode(config.conversionMode(profile), statsGeneration)

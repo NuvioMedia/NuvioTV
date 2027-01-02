@@ -9,13 +9,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mkv.MatroskaExtractor as StockMatroskaExtractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import com.nuvio.tv.core.player.DolbyVisionConversionConfig
+import com.nuvio.tv.core.player.DolbyVisionExtractorsFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
@@ -239,12 +244,87 @@ class MatroskaDolbyVisionRpuPeekTest {
         assertArrayEquals(startCode + idrNal + startCode + rpuNal2, trackOutput.emittedSamples[1])
     }
 
+    @Test
+    fun enabledCompatibilityMappingStillIncludesProfile5() {
+        val previous = DolbyVisionCompatibility.isMapDv7ToHevcEnabled()
+        try {
+            DolbyVisionCompatibility.setMapDv7ToHevcEnabled(true)
+            val mime = MimeTypes.VIDEO_DOLBY_VISION
+            assertTrue(DolbyVisionCompatibility.shouldMapDolbyVisionProfile7(mime, "dvhe.05.06"))
+            assertTrue(DolbyVisionCompatibility.shouldMapDolbyVisionProfile7(mime, "dvhe.07.06"))
+        } finally {
+            DolbyVisionCompatibility.setMapDv7ToHevcEnabled(previous)
+        }
+    }
+
+    @Test
+    fun profile5BaseLayerMappingWaitsForStaticSeiBeforeStrippingRpu() {
+        checkProfile5(stripDv = true)
+    }
+
+    @Test
+    fun profile5KeepsRpuWhenOnlyFilteringHdr10Plus() {
+        checkProfile5(stripDv = false)
+    }
+
+    private fun checkProfile5(stripDv: Boolean) {
+        val config = byteArrayOf(1, 0, 0x0A, 0x35, 0)
+        val idr = "26018042".hexToByteArray()
+        val rpu = "7c011908".hexToByteArray()
+        val cll = "4e01900403e8019080".hexToByteArray()
+        val hdr10Plus = "4e010407b5003c0001040180".hexToByteArray()
+        val start = byteArrayOf(0, 0, 0, 1)
+        val original = start + idr + start + rpu
+        val afterStaticSei = if (stripDv) start + idr else original
+        val mkv = buildMinimalHevcDvMkv(
+            config, lengthDelimited(idr, rpu), lengthDelimited(cll, hdr10Plus, idr, rpu),
+            lengthDelimited(idr, rpu),
+            // HEVC Main 10 with an SPS so the extractor can recover the base codec string.
+            hevcConfig = ("01022000000090000000000096f000fcfdfafa00000f01a10001002c" +
+                "420101022000000300900000030000030096a001e020064136595952930bc05a020000030002000003003010")
+                .hexToByteArray()
+        )
+        val previous = DolbyVisionCompatibility.isHdr10BaseLayerModeActive()
+        try {
+            DolbyVisionCompatibility.setHdr10BaseLayerModeActive(stripDv)
+            for (stripHdr in listOf(false, true)) {
+                val extractor = DolbyVisionExtractorsFactory(
+                    delegate = ExtractorsFactory { arrayOf(StockMatroskaExtractor(DefaultSubtitleParserFactory())) },
+                    config = DolbyVisionConversionConfig(active = false),
+                    stripDvRpu = stripDv,
+                    stripHdr10PlusSei = stripHdr
+                ).createExtractors().single()
+                val output = CapturingTrackOutput()
+                extractor.init(object : ExtractorOutput {
+                    override fun track(id: Int, type: Int): TrackOutput = output
+                    override fun endTracks() = Unit
+                    override fun seekMap(seekMap: SeekMap) = Unit
+                })
+                val input = DefaultExtractorInput(ChunkedDataReader(mkv, 2), 0L, mkv.size.toLong())
+                val holder = PositionHolder()
+                while (extractor.read(input, holder) != Extractor.RESULT_END_OF_INPUT) {}
+                extractor.release()
+                assertEquals(if (stripDv) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_DOLBY_VISION,
+                    output.trackFormat.sampleMimeType)
+                assertEquals(if (stripDv) "hvc1.2.4.L150.90" else "dvhe.05.06", output.trackFormat.codecs)
+                assertEquals(3, output.emittedSamples.size)
+                assertArrayEquals(original, output.emittedSamples[0])
+                val dynamic = if (stripHdr) byteArrayOf() else start + hdr10Plus
+                assertArrayEquals(start + cll + dynamic + afterStaticSei, output.emittedSamples[1])
+                assertArrayEquals(afterStaticSei, output.emittedSamples[2])
+            }
+        } finally {
+            DolbyVisionCompatibility.setHdr10BaseLayerModeActive(previous)
+        }
+    }
+
     private fun buildMinimalHevcDvMkv(
         dvcC: ByteArray,
         vararg samples: ByteArray,
         dtsBlock: ByteArray? = null,
         audioFirst: Boolean = false,
         audioEncoding: ByteArray = byteArrayOf(),
+        hevcConfig: ByteArray? = null,
     ): ByteArray {
         val ebmlHeader = ebmlElement(
             0x1A45DFA3,
@@ -255,7 +335,7 @@ class MatroskaDolbyVisionRpuPeekTest {
             ebmlUInt(0x2AD7B1, 1_000_000L) // TimecodeScale = 1 ms
         )
         // Minimal valid hvcC header: configurationVersion=1, lengthSizeMinusOne=3 (4-byte NAL lengths), 0 arrays.
-        val hvcC = ByteArray(23).apply {
+        val hvcC = hevcConfig ?: ByteArray(23).apply {
             this[0] = 1
             this[21] = 0xFF.toByte()
             this[22] = 0

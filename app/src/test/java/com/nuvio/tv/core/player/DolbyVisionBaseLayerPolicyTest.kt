@@ -274,6 +274,39 @@ class DolbyVisionBaseLayerPolicyTest {
             bridgeReady = true
         )
         assertEquals(Decision.CONVERT_TO_DV81, r.decision)
+        assertTrue(r.stripProfile8ToHdr10)
+    }
+
+    @Test
+    fun `Fire TV on DV or HDR10Plus display and non-Fire TV HDR10 do not strip Profile 8`() {
+        val fireTvDv = resolve(
+            displayDv = true,
+            displayHdr10 = true,
+            codecSupportsDvheSt = true,
+            isAmazonFireTv = true,
+            bridgeReady = true
+        )
+        assertFalse(fireTvDv.stripProfile8ToHdr10)
+
+        val fireTvHdr10Plus = resolve(
+            displayDv = false,
+            displayHdr10 = true,
+            displayHdr10Plus = true,
+            codecSupportsDvheSt = true,
+            isAmazonFireTv = true,
+            bridgeReady = true
+        )
+        assertFalse(fireTvHdr10Plus.stripProfile8ToHdr10)
+
+        val samsungHdr10Only = resolve(
+            displayDv = false,
+            displayHdr10 = true,
+            displayHdr10Plus = false,
+            codecSupportsDvheSt = true,
+            isSamsung = true,
+            bridgeReady = true
+        )
+        assertFalse(samsungHdr10Only.stripProfile8ToHdr10)
     }
 
     // ── STRIP_TO_HDR10: Google TV Streamer + Samsung TV (non-intervened) ──

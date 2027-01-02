@@ -15,6 +15,9 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ts.TsExtractor
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor as DvMatroskaExtractor
 import java.io.EOFException
 import java.io.IOException
@@ -23,9 +26,8 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * App-level Dolby Vision Profile 7 to 8.1 conversion that needs no forked Media3.
  *
- * It wraps a stock [ExtractorsFactory] and, for video tracks of containers whose
- * RPU rides in-band as NAL units (MP4 / fMP4 = length-delimited, TS = Annex-B),
- * intercepts the sample stream at the [TrackOutput] level and rewrites the
+ * Media3 replaces MP4/fMP4 NAL lengths with Annex-B start codes before calling
+ * [TrackOutput], so MP4, fMP4 and TS all use Annex-B here. The wrapper rewrites the
  * Dolby Vision RPU NAL (type 62) via [DoviBridge], drops the enhancement-layer
  * NAL units, and rewrites the codec string (dvhe.07 becomes dvhe.08).
  *
@@ -39,8 +41,8 @@ import java.util.concurrent.atomic.AtomicLong
  *    is therefore unconditional — even when DV conversion is inactive — so
  *    native-DV / policy-OFF boxes still get correct HD audio mime for bitstream.
  *
- * For any non-DV7 content (or when [config] is inactive) every non-Matroska
- * wrapper is a strict pass-through, so normal playback of all formats is unaffected.
+ * Other transformations, including HDR10+ SEI stripping, can run independently
+ * of profile conversion.
  */
 @UnstableApi
 internal class DolbyVisionExtractorsFactory(
@@ -77,7 +79,7 @@ internal class DolbyVisionExtractorsFactory(
                 PgsPassthroughSubtitleParserFactory(),
                 /* flags= */ 0,
                 DolbyVisionMatroskaTransformer(
-                    config = if (config.active) config else DolbyVisionConversionConfig(active = false),
+                    config = config,
                     stripRpuOnly = stripDvRpu && !config.active,
                     stripHdr10PlusSei = stripHdr10PlusSei,
                     zeroDoviLevel5 = zeroDoviLevel5,
@@ -90,46 +92,30 @@ internal class DolbyVisionExtractorsFactory(
                 )
             )
         }
-        val transformRequested = config.active || stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
-        val nalFormat = nalFormatFor(extractor) ?: return extractor
-        // Stock Media3 TsExtractor (H265Reader) never emits Dolby Vision format/codecs and
-        // delivers sampleData before format(), so only wrap MP4/fMP4 for inspection-only.
-        val supportsInspectionOnly = nalFormat == NalFormat.LENGTH_DELIMITED
-        if (!transformRequested && !(inspectDolbyVisionRpu && supportsInspectionOnly)) {
-            return extractor
-        }
+        val transformRequested = config.active || config.stripProfile8ToHdr10 ||
+            stripDvRpu || stripHdr10PlusSei || zeroDoviLevel5
+        val isMp4 = extractor is Mp4Extractor || extractor is FragmentedMp4Extractor
+        if (!isMp4 && extractor !is TsExtractor) return extractor
+        // TS delivers sampleData before format() and does not signal Dolby Vision.
+        val inspectRpu = inspectDolbyVisionRpu && isMp4
+        if (!transformRequested && !inspectRpu) return extractor
         return DolbyVisionExtractor(
             delegate = extractor,
             config = config,
-            nalFormat = nalFormat,
             stripDvRpu = stripDvRpu,
             stripHdr10PlusSei = stripHdr10PlusSei,
             zeroDoviLevel5 = zeroDoviLevel5,
-            inspectDolbyVisionRpu = inspectDolbyVisionRpu && supportsInspectionOnly,
+            inspectDolbyVisionRpu = inspectRpu,
             statsGeneration = statsGeneration,
             inspectSampleRpu = inspectSampleRpu,
             onRpuMetadataDetected = onRpuMetadataDetected
         )
     }
 
-    private fun nalFormatFor(extractor: Extractor): NalFormat? {
-        val name = extractor.javaClass.name
-        return when {
-            // RPU is in-band in the sample for these containers, so reachable here.
-            name.contains("FragmentedMp4Extractor") -> NalFormat.LENGTH_DELIMITED
-            name.contains("Mp4Extractor") -> NalFormat.LENGTH_DELIMITED
-            name.contains("TsExtractor") -> NalFormat.ANNEX_B
-            else -> null
-        }
-    }
-
     private companion object {
         const val STOCK_MATROSKA_EXTRACTOR = "androidx.media3.extractor.mkv.MatroskaExtractor"
     }
 }
-
-/** How HEVC NAL units are framed in the sample stream for a given container. */
-internal enum class NalFormat { ANNEX_B, LENGTH_DELIMITED }
 
 /**
  * Per-playback DV7 to 8.1 conversion diagnostics, fed by the factory/transformer and read
@@ -218,7 +204,9 @@ internal data class DolbyVisionConversionConfig(
     val preserveMapping: Boolean = false,
     val dv5Enabled: Boolean = false,
     /** True when the user explicitly chose "Convert to DV8.1" (not AUTO). */
-    val manualDv81: Boolean = false
+    val manualDv81: Boolean = false,
+    /** Fire TV AUTO can strip Profile 8 while still converting Profile 7. */
+    val stripProfile8ToHdr10: Boolean = false
 ) {
     /** Manual mode-2 default with per-RPU fallback to mode 1 (not for AUTO / forced). */
     val allowMode2Fallback: Boolean get() = manualDv81 && forcedMode !in 0..4
@@ -229,6 +217,17 @@ internal data class DolbyVisionConversionConfig(
      * explicitly chose Convert to DV8.1 with DV5 enabled. DV7 always converts.
      */
     val convertDv5Rpu: Boolean get() = forcedMode in 0..4 || (dv5Enabled && manualDv81)
+
+    fun shouldStripDv(profile: Int?, stripDvRpu: Boolean): Boolean =
+        stripDvRpu || (stripProfile8ToHdr10 && profile == 8)
+
+    fun strippedCodecs(codecs: String?, profile: Int?, stripDvRpu: Boolean): String? {
+        if (!shouldStripDv(profile, stripDvRpu) || codecs.isNullOrBlank()) return null
+        val trimmed = codecs.trim()
+        return Regex("(?i)^(dvhe|dvh1)\\.[0-9]+\\.[0-9]+")
+            .replace(trimmed) { "hvc1.2.4.L153.B0" }
+            .takeIf { it != trimmed }
+    }
 
     /** True when a track of [profile] should be converted. */
     fun shouldConvert(profile: Int?): Boolean {
@@ -259,7 +258,6 @@ internal data class DolbyVisionConversionConfig(
 private class DolbyVisionExtractor(
     private val delegate: Extractor,
     private val config: DolbyVisionConversionConfig,
-    private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
@@ -275,7 +273,6 @@ private class DolbyVisionExtractor(
         val wrapped = DolbyVisionExtractorOutput(
             delegate = output,
             config = config,
-            nalFormat = nalFormat,
             stripDvRpu = stripDvRpu,
             stripHdr10PlusSei = stripHdr10PlusSei,
             zeroDoviLevel5 = zeroDoviLevel5,
@@ -312,7 +309,6 @@ private class DolbyVisionExtractor(
 private class DolbyVisionExtractorOutput(
     private val delegate: ExtractorOutput,
     private val config: DolbyVisionConversionConfig,
-    private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
@@ -330,7 +326,6 @@ private class DolbyVisionExtractorOutput(
             NativeOptimizedVideoTrackOutput(
                 delegate = track,
                 config = config,
-                nalFormat = nalFormat,
                 stripDvRpu = stripDvRpu,
                 stripHdr10PlusSei = stripHdr10PlusSei,
                 zeroDoviLevel5 = zeroDoviLevel5,
@@ -357,7 +352,6 @@ private class DolbyVisionExtractorOutput(
 private class NativeOptimizedVideoTrackOutput(
     private val delegate: TrackOutput,
     private val config: DolbyVisionConversionConfig,
-    private val nalFormat: NalFormat,
     private val stripDvRpu: Boolean = false,
     private val stripHdr10PlusSei: Boolean = false,
     private val zeroDoviLevel5: Boolean = false,
@@ -377,16 +371,17 @@ private class NativeOptimizedVideoTrackOutput(
 
     private var converting = false
     private var rewriteSamples = false
+    private var shouldStripDovi = false
+    private var shouldStripHdr10Plus = false
     private var shouldZeroL5 = false
     private var shouldProcess = false
+    private var bufferUntilFormat = stripHdr10PlusSei
     private var shouldInspectRpu = false
     private var rpuInspectionFinalized = false
     private var detectedRpuMetadata: DolbyVisionRpuMetadata? = null
     private var rpuInspectSamplesChecked = 0
     private var melSamplesSeen = 0
     private var profile: Int? = null
-    private var codecs: String? = null
-    private var nalLengthFieldLength = 4
 
     fun onSeek() {
         pendingLen = 0
@@ -432,9 +427,7 @@ private class NativeOptimizedVideoTrackOutput(
 
     private fun inspectObservedSample(sampleBuf: ByteArray, sampleEnd: Int) {
         if (!shouldInspectRpu || rpuInspectionFinalized || sampleEnd <= 0) return
-        // Stock Media3 Mp4Extractor / FragmentedMp4Extractor write Annex-B start codes
-        // (00 00 00 01) into TrackOutput.sampleData, so RPU inspection always scans Annex-B.
-        val metadata = inspectSampleRpu(sampleBuf, sampleEnd, NAL_FORMAT_ANNEX_B, nalLengthFieldLength)
+        val metadata = inspectSampleRpu(sampleBuf, sampleEnd, NAL_FORMAT_ANNEX_B, 4)
         rpuInspectSamplesChecked++
         if (metadata != null) {
             val previous = detectedRpuMetadata
@@ -478,9 +471,9 @@ private class NativeOptimizedVideoTrackOutput(
     override fun format(format: Format) {
         profile = parseDvProfile(format.codecs)
         converting = config.active && config.shouldConvert(profile)
-        nalLengthFieldLength = parseNalLengthFieldLength(format)
 
-        val strippedCodecs = if (stripDvRpu) stripDvCodecString(format.codecs) else null
+        val strippedCodecs = config.strippedCodecs(format.codecs, profile, stripDvRpu)
+        shouldStripDovi = strippedCodecs != null
         val codecsToUse = strippedCodecs ?: if (converting) rewriteDvCodecString(format.codecs) else format.codecs
 
         var outFormat = format
@@ -494,7 +487,7 @@ private class NativeOptimizedVideoTrackOutput(
                 DolbyVisionConversionStats.recordCodecStringRewrite(statsGeneration)
             }
         }
-        if (stripDvRpu && strippedCodecs != null) {
+        if (shouldStripDovi) {
             outFormat = outFormat.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).build()
         }
 
@@ -511,18 +504,32 @@ private class NativeOptimizedVideoTrackOutput(
                 format.sampleMimeType.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
             )
         rewriteSamples = converting && !(profile == 5 && !config.convertDv5Rpu)
-        val shouldStripDovi = stripDvRpu && strippedCodecs != null && strippedCodecs != format.codecs
         shouldZeroL5 = zeroDoviLevel5 && isHevcDv && !shouldStripDovi
 
-        shouldProcess = rewriteSamples || shouldStripDovi || stripHdr10PlusSei || shouldZeroL5
+        shouldStripHdr10Plus = stripHdr10PlusSei && (isHevcDv || format.sampleMimeType == MimeTypes.VIDEO_H265)
+        shouldProcess = rewriteSamples || shouldStripDovi || shouldStripHdr10Plus || shouldZeroL5
         shouldInspectRpu = inspectDolbyVisionRpu &&
             isHevcDv &&
             !rpuInspectionFinalized &&
             rpuInspectSamplesChecked < RPU_INSPECT_SAMPLE_LIMIT
         observeLen = 0
         observeOverflow = false
-        codecs = outFormat.codecs
+        bufferUntilFormat = false
+        if (!shouldProcess) flushPending()
         delegate.format(outFormat)
+    }
+
+    private fun flushPending() {
+        if (pendingLen > 0) {
+            scratch.reset(pendingBuf, pendingLen)
+            delegate.sampleData(scratch, pendingLen)
+            pendingLen = 0
+        }
+        if (!bufferUntilFormat && pendingBuf.isNotEmpty()) {
+            // Both references can retain the entire pre-format buffer on pass-through tracks.
+            pendingBuf = ByteArray(0)
+            scratch.reset(pendingBuf)
+        }
     }
 
     @Throws(IOException::class)
@@ -532,6 +539,11 @@ private class NativeOptimizedVideoTrackOutput(
         allowEndOfInput: Boolean,
         sampleDataPart: Int
     ): Int {
+        // A direct read must never overtake bytes queued by the ParsableByteArray overload.
+        if (bufferUntilFormat) {
+            bufferUntilFormat = false
+            flushPending()
+        }
         if (!shouldProcess) {
             if (!shouldInspectRpu || sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN) {
                 return delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
@@ -573,7 +585,13 @@ private class NativeOptimizedVideoTrackOutput(
         length: Int,
         sampleDataPart: Int
     ) {
-        if (!shouldProcess) {
+        // TsExtractor can deliver the first packet, including SEI, before format().
+        if (bufferUntilFormat && (sampleDataPart != TrackOutput.SAMPLE_DATA_PART_MAIN ||
+                length > MAX_OBSERVE_SAMPLE_BYTES - pendingLen)) {
+            bufferUntilFormat = false
+            flushPending()
+        }
+        if (!shouldProcess && !bufferUntilFormat) {
             if (shouldInspectRpu && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
                 val startPos = data.position
                 val available = (data.limit() - startPos).coerceAtLeast(0)
@@ -602,6 +620,7 @@ private class NativeOptimizedVideoTrackOutput(
         cryptoData: TrackOutput.CryptoData?
     ) {
         if (!shouldProcess) {
+            if (bufferUntilFormat) flushPending()
             delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
             if (shouldInspectRpu) {
                 if (!observeOverflow && observeLen > 0) {
@@ -629,48 +648,63 @@ private class NativeOptimizedVideoTrackOutput(
             return
         }
 
-        if (pendingLen == 0) {
-            delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+        val carrySize = offset.coerceIn(0, pendingLen)
+        if (carrySize == pendingLen) {
+            // After an early flush the delegate may already hold part of the next sample.
+            delegate.sampleMetadata(timeUs, flags, size, offset - carrySize, cryptoData)
             return
         }
 
-        val carrySize = offset.coerceIn(0, pendingLen)
         val sampleEnd = pendingLen - carrySize
 
-        val mode = if (converting) config.conversionMode(profile) else 1
-        val formatVal = if (nalFormat == NalFormat.LENGTH_DELIMITED) 1 else 0
-
-        // Inspect source RPU metadata before any conversion or stripping runs.
-        if (shouldInspectRpu) {
-            inspectObservedSample(pendingBuf, sampleEnd)
+        // CENC subsample sizes describe the original bytes, including separately forwarded encryption data.
+        val encrypted = cryptoData != null || flags and C.BUFFER_FLAG_ENCRYPTED != 0
+        var written = 0
+        val canRewrite = !encrypted && size in 1..sampleEnd
+        if (canRewrite) {
+            // TS may leave non-sample NALs between frames. Only process [end - size, end).
+            if (size < sampleEnd) {
+                System.arraycopy(pendingBuf, sampleEnd - size, pendingBuf, 0, size)
+            }
+            if (shouldInspectRpu) inspectObservedSample(pendingBuf, size)
+            // Input is now in pendingBuf. Reuse this track's read buffer for the native output.
+            ensureInputScratch(size)
+            written = processSample(size)
+            if (written < 0) {
+                ensureInputScratch(-written)
+                written = processSample(size)
+            }
         }
 
-        val written = DoviBridge.processVideoSampleNonAllocating(
-            sample = pendingBuf,
-            sampleLen = sampleEnd,
-            nalFormat = formatVal,
-            nalLengthFieldLength = nalLengthFieldLength,
-            convertDovi = rewriteSamples,
-            doviMode = mode,
-            doviProfile = profile ?: -1,
-            stripDoviRpu = stripDvRpu,
-            stripHdr10Plus = stripHdr10PlusSei,
-            zeroDoviLevel5 = shouldZeroL5
-        )
-
-        val useRewritten = written > 0
-        val outputData = if (useRewritten) DoviBridge.rpuOutBuffer else pendingBuf
-        val outputLen = if (useRewritten) written else sampleEnd
-
-        scratch.reset(outputData, outputLen)
+        val outputLen = when {
+            written > 0 -> written
+            canRewrite -> size
+            else -> sampleEnd
+        }
+        scratch.reset(if (written > 0) inputScratch else pendingBuf, outputLen)
         delegate.sampleData(scratch, outputLen)
-        delegate.sampleMetadata(timeUs, flags, outputLen, 0, cryptoData)
+        delegate.sampleMetadata(timeUs, flags, if (written > 0) written else size, 0, cryptoData)
 
         if (carrySize > 0) {
             System.arraycopy(pendingBuf, sampleEnd, pendingBuf, 0, carrySize)
         }
         pendingLen = carrySize
     }
+
+    private fun processSample(sampleEnd: Int): Int =
+        DoviBridge.processVideoSampleNonAllocating(
+            sample = pendingBuf,
+            sampleLen = sampleEnd,
+            outBuffer = inputScratch,
+            nalFormat = NAL_FORMAT_ANNEX_B,
+            nalLengthFieldLength = 4,
+            convertDovi = rewriteSamples,
+            doviMode = if (converting) config.conversionMode(profile) else 1,
+            doviProfile = profile ?: -1,
+            stripDoviRpu = shouldStripDovi,
+            stripHdr10Plus = shouldStripHdr10Plus,
+            zeroDoviLevel5 = shouldZeroL5
+        )
 
     private companion object {
         const val NAL_FORMAT_ANNEX_B = 0
@@ -688,20 +722,6 @@ private class NativeOptimizedVideoTrackOutput(
             if (codecs.isNullOrBlank()) return null
             return Regex("(?i)(dvhe|dvav|dvh1|dva1)\\.0[57]\\.")
                 .replace(codecs) { mr -> "${mr.groupValues[1]}.08." }
-        }
-
-        fun stripDvCodecString(codecs: String?): String? {
-            if (codecs.isNullOrBlank()) return null
-            return Regex("(?i)(dvhe|dvh1)\\.[0-9]+\\.[0-9]+")
-                .replace(codecs.trim()) { "hvc1.2.4.L153.B0" }
-                .takeIf { it != codecs }
-        }
-
-        fun parseNalLengthFieldLength(format: Format): Int {
-            val csd = format.initializationData.firstOrNull() ?: return 4
-            if (csd.size <= 21) return 4
-            if (csd[0].toInt() != 1) return 4
-            return (csd[21].toInt() and 0x03) + 1
         }
     }
 }
