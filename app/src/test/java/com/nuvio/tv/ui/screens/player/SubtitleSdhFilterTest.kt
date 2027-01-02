@@ -44,6 +44,30 @@ class SubtitleSdhFilterTest {
     }
 
     @Test
+    fun aNameLabelAboveItsLineGoes() {
+        assertEquals("Hello?", filter("Klara:\nHello?"))
+        assertEquals("Good morning Artificial Friends!", filter("Store Manager:\nGood morning Artificial Friends!"))
+        assertEquals("20% off.", filter("Store Manager:\n20% off."))
+        assertEquals("GET YOUR HAND IN THE BOX!", filter("CHRISSIE:\nGET YOUR HAND IN THE BOX!"))
+        assertEquals("He said:\nrun.", filter("He said:\nrun."))
+    }
+
+    @Test
+    fun literalFormattingTagsGo() {
+        assertEquals("He loves the limelight.", filter("<b>He loves the limelight.</b>"))
+        assertEquals("Mr. Castro. \nHave you found a hotel?", filter("<b>Mr. Castro. \nHave you found a hotel?</b>"))
+        assertEquals("Run!", filter("<font color=\"#ffffff\"><i>JOHN:</i></font> Run!"))
+        assertEquals("One two", filter("<b>One</b><i> two</i>"))
+        assertNull(filter("<i>[MUSIC]</i>"))
+        assertEquals("1 < 2 and 3 > 2", filter("1 < 2 and 3 > 2"))
+    }
+
+    @Test
+    fun onlyTheTagsGoWhenSdhStaysOn() {
+        assertEquals("JOHN: [sighs] Hello.", SubtitleSdhFilter.stripFormattingTags("<b>JOHN: [sighs] Hello.</b>"))
+    }
+
+    @Test
     fun dialogueDashesKeepTheirDash() {
         assertEquals("- Where are you?\n- Outside.", filter("- JOHN: Where are you?\n- Mary: Outside."))
     }

@@ -5,6 +5,8 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.text.TextOutput
 
 internal object SubtitleSdhFilter {
+    // Some uploads escape their markup ("&lt;b&gt;"), so the parser hands the tags over as plain text.
+    private val formattingTags = Regex("</?(?:b|i|u|s|font)(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
     private val squareBrackets = Regex("\\[[^]]*][ \\t]*")
     // ">>" marks a speaker change and ">>>" a topic change in CEA-608 style
     // captions, which YouTube carries into its own caption tracks.
@@ -18,19 +20,22 @@ internal object SubtitleSdhFilter {
     )
     private val labelWords = Regex("[ \\t]+")
 
-    fun filterCues(cues: List<Cue>): List<Cue> = cues.mapNotNull { cue ->
+    /** Formatting tags always go; the SDH rules only apply when [stripSdh] is on. */
+    fun filterCues(cues: List<Cue>, stripSdh: Boolean): List<Cue> = cues.mapNotNull { cue ->
         val text = cue.text?.toString() ?: return@mapNotNull cue
-        val filtered = filterPlainText(text) ?: return@mapNotNull null
+        val filtered = (if (stripSdh) filterPlainText(text) else stripFormattingTags(text)) ?: return@mapNotNull null
         if (filtered == text) cue else cue.buildUpon().setText(filtered).build()
     }
+
+    internal fun stripFormattingTags(text: String): String = formattingTags.replace(text, "")
 
     internal fun filterPlainText(text: String): String? {
         // Runs before speakerLabel so that ">> NAME:" loses the chevrons first and
         // is then recognised as a speaker label.
-        var filtered = speakerChevrons.replace(text, "")
+        var filtered = speakerChevrons.replace(stripFormattingTags(text), "")
         val unlabelled = filtered
         filtered = speakerLabel.replace(unlabelled) { match ->
-            val textFollows = unlabelled.substring(match.range.last + 1).substringBefore('\n').isNotBlank()
+            val textFollows = unlabelled.substring(match.range.last + 1).isNotBlank()
             if (isSpeakerLabel(match.groupValues[2], textFollows)) match.groups[1]?.value.orEmpty() else match.value
         }
         filtered = squareBrackets.replace(filtered, "")
@@ -43,7 +48,8 @@ internal object SubtitleSdhFilter {
 
     /**
      * "JOHN:" and "[John]:" are always labels. A label in normal case only counts when it reads like a name and the
-     * line goes on after it ("John: Hello"), so a sentence that ends in a colon ("He said:") stays.
+     * cue goes on after it, on the same line or the next ("John: Hello"), so a sentence that ends in a colon
+     * ("He said:") stays.
      */
     internal fun isSpeakerLabel(label: String, textFollows: Boolean): Boolean {
         if (label.startsWith("[")) return true
@@ -60,18 +66,14 @@ internal class SdhFilteringTextOutput(
     private val enabled: () -> Boolean
 ) : TextOutput {
     override fun onCues(cueGroup: CueGroup) {
-        if (!enabled()) {
-            delegate.onCues(cueGroup)
-            return
-        }
         delegate.onCues(
-            CueGroup(SubtitleSdhFilter.filterCues(cueGroup.cues), cueGroup.presentationTimeUs)
+            CueGroup(SubtitleSdhFilter.filterCues(cueGroup.cues, enabled()), cueGroup.presentationTimeUs)
         )
     }
 
     @Suppress("DEPRECATION")
     @Deprecated("Uses the deprecated Media3 callback for text outputs.")
     override fun onCues(cues: List<Cue>) {
-        delegate.onCues(if (enabled()) SubtitleSdhFilter.filterCues(cues) else cues)
+        delegate.onCues(SubtitleSdhFilter.filterCues(cues, enabled()))
     }
 }
