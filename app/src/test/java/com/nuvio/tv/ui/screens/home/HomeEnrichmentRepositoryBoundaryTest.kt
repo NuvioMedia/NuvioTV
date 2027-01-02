@@ -14,26 +14,25 @@ import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.AddonRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Response
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The retry depends on a contract between two classes: MetaRepositoryImpl reports a transport
@@ -45,7 +44,6 @@ import java.util.concurrent.atomic.AtomicInteger
 class HomeEnrichmentRepositoryBoundaryTest {
 
     private val itemId = "tt0944947"
-    private val otherId = "tt0903747"
     private val catalogSourceUrl = "https://catalog.example"
 
     private val created = mutableListOf<HomeViewModel>()
@@ -62,47 +60,31 @@ class HomeEnrichmentRepositoryBoundaryTest {
 
     @Test
     fun `a real repository transport failure is retried and then resolves`() = runBlocking {
-        val metaCalls = AtomicInteger()
-        val reachable = AtomicBoolean(false)
         val api = mockk<AddonApi>()
-        coEvery { api.getMeta(any()) } coAnswers {
-            metaCalls.incrementAndGet()
-            if (!reachable.get()) throw IOException("offline")
-            Response.success(
-                MetaResponseDto(meta = MetaDto(id = itemId, type = "series", name = "Test Meta"))
-            )
-        }
+        val url = "https://meta.example/meta/series/$itemId.json"
+        val meta = MetaDto(id = itemId, type = "series", name = "Test Meta", description = "Recovered")
+        coEvery { api.getMeta(url) } throws IOException("offline") andThen
+            Response.success(MetaResponseDto(meta = meta))
+
         val viewModel = newViewModel(realRepository(api))
-        viewModel.seedCatalog(item(itemId))
+        val target = item(itemId)
+        viewModel.seedCatalog(target)
+        // Detail prefetch uses the same API and could consume either response independently.
+        viewModel.backgroundMetaPrefetchedIds.add(itemId)
 
-        viewModel.onItemFocusPipeline(item(itemId))
-        awaitAtLeast(metaCalls, 1)
+        viewModel.focusAndAwaitEnrichment(target)
+        coVerify(exactly = 1) { api.getMeta(url) }
+        assertFalse("a transport failure must allow a retry", itemId in viewModel.prefetchedExternalMetaIds)
 
-        reachable.set(true)
-        focusAndSettle(viewModel, item(otherId))
-        focusAndSettle(viewModel, item(itemId))
-
-        // The failed lookup came back as a codeless Error, so the item was never marked prefetched
-        // and the focus gate let it through again.
-        awaitAtLeast(metaCalls, 2)
-        // The request is counted before its result is stored.
-        val cached = withTimeoutOrNull(5_000) {
-            while (itemId !in viewModel.prefetchedExternalMetaIds) delay(25)
-            true
-        }
-        assertEquals("the resolved item should now be cached", true, cached)
+        viewModel.focusAndAwaitEnrichment(target)
+        coVerify(exactly = 2) { api.getMeta(url) }
+        assertTrue("the resolved item should now be cached", itemId in viewModel.prefetchedExternalMetaIds)
+        assertEquals(meta.description, viewModel.enrichedPreviews.value[itemId]?.description)
     }
 
-    private suspend fun focusAndSettle(viewModel: HomeViewModel, item: MetaPreview) {
-        viewModel.onItemFocusPipeline(item)
-        delay(HomeViewModel.EXTERNAL_META_PREFETCH_FOCUS_DEBOUNCE_MS + 400)
-    }
-
-    private suspend fun awaitAtLeast(counter: AtomicInteger, expected: Int) {
-        val reached = runCatching {
-            withTimeout(5_000) { while (counter.get() < expected) delay(25) }
-        }.isSuccess
-        assertEquals("expected at least $expected meta requests", true, reached)
+    private suspend fun HomeViewModel.focusAndAwaitEnrichment(item: MetaPreview) {
+        onItemFocusPipeline(item)
+        withTimeout(5_000) { checkNotNull(tmdbEnrichFocusJob).join() }
     }
 
     private fun realRepository(api: AddonApi): MetaRepositoryImpl {
