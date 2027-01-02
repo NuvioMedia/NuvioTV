@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.data.local.Dv7FelFallbackMode
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.ui.components.P2pConsentDialog
 
@@ -31,6 +32,7 @@ internal fun PlaybackSettingsSections(
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
+    dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -72,6 +74,7 @@ internal fun PlaybackSettingsSections(
                         p2p = p2p,
                         transparentLetterbox = transparentLetterbox,
                         zeroDoviLevel5 = zeroDoviLevel5,
+                        dv7FelFallbackMode = dv7FelFallbackMode,
                         releaseDecoderOnBackground = releaseDecoderOnBackground,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
@@ -92,6 +95,7 @@ private fun PlaybackSectionContent(
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
+    dv7FelFallbackMode: Dv7FelFallbackMode,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -106,7 +110,14 @@ private fun PlaybackSectionContent(
         PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate)
         PlaybackSection.AUDIO -> PlaybackAudioSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SUBTITLES -> PlaybackSubtitlesSection(playerSettings, onUpdate, onOpenDialog)
-        PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, zeroDoviLevel5, onUpdate, onOpenDialog)
+        PlaybackSection.VIDEO -> PlaybackVideoSection(
+            playerSettings,
+            transparentLetterbox,
+            zeroDoviLevel5,
+            dv7FelFallbackMode,
+            onUpdate,
+            onOpenDialog
+        )
         PlaybackSection.BUFFER_NETWORK -> PlaybackBufferNetworkSection(playerSettings, onUpdate, onMemorySettingChanged)
         PlaybackSection.P2P -> PlaybackP2pSection(p2p, onUpdate, onOpenDialog, onClearTorrentCache)
     }
@@ -116,6 +127,7 @@ private fun PlaybackSectionContent(
 internal fun PlaybackSettingsDialogs(
     dialog: PlaybackDialog?,
     settings: PlayerSettings,
+    dv7FelFallbackMode: Dv7FelFallbackMode = Dv7FelFallbackMode.OFF,
     p2p: P2pSettingsUi,
     installedAddonNames: List<String>,
     enabledPluginNames: List<String>,
@@ -151,7 +163,7 @@ internal fun PlaybackSettingsDialogs(
             AutoPlaySettingsDialogs(dialog, settings, installedAddonNames, enabledPluginNames, onUpdate, onDismiss)
             AudioSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             SubtitleSettingsDialogs(dialog, settings, onUpdate, onDismiss)
-            VideoSettingsDialogs(dialog, settings, onUpdate, onDismiss)
+            VideoSettingsDialogs(dialog, settings, dv7FelFallbackMode, onUpdate, onDismiss)
             P2pSettingsDialogs(dialog, p2p, onUpdate, onDismiss)
         }
     }
