@@ -5,6 +5,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.State
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import com.nuvio.tv.LocalContentFocusRequester
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -652,17 +653,17 @@ fun GridHomeContent(
 
             // Emit post-section items (SectionDividers, Content, SeeAll, Collections)
             if (trimmedPostItems.isNotEmpty()) {
-                items(
+                itemsIndexed(
                     items = trimmedPostItems,
-                    key = { it.second },
-                    span = { pair ->
+                    key = { _, pair -> pair.second },
+                    span = { _, pair ->
                         val spanCount = when (pair.first) {
                             is GridItem.Hero, is GridItem.SectionDivider, is GridItem.CollectionHeader -> maxLineSpan
                             else -> 1
                         }
                         GridItemSpan(spanCount)
                     },
-                    contentType = { pair ->
+                    contentType = { _, pair ->
                         when (pair.first) {
                             is GridItem.Hero -> "hero"
                             is GridItem.SectionDivider -> "divider"
@@ -672,7 +673,7 @@ fun GridHomeContent(
                             is GridItem.CollectionFolder -> "collection_folder"
                         }
                     }
-                ) { (gridItem, itemKey) ->
+                ) { index, (gridItem, itemKey) ->
                 when (gridItem) {
                         is GridItem.Hero -> {
                             HeroCarousel(
@@ -775,6 +776,7 @@ fun GridHomeContent(
                     }
 
                     is GridItem.SeeAll -> {
+                        val previousCard = trimmedPostItems.getOrNull(index - 1)?.first as? GridItem.Content
                         val focusRequester = if (
                             shouldRequestInitialFocus &&
                             !hasHero &&
@@ -788,6 +790,7 @@ fun GridHomeContent(
                         }
                         SeeAllGridCard(
                             posterCardStyle = posterCardStyle,
+                            posterShape = previousCard?.item?.posterShape ?: PosterShape.POSTER,
                             focusRequester = focusRequester ?: focusRequesters.getOrPut(itemKey) { FocusRequester() },
                             onFocused = remember(itemKey) {
                                 {
@@ -921,6 +924,7 @@ private fun StickyCategoryHeader(
 private fun SeeAllGridCard(
     onClick: () -> Unit,
     posterCardStyle: PosterCardStyle,
+    posterShape: PosterShape,
     focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
     label: String? = null,
@@ -929,11 +933,7 @@ private fun SeeAllGridCard(
     val seeAllCardShape = RoundedCornerShape(posterCardStyle.cornerRadius)
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
-    val effectiveCardHeight = if (globalLandscape) {
-        posterCardStyle.width / PosterShape.LANDSCAPE.aspectRatio()
-    } else {
-        posterCardStyle.height
-    }
+    val cardHeight = posterCardStyle.gridCardHeight(posterShape, globalLandscape)
     Column(
         modifier = modifier.then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
     ) {
@@ -942,7 +942,7 @@ private fun SeeAllGridCard(
             modifier = Modifier
                 .then(
                     if (globalLandscape) Modifier.fillMaxWidth().aspectRatio(PosterShape.LANDSCAPE.aspectRatio())
-                    else Modifier.width(posterCardStyle.width).height(effectiveCardHeight)
+                    else Modifier.width(posterCardStyle.width).height(cardHeight)
                 )
                 .onFocusChanged { if (it.isFocused) onFocused() }
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),

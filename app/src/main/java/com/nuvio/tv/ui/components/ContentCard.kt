@@ -70,7 +70,6 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.domain.model.MetaPreview
-import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.theme.NuvioTheme
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -117,17 +116,7 @@ fun ContentCard(
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
-    val effectivePosterShape = if (globalLandscape) PosterShape.LANDSCAPE else item.posterShape
-    val baseCardWidth = when (effectivePosterShape) {
-        PosterShape.POSTER -> posterCardStyle.width
-        PosterShape.LANDSCAPE -> posterCardStyle.height
-        PosterShape.SQUARE -> 170.dp
-    }
-    val baseCardHeight = when (effectivePosterShape) {
-        PosterShape.POSTER -> posterCardStyle.height
-        PosterShape.LANDSCAPE -> posterCardStyle.height / PosterShape.LANDSCAPE.aspectRatio()
-        PosterShape.SQUARE -> 170.dp
-    }
+    val (baseCardWidth, baseCardHeight) = posterCardStyle.rowCardSize(item.posterShape, globalLandscape)
     // Landscape cards are already 16:9 — expanded width equals base width (no size change).
     val expandedCardWidth = if (globalLandscape) baseCardWidth else baseCardHeight * BACKDROP_ASPECT_RATIO
     val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
