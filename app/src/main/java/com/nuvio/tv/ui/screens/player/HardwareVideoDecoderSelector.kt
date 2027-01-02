@@ -21,6 +21,7 @@ private val HARDWARE_FIRST_VIDEO_TYPES = setOf(
 
 private val SOFTWARE_DECODER_PREFIXES = listOf("omx.google.", "c2.android.", "c2.google.", "omx.ffmpeg.")
 private const val MTK_CODEC2_DECODER_PREFIX = "c2.mtk."
+private const val MTK_FALLBACK_OPERATING_RATE_BASE_FPS = 30f
 
 /**
  * Android's software decoders are left out only when a hardware decoder supports this exact format
@@ -49,6 +50,28 @@ internal fun hardwareFirstVideoDecoders(format: Format, decoders: List<MediaCode
  */
 internal fun requiresRealSurfaceForInitialCodec(codecName: String): Boolean =
     codecName.startsWith(MTK_CODEC2_DECODER_PREFIX, ignoreCase = true)
+
+/**
+ * MediaTek Codec2 TV video decoders (`c2.mtk.*`) stay in their 1.0x frame-rate-control mode
+ * when `KEY_OPERATING_RATE` is never sent (e.g. MKVs where `Format.frameRate == NO_VALUE`, or
+ * 23.976 fps streams at 1.25x where `29.97 <= 30f`). Returning `30f * speed` for unset/sub-30f
+ * rates lets Media3 clamp `<= 30f` to unset before any boost, send `KEY_OPERATING_RATE` above
+ * `1.0x`, and update in place without reinitializing the codec on return to `1.0x`.
+ */
+internal fun resolveMtkCodecOperatingRate(
+    targetPlaybackSpeed: Float,
+    superOperatingRate: Float,
+): Float {
+    if (!targetPlaybackSpeed.isFinite() || targetPlaybackSpeed <= 0f) return superOperatingRate
+    val missingRate = superOperatingRate <= 0f
+    val belowThresholdAbove1x =
+        targetPlaybackSpeed > 1f && superOperatingRate <= MTK_FALLBACK_OPERATING_RATE_BASE_FPS
+    return if (missingRate || belowThresholdAbove1x) {
+        MTK_FALLBACK_OPERATING_RATE_BASE_FPS * targetPlaybackSpeed
+    } else {
+        superOperatingRate
+    }
+}
 
 /**
  * Startup gate for [HardwareFirstVideoRenderer], applied only to decoders matching
@@ -197,6 +220,18 @@ internal class HardwareFirstVideoRenderer(
         requiresSecureDecoder: Boolean,
     ): List<MediaCodecInfo> =
         hardwareFirstVideoDecoders(format, super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder))
+
+    override fun getCodecOperatingRateV23(
+        targetPlaybackSpeed: Float,
+        format: Format,
+        streamFormats: Array<Format>,
+    ): Float {
+        val rate = super.getCodecOperatingRateV23(targetPlaybackSpeed, format, streamFormats)
+        if (codecInfo?.name?.startsWith(MTK_CODEC2_DECODER_PREFIX, ignoreCase = true) == true) {
+            return resolveMtkCodecOperatingRate(targetPlaybackSpeed, rate)
+        }
+        return rate
+    }
 
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)

@@ -403,4 +403,39 @@ class HardwareVideoDecoderSelectorTest {
             }
         }
     }
+
+    @Test
+    fun `mtk 1x or slower keeps positive super rate and falls back to 30fps times speed when unset`() {
+        assertEquals(23.976f, resolveMtkCodecOperatingRate(1.0f, 23.976f), 0f)
+        assertEquals(60.0f, resolveMtkCodecOperatingRate(1.0f, 60.0f), 0f)
+        assertEquals(11.988f, resolveMtkCodecOperatingRate(0.5f, 11.988f), 0f)
+
+        // When unset (-1f), returning 30f * speed lets Media3 clamp <= 30f to unset before any
+        // boost and update KEY_OPERATING_RATE in place after a boost without reinitializing.
+        assertEquals(30.0f, resolveMtkCodecOperatingRate(1.0f, -1f), 0f)
+        assertEquals(15.0f, resolveMtkCodecOperatingRate(0.5f, -1f), 0f)
+    }
+
+    @Test
+    fun `mtk speed above 1x boosts unset or sub-30fps operating rate above 30fps`() {
+        // MKV / unset Format.frameRate (super returns -1f)
+        assertEquals(37.5f, resolveMtkCodecOperatingRate(1.25f, -1f), 0.001f)
+        assertEquals(45.0f, resolveMtkCodecOperatingRate(1.5f, -1f), 0.001f)
+        assertEquals(60.0f, resolveMtkCodecOperatingRate(2.0f, -1f), 0.001f)
+
+        // 23.976fps MP4 at 1.25x (29.97 <= 30f): boosted so Media3 dispatches KEY_OPERATING_RATE
+        assertEquals(37.5f, resolveMtkCodecOperatingRate(1.25f, 29.97f), 0.001f)
+
+        // Already above 30fps (e.g. 23.976fps at 2.0x = 47.952fps or 60fps at 2.0x = 120fps): preserved
+        assertEquals(47.952f, resolveMtkCodecOperatingRate(2.0f, 47.952f), 0.001f)
+        assertEquals(120.0f, resolveMtkCodecOperatingRate(2.0f, 120.0f), 0.001f)
+    }
+
+    @Test
+    fun `mtk invalid playback speeds preserve super operating rate`() {
+        assertEquals(-1f, resolveMtkCodecOperatingRate(0f, -1f), 0f)
+        assertEquals(-1f, resolveMtkCodecOperatingRate(-1.5f, -1f), 0f)
+        assertEquals(-1f, resolveMtkCodecOperatingRate(Float.NaN, -1f), 0f)
+        assertEquals(-1f, resolveMtkCodecOperatingRate(Float.POSITIVE_INFINITY, -1f), 0f)
+    }
 }
