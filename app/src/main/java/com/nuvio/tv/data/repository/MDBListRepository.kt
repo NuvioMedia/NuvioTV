@@ -38,30 +38,7 @@ class MDBListRepository internal constructor(
 
         val mediaType = normalizeMediaType(itemType)
         val ref = resolveMediaRef(
-            meta = Meta(
-                id = itemId,
-                type = when (normalizeMediaType(itemType)) {
-                    "show" -> com.nuvio.tv.domain.model.ContentType.SERIES
-                    else -> com.nuvio.tv.domain.model.ContentType.MOVIE
-                },
-                name = itemId,
-                poster = null,
-                posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER,
-                background = null,
-                logo = null,
-                description = null,
-                releaseInfo = null,
-                imdbRating = null,
-                genres = emptyList(),
-                runtime = null,
-                director = emptyList(),
-                cast = emptyList(),
-                videos = emptyList(),
-                country = null,
-                awards = null,
-                language = null,
-                links = emptyList()
-            ),
+            meta = itemMeta(itemId, itemType),
             fallbackItemId = itemId,
             fallbackItemType = itemType,
             mediaType = mediaType
@@ -69,6 +46,14 @@ class MDBListRepository internal constructor(
 
         return ratingsLoader.getRatings(ref.provider, ref.mediaType, ref.id, credential)?.imdb
     }
+
+    /** Ratings of the enabled providers for a title known only by its id, e.g. a Continue Watching movie. */
+    suspend fun getRatingsForItem(itemId: String, itemType: String): MDBListRatings? =
+        getRatingsForMeta(
+            meta = itemMeta(itemId, itemType),
+            fallbackItemId = itemId,
+            fallbackItemType = itemType
+        )?.ratings
 
     suspend fun getRatingsForMeta(
         meta: Meta,
@@ -104,6 +89,31 @@ class MDBListRepository internal constructor(
         val ref = resolveMediaRef(meta, fallbackItemId, fallbackItemType, mediaType) ?: return null
         return ratingsLoader.cachedRatings(ref.provider, ref.mediaType, ref.id, credential)?.let { settings.visibleRatings(it) }
     }
+
+    private fun itemMeta(itemId: String, itemType: String): Meta = Meta(
+        id = itemId,
+        type = when (normalizeMediaType(itemType)) {
+            "show" -> com.nuvio.tv.domain.model.ContentType.SERIES
+            else -> com.nuvio.tv.domain.model.ContentType.MOVIE
+        },
+        name = itemId,
+        poster = null,
+        posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER,
+        background = null,
+        logo = null,
+        description = null,
+        releaseInfo = null,
+        imdbRating = null,
+        genres = emptyList(),
+        runtime = null,
+        director = emptyList(),
+        cast = emptyList(),
+        videos = emptyList(),
+        country = null,
+        awards = null,
+        language = null,
+        links = emptyList()
+    )
 
     private fun MDBListSettings.hasEnabledProviders(): Boolean =
         showTrakt || showImdb || showTmdb || showLetterboxd || showTomatoes || showAudience || showMetacritic || showMal

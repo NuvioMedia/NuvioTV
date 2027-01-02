@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.domain.model.MDBListRatings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -65,7 +66,11 @@ data class CachedInProgressItem(
     val genres: List<String> = emptyList(),
     val releaseInfo: String? = null,
     val contentLanguage: String? = null,
-    val ratingVisible: Boolean = true
+    val ratingVisible: Boolean = true,
+    val mdbListRatings: MDBListRatings? = null,
+    val runtime: String? = null,
+    val released: String? = null,
+    val ageRating: String? = null
 )
 
 data class CachedPremiereEnrichment(

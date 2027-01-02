@@ -843,6 +843,7 @@ class HomeViewModel @Inject constructor(
                             mdbListRatingOrder = settings.enabledRatingOrder()
                         )
                     }
+                    refreshContinueWatchingMovieRatings()
                 }
         }
     }
@@ -974,7 +975,11 @@ class HomeViewModel @Inject constructor(
                         episodeDescription = cached.episodeDescription,
                         episodeImdbRating = if (cached.ratingVisible) cached.episodeImdbRating else null,
                         genres = cached.genres,
-                        releaseInfo = cached.releaseInfo
+                        releaseInfo = cached.releaseInfo,
+                        mdbListRatings = cached.mdbListRatings,
+                        runtime = cached.runtime,
+                        released = cached.released,
+                        ageRating = cached.ageRating
                     )
                 }
             val showUnaired = layoutPreferenceDataStore.showUnairedNextUp.first()

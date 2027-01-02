@@ -18,6 +18,7 @@ import com.nuvio.tv.data.simkl.rewatchSessionMediaReference
 import com.nuvio.tv.data.simkl.runningRewatchSessionsOf
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
 import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.MDBListRatings
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.Video
 import com.nuvio.tv.domain.model.WatchProgress
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -73,7 +75,7 @@ private data class ProgressSnapshot(
     val hasLoadedRemoteProgress: Boolean
 )
 
-private data class ContinueWatchingSettingsSnapshot(
+internal data class ContinueWatchingSettingsSnapshot(
     val items: List<WatchProgress>,
     val nextUpSeeds: List<WatchProgress>,
     val daysCap: Int,
@@ -107,7 +109,10 @@ internal data class CwMetaSummary(
     val imdbRating: Float?,
     val language: String?,
     val country: String?,
-    val videos: List<CwVideoSummary>
+    val videos: List<CwVideoSummary>,
+    val runtime: String? = null,
+    val released: String? = null,
+    val ageRating: String? = null
 ) {
     fun watchableEpisodes(): List<CwVideoSummary> {
         val candidates = videos.filter { it.season != null && it.episode != null && (it.season ?: 0) > 0 }
@@ -208,7 +213,10 @@ private fun Meta.toCwSummary(): CwMetaSummary = CwMetaSummary(
             available = v.available,
             rating = v.rating
         )
-    }
+    },
+    runtime = runtime,
+    released = released,
+    ageRating = ageRating
 )
 
 private data class NextUpTmdbData(
@@ -222,7 +230,9 @@ private data class NextUpTmdbData(
     val overview: String?,
     val showDescription: String?,
     val rating: Double?,
-    val contentLanguage: String? = null
+    val contentLanguage: String? = null,
+    val runtimeMinutes: Int? = null,
+    val ageRating: String? = null
 )
 
 internal data class NextUpResolution(
@@ -243,7 +253,7 @@ private data class NextUpReleaseState(
     val isNewSeasonRelease: Boolean
 )
 
-private class CwDebugSession {
+internal class CwDebugSession {
     fun markPhase(value: String) = Unit
     fun logStart(
         snapshot: ContinueWatchingSettingsSnapshot,
@@ -547,7 +557,11 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                     episodeImdbRating = cached?.takeIf { sameEpisode }?.episodeImdbRating,
                                     genres = cached?.genres ?: emptyList(),
                                     releaseInfo = cached?.releaseInfo,
-                                    contentLanguage = cached?.contentLanguage
+                                    contentLanguage = cached?.contentLanguage,
+                                    mdbListRatings = cached?.mdbListRatings,
+                                    runtime = cached?.runtime,
+                                    released = cached?.released,
+                                    ageRating = cached?.ageRating
                                 )
                             )
                         }
@@ -584,7 +598,11 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                     episodeDescription = cached.episodeDescription,
                                     episodeImdbRating = cached.episodeImdbRating,
                                     genres = cached.genres,
-                                    releaseInfo = cached.releaseInfo
+                                    releaseInfo = cached.releaseInfo,
+                                    mdbListRatings = cached.mdbListRatings,
+                                    runtime = cached.runtime,
+                                    released = cached.released,
+                                    ageRating = cached.ageRating
                                 )
                             )
                         }
@@ -720,7 +738,11 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                     episodeDescription = item.episodeDescription,
                                     episodeImdbRating = item.episodeImdbRating,
                                     genres = item.genres, releaseInfo = item.releaseInfo,
-                                    contentLanguage = item.contentLanguage
+                                    contentLanguage = item.contentLanguage,
+                                    mdbListRatings = item.mdbListRatings,
+                                    runtime = item.runtime,
+                                    released = item.released,
+                                    ageRating = item.ageRating
                                 )
                             }
                             runCatching {
@@ -1333,6 +1355,10 @@ internal fun HomeViewModel.loadContinueWatchingPipeline(
                                 episodeDescription = ip.episodeDescription, episodeImdbRating = ip.episodeImdbRating,
                                 genres = ip.genres, releaseInfo = ip.releaseInfo,
                                 contentLanguage = ip.contentLanguage,
+                                mdbListRatings = ip.mdbListRatings,
+                                runtime = ip.runtime,
+                                released = ip.released,
+                                ageRating = ip.ageRating,
                                 ratingVisible = !isSeries || ratingVisibility.showEpisodeRating(isWatched = p.isCompleted())
                             )
                         }
@@ -1817,7 +1843,9 @@ private suspend fun HomeViewModel.enrichVisibleContinueWatchingItems(
                                         duration = item.progress.duration,
                                         lastWatched = item.progress.lastWatched,
                                         progressPercent = item.progress.progressPercent
-                                    )
+                                    ),
+                                    // Served from memory unless the MDBList settings changed since.
+                                    mdbListRatings = movieMdbListRatings(item.progress)
                                 )
                             } else {
                                 enrichInProgressItem(item, metaCache, debug)
@@ -2165,7 +2193,54 @@ private suspend fun HomeViewModel.buildNextUpItem(
     return ContinueWatchingItem.NextUp(info)
 }
 
-private suspend fun HomeViewModel.enrichInProgressItem(
+/**
+ * MDBList ratings for the hero of a movie in Continue Watching. Null for series: their hero is about
+ * one episode, so it shows the episode rating instead of the ratings of the whole show.
+ */
+private suspend fun HomeViewModel.movieMdbListRatings(progress: WatchProgress): MDBListRatings? {
+    if (!isContinueWatchingMovie(progress)) return null
+    // Read from the store: at startup the first cards can be enriched before the settings are observed.
+    val settings = mdbListSettingsDataStore.settings.firstOrNull() ?: return null
+    if (!settings.showOnHero || !mdbListRepository.isAvailable(settings)) return null
+    return try {
+        mdbListRepository.getRatingsForItem(progress.contentId, progress.contentType)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** Applies changed MDBList settings to the movies already shown in Continue Watching. */
+internal suspend fun HomeViewModel.refreshContinueWatchingMovieRatings() {
+    val movies = _uiState.value.continueWatchingItems
+        .filterIsInstance<ContinueWatchingItem.InProgress>()
+        .map { it.progress }
+        .filter(::isContinueWatchingMovie)
+    if (movies.isEmpty()) return
+    val ratingsById = withContext(Dispatchers.IO) {
+        movies.map { progress -> async { progress.contentId to movieMdbListRatings(progress) } }.awaitAll().toMap()
+    }
+    ratingsById.forEach { (contentId, ratings) ->
+        cwEnrichedInProgressOverlay.computeIfPresent(contentId) { _, overlay -> overlay.copy(mdbListRatings = ratings) }
+    }
+    _uiState.update { state ->
+        val updated = state.continueWatchingItems.map { item ->
+            if (item is ContinueWatchingItem.InProgress && item.progress.contentId in ratingsById) {
+                item.copy(mdbListRatings = ratingsById[item.progress.contentId])
+            } else {
+                item
+            }
+        }
+        if (updated == state.continueWatchingItems) state else state.copy(continueWatchingItems = updated)
+    }
+}
+
+/** Anime and other types can carry episodes too, so a movie is what has neither a series type nor an episode. */
+private fun isContinueWatchingMovie(progress: WatchProgress): Boolean =
+    !isSeriesTypeCW(progress.contentType) && progress.season == null && progress.episode == null
+
+internal suspend fun HomeViewModel.enrichInProgressItem(
     item: ContinueWatchingItem.InProgress,
     metaCache: MutableMap<String, CwMetaSummary?>,
     debug: CwDebugSession? = null
@@ -2185,6 +2260,8 @@ private suspend fun HomeViewModel.enrichInProgressItem(
     if (meta == null) {
         return@coroutineScope item
     }
+    val isMovie = isContinueWatchingMovie(item.progress)
+    val mdbListRatingsDeferred = async(Dispatchers.IO) { movieMdbListRatings(item.progress) }
     val video = resolveVideoForProgress(item.progress, meta)
     val genres = meta.genres.take(3)
     val releaseInfo = meta.releaseInfo?.takeIf { it.isNotBlank() }
@@ -2255,7 +2332,13 @@ private suspend fun HomeViewModel.enrichInProgressItem(
         contentLanguage = tmdbData?.contentLanguage
             ?: normalizeLanguageCode(meta.language)
             ?: countryToLanguageCode(meta.country)
-            ?: item.contentLanguage
+            ?: item.contentLanguage,
+        mdbListRatings = mdbListRatingsDeferred.await(),
+        runtime = if (isMovie) {
+            tmdbData?.runtimeMinutes?.takeIf { settings.useDetails && it > 0 }?.toString() ?: meta.runtime
+        } else null,
+        released = meta.released.takeIf { isMovie },
+        ageRating = if (isMovie) tmdbData?.ageRating?.takeIf { settings.useDetails } ?: meta.ageRating else null
     )
 }
 
@@ -2926,6 +3009,10 @@ private fun HomeViewModel.persistLocalContinueWatchingMetadata(
                 genres = ip.genres,
                 releaseInfo = ip.releaseInfo,
                 contentLanguage = ip.contentLanguage,
+                mdbListRatings = ip.mdbListRatings,
+                runtime = ip.runtime,
+                released = ip.released,
+                ageRating = ip.ageRating,
                 ratingVisible = !isSeries || ratingVisibility.showEpisodeRating(isWatched = p.isCompleted())
             )
         }
@@ -3074,7 +3161,10 @@ private suspend fun HomeViewModel.applyContinueWatchingEnrichmentOverlay(
                         genres = overlay.genres.ifEmpty { item.genres },
                         releaseInfo = overlay.releaseInfo ?: item.releaseInfo,
                         contentLanguage = overlay.contentLanguage ?: item.contentLanguage,
-                        mdbListRatings = overlay.mdbListRatings ?: item.mdbListRatings
+                        mdbListRatings = overlay.mdbListRatings ?: item.mdbListRatings,
+                        runtime = overlay.runtime ?: item.runtime,
+                        released = overlay.released ?: item.released,
+                        ageRating = overlay.ageRating ?: item.ageRating
                     )
                 }
             }
@@ -3258,7 +3348,9 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
                 overview = it.description?.trim()?.takeIf { t -> t.isNotEmpty() },
                 showDescription = null,
                 rating = mdbImdbRating ?: it.rating,
-                contentLanguage = it.language
+                contentLanguage = it.language,
+                runtimeMinutes = it.runtimeMinutes,
+                ageRating = it.ageRating
             )
         }
     }

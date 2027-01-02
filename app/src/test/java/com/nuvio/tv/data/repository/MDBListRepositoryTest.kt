@@ -104,6 +104,18 @@ class MDBListRepositoryTest {
     }
 
     @Test
+    fun `ratings by item id contain only the enabled providers`() = runTest {
+        account.connected()
+        account.reply(body = """{"ratings":[{"source":"imdb","value":8.1},{"source":"tomatoes","value":87}]}""")
+        val repository = repository(imdbSettings.copy(apiKey = "", showImdb = false, showTomatoes = true))
+
+        val ratings = repository.getRatingsForItem("tt1234567", "movie")
+
+        assertNull(ratings?.imdb)
+        assertEquals(87.0, ratings?.tomatoes)
+    }
+
+    @Test
     fun `disconnect and profile changes do not reuse another account cache`() = runTest {
         account.connected()
         account.reply(body = """{"ratings":[{"source":"imdb","value":8.1}]}""")

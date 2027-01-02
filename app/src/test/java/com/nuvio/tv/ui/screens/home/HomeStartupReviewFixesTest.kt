@@ -12,6 +12,7 @@ import com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache
 import com.nuvio.tv.data.local.EpisodeShuffleProfile
 import com.nuvio.tv.data.local.EpisodeShuffleStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.MDBListSettingsDataStore
 import com.nuvio.tv.data.local.ProfileDataStoreFactory
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.WatchedSeriesStateHolder
@@ -36,6 +37,7 @@ import com.nuvio.tv.domain.model.stableKey
 import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.CatalogRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
+import com.nuvio.tv.testWatchProgress
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -735,6 +737,64 @@ class HomeStartupReviewFixesTest {
     }
 
     @Test
+    fun `continue watching movie gets its title ratings and details while a series episode does not`() = runHomeTest {
+        val settings = MutableStateFlow(MDBListSettings(enabled = true, apiKey = "k", showOnHero = true))
+        val viewModel = newViewModel(
+            mdbListRepository = ratingsRepository(),
+            mdbListSettingsDataStore = mockk(relaxed = true) { every { this@mockk.settings } returns settings }
+        )
+        fun meta(id: String) = CwMetaSummary(
+            id = id, name = id, poster = null, backdropUrl = null, logo = null, description = null,
+            genres = emptyList(), releaseInfo = "2026", imdbRating = 8.1f, language = null, country = null,
+            videos = emptyList(), runtime = "128", released = "2026-11-07", ageRating = "PG-13"
+        )
+        viewModel.cwMetaCache["movie:tt1"] = meta("tt1")
+        viewModel.cwMetaCache["series:tt2"] = meta("tt2")
+
+        val movie = viewModel.enrichInProgressItem(
+            ContinueWatchingItem.InProgress(testWatchProgress("tt1")), viewModel.cwMetaCache
+        )
+        val episode = viewModel.enrichInProgressItem(
+            ContinueWatchingItem.InProgress(testWatchProgress("tt2", contentType = "series", season = 1, episode = 2)),
+            viewModel.cwMetaCache
+        )
+
+        assertEquals(MDBListRatings(tomatoes = 87.0), movie.mdbListRatings)
+        assertEquals(listOf("128", "2026-11-07", "PG-13"), listOf(movie.runtime, movie.released, movie.ageRating))
+        assertNull(episode.mdbListRatings)
+        assertEquals(listOf(null, null, null), listOf(episode.runtime, episode.released, episode.ageRating))
+    }
+
+    @Test
+    fun `changed MDBList settings update the ratings of movies already in continue watching`() = runHomeTest {
+        val settings = MutableStateFlow(MDBListSettings(enabled = true, apiKey = "k", showOnHero = true))
+        val viewModel = newViewModel(
+            mdbListRepository = ratingsRepository(),
+            mdbListSettingsDataStore = mockk(relaxed = true) { every { this@mockk.settings } returns settings }
+        )
+        val movie = ContinueWatchingItem.InProgress(testWatchProgress("tt1"))
+        val episode = ContinueWatchingItem.InProgress(
+            testWatchProgress("tt2", contentType = "series", season = 1, episode = 2)
+        )
+        viewModel._uiState.value = viewModel._uiState.value.copy(continueWatchingItems = listOf(movie, episode))
+        viewModel.cwEnrichedInProgressOverlay["tt1"] = movie
+
+        viewModel.refreshContinueWatchingMovieRatings()
+        val rated = movie.copy(mdbListRatings = MDBListRatings(tomatoes = 87.0))
+        assertEquals(listOf(rated, episode), viewModel._uiState.value.continueWatchingItems)
+        assertEquals(rated, viewModel.cwEnrichedInProgressOverlay["tt1"])
+
+        settings.value = settings.value.copy(showOnHero = false)
+        viewModel.refreshContinueWatchingMovieRatings()
+        assertEquals(listOf(movie, episode), viewModel._uiState.value.continueWatchingItems)
+    }
+
+    private fun ratingsRepository() = mockk<MDBListRepository>(relaxed = true) {
+        every { isAvailable(any()) } returns true
+        coEvery { getRatingsForItem(any(), any()) } returns MDBListRatings(tomatoes = 87.0)
+    }
+
+    @Test
     fun `enabling episode shuffle waits for the real watched map instead of pairing a stale empty one`() =
         runHomeTest {
             val shuffleProfiles = MutableStateFlow(EpisodeShuffleProfile(profileId = 1, available = false))
@@ -1000,6 +1060,7 @@ class HomeStartupReviewFixesTest {
         catalogRepository: CatalogRepository = mockk(relaxed = true),
         watchProgressRepository: WatchProgressRepository = defaultWatchProgressRepository(),
         mdbListRepository: MDBListRepository = mockk(relaxed = true),
+        mdbListSettingsDataStore: MDBListSettingsDataStore = mockk(relaxed = true),
         episodeShuffleStore: EpisodeShuffleStore = mockk(relaxed = true) {
             every { profiles } returns MutableStateFlow(EpisodeShuffleProfile(profileId = 1))
         },
@@ -1055,7 +1116,7 @@ class HomeStartupReviewFixesTest {
             layoutPreferenceDataStore = layoutPreferenceDataStore,
             playerSettingsDataStore = mockk(relaxed = true),
             tmdbSettingsDataStore = mockk(relaxed = true),
-            mdbListSettingsDataStore = mockk(relaxed = true),
+            mdbListSettingsDataStore = mdbListSettingsDataStore,
             traktSettingsDataStore = traktSettingsDataStore,
             authSessionNoticeDataStore = authSessionNoticeDataStore,
             tmdbService = mockk(relaxed = true),
