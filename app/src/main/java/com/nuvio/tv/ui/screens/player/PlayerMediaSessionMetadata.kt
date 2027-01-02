@@ -156,7 +156,7 @@ internal fun PlayerRuntimeController.refreshMpvMediaSession() {
 
 private fun PlayerRuntimeController.mpvMediaSessionSnapshot(): MpvMediaSessionSnapshot {
     val view = mpvView
-    val positionMs = view?.currentPositionMs()?.coerceAtLeast(0L) ?: 0L
+    val positionMs = view?.let { mpvPlaybackPositionMs(it) } ?: 0L
     val durationMs = view?.durationMs()?.coerceAtLeast(0L) ?: 0L
     val bufferedPositionMs = positionMs + ((view?.demuxerCacheDurationSec() ?: 0.0) * 1_000.0).toLong()
     val metadata = buildMediaSessionMetadata()

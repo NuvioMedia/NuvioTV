@@ -1286,6 +1286,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             shouldTreatAsNaturalPlaybackCompletion(
                                 hasRenderedFirstFrame = hasRenderedFirstFrame,
                                 hasFatalError = !_uiState.value.error.isNullOrBlank(),
+                                positionMs = currentPosition,
                                 durationMs = playerDuration.coerceAtLeast(0L).let { d ->
                                     maxOf(d, lastKnownDuration)
                                 }
@@ -2263,6 +2264,7 @@ internal fun PlayerRuntimeController.resetLoadingOverlayForNewStream() {
     endDetectionArmed = false
     mpvEofSeenClear = false
     exoEndOverrunHandled = false
+    reachedPosition.onLoad(0L)
     hasMarkedCurrentEpisodeCompleted = false
     shouldEnforceAutoplayOnFirstReady = true
     userPausedManually = false

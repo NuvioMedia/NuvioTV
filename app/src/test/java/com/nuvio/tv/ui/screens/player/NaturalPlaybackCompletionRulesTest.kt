@@ -12,6 +12,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 2_400_000L,
                 durationMs = 2_400_000L // 40 min
             )
         )
@@ -24,6 +25,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 5_000L,
                 durationMs = 5_000L
             )
         )
@@ -31,6 +33,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 30_000L,
                 durationMs = 30_000L
             )
         )
@@ -38,6 +41,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 120_999L,
                 durationMs = 120_999L
             )
         )
@@ -49,6 +53,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 121_000L,
                 durationMs = 121_000L
             )
         )
@@ -60,6 +65,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = false,
                 hasFatalError = false,
+                positionMs = 2_400_000L,
                 durationMs = 2_400_000L
             )
         )
@@ -71,6 +77,7 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = true,
+                positionMs = 2_400_000L,
                 durationMs = 2_400_000L
             )
         )
@@ -83,9 +90,30 @@ class NaturalPlaybackCompletionRulesTest {
             shouldTreatAsNaturalPlaybackCompletion(
                 hasRenderedFirstFrame = true,
                 hasFatalError = false,
+                positionMs = 0L,
                 durationMs = 0L
             )
         )
+    }
+
+    @Test
+    fun `an end reported mid-way is not natural completion`() {
+        assertFalse(
+            shouldTreatAsNaturalPlaybackCompletion(
+                hasRenderedFirstFrame = true,
+                hasFatalError = false,
+                positionMs = 840_000L, // 35 %
+                durationMs = 2_400_000L
+            )
+        )
+    }
+
+    @Test
+    fun `the playback end starts at the completion bar`() {
+        assertFalse(hasReachedPlaybackEnd(positionMs = 1_919_999L, durationMs = 2_400_000L))
+        assertTrue(hasReachedPlaybackEnd(positionMs = 1_920_000L, durationMs = 2_400_000L))
+        assertTrue(hasReachedPlaybackEnd(positionMs = 2_401_000L, durationMs = 2_400_000L))
+        assertTrue(hasReachedPlaybackEnd(positionMs = 840_000L, durationMs = 0L))
     }
 
     @Test
