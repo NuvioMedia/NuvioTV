@@ -751,6 +751,7 @@ private fun PlayerRuntimeController.currentTrackPreferenceForPersistence(): Play
 }
 
 internal fun PlayerRuntimeController.persistTrackPreference() {
+    if (isIncognito) return
     val id = contentId ?: return
     // Use the currently-effective preference (remembered OR previously persisted)
     // so that a delay-only change does not wipe a previously-saved track selection.

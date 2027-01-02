@@ -124,6 +124,7 @@ internal fun EpisodeOptionsOverlay(
     showOpenEpisodeComments: Boolean = false,
     onPlayManually: () -> Unit = {},
     showPlayManually: Boolean = false,
+    showPlayIncognito: Boolean = false,
     onToggleWatched: () -> Unit,
     onMarkRewatched: () -> Unit = {},
     onUnmarkRewatched: () -> Unit = {},
@@ -308,6 +309,14 @@ internal fun EpisodeOptionsOverlay(
                     onClick = onPlayManually
                 )
             )
+            if (showPlayIncognito) {
+                add(
+                    EpisodeOverlayAction(
+                        label = stringResource(R.string.play_incognito),
+                        onClick = { com.nuvio.tv.core.player.IncognitoLaunch.run(onPlayManually) }
+                    )
+                )
+            }
         }
         if (hasProgress && isPlayEnabled) {
             add(

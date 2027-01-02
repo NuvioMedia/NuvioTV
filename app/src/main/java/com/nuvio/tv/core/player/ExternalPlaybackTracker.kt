@@ -81,7 +81,8 @@ data class ExternalPlaybackMetadata(
     val episode: Int?,
     val episodeTitle: String?,
     val year: String?,
-    val profileId: Int
+    val profileId: Int,
+    val incognito: Boolean = false
 ) {
     /**
      * Builds a display title for external players.
@@ -119,6 +120,7 @@ data class ExternalAutoNextEpisode(
     val nextSeason: Int?,
     val nextEpisode: Int,
     val profileId: Int,
+    val incognito: Boolean = false,
     // Lets the collector skip a value replayed after a config change while still
     // acting on a genuinely new event after a process restart.
     val requestedAtMs: Long = System.currentTimeMillis()
@@ -801,6 +803,7 @@ class ExternalPlaybackTracker @Inject constructor(
             .putString("episodeTitle", m.episodeTitle)
             .putString("year", m.year)
             .putInt("profileId", m.profileId)
+            .putBoolean("incognito", m.incognito)
             .putString("cloudSessionToken", cloudSessionToken)
             .putLong("startPositionMs", 0L)
             .apply()
@@ -875,7 +878,8 @@ class ExternalPlaybackTracker @Inject constructor(
             episode = episode,
             episodeTitle = p.getString("episodeTitle", null),
             year = p.getString("year", null),
-            profileId = profileId
+            profileId = profileId,
+            incognito = p.getBoolean("incognito", false)
         )
     }
 
@@ -1115,7 +1119,8 @@ class ExternalPlaybackTracker @Inject constructor(
                     nextVideoId = nextVideoId,
                     nextSeason = nextSeason,
                     nextEpisode = nextEpisode,
-                    profileId = metadata.profileId
+                    profileId = metadata.profileId,
+                    incognito = metadata.incognito
                 )
             )
 
@@ -1473,6 +1478,7 @@ class ExternalPlaybackTracker @Inject constructor(
         durationMs: Long?,
         explicitPercent: Float? = null
     ) {
+        if (metadata.incognito) return
         // The synthetic sequence values are only for Cloud Library auto-next. Do not create
         // Continue Watching or tracking entries for files that did not have them before.
         if (metadata.contentType.equals("cloud", ignoreCase = true)) return
@@ -1599,6 +1605,7 @@ class ExternalPlaybackTracker @Inject constructor(
         durationMs: Long?,
         completed: Boolean
     ) {
+        if (metadata.incognito) return
         if (!completed && positionMs < 1_000L) return
         val playbackContext = cloudPlaybackSessionStore.load(sessionToken) ?: return
         val file = playbackContext.fileForVideoId(metadata.videoId) ?: return

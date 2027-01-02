@@ -699,6 +699,7 @@ private fun PlayerRuntimeController.applyStreamMetadata(stream: Stream) {
 // Persist binge group per content so subsequent episode plays
 // (from CW, Details, or next-episode) can reuse the same source group.
 private fun PlayerRuntimeController.persistBingeGroup(bingeGroup: String?, filename: String? = null, infoHash: String? = null) {
+    if (isIncognito) return
     val cid = contentId
     if (cid != null) {
         scope.launch(kotlinx.coroutines.NonCancellable) {
@@ -769,6 +770,7 @@ private fun PlayerRuntimeController.persistSelectedStreamForReuse(
     url: String,
     headers: Map<String, String>
 ) {
+    if (isIncognito) return
     if (!streamReuseLastLinkEnabled || stream.serverTarget != null) return
 
     val key = streamCacheKey ?: return
@@ -800,6 +802,7 @@ private fun PlayerRuntimeController.persistSelectedStreamForReuse(
 }
 
 private fun PlayerRuntimeController.persistTorrentStreamForReuse(stream: Stream) {
+    if (isIncognito) return
     if (!streamReuseLastLinkEnabled) return
 
     val key = streamCacheKey ?: return

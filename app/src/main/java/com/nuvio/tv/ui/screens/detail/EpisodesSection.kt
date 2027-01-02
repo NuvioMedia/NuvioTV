@@ -804,6 +804,7 @@ fun EpisodesRow(
                 optionsEpisode = null
             },
             showPlayManually = showManualPlayOption && canPlayEpisode(selectedEpisode),
+            showPlayIncognito = true,
             onToggleWatched = {
                 onToggleEpisodeWatched(selectedEpisode)
                 optionsEpisode = null
