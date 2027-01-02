@@ -33,7 +33,7 @@
     <string name="usenet_addon_name_format_hint">Írj be saját szöveget, vagy szúrj be változókat az indexelő adatainak használatához.</string>
     <string name="usenet_addon_name_template">Találatcímke-sablon</string>
     <string name="usenet_addon_name_insert_variable">Változó beszúrása</string>
-    <string name="usenet_addon_name_preview">Példa előnézet: %1$s</string>
+    <string name="usenet_addon_name_preview">Példa előnézete: %1$s</string>
     <string name="usenet_indexer_variable_custom_name">A Nuvióban megadott név</string>
     <string name="usenet_indexer_variable_name">Az indexelő vagy az NZBHydra2 által jelentett név</string>
     <string name="usenet_indexer_variable_aggregator">NZBHydra2, ha az szolgáltatta a találatot</string>
@@ -164,7 +164,7 @@
     <string name="usenet_phone_qr_instruction">Olvasd be ezt a QR-kódot egy azonos hálózaton lévő telefonnal a Usenet-források, a kiegészítő nevének és a találatcímkék szerkesztéséhez.</string>
     <string name="usenet_phone_saved_on_tv">Mentve telefonról: %1$s</string>
     <string name="usenet_phone_intro">Válassz egy forrást vagy rendezési profilt, majd a Mentéssel alkalmazd a módosításokat a tévén. A mentett jelszavak és API-kulcsok itt soha nem jelennek meg: hagyd üresen a mezőt, ha meg akarod tartani őket.</string>
-    <string name="usenet_phone_providers">SZOLGÁLTATÓK</string>
+    <string name="usenet_phone_providers">Szolgáltatók</string>
     <string name="usenet_phone_indexers">Indexelők</string>
     <string name="usenet_phone_formatter">Formázó</string>
     <string name="usenet_phone_choose_variable">Válassz változót</string>
@@ -247,7 +247,7 @@
     <string name="usenet_stats_outcomes">Lejátszva / nem elérhető</string>
     <string name="usenet_stats_since">Kezdete</string>
     <string name="usenet_stats_played_chart">Lejátszott kiadások</string>
-    <string name="usenet_stats_reset">Statisztika visszaállítása</string>
+    <string name="usenet_stats_reset">Statisztika nullázása</string>
     <string name="usenet_stats_reset_desc">Minden szolgáltató és indexelő számlálóinak törlése</string>
     <string name="usenet_stats_reset_confirm">Törlöd az összes szolgáltató és indexelő statisztikáját? Ez nem vonható vissza.</string>
     <string name="usenet_stats_reset_action">Törlés</string>
@@ -274,7 +274,7 @@
     <string name="usenet_filter_preferred_hint">Válaszd ki az előre sorolandó értékeket, majd állítsd be a preferenciasorrendjüket.</string>
     <string name="usenet_filter_resolution">Felbontás</string>
     <string name="usenet_filter_quality">Minőség</string>
-    <string name="usenet_filter_encode">Kódek</string>
+    <string name="usenet_filter_encode">Kodek</string>
     <string name="usenet_filter_visual">Videócímkék</string>
     <string name="usenet_filter_audio">Hangcímkék</string>
     <string name="usenet_filter_channel">Hangcsatornák</string>

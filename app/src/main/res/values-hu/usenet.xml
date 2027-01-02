@@ -44,14 +44,14 @@
     <string name="usenet_diag_limited_connections">Kihagyva: 3-nál kevesebb kapcsolat</string>
     <string name="usenet_diag_head_tail_ready">Eleje és vége kész</string>
     <string name="usenet_diag_prefetch_partial">Elindult; részben kész vagy az időkeret korlátozta</string>
-    <string name="usenet_diag_not_applicable">Nem alkalmazható</string>
+    <string name="usenet_diag_not_applicable">Nem értelmezhető</string>
     <string name="usenet_diag_nzb">NZB betöltése (gyorsítótárral együtt)</string>
     <string name="usenet_diag_selection">Videó kiválasztása és vizsgálata</string>
     <string name="usenet_diag_archive">RAR-folytatás felderítése</string>
     <string name="usenet_diag_range_wait">Leghosszabb várakozás egy kérésre</string>
     <string name="usenet_diag_head_ready">Kezdő cikk kész</string>
     <string name="usenet_diag_tail_ready">Záró cikk kész</string>
-    <string name="usenet_diag_overlap">Egyes műveletek átfedik egymást, ezért a részletek összege nem egyezik a teljes idővel. A — jelentése: nem mért vagy nem alkalmazható.</string>
+    <string name="usenet_diag_overlap">Egyes műveletek átfedik egymást, ezért a részletek összege nem egyezik a teljes idővel. A — jelentése: nem mért vagy nem értelmezhető.</string>
     <string name="usenet_diag_cache">Usenet-indítás · Gyorsítótár</string>
     <string name="usenet_diag_hits">Cikkgyorsítótár-találatok</string>
     <string name="usenet_diag_nzb_cache">NZB-lemezgyorsítótár</string>
